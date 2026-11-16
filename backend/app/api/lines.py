@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, update
 from sqlalchemy.orm import Session
 
+from app.api.line_scope import HASH_ID, scope_query
 from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
@@ -29,7 +30,6 @@ from app.wrap import wrap_lines
 router = APIRouter(prefix="/api/projects/{slug}")
 
 MAX_LIMIT = 500
-HASH_ID = re.compile(r"#([0-9]{1,15})")  # 15 digits keep the id inside SQLite's integer range
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
 REIMPORT_DETAIL = "re-import needed: the source no longer parses with the parser settings"
 # Job.log error prefixes; anything else is an invalid reply
@@ -191,6 +191,7 @@ def window(
     status: str | None = None,
     qc: str | None = None,
     q: str | None = None,
+    agent: bool = False,
     needs_you: bool = False,
     reason: str | None = None,
     ctx: ProjectContext = Depends(project_ctx),
@@ -202,32 +203,32 @@ def window(
             raise HTTPException(status_code=422, detail="unknown reason")
     with ctx.Session() as db:
         project = _project(db, ctx)
-        query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
         if needs_you:
+            query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
             query = query.filter(needs_you_filter(db))
             if reason is not None:
                 matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
                 query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
-        elif status != ORPHANED:  # orphans are part of Triage
-            query = query.filter(Line.status != ORPHANED)
-        if file_id is not None:
-            query = query.filter(Line.file_id == file_id)
-        if speaker:
-            query = query.filter(Line.speaker_raw == speaker)
-        if status:
-            query = query.filter(Line.status == status)
-        if qc:
-            query = query.filter(Line.qc_status == qc)
-        if q and (by_id := HASH_ID.fullmatch(q.strip())):  # `#3366` is a line id, never a text search
-            query = query.filter(Line.id == int(by_id[1]))
-        elif q:
-            query = query.filter(
-                or_(
-                    Line.speaker_raw.icontains(q, autoescape=True),
-                    Line.source_raw.icontains(q, autoescape=True),
-                    Line.translation.icontains(q, autoescape=True),
+            if file_id is not None:
+                query = query.filter(Line.file_id == file_id)
+            if speaker:
+                query = query.filter(Line.speaker_raw == speaker)
+            if status:
+                query = query.filter(Line.status == status)
+            if qc:
+                query = query.filter(Line.qc_status == qc)
+            if q and (by_id := HASH_ID.fullmatch(q.strip())):  # `#3366` is a line id, never a text search
+                query = query.filter(Line.id == int(by_id[1]))
+            elif q:
+                query = query.filter(
+                    or_(
+                        Line.speaker_raw.icontains(q, autoescape=True),
+                        Line.source_raw.icontains(q, autoescape=True),
+                        Line.translation.icontains(q, autoescape=True),
+                    )
                 )
-            )
+        else:
+            query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent)
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
 
