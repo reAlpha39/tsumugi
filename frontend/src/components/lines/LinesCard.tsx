@@ -17,6 +17,8 @@ interface LinesCardProps {
   backLabel?: string
   onBack?: () => void
   className?: string
+  /** A new value reads the counts again (after a save), keeping the chips and the counts on screen meanwhile. */
+  refreshKey?: number
   children: (filters: LineFilters, onTotalChange: (total: number) => void) => ReactNode
 }
 
@@ -26,7 +28,7 @@ export function LinesCard(props: LinesCardProps) {
   return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId, props.initialStatus ?? ''])} {...props} />
 }
 
-function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', backLabel, onBack, className = '', children }: LinesCardProps) {
+function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', backLabel, onBack, className = '', refreshKey = 0, children }: LinesCardProps) {
   const fileId = scope.q ? scope.narrowId : scope.fileId
   const [selected, setSelection] = useState({ status: initialStatus, problem: '' })
   const [result, setResult] = useState<{ counts?: LineCounts; failed?: boolean }>({})
@@ -43,10 +45,10 @@ function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialSta
     let current = true
     getLineCounts(slug, { ...(fileId != null && { file_id: fileId }), ...(scope.q && { q: scope.q }) }).then(
       counts => { if (current) setResult({ counts }) },
-      () => { if (current) setResult({ failed: true }) },
+      () => { if (current) setResult((prev) => (prev.counts ? prev : { failed: true })) }, // a failed re-read keeps the counts shown
     )
     return () => { current = false }
-  }, [slug, fileId, scope.q])
+  }, [slug, fileId, scope.q, refreshKey])
   const { counts, failed } = result
   const statuses: Chip[] = [
     ['untranslated', 'Untranslated'], ['drafted', 'Drafted'], ['accepted', 'Accepted'],

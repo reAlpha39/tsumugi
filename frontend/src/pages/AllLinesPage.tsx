@@ -278,6 +278,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           backLabel={searching ? 'Matching scenes' : 'Scenes'}
           onBack={() => setListView('scenes')}
           className={phoneOnly('lines')}
+          refreshKey={fileReads}
         >
           {(filters, onTotalChange) =>
             (searching || fileId !== null) && (

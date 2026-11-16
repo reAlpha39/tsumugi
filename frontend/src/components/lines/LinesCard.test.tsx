@@ -71,3 +71,14 @@ test('returning to a previous scope does not restore its filters or counts', asy
   resolveA({ ...counts, total: 20, status: { ...counts.status, drafted: 4 } })
   expect(await screen.findByRole('button', { name: 'Drafted 4' })).toBeInTheDocument()
 })
+
+test('a new refresh key reads the counts again and keeps the chips', async () => {
+  const view = (refreshKey: number) => <LinesCard slug="game" scope={scope} title="Scene" subtitle="" refreshKey={refreshKey} onClearSearch={vi.fn()}>{(filters) => <output data-testid="filters">{JSON.stringify(filters)}</output>}</LinesCard>
+  const { rerender } = render(view(0))
+  fireEvent.click(await screen.findByRole('button', { name: 'Drafted 3' }))
+  vi.mocked(getLineCounts).mockResolvedValueOnce({ ...counts, status: { ...counts.status, drafted: 2 } })
+  rerender(view(1))
+  expect(await screen.findByRole('button', { name: 'Drafted 2' })).toBeInTheDocument()
+  expect(getLineCounts).toHaveBeenCalledTimes(2)
+  expect(screen.getByTestId('filters')).toHaveTextContent('"status":"drafted"')
+})
