@@ -62,7 +62,7 @@ describe('describeHistory - isCurrent', () => {
     return texts.map((text, i) => historyEntry({ id: String(i + 1), text }));
   }
 
-  test('marks the newest entry with non-null non-empty text as current', () => {
+  test('marks the newest entry as current while the line has text', () => {
     expect(describeHistory([])).toEqual([]);
 
     expect(describeHistory(makeWithTexts(['B', 'A'])).map((v) => v.isCurrent)).toEqual([
@@ -70,9 +70,17 @@ describe('describeHistory - isCurrent', () => {
       false,
     ]);
 
+    // a check that kept the text (null) is the newest state, so it carries Current
     expect(describeHistory(makeWithTexts([null, 'A'])).map((v) => v.isCurrent)).toEqual([
-      false,
       true,
+      false,
+    ]);
+
+    // the line is empty now: nothing is current, however the newer checks read
+    expect(describeHistory(makeWithTexts([null, '', 'A'])).map((v) => v.isCurrent)).toEqual([
+      false,
+      false,
+      false,
     ]);
 
     expect(describeHistory(makeWithTexts(['', 'A'])).map((v) => v.isCurrent)).toEqual([

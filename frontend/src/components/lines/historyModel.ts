@@ -77,7 +77,8 @@ export function describeHistory(entries: HistoryEntry[]): EntryView[] {
     entry,
     title: entryTitle(entry.action),
     tone: entry.text === '' ? 'clear' : entry.stage === 'human' || entry.author === 'human' ? 'human' : 'agent',
-    isCurrent: currentValid && i === newestWithTextIndex,
+    // The newest entry is the line's state now: a check that kept the text (no text of its own) confirms it.
+    isCurrent: currentValid && i === 0,
     change: changes[i],
   }));
 }

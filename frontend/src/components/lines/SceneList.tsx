@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { FileOut } from '../../types'
 import { Card } from '../common/Card'
@@ -19,6 +19,13 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
   const matching = (files ?? []).filter(file => matches === null || (matches[String(file.id)] ?? 0) > 0)
   const shown = matching.filter(file => file.relative_path.toLowerCase().includes(find.toLowerCase()))
     .sort((a, b) => a.relative_path.localeCompare(b.relative_path))
+  // A scene picked elsewhere (a log link, a reload) is brought into view in the list once, when it changes.
+  const selectedButton = useRef<HTMLButtonElement | null>(null)
+  const shownSelected = matches === null ? selectedId : narrowId
+  const loaded = files !== null
+  useEffect(() => {
+    selectedButton.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [shownSelected, loaded])
   const totalMatches = matches === null ? 0 : Object.values(matches).reduce((sum, count) => sum + count, 0)
 
   return (
@@ -36,7 +43,7 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
             const progress = sceneProgress(file)
             const count = matches?.[String(file.id)] ?? 0
             const selected = matches === null ? selectedId === file.id : narrowId === file.id
-            return <button type="button" data-layout-multiline key={file.id} aria-pressed={selected} onClick={() => matches === null ? onSelect(file.id) : onNarrow(selected ? null : file.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-l-[3px] pl-[17px] pr-5 py-[11px] max-[720px]:pl-[13px] max-[720px]:pr-4 text-left text-body hover:bg-indigo-tint ${selected ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'}`}>
+            return <button type="button" data-layout-multiline key={file.id} ref={selected ? selectedButton : undefined} aria-pressed={selected} onClick={() => matches === null ? onSelect(file.id) : onNarrow(selected ? null : file.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-l-[3px] pl-[17px] pr-5 py-[11px] max-[720px]:pl-[13px] max-[720px]:pr-4 text-left text-body hover:bg-indigo-tint ${selected ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'}`}>
               <span className="truncate" title={file.relative_path}>{file.relative_path}</span>
               {matches !== null ? <span className="font-semibold text-indigo">{count}</span> : file.triage > 0 ? <span className="font-semibold text-ochre-ink" title={`${file.triage} in Triage`}>{file.triage}</span> : <span />}
               <span aria-hidden="true" className="col-span-2 flex h-[3px] overflow-hidden rounded-sm bg-rule"><span className="bg-moss" style={{ width: `${file.lines ? progress.accepted / file.lines * 100 : 0}%` }} /><span className="bg-indigo-line" style={{ width: `${file.lines ? progress.drafted / file.lines * 100 : 0}%` }} /></span>

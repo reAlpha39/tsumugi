@@ -276,7 +276,7 @@ export function LineCard({
           <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control text-body font-semibold [&::-webkit-details-marker]:hidden">
             <span className="mr-auto">History</span>
             {history.count !== null && (
-              <span className="text-meta font-normal text-muted">{history.count === 1 ? '1 change' : `${history.count} changes`}</span>
+              <span className="text-meta font-normal text-muted">{history.count === 1 ? '1 entry' : `${history.count} entries`}</span>
             )}
             {history.open
               ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted" />

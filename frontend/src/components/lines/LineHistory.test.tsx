@@ -27,8 +27,8 @@ describe('LineHistory', () => {
     expect(items[2]).toHaveTextContent(/^Cleared/)
   })
 
-  test('Current is on the newest entry that has text; a line whose text is empty now has no Current', async () => {
-    // 1) [kept (text null), draft 'A']: only the second item has Current
+  test('Current is on the newest entry while the line has text; a line whose text is empty now has no Current', async () => {
+    // 1) [kept (text null), draft 'A']: the newest entry, the check, has Current
     const entriesWithKept: HistoryEntry[] = [
       historyEntry({ id: '1', action: 'kept', text: null }),
       historyEntry({ id: '2', stage: 'draft', action: 'translated', text: 'A' }),
@@ -39,8 +39,8 @@ describe('LineHistory', () => {
 
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(2)
-    expect(within(items[0]).queryByText('Current')).toBeNull()
-    expect(within(items[1]).getByText('Current')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Current')).toBeInTheDocument()
+    expect(within(items[1]).queryByText('Current')).toBeNull()
 
     // 2) [cleared '', draft 'A']: queryByText('Current') is null
     const entriesWithClear: HistoryEntry[] = [
@@ -194,7 +194,7 @@ describe('LineHistory', () => {
     expect(within(items[1]).queryByText('No change')).toBeNull()
   })
 
-  test('an equal text shows No change and no diff (newest open) and a kept entry shows its note only', async () => {
+  test('an equal text shows No change and no diff (newest open) and a kept entry shows its note and that the text did not change', async () => {
     // Equal text
     const entriesEqual: HistoryEntry[] = [
       historyEntry({ id: '1', text: 'Identical' }),
@@ -208,7 +208,7 @@ describe('LineHistory', () => {
     expect(within(items[0]).getByText('No change')).toBeInTheDocument()
     expect(within(items[0]).queryByRole('group', { name: 'Changes' })).toBeNull()
 
-    // Kept entry shows its note only
+    // Kept entry shows its note and says the text did not change
     const entriesKept: HistoryEntry[] = [
       historyEntry({ id: '3', action: 'kept', text: null, note: 'Kept note only' }),
     ]
@@ -220,6 +220,7 @@ describe('LineHistory', () => {
     const itemsKept = screen.getAllByRole('listitem')
     expect(within(itemsKept[0]).queryByRole('group', { name: 'Changes' })).toBeNull()
     expect(within(itemsKept[0]).queryByText('No change')).toBeNull()
+    expect(within(itemsKept[0]).getByText('No change to the text')).toBeInTheDocument()
   })
 
   test('choices survive a refetch of the same line (Review Focus 1)', async () => {
