@@ -10,6 +10,23 @@ const CHIPS: Chip[] = [
 ]
 
 describe('FilterChips', () => {
+  test('a chip with count 0 is disabled when disableEmpty is set', () => {
+    render(<FilterChips chips={CHIPS} active="" onChange={vi.fn()} label="Filters" disableEmpty />)
+    expect(screen.getByRole('button', { name: 'Empty translation 0' })).toBeDisabled()
+  })
+
+  test('a chip tone colours its count', () => {
+    render(<FilterChips chips={[{ key: 'issue', label: 'Issue', count: 1, tone: 'crimson' }]} active="" onChange={vi.fn()} label="Filters" />)
+    expect(screen.getByText('1')).toHaveClass('text-crimson')
+  })
+
+  test('without disableEmpty a zero chip stays clickable', async () => {
+    const onChange = vi.fn()
+    render(<FilterChips chips={CHIPS} active="" onChange={onChange} label="Filters" />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Empty translation 0' }))
+    expect(onChange).toHaveBeenCalledWith('empty')
+  })
+
   test('renders one button per chip inside the labelled group, including zero count', () => {
     render(
       <FilterChips
