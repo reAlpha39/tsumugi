@@ -309,6 +309,17 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
     return edit_line_text(ctx, line_id, body.translation)
 
 
+@router.post("/lines/{line_id}/preview")
+def preview_line(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        line = _line(db, line_id)
+        masked = _masked(line, parser_config(project))
+        if masked is None:
+            raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
+        return _preview(unmask(body.translation, masked), project)
+
+
 def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: str | None = None,
                    expect: dict | None = None) -> dict:
     """The owner's edit. The assistant passes a `note` (History shows it) and the snapshot it was approved against."""
