@@ -57,7 +57,7 @@ export function ProjectShell() {
     <AssistantProvider slug={slug}>
       <EngineContext.Provider value={project.engine}>
         <RefreshOnAssistantChange refresh={refresh} />
-        <div className="flex h-screen">
+        <div className="flex h-screen max-[720px]:flex-col">
           <NavRail slug={slug} project={project} />
           <main className="min-w-0 flex-1 overflow-auto bg-paper">
             <Outlet context={context} />

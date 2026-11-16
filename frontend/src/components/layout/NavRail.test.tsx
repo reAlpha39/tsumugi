@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -270,5 +270,45 @@ describe('NavRail assistant item', () => {
     await rail(chat({ card: waiting }))
     expect(screen.getByLabelText('Waiting for you')).toBeInTheDocument()
     expect(screen.queryByLabelText('Turn running')).toBeNull()
+  })
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      // jsdom has no showModal; open the dialog the way the browser would.
+      HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.open = true })
+      HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+        this.open = false
+        this.dispatchEvent(new Event('close'))
+      })
+    })
+
+    test('the menu button opens the navigation dialog with every nav item', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 3 })} /></MemoryRouter>)
+      expect(screen.queryByRole('dialog', { name: 'Project navigation' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      const drawer = screen.getByRole('dialog', { name: 'Project navigation' })
+      for (const label of ['Overview', 'Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
+        expect(within(drawer).getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })).toBeInTheDocument()
+      }
+    })
+
+    test('choosing an item closes the dialog', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      await userEvent.click(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: 'Logs' }))
+      expect(screen.queryByRole('dialog', { name: 'Project navigation' })).not.toBeInTheDocument()
+    })
+
+    test('the Triage count shows in the dialog', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 1026 })} /></MemoryRouter>)
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      expect(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: /^Triage\s*1026$/ })).toBeInTheDocument()
+    })
+
+    test('the top bar names the project and the rail hides on a phone', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+      expect(screen.getByRole('navigation', { name: 'Project' })).toHaveClass('max-[720px]:hidden')
+      expect(screen.getByRole('button', { name: 'Open navigation' }).closest('header')).toHaveClass('hidden', 'max-[720px]:flex')
+    })
   })
 })

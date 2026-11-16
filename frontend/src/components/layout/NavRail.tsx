@@ -18,6 +18,7 @@ import { useAssistant } from '../assistant/assistantContext'
 import { RunCard, RunMark } from './RunCard'
 import { QuotaDialog } from './QuotaDialog'
 import { AgyUsage } from './AgyUsage'
+import { NavDrawer } from './NavDrawer'
 import { ThemeSwitch } from './ThemeSwitch'
 import { useRunStatus } from './useRunStatus'
 
@@ -59,7 +60,13 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   return (
     <>
       <QuotaDialog slug={slug} status={status} />
-    <nav aria-label="Project" className="flex w-14 xl:w-52 shrink-0 flex-col border-r border-rule bg-surface">
+      <NavDrawer
+        slug={slug}
+        title={project.title}
+        items={items}
+        assistant={chat?.runner.ok ? { open, toggle: () => setOpen(!open) } : null}
+      />
+    <nav aria-label="Project" className="flex w-14 xl:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
       <div className="px-4 py-4">
         <h1 className="hidden xl:block text-pane font-semibold">{project.title}</h1>
       </div>
