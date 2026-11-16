@@ -1,159 +1,37 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Circle, CircleCheck, Diamond, Flag, Hexagon, MessageSquareText, OctagonAlert, Square, Triangle, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
-import { flushSync } from 'react-dom'
 import { useShellRefresh } from '../../context'
-import { ApiError, approveLine, autofixLine, editLine, retranslateLine } from '../../services/api'
+import { ApiError, autofixLine, retranslateLine } from '../../services/api'
 import type { LineOut, LineStatus } from '../../types'
 import { useAssistantChanges } from '../assistant/assistantContext'
-import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
-import { Pill, type PillTone } from '../common/Pill'
+import { agentNote } from './scriptsModel'
 import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-// Below these container widths a row stacks into one column. Tailwind needs the full class strings, so they stay literal here;
-// e2e/layout.spec.ts probes the same widths (compact 790, full 920).
-const LAYOUT = {
-  full: {
-    columns: 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[920px]:grid-cols-1',
-    hideHeader: '@max-[920px]:hidden',
-    speakerLine: '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2',
-    englishStack: '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1',
-    stateCell: 'col-start-5 row-start-1 @max-[920px]:col-auto @max-[920px]:row-auto',
-    approve: 'col-start-5 row-start-2 @max-[920px]:col-auto @max-[920px]:row-auto',
-    tall: 'row-span-2 @max-[920px]:row-auto',
-  },
-  compact: {
-    columns: 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1',
-    hideHeader: '@max-[790px]:hidden',
-    speakerLine: '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2',
-    englishStack: '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1',
-    stateCell: 'col-start-4 row-start-1 @max-[790px]:col-auto @max-[790px]:row-auto',
-    approve: 'col-start-4 row-start-2 @max-[790px]:col-auto @max-[790px]:row-auto',
-    tall: 'row-span-2 @max-[790px]:row-auto',
-  },
-} as const
-
-const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
-  untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
-  drafted: { label: 'Drafted', Icon: Triangle, tone: 'indigo' },
-  accepted: { label: 'Accepted', Icon: Square, tone: 'indigo' },
-  reviewed: { label: 'Edited', Icon: Diamond, tone: 'indigo' },
-  approved: { label: 'Approved', Icon: CircleCheck, tone: 'moss' },
-  orphaned: { label: 'Orphaned', Icon: Hexagon, tone: 'neutral' },
+const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon }> = {
+  untranslated: { label: 'Untranslated', Icon: Circle }, drafted: { label: 'Drafted', Icon: Triangle }, accepted: { label: 'Accepted', Icon: Square }, reviewed: { label: 'Edited', Icon: Diamond }, approved: { label: 'Approved', Icon: CircleCheck }, orphaned: { label: 'Orphaned', Icon: Hexagon },
 }
-
 function Mark({ Icon, label, color }: { Icon: LucideIcon; label: string; color: string }) {
-  return (
-    <span role="img" aria-label={label} title={label} className={color}>
-      <Icon aria-hidden="true" className="size-4" />
-    </span>
-  )
+ return <span role="img" aria-label={label} title={label} className={color}><Icon aria-hidden="true" className="size-4" /></span>
 }
-
-function StateCell({ line, className }: { line: LineOut; className: string }) {
-  const { label, Icon, tone } = STATUS[line.status]
-  const issues = line.qc_issues.map((issue) => issue.message).join('\n')
-  const flags = line.flags.map((flag) => flag.note).join('\n')
-  return (
-    <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
-      <Pill tone={tone} icon={Icon}>{label}</Pill>
-      {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre-ink" />}
-      {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
-      {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre-ink" />}
-      {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
-    </div>
-  )
+function Highlight({ text, query }: { text: string; query: string | null }) {
+ if (!query) return <MaskedText text={text} />
+ const i = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase())
+ if (i < 0) return <MaskedText text={text} />
+ return <><MaskedText text={text.slice(0, i)} /><mark className="bg-ochre-tint">{text.slice(i, i + query.length)}</mark><Highlight text={text.slice(i + query.length)} query={query} /></>
 }
-
-interface RowCellsProps {
-  line: LineOut
-  active?: boolean
-  compact?: boolean
-  onSave: (line: LineOut, text: string) => void
-  onApprove: (line: LineOut, text: string) => void
-  onDiscard: (line: LineOut) => void
-}
-
-function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCellsProps) {
-  const value = line.translation ?? ''
-  const [draft, setDraft] = useState(value)
-  const [seen, setSeen] = useState(value)
-  if (seen !== value) {
-    // a save, an agent or Alt+R changed the stored translation; show it
-    setSeen(value)
-    setDraft(value)
-  }
-  const layout = compact ? LAYOUT.compact : LAYOUT.full
-  const orphaned = line.status === 'orphaned'
-  // A row scrolled out of the window unmounts without a blur, so the unsaved text is saved on the way out.
-  const latest = useRef({ line, draft, onSave })
-  useEffect(() => {
-    latest.current = { line, draft, onSave }
-  })
-  useEffect(
-    () => () => {
-      const { line: last, draft: text, onSave: save } = latest.current
-      if (last.status !== 'orphaned' && text !== (last.translation ?? '')) save(last, text)
-    },
-    [],
-  )
-  return (
-    <>
-      {!compact && (
-        <div className="min-w-0">
-          <p className="text-body">{orphaned ? 'Orphaned' : line.ordinal}</p>
-          <p title={line.file_path} className="truncate text-meta text-muted">
-            {line.file_path}
-          </p>
-        </div>
-      )}
-      <div className={`contents ${layout.speakerLine}`}>
-        <p className="truncate text-body">{line.speaker_raw}</p>
-        <StateCell line={line} className={layout.stateCell} />
-      </div>
-      <p lang="ja" className={`whitespace-pre-wrap text-jp ${layout.tall}`}>
-        <MaskedText text={line.source} />
-      </p>
-      <div className={`contents ${layout.englishStack}`}>
-      {orphaned ? (
-        <div className={`flex flex-col items-start gap-1 ${layout.tall}`}>
-          {line.translation !== null && (
-            <>
-              <p className="whitespace-pre-wrap text-body text-muted">
-                <MaskedText text={line.translation} />
-              </p>
-              <button type="button" className={primaryButton} onClick={() => onDiscard(line)}>
-                Discard translation
-              </button>
-            </>
-          )}
-        </div>
-      ) : (
-        <textarea
-          aria-label={`English, line ${line.ordinal}`}
-          value={draft}
-          onChange={(e) => {
-            latest.current.draft = e.target.value
-            setDraft(e.target.value)
-          }}
-          onBlur={(e) => onSave(line, e.currentTarget.value)}
-          rows={2}
-          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${layout.tall} ${
-            active ? 'border-indigo-line' : 'border-rule'
-          }`}
-        />
-      )}
-      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
-        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta justify-self-start ${layout.approve}`} onClick={() => onApprove(line, draft)}>
-          Approve
-        </button>
-      )}
-      </div>
-    </>
-  )
+function RowCells({ line, draft, searching }: { line: LineOut; draft: string | undefined; searching: string | null }) {
+ const { label, Icon } = STATUS[line.status]; const text = draft ?? line.translation
+ const note = draft !== undefined && draft !== (line.translation ?? '') ? 'Unsaved edit' : agentNote(line.last_stage)
+ return <>
+ <div><p className="text-body">{line.ordinal}</p><p className="text-meta text-muted">#{line.id}</p></div>
+ <div className="min-w-0">{searching && <p className="text-meta text-indigo">{line.file_path}</p>}{line.speaker_raw && <p className="text-meta text-muted">{line.speaker_raw}</p>}<p lang="ja" className="whitespace-pre-wrap text-jp"><Highlight text={line.source} query={searching} /></p></div>
+ <div className="min-w-0">{line.speaker_raw && <p className={`text-meta ${line.speaker_en ? 'text-muted' : 'text-ochre-ink'}`}>{line.speaker_en || 'No English name'}</p>}<p className={`whitespace-pre-wrap text-body ${text ? '' : 'text-muted'}`}>{text ? <Highlight text={text} query={searching} /> : 'Not translated yet'}</p>{note && <p className={`text-meta ${note === 'Unsaved edit' ? 'text-ochre-ink' : 'text-muted'}`}>{note}</p>}</div>
+ <div className="flex flex-col gap-1"><Mark Icon={Icon} label={label} color="text-muted" />{line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-ochre-ink" />}{line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-crimson" />}{line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${line.flags.map(f => f.note).join('\n')}`} color="text-ochre-ink" />}{line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}</div>
+ </>
 }
 
 function failureMessage(failure: string, err: unknown): string {
@@ -175,8 +53,11 @@ interface LineGridProps {
   slug: string
   filters: LineFilters
   activeId?: number | null
-  compact?: boolean
-  onActivate?: (line: LineOut) => void
+  searching: string | null
+  drafts: Readonly<Record<number, string>>
+  onOpen: (line: LineOut, focusEditor: boolean) => void
+  onVisibleChange: (lines: readonly LineOut[]) => void
+  onTotalChange?: (total: number) => void
   onLineChange?: (line: LineOut) => void
   updatedLine?: LineOut | null
   scrollTarget?: ScrollTarget | null
@@ -189,7 +70,7 @@ interface LineGridProps {
 }
 
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
-export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
+export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, onVisibleChange, onTotalChange, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
   const { total, loaded, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
   useAssistantChanges(refetch)
@@ -201,7 +82,6 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   useEffect(() => {
     if (updatedLine) replace(updatedLine)
   }, [updatedLine, replace])
-  const { columns, hideHeader } = compact ? LAYOUT.compact : LAYOUT.full
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
   // A kept note is about the line it came from, so it goes when another line becomes the active one.
@@ -211,8 +91,6 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     setNotice(null)
   }
   const scroller = useRef<HTMLDivElement>(null)
-  // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
-  const saving = useRef(new Map<number, { text: string; done: Promise<LineOut> }>())
   // The lines with an auto-fix call in flight: a second Alt+Q or click on one would only repeat the call.
   const autofixing = useRef(new Set<number>())
 
@@ -224,6 +102,14 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     overscan: 8,
     initialRect,
   })
+  const onVisibleRef = useRef(onVisibleChange)
+  onVisibleRef.current = onVisibleChange
+  const onTotalRef = useRef(onTotalChange)
+  onTotalRef.current = onTotalChange
+  const visible = Array.from({ length: total }, (_, index) => rowAt(index)).filter((line): line is LineOut => !!line)
+  const visibleKey = JSON.stringify(visible)
+  useEffect(() => { if (loaded) onVisibleRef.current(visible) }, [loaded, visibleKey])
+  useEffect(() => { if (loaded) onTotalRef.current?.(total) }, [loaded, total])
   const items = virtualizer.getVirtualItems()
   const first = items[0]?.index ?? 0
   const last = items.length ? items[items.length - 1].index : -1
@@ -254,25 +140,6 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     virtualizer.scrollToIndex(made.target.index, { align: 'center' })
   }, [totalSize, viewport, virtualizer])
 
-  /** Save the text if it differs from the stored translation; resolves to the line as it now stands. */
-  function commit(line: LineOut, text: string): Promise<LineOut> {
-    const flight = saving.current.get(line.id)
-    if (flight?.text === text) return flight.done
-    if (!flight && text === (line.translation ?? '')) return Promise.resolve(line)
-    const done: Promise<LineOut> = (flight ? flight.done.catch(() => undefined) : Promise.resolve())
-      .then(() => editLine(slug, line.id, text))
-      .then((updated) => {
-        flushSync(() => replaceLine(updated)) // the row must show the saved text before the blur that may follow compares against it
-        refreshRail()
-        return updated
-      })
-      .finally(() => {
-        if (saving.current.get(line.id)?.done === done) saving.current.delete(line.id)
-      })
-    saving.current.set(line.id, { text, done })
-    return done
-  }
-
   async function run(failure: string, action: () => Promise<boolean | void>): Promise<boolean> {
     setError(null)
     setNotice(null)
@@ -283,30 +150,6 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       return false
     }
   }
-
-  const save = (line: LineOut, text: string) => run('Could not save the translation.', async () => void (await commit(line, text)))
-
-  const saveAndApprove = (line: LineOut, text: string) =>
-    run('Could not approve the line.', async () => {
-      const current = await commit(line, text)
-      if (current.translation === null) return false // nothing to approve
-      if (current.qc_status === 'error') {
-        // An approved line with QC errors would ship as the original Japanese, so it is not approved.
-        const issues = current.qc_issues.map((issue) => issue.message).join('; ')
-        setError(`Line ${current.ordinal} has QC errors, so it was not approved: ${issues}`)
-        return false
-      }
-      if (current.status !== 'approved') {
-        replaceLine(await approveLine(slug, line.id))
-        refreshRail()
-      }
-    })
-
-  const discard = (line: LineOut) =>
-    run('Could not discard the translation.', async () => {
-      replaceLine(await editLine(slug, line.id, ''))
-      refreshRail()
-    })
 
   const retranslate = (line: LineOut) =>
     run('Could not re-translate the line.', async () => {
@@ -344,7 +187,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
     virtualizer.scrollToIndex(index)
-    const find = () => scroller.current?.querySelector<HTMLTextAreaElement>(`[data-index="${index}"] textarea`)
+    const find = () => scroller.current?.querySelector<HTMLElement>(`[data-index="${index}"][tabindex]`)
     const box = find()
     if (box) box.focus()
     else requestAnimationFrame(() => find()?.focus()) // the row is scrolled into view first
@@ -361,17 +204,16 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     const index = Number(row.dataset.index)
     const line = rowAt(index)
     if (!line) return
-    const text = row.querySelector('textarea')?.value ?? line.translation ?? ''
-    if (e.code === 'Enter' && e.ctrlKey && line.status !== 'orphaned') {
+    if (e.code === 'Enter' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
-      void saveAndApprove(line, text).then((ok) => ok && focusRow(index + 1))
+      onOpen(line, true)
     } else if (e.altKey && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
       e.preventDefault()
       focusRow(index + (e.code === 'ArrowDown' ? 1 : -1))
-    } else if (e.altKey && e.code === 'KeyR' && line.status !== 'orphaned') {
+    } else if (e.altKey && e.code === 'KeyR' && line.status !== 'orphaned' && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
       e.preventDefault()
       void retranslate(line)
-    } else if (e.altKey && e.code === 'KeyQ' && line.status !== 'orphaned' && line.qc_status !== 'clean') {
+    } else if (e.altKey && e.code === 'KeyQ' && line.status !== 'orphaned' && line.qc_status !== 'clean' && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
       e.preventDefault()
       if (!e.repeat) void autofix(line)
     }
@@ -393,13 +235,6 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className={`${columns} ${hideHeader} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
-            {!compact && <span>Line</span>}
-            <span>Speaker</span>
-            <span>Japanese</span>
-            <span>English</span>
-            <span>State</span>
-          </div>
           <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} className="min-h-0 flex-1 overflow-auto">
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {items.map((item) => {
@@ -411,28 +246,13 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
                     data-index={item.index}
                     ref={virtualizer.measureElement}
                     aria-current={isActive ? 'true' : undefined}
-                    onFocusCapture={() => {
-                      if (line) onActivate?.(line)
-                    }}
-                    onClick={() => {
-                      if (line) onActivate?.(line)
-                    }}
-                    className={`${columns} absolute left-0 top-0 w-full items-start border-l-[3px] ${
-                      isActive ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'
-                    } pl-[13px] pr-4 border-b border-rule py-2`}
+                    tabIndex={line ? 0 : undefined}
+                    onClick={() => line && onOpen(line, false)}
+                    onDoubleClick={() => line && onOpen(line, true)}
+                    className={`grid grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)_20px] gap-x-6 absolute left-0 top-0 w-full items-start border-l-[3px] ${isActive ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'} pl-[17px] pr-5 border-b border-rule py-4`}
                     style={{ transform: `translateY(${item.start}px)`, minHeight: ROW_HEIGHT }}
                   >
-                    {line && (
-                      <RowCells
-                        key={line.id}
-                        line={line}
-                        active={isActive}
-                        compact={compact}
-                        onSave={save}
-                        onApprove={saveAndApprove}
-                        onDiscard={discard}
-                      />
-                    )}
+                    {line && <RowCells line={line} draft={drafts[line.id]} searching={searching} />}
                   </div>
                 )
               })}

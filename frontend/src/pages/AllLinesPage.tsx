@@ -161,8 +161,10 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             slug={slug}
             filters={filters}
             activeId={open ? active?.id ?? null : null}
-            compact={isInspectorOpen}
-            onActivate={onActivate}
+            searching={filters.q ?? null}
+            drafts={{}}
+            onVisibleChange={() => {}}
+            onOpen={(line) => onActivate(line)}
             onLineChange={onGridLineChange}
             updatedLine={updatedLine}
             scrollTarget={scrollTarget}
