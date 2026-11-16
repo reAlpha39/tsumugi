@@ -273,7 +273,7 @@ Same setup as the fifth and sixth checks: copy of `dc5fl`, Reference and Judge o
 Limits of this pass:
 
 - The short-form rule was not exercised: this run agy called 出汁巻 (and バレンタイン, 弟くん, ジジイ) not a term, so no proposal was flexible. The rule rests on its unit tests and the sixth check's #2514.
-- The runner's term calls vary between runs (the fifth and sixth checks differ in which common words became terms), so one pass on agy is one sample; the like-for-like run on `vertex-gemini-3.8-flash` after the API key resets (2026-11-16 00:00 UTC) has not been made.
+- The runner's term calls vary between runs (the fifth and sixth checks differ in which common words became terms), so one pass on agy is one sample. The like-for-like run on `vertex-gemini-3.8-flash` was dropped on 2026-11-16 by the owner: it would only have compared runners, and this pass already settles the code.
 - Assessor Y reported reading full context for 2 of 16 terms and 6 of 15 lines (packet A was too large to read whole); assessor X read the packets fully. Both labels agree on every item.
 
 ## Review of the check fixes (2026-11-15)
