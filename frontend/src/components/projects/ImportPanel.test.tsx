@@ -220,12 +220,13 @@ test('a way that fails inside the panel reaches onFailed too', async () => {
 test('shows the live log when the import returns events', async () => {
   vi.spyOn(api, 'importProject').mockResolvedValue({
     kept: 2, moved: 0, new: 3, orphaned: 0, needs_unencrypted_dll: false,
-    events: [ev({ id: 1, stage: 'extract', kind: 'info', message: 'Read 5 files' })],
+    events: [ev({ id: 1, stage: 'import', kind: 'info', message: 'Read 5 files' })],
   })
   render(<ImportPanel slug="s" />)
   await userEvent.click(screen.getByRole('button', { name: /import/i }))
   expect(await screen.findByText(/Kept 2/)).toBeInTheDocument()
   expect(screen.getByText('Live log')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
   expect(screen.getByText('Read 5 files')).toBeInTheDocument()
 })
 
@@ -234,8 +235,8 @@ test('shows the live log when a failed import returns events, and filters it', a
     new ApiError(422, {
       detail: 'parse_error', file: 'a.ks', line: 2, reason: 'bad',
       events: [
-        ev({ id: 1, stage: 'extract', kind: 'info', decision: true, message: 'checked files' }),
-        ev({ id: 2, stage: 'extract', kind: 'failed', message: 'could not read a.ks' }),
+        ev({ id: 1, stage: 'import', kind: 'info', decision: true, message: 'checked files' }),
+        ev({ id: 2, stage: 'import', kind: 'failed', message: 'could not read a.ks' }),
       ],
     }),
   )
@@ -243,6 +244,7 @@ test('shows the live log when a failed import returns events, and filters it', a
   await userEvent.click(screen.getByRole('button', { name: /import/i }))
   expect(await screen.findByRole('alert')).toHaveTextContent('a.ks:2 bad')
   expect(screen.getByText('Live log')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
   expect(screen.getByText('checked files')).toBeInTheDocument()
   expect(screen.getByText('could not read a.ks')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Errors' }))

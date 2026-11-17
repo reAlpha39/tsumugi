@@ -194,9 +194,12 @@ def _choose_slot(game_path: Path, bundle, ks_archives: list[Path], skip: frozens
     except HibikiFormatError as e:
         raise ImportFailed("", 0, f"cannot choose a patch slot: {e}") from e
     target = game_path / slot_rel.replace("\\", "/")
-    replaces = target.is_file() and target not in skip
-    # While our replacement is installed, the game's own archive is its `.tsumugi-orig` backup.
-    original = _sha256(override.get(target, target)) if replaces else None
+    try:
+        replaces = target.is_file() and target not in skip
+        # While our replacement is installed, the game's own archive is its `.tsumugi-orig` backup.
+        original = _sha256(override.get(target, target)) if replaces else None
+    except OSError as e:
+        raise ImportFailed("", 0, f"cannot inspect {slot_rel}: {e}") from e
     return slot_rel, replaces, original
 
 
@@ -361,7 +364,11 @@ class HibikiAdapter(EngineAdapter):
             return ImportResult(files, False, events=log.events)
         except ImportFailed as e:
             if not e.events:
-                log.add("failed", e.reason)
+                where = f"{e.relative_path}:{e.line_no}" if e.line_no else e.relative_path
+                msg = f"{where}: {e.reason}" if where else e.reason
+                data = ({"file": e.relative_path, **({"line": e.line_no} if e.line_no else {})}
+                        if e.relative_path else None)
+                log.add("failed", msg, data=data)
                 e.events = list(log.events)
             raise
 
