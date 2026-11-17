@@ -54,7 +54,8 @@ def write_game(folder: Path, *, archives=ARCHIVES, init_text=INIT, key: bytes = 
     (folder / "arc").mkdir(parents=True, exist_ok=True)
     lst: list[DatEntry] = []
     for rel, scripts, base in archives:
-        payloads = [(name, text.encode("cp932")) for name, text in scripts.items()]
+        payloads = [(name, text if isinstance(text, bytes) else text.encode("cp932"))
+                    for name, text in scripts.items()]
         if base:  # a base archive's real TOC lives in the exe's `<stem>.lst`
             raw, entries = make_dat_with_lst(payloads, key)
             lst.extend(entries)
@@ -474,3 +475,153 @@ def test_a_reimport_while_a_replace_is_installed_reads_the_backup(tmp_path):
 def test_nothing_to_extract_names_the_archives():
     assert adapter().nothing_to_extract() == NOTHING_TO_EXTRACT
     assert "archives" in NOTHING_TO_EXTRACT
+
+
+# --- error and reinstall branches -----------------------------------------
+
+
+def replacement(tmp_path, body="Hello."):
+    """A replace-existing game imported and built: `(game, work, result, patch, original_bytes)`."""
+    game = write_game(tmp_path / "game",
+                      archives=[("arc/system.dat", {"common.ks": DIALOGUE, "system_only.ks": RUBY}, True)],
+                      init_text=REPLACE_INIT)
+    original = (game / "arc/system.dat").read_bytes()
+    work = tmp_path / "work"
+    work.mkdir()
+    result = adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    promote_source(work)
+    patch, _ = build(tmp_path, work, {"common.ks": [message(result, "common.ks", body)]})
+    return game, work, result, patch, original
+
+
+def test_build_refuses_a_missing_import_record(tmp_path):
+    _, work, _ = imported(tmp_path)
+    promote_source(work)
+    (work / "source" / META_FILE).unlink()
+    with pytest.raises(RuntimeError, match="no import record"):
+        adapter().build_patch(tmp_path / "build/scripts", tmp_path / "build", work)
+
+
+def test_build_refuses_an_unusable_import_record(tmp_path):
+    _, work, _ = imported(tmp_path)
+    promote_source(work)
+    (work / "source" / META_FILE).write_text("{ not json", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="no import record"):
+        adapter().build_patch(tmp_path / "build/scripts", tmp_path / "build", work)
+
+
+def test_build_refuses_an_import_record_without_a_key(tmp_path):
+    _, work, _ = imported(tmp_path)
+    promote_source(work)
+    (work / "source" / META_FILE).write_text(json.dumps({"slot_rel": "append7.dat"}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="not usable"):
+        adapter().build_patch(tmp_path / "build/scripts", tmp_path / "build", work)
+
+
+def test_build_refuses_a_key_that_is_not_hex(tmp_path):
+    _, work, _ = imported(tmp_path)
+    promote_source(work)
+    (work / "source" / META_FILE).write_text(
+        json.dumps({"key": "zz", "slot_rel": "append7.dat"}), encoding="utf-8")
+    scripts = tmp_path / "build/scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "common.ks").write_bytes(b"x")
+    with pytest.raises(RuntimeError, match="not valid hex"):
+        adapter().build_patch(scripts, tmp_path / "build", work)
+
+
+def test_install_refuses_a_replace_record_without_an_original_hash(tmp_path):
+    game, _work, _result, patch, _original = replacement(tmp_path)
+    record = json.loads((patch.parent / BUILD_MANIFEST).read_text(encoding="utf-8"))
+    record["original_sha256"] = None
+    (patch.parent / BUILD_MANIFEST).write_text(json.dumps(record), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(game, patch)
+    assert not (game / "arc/system.dat.tsumugi-orig").exists()
+
+
+def test_import_refuses_a_script_that_is_not_cp932(tmp_path):
+    game = write_game(tmp_path / "game", archives=[("arc/system.dat", {"bad.ks": b"\x81"}, True)],
+                      init_text=REPLACE_INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ImportFailed, match="is not CP932 text"):
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert not (work / "source.new").exists()
+
+
+def test_import_refuses_an_unsafe_entry_name(tmp_path):
+    game = write_game(tmp_path / "game", archives=[("arc/system.dat", {"../evil.ks": DIALOGUE}, True)],
+                      init_text=REPLACE_INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ImportFailed, match="unsafe entry name"):
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert not (work / "source.new").exists()
+
+
+def test_export_refuses_when_there_are_no_messages(tmp_path):
+    _, work, _ = imported(tmp_path)
+    promote_source(work)
+    with pytest.raises(ValueError, match="nothing to export"):
+        adapter().export_scripts(work, {}, {}, tmp_path / "build/scripts")
+
+
+def test_reinstall_over_our_own_new_slot_succeeds(tmp_path):
+    game, work, result = imported(tmp_path)
+    promote_source(work)
+    patch, _ = build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello.")]})
+    first = install(game, patch)
+
+    again = install(game, patch, first)
+
+    assert again.name == "append7.dat"
+    assert (game / "append7.dat").read_bytes() == patch.read_bytes()
+
+
+def test_reinstall_over_our_own_replacement_succeeds(tmp_path):
+    game, _work, _result, patch, original = replacement(tmp_path)
+    first = install(game, patch)
+
+    again = install(game, patch, first)
+
+    assert again.name == "arc/system.dat"
+    assert again.files["arc/system.dat"] == sha(patch.read_bytes())
+    assert (game / "arc/system.dat").read_bytes() == patch.read_bytes()
+    assert (game / "arc/system.dat.tsumugi-orig").read_bytes() == original
+
+
+def test_uninstall_a_vanished_new_slot_returns_silently(tmp_path):
+    game, work, result = imported(tmp_path)
+    promote_source(work)
+    patch, _ = build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello.")]})
+    installed = install(game, patch)
+    (game / "append7.dat").unlink()
+
+    uninstall(game, installed)  # no error
+
+    assert not (game / "append7.dat").exists()
+
+
+def test_uninstall_a_replacement_without_the_backup_key_removes_our_file(tmp_path):
+    """An `installed_files` that lost its backup key (a restored project.db) clears our file only; the brief's
+    behaviour, and the backup is left in place rather than silently restoring the wrong archive."""
+    game, _work, _result, patch, original = replacement(tmp_path)
+    installed = install(game, patch)
+
+    adapter().uninstall_patch(game, installed.name, installed.sha256, False, {})
+
+    assert not (game / "arc/system.dat").exists()
+    assert (game / "arc/system.dat.tsumugi-orig").read_bytes() == original
+
+
+def test_a_reimport_refuses_when_a_replacement_backup_is_gone(tmp_path):
+    """Our patch is in place but its backup was deleted: a re-import must refuse, never read our English patch."""
+    game, work, _result, patch, _original = replacement(tmp_path)
+    install(game, patch)
+    (game / "arc/system.dat.tsumugi-orig").unlink()
+
+    with pytest.raises(ImportFailed, match="backup is missing"):
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert (game / "arc/system.dat").read_bytes() == patch.read_bytes()

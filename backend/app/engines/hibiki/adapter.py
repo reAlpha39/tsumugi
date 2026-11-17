@@ -114,9 +114,9 @@ def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[
     target = game_path / slot_rel.replace("\\", "/")
     if not record.get("replaces_existing"):
         return (frozenset({target}), {}) if _is_ours(target, record.get("patch_sha256")) else (frozenset(), {})
-    if backup_of(target).is_file():
-        return frozenset(), {target: original_for_read(target, record.get("patch_sha256"), slot_rel)}
-    return frozenset(), {}
+    # Always route through `original_for_read`: it returns the game's own file, the backup while ours is in place, or
+    # raises when our patch is in place but the backup is gone (never read our English patch back).
+    return frozenset(), {target: original_for_read(target, record.get("patch_sha256"), slot_rel)}
 
 
 def _choose_slot(game_path: Path, bundle, ks_archives: list[Path], skip: frozenset[Path],
