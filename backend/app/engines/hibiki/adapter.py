@@ -1,0 +1,390 @@
+"""Hibiki (YaneSDK `CucumberEngine`): scripts read straight from the game `.exe` and its `.dat` archives.
+
+There is no extraction job and no external tool. `import_scripts` reads the game executable's `ARC/IDI_ARC` resource
+for the payload key, `init.txt` and the base `*.lst` tables (`dat.read_exe_bundle`), then reads every `.ks` from the
+archives in `init.txt`'s load order. The translated `.ks` files are packed into one `patch.dat` and installed either
+into a free `init.txt` slot (a new archive, tracked by hash) or over an existing archive (backed up as
+`<name>.tsumugi-orig`, the rules in `app.engines.archive_swap`).
+"""
+
+import hashlib
+import json
+import shutil
+from collections.abc import Mapping
+from pathlib import Path
+
+from app.core.config import Settings
+from app.engines.archive_swap import (
+    BACKUP_SUFFIX,
+    backup_of,
+    check_install,
+    check_uninstall,
+    finish_uninstall,
+    make_backup,
+    original_for_read,
+)
+from app.engines.base import (
+    EngineAdapter,
+    ExportMessage,
+    ExtractedFile,
+    ExtractedMessage,
+    ImportFailed,
+    ImportResult,
+    InstallConflict,
+    InstallResult,
+    StaleExport,
+)
+from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.hibiki.dat import (
+    HibikiFormatError,
+    build_dat,
+    choose_patch_slot,
+    extract_rsrc_idi_arc,
+    read_archive_scripts,
+    read_exe_bundle,
+)
+from app.engines.hibiki.ks import parse_ks, rewrite_ks
+from app.engines.yuris.adapter import _copy_in_place, _inside, _is_ours, _sha256
+
+# Dump by playing and Let an agent extract are Kirikiri's; a hibiki game's scripts are read directly from its archives.
+NOTHING_TO_EXTRACT = (
+    "Dump by playing and Let an agent extract are Kirikiri's; a hibiki game's scripts are read directly from its "
+    "archives"
+)
+META_FILE = "hibiki-meta.json"  # in workdir/source: the key and the patch slot chosen at import
+BUILD_MANIFEST = "hibiki-build.json"  # beside patch.dat: what the install needs to place and account for it
+
+STALE_PATCH = "build the patch again: the build record is missing"
+STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match the patch"
+NOT_INSIDE = "is not inside the game folder"
+
+
+def _has_dat(game_path: Path) -> bool:
+    """At least one `.dat` in the folder or `arc/`, ignoring the uninstaller's `unins000.dat`."""
+    for folder in (game_path, game_path / "arc"):
+        try:
+            found = folder.glob("*.dat")
+        except OSError:
+            continue
+        for path in found:
+            if path.is_file() and path.name.lower() != "unins000.dat":
+                return True
+    return False
+
+
+def _exe_with_arc(game_path: Path) -> Path | None:
+    """The first root `.exe` whose PE carries an `ARC/IDI_ARC` resource, or None."""
+    try:
+        candidates = sorted(p for p in game_path.iterdir() if p.is_file() and p.suffix.lower() == ".exe")
+    except OSError:
+        return None
+    for path in candidates:
+        try:
+            if extract_rsrc_idi_arc(path.read_bytes()) is not None:
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _bundle(game_path: Path):
+    """The exe's key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not."""
+    exe = _exe_with_arc(game_path)
+    if exe is None:
+        raise ImportFailed("", 0, "no game executable with an ARC/IDI_ARC resource in the game folder")
+    try:
+        return read_exe_bundle(exe)
+    except (HibikiFormatError, OSError) as e:
+        raise ImportFailed("", 0, f"cannot read {exe.name}: {e}") from e
+
+
+def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[Path, Path]]:
+    """What the last build installed, so a re-import reads the game's own script, not our English patch.
+
+    A new-slot patch is skipped and still counts as free (the slot does not move); an installed replacement is read
+    from its `.tsumugi-orig` backup. None of it applies without a build record.
+    """
+    try:
+        record = json.loads((workdir / "build" / BUILD_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset(), {}
+    slot_rel = record.get("slot_rel") if isinstance(record, dict) else None
+    if not isinstance(slot_rel, str) or not slot_rel:
+        return frozenset(), {}
+    target = game_path / slot_rel.replace("\\", "/")
+    if not record.get("replaces_existing"):
+        return (frozenset({target}), {}) if _is_ours(target, record.get("patch_sha256")) else (frozenset(), {})
+    if backup_of(target).is_file():
+        return frozenset(), {target: original_for_read(target, record.get("patch_sha256"), slot_rel)}
+    return frozenset(), {}
+
+
+def _choose_slot(game_path: Path, bundle, ks_archives: list[Path], skip: frozenset[Path],
+                 override: dict[Path, Path]) -> tuple[str, bool, str | None]:
+    """The patch's relative path, whether it replaces an existing archive, and that archive's hash."""
+    try:
+        slot_rel = choose_patch_slot(game_path, bundle.init_text, ks_archives, skip_paths=skip)
+    except HibikiFormatError as e:
+        raise ImportFailed("", 0, f"cannot choose a patch slot: {e}") from e
+    target = game_path / slot_rel.replace("\\", "/")
+    replaces = target.is_file() and target not in skip
+    # While our replacement is installed, the game's own archive is its `.tsumugi-orig` backup.
+    original = _sha256(override.get(target, target)) if replaces else None
+    return slot_rel, replaces, original
+
+
+def _stage_script(stage: Path, name: str, payload: bytes) -> None:
+    target = (stage / name).resolve()
+    if not target.is_relative_to(stage.resolve()):
+        raise ImportFailed(name, 0, "unsafe entry name")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+
+
+def _read_meta(source: Path) -> dict:
+    try:
+        record = json.loads((source / META_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise RuntimeError("this project has no import record; import the game again") from None
+    if not isinstance(record, dict) or not isinstance(record.get("key"), str) or not record.get("slot_rel"):
+        raise RuntimeError("this project's import record is not usable; import the game again")
+    return record
+
+
+def _built(patch: Path) -> dict:
+    """The build record beside the patch, checked against the patch's own bytes."""
+    digest = _sha256(patch)
+    if digest is None:
+        raise ValueError(STALE_PATCH)
+    try:
+        record = json.loads((patch.parent / BUILD_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(STALE_PATCH) from None
+    if not isinstance(record, dict) or not record.get("slot_rel"):
+        raise ValueError(STALE_PATCH)
+    if record.get("patch_sha256") != digest:
+        raise ValueError(STALE_PATCH_UNRECORDED)
+    return record
+
+
+class HibikiAdapter(EngineAdapter):
+    def __init__(self, settings: Settings):
+        self.settings = settings
+
+    @classmethod
+    def engine_name(cls) -> str:
+        return "hibiki"
+
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        return True  # a `.ks` is CP932 text
+
+    @classmethod
+    def plain_text(cls) -> bool:
+        return False  # the engine draws `[r]` itself, so a break stays that token
+
+    @classmethod
+    def wraps_text(cls) -> bool:
+        return True  # the engine does not wrap on spaces: the export's `[r]` is the break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
+
+    def is_sidecar(self, rel: str) -> bool:
+        return True  # a `.ks` has no regions to parse: the export rewrites it whole
+
+    def patch_filename(self) -> str:
+        return "patch.dat"
+
+    def identify(self, game_path: Path) -> bool:
+        """A root `.exe` with `ARC/IDI_ARC` and at least one game `.dat`. Never raises on a bad folder."""
+        try:
+            return _exe_with_arc(game_path) is not None and _has_dat(game_path)
+        except OSError:
+            return False
+
+    def import_scripts(
+        self,
+        game_path: Path,
+        extracted_dir: Path | None,
+        workdir: Path,
+        config: dict,
+        exclude_archives: frozenset[str],
+        encrypted: bool | None,
+        first_import: bool = False,
+    ) -> ImportResult:
+        """Read every `.ks` from the archives in `init.txt` order and stage it with the import record.
+
+        `extracted_dir`, `exclude_archives` and `encrypted` do not apply: the scripts are in the archives, read here.
+        A later archive overrides an earlier one by name, a script with no message is skipped, and a re-import reads
+        the game's own archive even while our patch is installed (`_patch_state`).
+        """
+        game_path = Path(game_path)
+        bundle = _bundle(game_path)
+        skip, override = _patch_state(workdir, game_path)
+        try:
+            winning, ks_archives = read_archive_scripts(game_path, bundle, skip_paths=skip, archive_override=override)
+        except HibikiFormatError as e:
+            raise ImportFailed("", 0, f"cannot read the game's archives: {e}") from e
+        stage = workdir / "source.new"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        try:
+            files = []
+            for name, payload, _source in sorted(winning, key=lambda w: w[0].lower()):
+                try:
+                    text = payload.decode("cp932")
+                except UnicodeDecodeError as e:
+                    raise ImportFailed(name, 0, f"is not CP932 text: {e}") from e
+                regions = parse_ks(text)
+                if not regions:
+                    continue
+                _stage_script(stage, name, payload)
+                files.append(ExtractedFile(
+                    name,
+                    hashlib.sha256(payload).hexdigest(),
+                    [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash)
+                     for r in regions],
+                ))
+            if not files:
+                raise ImportFailed("", 0, "no .ks scripts found")
+            slot_rel, replaces, original = _choose_slot(game_path, bundle, ks_archives, skip, override)
+            (stage / META_FILE).write_text(json.dumps({
+                "key": bundle.key.hex(), "slot_rel": slot_rel, "replaces_existing": replaces,
+                "original_sha256": original,
+            }), encoding="utf-8")
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
+            raise
+        return ImportResult(files, False)
+
+    def export_scripts(
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: the speaker travels in each message's own field
+    ) -> list[Path]:
+        """Splice each translated message into its staged `.ks` and write it CP932 into `out_dir`.
+
+        The same CP932 check the build makes is repeated here for a direct caller. `rewrite_ks` compares each
+        message's source hash against the staged script, so a script that changed since the import is a `StaleExport`.
+        """
+        if lines := unencodable(messages):
+            raise UnencodableText(lines)
+        source = workdir / "source"
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True)
+        written: list[Path] = []
+        for rel, msgs in messages.items():
+            if not msgs:
+                continue
+            try:
+                text = (source / rel).read_text(encoding="cp932")
+            except (OSError, UnicodeDecodeError):
+                raise StaleExport(rel) from None
+            target = out_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(rewrite_ks(text, msgs, rel).encode("cp932"))
+            written.append(target)
+        if not written:
+            raise ValueError("nothing to export")
+        return written
+
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
+        """Pack the exported `.ks` files into `patch.dat` and write the build record beside it."""
+        meta = _read_meta(workdir / "source")
+        scripts = sorted(p for p in scripts_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".ks")
+        if not scripts:
+            raise RuntimeError("nothing to export")
+        try:
+            key = bytes.fromhex(meta["key"])
+        except ValueError as e:
+            raise RuntimeError("the import record's key is not valid hex; import the game again") from e
+        entries = [(p.relative_to(scripts_dir).as_posix(), p.read_bytes()) for p in scripts]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / self.patch_filename()
+        try:
+            target.write_bytes(build_dat(entries, key))
+        except HibikiFormatError as e:
+            raise RuntimeError(f"cannot build the patch: {e}") from e
+        (out_dir / BUILD_MANIFEST).write_text(json.dumps({
+            "slot_rel": meta["slot_rel"], "patch_sha256": _sha256(target),
+            "replaces_existing": bool(meta.get("replaces_existing")),
+            "original_sha256": meta.get("original_sha256"),
+        }), encoding="utf-8")
+        return target
+
+    def install_patch(
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
+    ) -> InstallResult:
+        """Put the patch in its `init.txt` slot: a new archive, or over an existing one with a backup.
+
+        The record beside the patch must match the patch's bytes. A replacement follows `archive_swap`'s rules (the
+        game's own archive is kept once as `<name>.tsumugi-orig`); a new slot refuses a file that is not our own
+        earlier install. `needs_dll` does not apply: the exe is untouched.
+        """
+        record = _built(patch)
+        slot_rel = record["slot_rel"].replace("\\", "/")
+        target = game_path / slot_rel
+        if not _inside(target, game_path):
+            raise InstallConflict(f"the {slot_rel} {NOT_INSIDE}")
+        files = dict(installed_files or {})
+        if bool(record.get("replaces_existing")):
+            original = record.get("original_sha256")
+            if not isinstance(original, str) or not original:
+                raise ValueError(STALE_PATCH)
+            previous = installed_sha if installed_name == slot_rel else None
+            needs_backup = check_install(target, original, previous, files.get(slot_rel + BACKUP_SUFFIX), slot_rel)
+            if needs_backup:
+                make_backup(target, original)
+            try:
+                _copy_in_place(patch, target)
+            except OSError as e:  # a sharing violation: the game is open, so nothing half-done is left
+                if needs_backup:
+                    backup_of(target).unlink(missing_ok=True)
+                raise InstallConflict(f"could not replace {slot_rel}: close the game and try again") from e
+            digest = _sha256(target)
+            return InstallResult(slot_rel, digest, False, {slot_rel: digest, slot_rel + BACKUP_SUFFIX: original})
+        if (target.exists() or target.is_symlink()) and not (installed_name == slot_rel and _is_ours(target, installed_sha)):
+            raise InstallConflict(f"the game folder already has a {slot_rel} that is not ours; move it out first")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)  # a slot under `arc/` (a test, a rebuild)
+            _copy_in_place(patch, target)
+        except OSError as e:
+            raise InstallConflict(f"could not write {slot_rel}: close the game and try again") from e
+        return InstallResult(slot_rel, _sha256(target), False)
+
+    def uninstall_patch(
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
+    ) -> None:
+        """Put a replaced archive back from its backup, or delete the new slot we wrote."""
+        if installed_name is None or installed_sha is None:
+            return
+        slot_rel = installed_name.replace("\\", "/")
+        target = game_path / slot_rel
+        if not _inside(target, game_path):
+            raise InstallConflict(f"the {slot_rel} {NOT_INSIDE}; nothing was changed")
+        files = dict(installed_files or {})
+        if slot_rel + BACKUP_SUFFIX in files:
+            original = files.get(slot_rel + BACKUP_SUFFIX)
+            finish_uninstall(target, check_uninstall(target, installed_sha, original, slot_rel), original)
+            return
+        if not target.exists():
+            return  # an earlier uninstall, or the owner removed it by hand
+        if not _is_ours(target, installed_sha):
+            raise InstallConflict(f"the {slot_rel} in the game folder is not the patch we installed; nothing was changed")
+        target.unlink()
