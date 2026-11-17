@@ -12,6 +12,7 @@ from app.importer import apply_import as real_apply_import
 from app.projects import open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.fakes import fake_ybn
+from tests.engines.hibiki.helpers import KEY, build_idi_arc, build_pe, make_dat_with_lst
 from tests.helpers.ypf import build_ypf, extract_game
 from tests.helpers.xp3 import write_xp3
 from tests.prepare_helpers import seed_character, seed_style_guide
@@ -19,6 +20,16 @@ from tests.prepare_helpers import seed_character, seed_style_guide
 
 def session_for(slug):
     return open_project(load_settings(), slug).Session()
+
+
+def hibiki_game(folder, scripts):
+    """A synthetic hibiki game folder: a PE with `IDI_ARC` plus one base `.dat`."""
+    (folder / "arc").mkdir(parents=True, exist_ok=True)
+    payloads = [(name, text if isinstance(text, bytes) else text.encode("cp932")) for name, text in scripts.items()]
+    raw, lst = make_dat_with_lst(payloads)
+    (folder / "arc/system.dat").write_bytes(raw)
+    (folder / "bride.exe").write_bytes(build_pe(build_idi_arc(b'@addarc path="arc/system.dat"\n', lst)))
+    return folder
 
 
 def test_lan_cannot_create(lan_client, sample_game):
@@ -64,6 +75,21 @@ def test_import_parse_error_shape(client, broken_game):
     slug = client.post("/api/projects", json={"title": "B", "game_path": str(broken_game)}).json()["id"]
     body = client.post(f"/api/projects/{slug}/import", json={}).json()
     assert body["detail"] == "parse_error" and body["line"] == 2
+
+
+def test_hibiki_import_returns_events_on_200_and_422_while_kirikiri_omits_them(client, sample_game, tmp_path):
+    ok = hibiki_game(tmp_path / "ok", {"common.ks": '@nm t="A" s=a\nこんにちは[np]\n'})
+    slug = client.post("/api/projects", json={"title": "H", "game_path": str(ok)}).json()["id"]
+    assert client.post(f"/api/projects/{slug}/import", json={}).json()["events"][-1]["stage"] == "import"
+
+    bad = hibiki_game(tmp_path / "bad", {"bad.ks": b"\x81"})
+    slug2 = client.post("/api/projects", json={"title": "H2", "game_path": str(bad)}).json()["id"]
+    r = client.post(f"/api/projects/{slug2}/import", json={})
+    assert r.status_code == 422 and r.json()["events"][-1]["kind"] == "failed"
+
+    kiri = client.post("/api/projects", json={"title": "K", "game_path": str(sample_game)}).json()["id"]
+    client.patch(f"/api/projects/{kiri}", json={"parser_config": SAMPLE_CONFIG.to_dict()})
+    assert "events" not in client.post(f"/api/projects/{kiri}/import", json={}).json()
 
 
 def test_failed_reimport_leaves_source_untouched(client, project_slug, sample_game):  # spec 4.2: nothing is written

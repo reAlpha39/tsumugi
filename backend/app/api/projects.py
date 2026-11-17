@@ -333,7 +333,10 @@ def import_error_body(e: Exception) -> tuple[int, dict] | None:
             return 409, {"detail": "encrypted", "message": ENCRYPTED_MESSAGE}
         case ImportFailed():  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
             line = e.line_no or None
-            return 422, {"detail": "parse_error", "file": e.relative_path, "line": line, "reason": e.reason}
+            body = {"detail": "parse_error", "file": e.relative_path, "line": line, "reason": e.reason}
+            if e.events:
+                body["events"] = e.events
+            return 422, body
         case ToolMissing():
             return 424, {"detail": str(e)}
         case OSError():  # unreadable game files, a full disk, a tool that cannot run on this OS
@@ -393,6 +396,8 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
     }
     if result.parser_note is not None:
         answer["parser_note"] = result.parser_note
+    if result.events:
+        answer["events"] = result.events
     return answer
 
 
