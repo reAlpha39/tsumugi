@@ -18,7 +18,7 @@ from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.base import ExportMessage, ImportFailed, InstallConflict, StaleExport, promote_source
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.hibiki import adapter as hibiki_adapter
-from app.engines.hibiki.adapter import BUILD_MANIFEST, META_FILE, HibikiAdapter, NOTHING_TO_EXTRACT
+from app.engines.hibiki.adapter import BUILD_MANIFEST, META_FILE, HibikiAdapter, ImportCancelled, NOTHING_TO_EXTRACT
 from app.engines.hibiki.dat import DatEntry, build_dat, parse_toc, xor_payload
 from app.importer import apply_import
 from app.projects import create_project
@@ -287,6 +287,60 @@ def test_import_summarizes_skipped_empty_scripts_in_events(tmp_path):
     assert len(skipped) == 1  # one summary event, not one per skipped script
     assert skipped[0]["data"]["skipped"] == 1
     assert all("empty.ks" not in e["message"] for e in result.events)
+
+
+def _many_script_archive(count: int):
+    return [("arc/system.dat", {f"s{i:02d}.ks": NARRATION for i in range(count)}, True)]
+
+
+def test_import_streams_events_and_periodic_progress_via_on_event(tmp_path):
+    game = write_game(tmp_path / "game", archives=_many_script_archive(55), init_text=INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+    seen: list[dict] = []
+
+    result = adapter().import_scripts(game, None, work, {}, frozenset(), None, on_event=seen.append)
+
+    assert seen == result.events  # every event was streamed as it was logged, in order
+    assert any(e["message"] == "parsed 50/55 .ks script(s)" for e in seen)
+
+    # Without a sink the same import stays quiet: progress needs `on_event`, and nothing else is invented.
+    quiet_work = tmp_path / "quiet"
+    quiet_work.mkdir()
+    quiet = adapter().import_scripts(game, None, quiet_work, {}, frozenset(), None)
+    assert not any(e["message"].startswith("parsed ") for e in quiet.events)
+
+
+def test_import_aborts_cleanly_when_cancelled_raises_import_cancelled(tmp_path):
+    game = write_game(tmp_path / "game", archives=_many_script_archive(5), init_text=INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+    seen: list[dict] = []
+
+    def two_scripts_staged() -> bool:
+        stage = work / "source.new"
+        return stage.is_dir() and sum(1 for _ in stage.glob("*.ks")) >= 2
+
+    with pytest.raises(ImportCancelled):
+        adapter().import_scripts(game, None, work, {}, frozenset(), None,
+                                 on_event=seen.append, cancelled=two_scripts_staged)
+
+    assert not (work / "source.new").exists()  # the half-staged import is cleaned up
+    assert not any(e["kind"] == "failed" for e in seen)  # a cancel is not a failure
+
+
+def test_record_accepts_explicit_decision_override(db, make_job):
+    from app.translation.events import record
+
+    job = make_job(stage="import", options={})
+    overridden = record(db, job.id, "import", "info", "explicit", decision=True)
+    default_info = record(db, job.id, "import", "info", "default info")
+    default_decision = record(db, job.id, "import", "failed", "default decision")
+    db.flush()
+
+    assert overridden.decision is True  # the caller's boolean wins over the kind
+    assert default_info.decision is False  # `info` is not a decision kind
+    assert default_decision.decision is True  # a decision kind keeps its default when `decision` is omitted
 
 
 def test_import_records_the_lst_fallback_key_method(tmp_path):

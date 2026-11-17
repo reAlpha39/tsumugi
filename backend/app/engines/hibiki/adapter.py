@@ -10,7 +10,7 @@ into a free `init.txt` slot (a new archive, tracked by hash) or over an existing
 import hashlib
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,15 +60,25 @@ STALE_PATCH = "build the patch again: the build record is missing"
 STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match the patch"
 NOT_INSIDE = "is not inside the game folder"
 
+PROGRESS_EVERY = 50  # scripts between periodic progress events while a streaming import reads
+
+
+class ImportCancelled(Exception):
+    """Raised mid-import when the caller's `cancelled()` hook asks to stop; `source.new` is cleaned up."""
+
 
 class _EventLog:
-    """The import's step log, in the `JobEvent`/`EventOut` shape the UI's `ActivityLog` renders."""
+    """The import's step log, in the `JobEvent`/`EventOut` shape the UI's `ActivityLog` renders.
 
-    def __init__(self) -> None:
+    A streaming caller gets each event the moment it is logged through `on_event`.
+    """
+
+    def __init__(self, on_event: Callable[[dict], None] | None = None) -> None:
         self.events: list[dict] = []
+        self._on_event = on_event
 
     def add(self, kind: str, message: str, *, decision: bool = False, data: dict | None = None) -> None:
-        self.events.append({
+        event = {
             "id": len(self.events) + 1,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "stage": "import",
@@ -77,7 +87,10 @@ class _EventLog:
             "message": message,
             "line_ids": [],
             "data": data or {},
-        })
+        }
+        self.events.append(event)
+        if self._on_event is not None:
+            self._on_event(event)
 
 
 def _has_dat(game_path: Path) -> bool:
@@ -283,6 +296,9 @@ class HibikiAdapter(EngineAdapter):
         exclude_archives: frozenset[str],
         encrypted: bool | None,
         first_import: bool = False,
+        *,
+        on_event: Callable[[dict], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
     ) -> ImportResult:
         """Read every `.ks` from the archives in `init.txt` order and stage it with the import record.
 
@@ -290,10 +306,15 @@ class HibikiAdapter(EngineAdapter):
         A later archive overrides an earlier one by name, a script with no message is skipped, and a re-import reads
         the game's own archive even while our patch is installed (`exclude_archives` from the project, else
         `_patch_state` for a direct caller).
+
+        `on_event` streams each event as it is logged; `cancelled` is polled at the start, per script and before the
+        patch slot is chosen, and a true answer raises `ImportCancelled` with `source.new` removed.
         """
         game_path = Path(game_path)
-        log = _EventLog()
+        log = _EventLog(on_event)
         try:
+            if cancelled is not None and cancelled():
+                raise ImportCancelled()
             bundle = _bundle(game_path, log)
             if exclude_archives:
                 skip, override = _excluded_state(workdir, game_path, exclude_archives)
@@ -315,7 +336,10 @@ class HibikiAdapter(EngineAdapter):
             try:
                 files = []
                 skipped = 0
-                for name, payload, _source in sorted(winning, key=lambda w: w[0].lower()):
+                total = len(winning)
+                for index, (name, payload, _source) in enumerate(sorted(winning, key=lambda w: w[0].lower()), start=1):
+                    if cancelled is not None and cancelled():
+                        raise ImportCancelled()
                     try:
                         text = payload.decode("cp932")
                     except UnicodeDecodeError as e:
@@ -326,22 +350,27 @@ class HibikiAdapter(EngineAdapter):
                         raise ImportFailed(name, e.line_no, e.reason) from e
                     if not regions:
                         skipped += 1
-                        continue
-                    try:
-                        _stage_script(stage, name, payload)
-                    except OSError as e:
-                        raise ImportFailed(name, 0, f"cannot stage {name}: {e}") from e
-                    files.append(ExtractedFile(
-                        name,
-                        hashlib.sha256(payload).hexdigest(),
-                        [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash)
-                         for r in regions],
-                    ))
+                    else:
+                        try:
+                            _stage_script(stage, name, payload)
+                        except OSError as e:
+                            raise ImportFailed(name, 0, f"cannot stage {name}: {e}") from e
+                        files.append(ExtractedFile(
+                            name,
+                            hashlib.sha256(payload).hexdigest(),
+                            [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash)
+                             for r in regions],
+                        ))
+                    if on_event is not None and index % PROGRESS_EVERY == 0:
+                        log.add("info", f"parsed {index}/{total} .ks script(s)",
+                                data={"parsed": index, "total": total})
                 if skipped:
                     log.add("info", f"skipped {skipped} .ks script(s) with no messages",
                             data={"skipped": skipped})
                 if not files:
                     raise ImportFailed("", 0, "no .ks scripts found")
+                if cancelled is not None and cancelled():
+                    raise ImportCancelled()
                 slot_rel, replaces, original = _choose_slot(game_path, bundle, ks_archives, skip, override)
                 log.add("info",
                         f"patch slot {slot_rel}" +
