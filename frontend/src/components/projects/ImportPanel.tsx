@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import { ApiError, importProject } from '../../services/api'
-import type { ImportSummary } from '../../types'
+import type { EventOut, ImportSummary } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { importErrorMessage } from '../common/errors'
+import { ActivityLog, type LogView } from '../run/ActivityLog'
 import { GetScriptsPanel } from './GetScriptsPanel'
 import { ImportResult } from './ImportResult'
 
@@ -33,6 +34,8 @@ export function ImportPanel({
   const byJob = extractsByJob(useContext(EngineContext)) // its extraction needs no host actions
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
+  const [events, setEvents] = useState<EventOut[]>([])
+  const [view, setView] = useState<LogView>('verbose')
   const started = useRef(false)
 
   const imported = useCallback(
@@ -46,12 +49,16 @@ export function ImportPanel({
   const run = useCallback(
     async (answer?: boolean) => {
       setState({ kind: 'busy' })
+      setEvents([]) // a new import's events replace the last one's at once
       try {
-        imported(await importProject(slug, answer))
+        const summary = await importProject(slug, answer)
+        setEvents(summary.events ?? [])
+        imported(summary)
       } catch (err) {
         if (err instanceof ApiError && err.detail === 'needs_encryption_answer') setState({ kind: 'question' })
         else {
           const needsScripts = err instanceof ApiError && (err.detail === 'encrypted' || err.detail === 'needs_extraction')
+          setEvents(err instanceof ApiError ? ((err.body as { events?: EventOut[] } | null)?.events ?? []) : [])
           setState({ kind: 'error', message: importErrorMessage(err), needsScripts })
           onFailed?.()
         }
@@ -93,6 +100,11 @@ export function ImportPanel({
         <p role="alert" className="text-crimson">
           {state.message}
         </p>
+      )}
+      {events.length > 0 && (
+        <div className="flex h-96 border border-rule">
+          <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />
+        </div>
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
       {(hostActions || byJob) && (state.kind === 'error' ? state.needsScripts : state.kind === 'done' && state.viaScripts) && (

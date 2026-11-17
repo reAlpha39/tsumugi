@@ -4,7 +4,7 @@ import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
-import type { JobOut, EventOut } from '../../types'
+import type { ImportSummary, JobOut, EventOut } from '../../types'
 import { ImportPanel } from './ImportPanel'
 
 test('asks encryption question then re-posts', async () => {
@@ -215,4 +215,62 @@ test('a way that fails inside the panel reaches onFailed too', async () => {
   expect(onFailed).toHaveBeenCalledTimes(1) // the import itself
   act(() => stream!.onJob(job({ id: 7, stage: 'extract', status: 'failed', finished_at: '2026-10-22T15:00:00Z' })))
   expect(onFailed).toHaveBeenCalledTimes(2)
+})
+
+test('shows the live log when the import returns events', async () => {
+  vi.spyOn(api, 'importProject').mockResolvedValue({
+    kept: 2, moved: 0, new: 3, orphaned: 0, needs_unencrypted_dll: false,
+    events: [ev({ id: 1, stage: 'extract', kind: 'info', message: 'Read 5 files' })],
+  })
+  render(<ImportPanel slug="s" />)
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  expect(await screen.findByText(/Kept 2/)).toBeInTheDocument()
+  expect(screen.getByText('Live log')).toBeInTheDocument()
+  expect(screen.getByText('Read 5 files')).toBeInTheDocument()
+})
+
+test('shows the live log when a failed import returns events, and filters it', async () => {
+  vi.spyOn(api, 'importProject').mockRejectedValue(
+    new ApiError(422, {
+      detail: 'parse_error', file: 'a.ks', line: 2, reason: 'bad',
+      events: [
+        ev({ id: 1, stage: 'extract', kind: 'info', decision: true, message: 'checked files' }),
+        ev({ id: 2, stage: 'extract', kind: 'failed', message: 'could not read a.ks' }),
+      ],
+    }),
+  )
+  render(<ImportPanel slug="s" />)
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('a.ks:2 bad')
+  expect(screen.getByText('Live log')).toBeInTheDocument()
+  expect(screen.getByText('checked files')).toBeInTheDocument()
+  expect(screen.getByText('could not read a.ks')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Errors' }))
+  expect(screen.queryByText('checked files')).not.toBeInTheDocument()
+  expect(screen.getByText('could not read a.ks')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Decisions' }))
+  expect(screen.getByText('checked files')).toBeInTheDocument()
+  expect(screen.queryByText('could not read a.ks')).not.toBeInTheDocument()
+})
+
+test('restarting the import clears the previous events while busy', async () => {
+  vi.spyOn(api, 'importProject').mockRejectedValueOnce(
+    new ApiError(422, { detail: 'parse_error', file: 'a.ks', line: 2, reason: 'bad', events: [ev({ message: 'old event' })] }),
+  )
+  render(<ImportPanel slug="s" />)
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  expect(await screen.findByText('old event')).toBeInTheDocument()
+
+  let resolve!: (summary: ImportSummary) => void
+  vi.spyOn(api, 'importProject').mockImplementation(() => new Promise((r) => {
+    resolve = r
+  }))
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  expect(screen.queryByText('Live log')).not.toBeInTheDocument()
+
+  await act(async () => {
+    resolve({ kept: 1, moved: 0, new: 0, orphaned: 0, needs_unencrypted_dll: false })
+  })
+  expect(await screen.findByText(/Kept 1/)).toBeInTheDocument()
+  expect(screen.queryByText('Live log')).not.toBeInTheDocument()
 })

@@ -239,6 +239,8 @@ export interface ImportSummary {
   needs_unencrypted_dll: boolean
   // Always present in an import answer; absent in an extract event recorded before it existed.
   unreadable?: string[]
+  // Present only when an import recorded step events (e.g. hibiki); absent on older answers.
+  events?: EventOut[]
 }
 
 export interface DumpStatus {
