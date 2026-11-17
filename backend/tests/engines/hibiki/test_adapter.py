@@ -261,8 +261,23 @@ def test_import_records_failed_event_on_exe_or_script_error(tmp_path):
     with pytest.raises(ImportFailed) as exc2:
         adapter().import_scripts(bad, None, work, {}, frozenset(), None)
     assert exc2.value.events[-1]["kind"] == "failed"
+    assert "bad.ks" in exc2.value.events[-1]["message"]
     assert "is not CP932 text" in exc2.value.events[-1]["message"]
+    assert exc2.value.events[-1]["data"] == {"file": "bad.ks"}
     assert any(e["kind"] == "info" for e in exc2.value.events[:-1])
+
+    # A parse error has a line: the terminal event names the script and the line.
+    parse = write_game(tmp_path / "parse",
+                       archives=[("arc/system.dat", {"bad.ks": '@nm t="愛子\nこんにちは[np]\n'}, True)],
+                       init_text=REPLACE_INIT)
+    work3 = tmp_path / "work3"
+    work3.mkdir()
+    with pytest.raises(ImportFailed) as exc3:
+        adapter().import_scripts(parse, None, work3, {}, frozenset(), None)
+    terminal = exc3.value.events[-1]
+    assert terminal["kind"] == "failed"
+    assert terminal["message"] == "bad.ks:1: unclosed quote"
+    assert terminal["data"] == {"file": "bad.ks", "line": 1}
 
 
 def test_import_summarizes_skipped_empty_scripts_in_events(tmp_path):
@@ -329,7 +344,6 @@ def test_import_wraps_a_script_staging_oserror_in_events(tmp_path, monkeypatch):
     game = write_game(tmp_path / "game")
     work = tmp_path / "work"
     work.mkdir()
-    real_stage = hibiki_adapter._stage_script
 
     def boom(stage, name, payload):
         raise OSError(f"cannot write {name}")
@@ -340,7 +354,6 @@ def test_import_wraps_a_script_staging_oserror_in_events(tmp_path, monkeypatch):
     assert exc.value.events[-1]["kind"] == "failed"
     assert "cannot write" in exc.value.events[-1]["message"]
     assert not (work / "source.new").exists()
-    assert real_stage is not boom  # the real helper is unchanged
 
 
 def test_import_wraps_a_meta_write_oserror_in_events(tmp_path, monkeypatch):
@@ -359,6 +372,23 @@ def test_import_wraps_a_meta_write_oserror_in_events(tmp_path, monkeypatch):
         adapter().import_scripts(game, None, work, {}, frozenset(), None)
     assert exc.value.events[-1]["kind"] == "failed"
     assert "disk full" in exc.value.events[-1]["message"]
+    assert not (work / "source.new").exists()
+
+
+def test_import_wraps_a_slot_inspect_oserror_in_events(tmp_path, monkeypatch):
+    game = write_game(tmp_path / "game", archives=[("arc/system.dat", {"common.ks": DIALOGUE}, True)],
+                      init_text=REPLACE_INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def boom(_path):
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(hibiki_adapter, "_sha256", boom)
+    with pytest.raises(ImportFailed, match="cannot inspect") as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.events[-1]["kind"] == "failed"
+    assert "permission denied" in exc.value.events[-1]["message"]
     assert not (work / "source.new").exists()
 
 
