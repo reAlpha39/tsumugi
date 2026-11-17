@@ -234,6 +234,7 @@ def test_import_records_structured_events_on_success(tmp_path):
     assert [e["id"] for e in result.events] == list(range(1, len(result.events) + 1))
     assert any(e["data"].get("exe") == "bride.exe" for e in result.events)  # the .exe is named
     assert any(e["data"].get("key_bytes") == 259 for e in result.events)  # key length
+    assert any(e["data"].get("key_method") == "text_loop" for e in result.events)  # recovery method
     assert any(e["data"].get("archives") == 4 for e in result.events)  # archive count
     assert any(e["data"].get("slot_rel") == "append7.dat" for e in result.events)  # patch slot
     assert any(e["data"].get("files") == 5 for e in result.events)  # imported summary
@@ -271,6 +272,94 @@ def test_import_summarizes_skipped_empty_scripts_in_events(tmp_path):
     assert len(skipped) == 1  # one summary event, not one per skipped script
     assert skipped[0]["data"]["skipped"] == 1
     assert all("empty.ks" not in e["message"] for e in result.events)
+
+
+def test_import_records_the_lst_fallback_key_method(tmp_path):
+    """Without a `.text` XOR loop the key comes from the `.lst` padding, and the event says so."""
+    game = write_game(tmp_path / "game", with_loop=False)
+    work = tmp_path / "work"
+    work.mkdir()
+
+    result = adapter().import_scripts(game, None, work, {}, frozenset(), None)
+
+    key_events = [e for e in result.events if "key_method" in e["data"]]
+    assert len(key_events) == 1
+    assert key_events[0]["data"]["key_method"] == "lst_fallback"
+    assert key_events[0]["data"]["key_bytes"] == len(KEY)
+
+
+def _fail(message):
+    def boom(*_args, **_kwargs):
+        raise OSError(message)
+    return boom
+
+
+def test_import_wraps_an_archive_read_oserror_in_events(tmp_path, monkeypatch):
+    game = write_game(tmp_path / "game")
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(hibiki_adapter, "read_archive_scripts", _fail("disk went away"))
+
+    with pytest.raises(ImportFailed, match="cannot read the game's archives") as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.events[-1]["kind"] == "failed"
+    assert "disk went away" in exc.value.events[-1]["message"]
+    assert not (work / "source.new").exists()
+
+
+def test_import_wraps_a_stage_mkdir_oserror_in_events(tmp_path, monkeypatch):
+    game = write_game(tmp_path / "game")
+    work = tmp_path / "work"
+    work.mkdir()
+    real_mkdir = Path.mkdir
+
+    def boom(self, *args, **kwargs):
+        if self.name == "source.new":
+            raise OSError("no space left on device")
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", boom)
+    with pytest.raises(ImportFailed, match="cannot stage the import") as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.events[-1]["kind"] == "failed"
+    assert "no space left on device" in exc.value.events[-1]["message"]
+
+
+def test_import_wraps_a_script_staging_oserror_in_events(tmp_path, monkeypatch):
+    game = write_game(tmp_path / "game")
+    work = tmp_path / "work"
+    work.mkdir()
+    real_stage = hibiki_adapter._stage_script
+
+    def boom(stage, name, payload):
+        raise OSError(f"cannot write {name}")
+
+    monkeypatch.setattr(hibiki_adapter, "_stage_script", boom)
+    with pytest.raises(ImportFailed, match="cannot stage") as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.events[-1]["kind"] == "failed"
+    assert "cannot write" in exc.value.events[-1]["message"]
+    assert not (work / "source.new").exists()
+    assert real_stage is not boom  # the real helper is unchanged
+
+
+def test_import_wraps_a_meta_write_oserror_in_events(tmp_path, monkeypatch):
+    game = write_game(tmp_path / "game")
+    work = tmp_path / "work"
+    work.mkdir()
+    real_write_text = Path.write_text
+
+    def boom(self, *args, **kwargs):
+        if self.name == META_FILE:
+            raise OSError("disk full")
+        return real_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", boom)
+    with pytest.raises(ImportFailed, match="cannot stage the import") as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.events[-1]["kind"] == "failed"
+    assert "disk full" in exc.value.events[-1]["message"]
+    assert not (work / "source.new").exists()
 
 
 def test_import_stages_a_new_slot_and_keeps_the_replace_case(tmp_path):
