@@ -263,9 +263,11 @@ def extract_rsrc_idi_arc(exe_bytes: bytes) -> bytes | None:
 
 
 def _lst_decrypted(raw: bytes) -> bool:
-    """True when `raw` is a decrypted `.lst`: a TOC whose encrypted records still carry the `0x80` padding the
-    writer left in each name. A wrong key almost never reproduces that padding, and XORing a correctly decrypted
-    record with `0x80` restores the plaintext name bytes."""
+    """True when `raw` is a decrypted `.lst`: a TOC whose every record carries the `0xFFFF` flags and a `0x80` NUL
+    terminator in its 256-byte name field (a plaintext NUL, XORed with `0x80`). The bytes after that terminator are
+    not checked: the writer leaves `0x80` there, but a real game's C `char[256]` buffer can hold leftover non-0x80
+    bytes from a reused name (bride.exe's `alpha.lst` entry 16 does). A wrong key almost never yields that flags
+    value on every record; checking it also pins the key length that the terminator-only check would leave free."""
     try:
         entries = parse_toc(raw)
     except HibikiFormatError:
@@ -273,14 +275,13 @@ def _lst_decrypted(raw: bytes) -> bool:
     if not entries:
         return False
     pos = _HEADER.size
-    for _ in entries:
+    for entry in entries:
+        if entry.flags != _FLAGS:
+            return False
         record = raw[pos:pos + _RECORD_SIZE]
         if len(record) < _RECORD_SIZE:
             return False
-        terminator = record.find(b"\x80", 0, _NAME_SIZE)
-        if terminator <= 0:
-            return False
-        if record[terminator:_NAME_SIZE] != b"\x80" * (_NAME_SIZE - terminator):
+        if record.find(b"\x80", 0, _NAME_SIZE) <= 0:
             return False
         pos += _RECORD_SIZE
     return True

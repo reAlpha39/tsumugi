@@ -282,7 +282,7 @@ class HibikiAdapter(EngineAdapter):
             if not msgs:
                 continue
             try:
-                text = (source / rel).read_text(encoding="cp932")
+                text = (source / rel).read_bytes().decode("cp932")
             except (OSError, UnicodeDecodeError):
                 raise StaleExport(rel) from None
             target = out_dir / rel
