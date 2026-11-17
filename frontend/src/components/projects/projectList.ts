@@ -26,6 +26,7 @@ export const ENGINE_LABELS: Record<string, string> = {
   yuris: 'Yu-ris',
   artemis: 'Artemis',
   siglus: 'Siglus',
+  hibiki: 'Hibiki',
   advhd: 'AdvHD',
 }
 

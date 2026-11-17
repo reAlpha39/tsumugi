@@ -62,7 +62,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
     for line, rel in rows:
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
-            kind = "message"
+            # A choice is a literal attribute value the engine draws as-is, so it must not be `[r]`/`\r\n` wrapped.
+            kind = "attr" if line.line_type == "choice" else "message"
         else:
             if rel not in kinds:
                 kinds[rel] = _region_kinds(workdir, rel, config)

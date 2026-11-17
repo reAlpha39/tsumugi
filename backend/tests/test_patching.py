@@ -13,6 +13,7 @@ from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult, StaleExport
+from app.engines.hibiki.adapter import HibikiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
@@ -194,6 +195,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
     assert YurisAdapter.writes_cp932() is True
     assert ArtemisAdapter.writes_cp932() is False
     assert SiglusAdapter.writes_cp932() is True  # a `.ss` script is cp932 text
+    assert HibikiAdapter.writes_cp932() is True  # a `.ks` is cp932 text
 
 
 def yuris_project(tmp_path, body):
@@ -345,8 +347,8 @@ def test_every_adapter_declares_plain_text_and_nothing_to_extract():
         assert "plain_text" in cls.__dict__, f"{cls.__name__} does not declare plain_text"
         assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
     assert [cls.plain_text() for cls in (
-        KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, AdvhdAdapter,
-    )] == [False, True, False, True, True, True]
+        KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, HibikiAdapter, AdvhdAdapter,
+    )] == [False, True, False, True, True, False, True]
     assert [cls.wraps_text() for cls in ADAPTERS if cls is not SiglusAdapter] == [True] * (len(ADAPTERS) - 1)
     assert SiglusAdapter.wraps_text() is False  # the game wraps its own window
 
@@ -375,6 +377,64 @@ def test_an_artemis_export_is_plain_text(tmp_path):
         db.commit()
         (wrapped,) = collect_exports(db, project, ArtemisAdapter(load_settings()))["script/a.ast"]
         assert wrapped.body == "one two\r\nthree four" and "[r]" not in wrapped.body
+
+
+def test_collect_exports_wraps_a_hibiki_dialogue_but_not_a_choice(db, project):
+    """A hibiki `.ks` is a sidecar read whole: a dialogue keeps the engine's `[r]` break (the export wraps it), while a
+    choice line is a literal attribute value, so wrapping it with `[r]` or `\r\n` would be drawn as characters."""
+    project.engine, project.chars_per_line = "hibiki", 10
+    script = ScriptFile(relative_path="common.ks", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="\u3042", source_hash="h0",
+                translation="hello there my friend", status="accepted"))
+    db.add(Line(file_id=script.id, ordinal=1, line_type="choice", source_raw="\u3044", source_hash="h1",
+                translation="Buy [[x] now", status="accepted"))
+    db.commit()
+
+    dialogue, choice = collect_exports(db, project, HibikiAdapter(load_settings()))["common.ks"]
+    assert "[r]" in dialogue.body and dialogue.body != "hello there my friend"
+    assert choice.body == "Buy [x] now" and "\r\n" not in choice.body
+
+
+def test_a_hibiki_build_routes_through_its_adapter_and_patch_dat(tmp_path, monkeypatch):
+    """`patching.build` picks HibikiAdapter from `Project.engine`, writes its artefact at `build/patch.dat`
+    (`patch_filename`), and hands the export a wrapped dialogue but an unwrapped choice."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="H", game_path=game, extracted_dir=None, game_exe=None,
+                         engine="hibiki")
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="common.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="\u3042", source_hash="h0",
+                    translation="one two three four five", status="accepted"))
+        db.add(Line(file_id=script.id, ordinal=1, line_type="choice", source_raw="\u3044", source_hash="h1",
+                    translation="Pick [[a] door", status="accepted"))
+        project = db.get_one(Project, ctx.slug)
+        project.chars_per_line = 10
+        db.commit()
+
+    seen = {}
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        seen["messages"] = messages
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "common.ks").write_text("x", encoding="cp932")
+        return [out_dir / "common.ks"]
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.dat").write_bytes(b"DAT")
+        return out_dir / "patch.dat"
+
+    monkeypatch.setattr(HibikiAdapter, "export_scripts", export)
+    monkeypatch.setattr(HibikiAdapter, "build_patch", pack)
+    patch = build(ctx, load_settings())
+    assert patch == ctx.dir / "build/patch.dat" and patch.read_bytes() == b"DAT"
+    dialogue, choice = seen["messages"]["common.ks"]
+    assert "[r]" in dialogue.body
+    assert choice.body == "Pick [a] door"
 
 
 # --- the Japanese-to-English name map the export receives ------------------------------------------------------------

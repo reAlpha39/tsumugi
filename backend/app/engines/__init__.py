@@ -5,6 +5,7 @@ from app.engines.base import EngineAdapter
 from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.bgi.adapter import BgiAdapter
+from app.engines.hibiki.adapter import HibikiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
@@ -12,7 +13,7 @@ from app.engines.yuris.adapter import YurisAdapter
 # Kirikiri first: a folder holding both a .xp3 and a BURIKO archive keeps detecting as Kirikiri. AdvHD is last: its
 # `.exe` + `.arc` check is the loosest detection, so any folder an earlier engine claims keeps that engine.
 ADAPTERS: list[type[EngineAdapter]] = [
-    KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, AdvhdAdapter,
+    KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, HibikiAdapter, AdvhdAdapter,
 ]
 # Project.engine to the adapter that handles it. A new engine is one line here and one in ADAPTERS.
 BY_ENGINE: dict[str, type[EngineAdapter]] = {cls.engine_name(): cls for cls in ADAPTERS}

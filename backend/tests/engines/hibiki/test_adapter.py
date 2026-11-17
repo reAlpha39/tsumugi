@@ -13,6 +13,8 @@ import pytest
 
 from app.core.config import load_settings
 from app.db.models import Line
+from app.engines import ADAPTERS, BY_ENGINE, detect
+from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.base import ExportMessage, ImportFailed, InstallConflict, StaleExport, promote_source
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.hibiki import adapter as hibiki_adapter
@@ -625,3 +627,24 @@ def test_a_reimport_refuses_when_a_replacement_backup_is_gone(tmp_path):
     with pytest.raises(ImportFailed, match="backup is missing"):
         adapter().import_scripts(game, None, work, {}, frozenset(), None)
     assert (game / "arc/system.dat").read_bytes() == patch.read_bytes()
+
+
+# --- registry wiring -------------------------------------------------------
+
+
+def test_hibiki_is_registered_and_detected_before_advhd(tmp_path):
+    """Hibiki's `IDI_ARC` check must run before AdvHD's loose `.exe` + `.arc` check, which would otherwise claim any
+    hibiki folder; `detect` returns the first adapter that accepts it."""
+    assert BY_ENGINE["hibiki"] is HibikiAdapter
+    assert ADAPTERS.index(HibikiAdapter) < ADAPTERS.index(AdvhdAdapter)
+    assert isinstance(detect(load_settings(), write_game(tmp_path / "game")), HibikiAdapter)
+
+
+def test_extract_cxdec_refuses_a_hibiki_project(app, lan_client, tmp_path):
+    """Hibiki has no bundled-tool extraction: the route answers 409 with the adapter's own reason, from the LAN and
+    without the host-action gate (there is no job to start)."""
+    game = write_game(tmp_path / "game")
+    create_project(load_settings(), title="hibiki", game_path=game, extracted_dir=None,
+                   game_exe="bride.exe", engine="hibiki")
+    r = lan_client.post("/api/projects/hibiki/extract/cxdec")
+    assert (r.status_code, r.json()["detail"]) == (409, NOTHING_TO_EXTRACT)
