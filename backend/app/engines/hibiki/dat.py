@@ -467,7 +467,7 @@ def read_exe_bundle(exe_path: Path) -> ExeBundle:
         if low == "init.txt":
             init_text = payload.decode("cp932", errors="replace")
         elif low.endswith(".lst"):
-            lsts[Path(entry.name).stem] = parse_toc(payload)
+            lsts[Path(entry.name).stem.lower()] = parse_toc(payload)
     return ExeBundle(Path(exe_path), key, init_text, lsts)
 
 
@@ -575,7 +575,7 @@ def read_archive_scripts(
         if not read_path.is_file():
             continue
         data = read_path.read_bytes()
-        entries = bundle.lsts.get(archive.stem)
+        entries = bundle.lsts.get(archive.stem.lower())
         if entries is None:
             try:
                 entries = parse_toc(data)

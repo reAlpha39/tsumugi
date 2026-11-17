@@ -44,6 +44,7 @@ from app.engines.hibiki.dat import (
     read_exe_bundle,
 )
 from app.engines.hibiki.ks import parse_ks, rewrite_ks
+from app.engines.kirikiri.ks_parser import ParseError
 from app.engines.yuris.adapter import _copy_in_place, _inside, _is_ours, _sha256
 
 # Dump by playing and Let an agent extract are Kirikiri's; a hibiki game's scripts are read directly from its archives.
@@ -117,6 +118,44 @@ def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[
     # Always route through `original_for_read`: it returns the game's own file, the backup while ours is in place, or
     # raises when our patch is in place but the backup is gone (never read our English patch back).
     return frozenset(), {target: original_for_read(target, record.get("patch_sha256"), slot_rel)}
+
+
+def _record_rel(workdir: Path) -> tuple[str | None, bool]:
+    """`(slot_rel, replaces_existing)` the last build or import chose, or `(None, False)` without a record."""
+    for path in (workdir / "build" / BUILD_MANIFEST, workdir / "source" / META_FILE):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        slot_rel = record.get("slot_rel") if isinstance(record, dict) else None
+        if isinstance(slot_rel, str) and slot_rel:
+            return slot_rel.replace("\\", "/"), bool(record.get("replaces_existing"))
+    return None, False
+
+
+def _excluded_state(
+    workdir: Path, game_path: Path, exclude_archives: frozenset[str]
+) -> tuple[frozenset[Path], dict[Path, Path]]:
+    """`(skip, override)` for the archives a project already has installed.
+
+    A replacement slot's English patch must not be read back: its `.tsumugi-orig` backup is read instead, or the
+    import refuses when that backup is gone. A new slot is simply skipped (and still counts as free).
+    """
+    slot_rel, replaces = _record_rel(workdir)
+    skip: set[Path] = set()
+    override: dict[Path, Path] = {}
+    for rel in exclude_archives:
+        rel_posix = rel.replace("\\", "/")
+        target = game_path / rel_posix
+        backup = backup_of(target)
+        if backup.is_file():
+            override[target] = backup
+        elif replaces and slot_rel == rel_posix:
+            raise ImportFailed("", 0, f"the game's {rel_posix} is our patch and its backup is missing; "
+                                      "uninstall or restore the original first")
+        else:
+            skip.add(target)
+    return frozenset(skip), override
 
 
 def _choose_slot(game_path: Path, bundle, ks_archives: list[Path], skip: frozenset[Path],
@@ -200,7 +239,7 @@ class HibikiAdapter(EngineAdapter):
     def identify(self, game_path: Path) -> bool:
         """A root `.exe` with `ARC/IDI_ARC` and at least one game `.dat`. Never raises on a bad folder."""
         try:
-            return _exe_with_arc(game_path) is not None and _has_dat(game_path)
+            return _has_dat(game_path) and _exe_with_arc(game_path) is not None
         except OSError:
             return False
 
@@ -216,13 +255,17 @@ class HibikiAdapter(EngineAdapter):
     ) -> ImportResult:
         """Read every `.ks` from the archives in `init.txt` order and stage it with the import record.
 
-        `extracted_dir`, `exclude_archives` and `encrypted` do not apply: the scripts are in the archives, read here.
+        `extracted_dir` and `encrypted` do not apply: the scripts are in the archives, read here.
         A later archive overrides an earlier one by name, a script with no message is skipped, and a re-import reads
-        the game's own archive even while our patch is installed (`_patch_state`).
+        the game's own archive even while our patch is installed (`exclude_archives` from the project, else
+        `_patch_state` for a direct caller).
         """
         game_path = Path(game_path)
         bundle = _bundle(game_path)
-        skip, override = _patch_state(workdir, game_path)
+        if exclude_archives:
+            skip, override = _excluded_state(workdir, game_path, exclude_archives)
+        else:
+            skip, override = _patch_state(workdir, game_path)
         try:
             winning, ks_archives = read_archive_scripts(game_path, bundle, skip_paths=skip, archive_override=override)
         except HibikiFormatError as e:
@@ -237,7 +280,10 @@ class HibikiAdapter(EngineAdapter):
                     text = payload.decode("cp932")
                 except UnicodeDecodeError as e:
                     raise ImportFailed(name, 0, f"is not CP932 text: {e}") from e
-                regions = parse_ks(text)
+                try:
+                    regions = parse_ks(text)
+                except ParseError as e:
+                    raise ImportFailed(name, e.line_no, e.reason) from e
                 if not regions:
                     continue
                 _stage_script(stage, name, payload)
