@@ -55,6 +55,7 @@ class ExeBundle:
     key: bytes
     init_text: str | None
     lsts: dict[str, list[DatEntry]]
+    key_method: str = ""  # "text_loop" or "lst_fallback"; empty for an `ExeBundle` built by hand
 
 
 def _u16(data: bytes, pos: int) -> int:
@@ -443,12 +444,17 @@ def _scan_lst_fallback(exe: bytes, idi_arc: bytes) -> bytes | None:
 
 def recover_key(exe_bytes: bytes, idi_arc: bytes) -> bytes:
     """The payload XOR key, from the `.text` loop or, failing that, a `.lst`'s `0x80` padding."""
+    return _recover_key_with_method(exe_bytes, idi_arc)[0]
+
+
+def _recover_key_with_method(exe_bytes: bytes, idi_arc: bytes) -> tuple[bytes, str]:
+    """The key and which scan found it (`text_loop` or `lst_fallback`), for the import log."""
     key = _scan_text_loop(exe_bytes, idi_arc)
     if key is not None:
-        return key
+        return key, "text_loop"
     key = _scan_lst_fallback(exe_bytes, idi_arc)
     if key is not None:
-        return key
+        return key, "lst_fallback"
     raise HibikiFormatError("could not recover the payload key from the executable")
 
 
@@ -458,7 +464,7 @@ def read_exe_bundle(exe_path: Path) -> ExeBundle:
     idi_arc = extract_rsrc_idi_arc(exe_bytes)
     if idi_arc is None:
         raise HibikiFormatError(f"{exe_path}: no ARC/IDI_ARC resource in this executable")
-    key = recover_key(exe_bytes, idi_arc)
+    key, key_method = _recover_key_with_method(exe_bytes, idi_arc)
     init_text = None
     lsts: dict[str, list[DatEntry]] = {}
     for entry in parse_toc(idi_arc):
@@ -468,7 +474,7 @@ def read_exe_bundle(exe_path: Path) -> ExeBundle:
             init_text = payload.decode("cp932", errors="replace")
         elif low.endswith(".lst"):
             lsts[Path(entry.name).stem.lower()] = parse_toc(payload)
-    return ExeBundle(Path(exe_path), key, init_text, lsts)
+    return ExeBundle(Path(exe_path), key, init_text, lsts, key_method)
 
 
 # --- init.txt load order and patch slot ------------------------------------------------

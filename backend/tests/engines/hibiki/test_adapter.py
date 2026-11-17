@@ -219,6 +219,60 @@ def test_import_raises_when_the_exe_has_no_idi_arc(tmp_path):
         adapter().import_scripts(game, None, tmp_path / "work", {}, frozenset(), None)
 
 
+def test_import_records_structured_events_on_success(tmp_path):
+    _game, _work, result = imported(tmp_path)
+
+    assert result.events
+    keys = {"id", "created_at", "stage", "kind", "decision", "message", "line_ids", "data"}
+    for event in result.events:
+        assert set(event) == keys
+        assert event["stage"] == "import"
+        assert event["kind"] in ("info", "guard", "failed")
+        assert isinstance(event["id"], int) and isinstance(event["message"], str)
+        assert isinstance(event["decision"], bool)
+        assert event["line_ids"] == [] and isinstance(event["data"], dict)
+    assert [e["id"] for e in result.events] == list(range(1, len(result.events) + 1))
+    assert any(e["data"].get("exe") == "bride.exe" for e in result.events)  # the .exe is named
+    assert any(e["data"].get("key_bytes") == 259 for e in result.events)  # key length
+    assert any(e["data"].get("archives") == 4 for e in result.events)  # archive count
+    assert any(e["data"].get("slot_rel") == "append7.dat" for e in result.events)  # patch slot
+    assert any(e["data"].get("files") == 5 for e in result.events)  # imported summary
+    assert any(e["decision"] for e in result.events)  # Decisions filter shows the key/slot/summary milestones
+
+
+def test_import_records_failed_event_on_exe_or_script_error(tmp_path):
+    # A corrupt IDI_ARC: the exe is identified, but no key or table can be read from its resource.
+    corrupt = tmp_path / "corrupt"
+    (corrupt / "arc").mkdir(parents=True)
+    (corrupt / "arc/system.dat").write_bytes(b"data")
+    (corrupt / "bride.exe").write_bytes(build_pe(b"not a dat" * 32, KEY))
+    with pytest.raises(ImportFailed) as exc:
+        adapter().import_scripts(corrupt, None, tmp_path / "work", {}, frozenset(), None)
+    assert exc.value.events and exc.value.events[-1]["kind"] == "failed"
+    assert exc.value.events[-1]["message"]  # names the failure reason
+    assert any(e["data"].get("exe") == "bride.exe" for e in exc.value.events)  # emitted before reading the exe
+
+    # A readable game whose one .ks is not CP932: the info steps precede the terminal failed event.
+    bad = write_game(tmp_path / "bad", archives=[("arc/system.dat", {"bad.ks": b"\x81"}, True)],
+                     init_text=REPLACE_INIT)
+    work = tmp_path / "work2"
+    work.mkdir()
+    with pytest.raises(ImportFailed) as exc2:
+        adapter().import_scripts(bad, None, work, {}, frozenset(), None)
+    assert exc2.value.events[-1]["kind"] == "failed"
+    assert "is not CP932 text" in exc2.value.events[-1]["message"]
+    assert any(e["kind"] == "info" for e in exc2.value.events[:-1])
+
+
+def test_import_summarizes_skipped_empty_scripts_in_events(tmp_path):
+    _game, _work, result = imported(tmp_path)  # ARCHIVES holds one comment-only empty.ks
+
+    skipped = [e for e in result.events if "skipped" in e["data"]]
+    assert len(skipped) == 1  # one summary event, not one per skipped script
+    assert skipped[0]["data"]["skipped"] == 1
+    assert all("empty.ks" not in e["message"] for e in result.events)
+
+
 def test_import_stages_a_new_slot_and_keeps_the_replace_case(tmp_path):
     game = write_game(tmp_path / "game", archives=[("arc/system.dat", {"common.ks": DIALOGUE}, True)],
                       init_text=REPLACE_INIT)

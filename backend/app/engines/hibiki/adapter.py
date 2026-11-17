@@ -11,6 +11,7 @@ import hashlib
 import json
 import shutil
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import Settings
@@ -60,6 +61,25 @@ STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match
 NOT_INSIDE = "is not inside the game folder"
 
 
+class _EventLog:
+    """The import's step log, in the `JobEvent`/`EventOut` shape the UI's `ActivityLog` renders."""
+
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
+    def add(self, kind: str, message: str, *, decision: bool = False, data: dict | None = None) -> None:
+        self.events.append({
+            "id": len(self.events) + 1,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "stage": "import",
+            "kind": kind,
+            "decision": decision,
+            "message": message,
+            "line_ids": [],
+            "data": data or {},
+        })
+
+
 def _has_dat(game_path: Path) -> bool:
     """At least one `.dat` in the folder or `arc/`, ignoring the uninstaller's `unins000.dat`."""
     for folder in (game_path, game_path / "arc"):
@@ -88,15 +108,23 @@ def _exe_with_arc(game_path: Path) -> Path | None:
     return None
 
 
-def _bundle(game_path: Path):
+def _bundle(game_path: Path, log: "_EventLog"):
     """The exe's key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not."""
     exe = _exe_with_arc(game_path)
     if exe is None:
         raise ImportFailed("", 0, "no game executable with an ARC/IDI_ARC resource in the game folder")
+    log.add("info", f"found game executable {exe.name}", data={"exe": exe.name})
     try:
-        return read_exe_bundle(exe)
+        bundle = read_exe_bundle(exe)
     except (HibikiFormatError, OSError) as e:
         raise ImportFailed("", 0, f"cannot read {exe.name}: {e}") from e
+    log.add(
+        "info",
+        f"recovered the payload key ({bundle.key_method or 'unknown'}, {len(bundle.key)} bytes)",
+        decision=True,
+        data={"key_method": bundle.key_method, "key_bytes": len(bundle.key)},
+    )
+    return bundle
 
 
 def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[Path, Path]]:
@@ -261,49 +289,81 @@ class HibikiAdapter(EngineAdapter):
         `_patch_state` for a direct caller).
         """
         game_path = Path(game_path)
-        bundle = _bundle(game_path)
-        if exclude_archives:
-            skip, override = _excluded_state(workdir, game_path, exclude_archives)
-        else:
-            skip, override = _patch_state(workdir, game_path)
+        log = _EventLog()
         try:
-            winning, ks_archives = read_archive_scripts(game_path, bundle, skip_paths=skip, archive_override=override)
-        except HibikiFormatError as e:
-            raise ImportFailed("", 0, f"cannot read the game's archives: {e}") from e
-        stage = workdir / "source.new"
-        shutil.rmtree(stage, ignore_errors=True)
-        stage.mkdir(parents=True)
-        try:
-            files = []
-            for name, payload, _source in sorted(winning, key=lambda w: w[0].lower()):
+            bundle = _bundle(game_path, log)
+            if exclude_archives:
+                skip, override = _excluded_state(workdir, game_path, exclude_archives)
+            else:
+                skip, override = _patch_state(workdir, game_path)
+            try:
+                winning, ks_archives = read_archive_scripts(game_path, bundle, skip_paths=skip,
+                                                            archive_override=override)
+            except (HibikiFormatError, OSError) as e:
+                raise ImportFailed("", 0, f"cannot read the game's archives: {e}") from e
+            log.add("info", f"read {len(ks_archives)} archive(s) with {len(winning)} .ks script(s)",
+                    data={"archives": len(ks_archives), "scripts": len(winning)})
+            stage = workdir / "source.new"
+            shutil.rmtree(stage, ignore_errors=True)
+            try:
+                stage.mkdir(parents=True)
+            except OSError as e:
+                raise ImportFailed("", 0, f"cannot stage the import: {e}") from e
+            try:
+                files = []
+                skipped = 0
+                for name, payload, _source in sorted(winning, key=lambda w: w[0].lower()):
+                    try:
+                        text = payload.decode("cp932")
+                    except UnicodeDecodeError as e:
+                        raise ImportFailed(name, 0, f"is not CP932 text: {e}") from e
+                    try:
+                        regions = parse_ks(text)
+                    except ParseError as e:
+                        raise ImportFailed(name, e.line_no, e.reason) from e
+                    if not regions:
+                        skipped += 1
+                        continue
+                    try:
+                        _stage_script(stage, name, payload)
+                    except OSError as e:
+                        raise ImportFailed(name, 0, f"cannot stage {name}: {e}") from e
+                    files.append(ExtractedFile(
+                        name,
+                        hashlib.sha256(payload).hexdigest(),
+                        [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash)
+                         for r in regions],
+                    ))
+                if skipped:
+                    log.add("info", f"skipped {skipped} .ks script(s) with no messages",
+                            data={"skipped": skipped})
+                if not files:
+                    raise ImportFailed("", 0, "no .ks scripts found")
+                slot_rel, replaces, original = _choose_slot(game_path, bundle, ks_archives, skip, override)
+                log.add("info",
+                        f"patch slot {slot_rel}" +
+                        (" (replaces an existing archive)" if replaces else " (new archive)"),
+                        decision=True, data={"slot_rel": slot_rel, "replaces_existing": replaces})
                 try:
-                    text = payload.decode("cp932")
-                except UnicodeDecodeError as e:
-                    raise ImportFailed(name, 0, f"is not CP932 text: {e}") from e
-                try:
-                    regions = parse_ks(text)
-                except ParseError as e:
-                    raise ImportFailed(name, e.line_no, e.reason) from e
-                if not regions:
-                    continue
-                _stage_script(stage, name, payload)
-                files.append(ExtractedFile(
-                    name,
-                    hashlib.sha256(payload).hexdigest(),
-                    [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash)
-                     for r in regions],
-                ))
-            if not files:
-                raise ImportFailed("", 0, "no .ks scripts found")
-            slot_rel, replaces, original = _choose_slot(game_path, bundle, ks_archives, skip, override)
-            (stage / META_FILE).write_text(json.dumps({
-                "key": bundle.key.hex(), "slot_rel": slot_rel, "replaces_existing": replaces,
-                "original_sha256": original,
-            }), encoding="utf-8")
-        except BaseException:
-            shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
+                    (stage / META_FILE).write_text(json.dumps({
+                        "key": bundle.key.hex(), "slot_rel": slot_rel, "replaces_existing": replaces,
+                        "original_sha256": original,
+                    }), encoding="utf-8")
+                except OSError as e:
+                    raise ImportFailed("", 0, f"cannot stage the import: {e}") from e
+                log.add("info",
+                        f"imported {len(files)} script(s), {sum(len(f.messages) for f in files)} line(s)",
+                        decision=True,
+                        data={"files": len(files), "lines": sum(len(f.messages) for f in files)})
+            except BaseException:
+                shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
+                raise
+            return ImportResult(files, False, events=log.events)
+        except ImportFailed as e:
+            if not e.events:
+                log.add("failed", e.reason)
+                e.events = list(log.events)
             raise
-        return ImportResult(files, False)
 
     def export_scripts(
         self,

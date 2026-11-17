@@ -31,6 +31,8 @@ class ImportResult:
     parser_note: str | None = None
     # Scripts the import could not read: skipped, never fatal, and reported so nothing is dropped silently.
     unreadable: list[str] = field(default_factory=list)
+    # Structured import-step log for engines that record one (currently hibiki); empty for the others.
+    events: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -63,11 +65,12 @@ class NeedsExtraction(Exception):
 
 
 class ImportFailed(Exception):
-    def __init__(self, relative_path: str, line_no: int, reason: str):
+    def __init__(self, relative_path: str, line_no: int, reason: str, events: list[dict] | None = None):
         super().__init__(f"{relative_path}:{line_no}: {reason}" if line_no else f"{relative_path}: {reason}")
         self.relative_path = relative_path
         self.line_no = line_no
         self.reason = reason
+        self.events: list[dict] = list(events or ())
 
 
 class StaleExport(Exception):
