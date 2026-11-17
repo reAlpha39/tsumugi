@@ -32,6 +32,10 @@ _NP = "[np]"
 _LINE_END = re.compile(r"\r\n|\r|\n")
 _CONFIG = ParserConfig()
 
+# A command after which a following text line is a new message, not the pending `@nm`'s
+# speaker. Other commands (`@se`, `@bg`, `@wait`, ...) sit between a speaker and its text.
+_RESET_COMMANDS = frozenset({"jump", "call", "return", "s", "exlink"})
+
 LineType = Literal["dialogue", "narration", "choice"]
 
 
@@ -108,6 +112,22 @@ def _choice_region(text: str, ordinal: int, line: str, line_start: int, tok: Tok
     return None
 
 
+def _has_visible_text(body: str) -> bool:
+    """True when `body` is more than `[...]` tags and whitespace (`[[` is a visible bracket)."""
+    i, n = 0, len(body)
+    while i < n:
+        if body[i] == "[":
+            if body.startswith("[[", i):
+                return True
+            end = body.find("]", i + 1)
+            i = end + 1 if end >= 0 else n
+        elif body[i].isspace():
+            i += 1
+        else:
+            return True
+    return False
+
+
 def parse_ks(text: str) -> list[HibikiRegion]:
     """Every message and choice in file order. Comment, blank and label lines are skipped."""
     regions: list[HibikiRegion] = []
@@ -129,16 +149,19 @@ def parse_ks(text: str) -> list[HibikiRegion]:
         nonlocal acc_start, acc_speaker, acc_span, acc_dialogue, acc_end
         if acc_start is not None and end > acc_start:
             raw = text[acc_start:end]
-            regions.append(HibikiRegion(
-                ordinal=len(regions),
-                line_type="dialogue" if acc_dialogue else "narration",
-                start=acc_start,
-                end=end,
-                raw=raw,
-                speaker_raw=acc_speaker,
-                speaker_span=acc_span,
-                body_raw=to_plain_body(raw),
-            ))
+            body = to_plain_body(raw)
+            # A run of tag-only lines (`[se ...]` between `@hide` and `@bg`) is not a message.
+            if _has_visible_text(body):
+                regions.append(HibikiRegion(
+                    ordinal=len(regions),
+                    line_type="dialogue" if acc_dialogue else "narration",
+                    start=acc_start,
+                    end=end,
+                    raw=raw,
+                    speaker_raw=acc_speaker,
+                    speaker_span=acc_span,
+                    body_raw=body,
+                ))
         acc_start, acc_speaker, acc_span, acc_end = None, None, None, None
         acc_dialogue = False
 
@@ -179,7 +202,8 @@ def parse_ks(text: str) -> list[HibikiRegion]:
                     regions.append(choice)
                 reset_pending()
             else:
-                reset_pending()
+                if tok.name in _RESET_COMMANDS:
+                    reset_pending()
             continue
 
         # A text line. Start a message if none is open, then split on every `[np]`.
