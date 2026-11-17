@@ -78,6 +78,20 @@ def test_a_jump_resets_the_pending_speaker():
     assert region.speaker_raw is None
 
 
+def test_an_intervening_se_keeps_the_pending_speaker():
+    text = '@nm t="愛子"\n@se 01\nこれは[np]\n'
+    (region,) = parse_ks(text)
+    assert region.line_type == "dialogue"
+    assert region.speaker_raw == "愛子"
+
+
+def test_an_intervening_wait_keeps_the_pending_speaker():
+    text = '@nm t="愛子"\n@wait 500\nこれは[np]\n'
+    (region,) = parse_ks(text)
+    assert region.line_type == "dialogue"
+    assert region.speaker_raw == "愛子"
+
+
 def test_a_label_resets_the_pending_speaker():
     text = '@nm t="愛子"\n*label\nこれは[np]\n'
     (region,) = parse_ks(text)
@@ -163,6 +177,18 @@ def test_r_is_dropped_by_mask():
 
 
 # --- comments, labels and empty files --------------------------------------------------
+
+
+def test_a_standalone_tag_only_line_emits_no_region():
+    text = '[se storage="他_マンションCL"]\n@hide\n@bg storage="x"\n'
+    assert parse_ks(text) == []
+
+
+def test_a_tag_only_body_with_visible_text_still_emits():
+    (a,) = parse_ks("[font size=46]「……」[resetfont][np]\n")
+    assert a.raw == "[font size=46]「……」[resetfont]"
+    (b,) = parse_ks("[一人称]だよ[np]\n")
+    assert b.raw == "[一人称]だよ"
 
 
 def test_comments_and_labels_are_ignored():
