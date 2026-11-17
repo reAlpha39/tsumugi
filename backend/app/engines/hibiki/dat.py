@@ -263,8 +263,9 @@ def extract_rsrc_idi_arc(exe_bytes: bytes) -> bytes | None:
 
 
 def _lst_decrypted(raw: bytes) -> bool:
-    """True when `raw` is a decrypted `.lst`: a TOC whose records still carry the `0x80` padding the writer left
-    in each name, which a wrong key almost never reproduces."""
+    """True when `raw` is a decrypted `.lst`: a TOC whose encrypted records still carry the `0x80` padding the
+    writer left in each name. A wrong key almost never reproduces that padding, and XORing a correctly decrypted
+    record with `0x80` restores the plaintext name bytes."""
     try:
         entries = parse_toc(raw)
     except HibikiFormatError:
@@ -295,7 +296,9 @@ def _plausible_text(raw: bytes) -> bool:
 
 
 def _key_decrypts(key: bytes, idi_arc: bytes) -> bool:
-    """True when `key` decrypts every `*.lst` inside `IDI_ARC` into a valid TOC and leaves `init.txt` as clean text.
+    """True when `key` decrypts every `*.lst` inside `IDI_ARC` into a valid TOC and leaves `init.txt` as clean
+    text, having verified at least one such entry. An archive holding only `init.txt` (no `.lst`) still verifies;
+    `_scan_lst_fallback` separately needs a `.lst` entry to derive its seed.
 
     The `init.txt` check is what pins the key's exact length in `_scan_lst_fallback`: one byte short leaves its
     tail half-decrypted, and one byte long XORs a stored-plaintext byte with unrelated data.
@@ -306,7 +309,7 @@ def _key_decrypts(key: bytes, idi_arc: bytes) -> bool:
         entries = parse_toc(idi_arc)
     except HibikiFormatError:
         return False
-    lsts = 0
+    checked = 0
     for entry in entries:
         if entry.offset + entry.size > len(idi_arc):
             return False
@@ -314,11 +317,12 @@ def _key_decrypts(key: bytes, idi_arc: bytes) -> bool:
         if entry.name.lower() == "init.txt":
             if not payload or not _plausible_text(payload):
                 return False
+            checked += 1
         elif entry.name.lower().endswith(".lst"):
             if not _lst_decrypted(payload):
                 return False
-            lsts += 1
-    return lsts > 0
+            checked += 1
+    return checked > 0
 
 
 def _read_va(exe: bytes, image_base: int, sections: list[tuple[int, int, int, int]], va: int, length: int) -> bytes | None:
@@ -399,8 +403,9 @@ def _has_xor_reg(text: bytes, start: int, end: int, reg: int) -> bool:
 def _scan_lst_fallback(exe: bytes, idi_arc: bytes) -> bytes | None:
     """Recover the key from a `.lst` payload's `0x80` name padding, without the `.text` loop.
 
-    Byte 64 onwards in a `.lst` is name padding (its first entry name is short), so the decrypted bytes there
-    are `0x80`; XORing the ciphertext with `0x80` therefore yields `key[64:258]`, which is then located verbatim
+    A record's 266 bytes are XORed with `0x80` on write, so a decrypted `.lst` still carries `0x80` in every
+    padding byte after the first entry's short name. Byte 64 onwards is therefore `0x80` in the decrypted
+    record; XORing the ciphertext bytes there with `0x80` yields `key[64:258]`, which is then located verbatim
     in `.rdata`/`.data`. The key's length is the smallest blob at that spot that still decrypts every `.lst`.
     """
     try:
@@ -491,8 +496,11 @@ def _strip_comment(line: str) -> str:
 
 def _norm(rel: str) -> str:
     """A directive path as a POSIX relative path: `arc\\system.dat` and `arc//system.dat` both become
-    `arc/system.dat`."""
-    return "/".join(part for part in rel.replace("\\", "/").split("/") if part not in ("", "."))
+    `arc/system.dat`. A `..` component is refused: it would read outside the game folder."""
+    parts = [part for part in rel.replace("\\", "/").split("/") if part not in ("", ".")]
+    if ".." in parts:
+        raise HibikiFormatError(f"{rel!r}: an init.txt path must not contain '..'")
+    return "/".join(parts)
 
 
 def _directives(init_text: str) -> list[tuple[str, str]]:
