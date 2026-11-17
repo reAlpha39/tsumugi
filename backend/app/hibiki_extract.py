@@ -71,7 +71,8 @@ def run_hibiki_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> 
             if _is_cancelled():  # Stop landed after the import committed: the lines stay, the job is cancelled
                 outcome = "cancelled"
             else:
-                _emit({"kind": "info", "decision": True, "data": summary,
+                _emit({"kind": "info", "decision": True,
+                       "data": {k: v for k, v in summary.items() if k != "events"},
                        "message": "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)})
                 outcome = "done"
         with ctx.Session() as db:
