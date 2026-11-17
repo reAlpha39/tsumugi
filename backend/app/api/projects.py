@@ -3,9 +3,10 @@
 import os
 import shutil
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -21,7 +22,7 @@ from app.core.security import require_host_action
 from app.core.tools import ToolMissing
 from app.db.models import Job, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
-from app.engines import detect
+from app.engines import HibikiAdapter, detect
 from app.engines.base import (
     EncryptedArchive,
     EngineAdapter,
@@ -314,12 +315,19 @@ def import_scripts(body: ImportIn, request: Request, ctx: ProjectContext = Depen
 
 
 def run_import(
-    ctx: ProjectContext, settings: Settings, encrypted: bool | None, *, except_job_id: int | None = None
+    ctx: ProjectContext,
+    settings: Settings,
+    encrypted: bool | None,
+    *,
+    except_job_id: int | None = None,
+    on_event: Callable[[dict], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict:
     """The import under the project lock (409 BUSY while it is held). `except_job_id` is a job that runs the import
-    itself, so it does not count as one the import must wait for."""
+    itself, so it does not count as one the import must wait for. `on_event`/`cancelled` are the hibiki import job's
+    streaming hooks; other engines ignore them."""
     with _project_lock(ctx):
-        return _import(ctx, settings, encrypted, except_job_id)
+        return _import(ctx, settings, encrypted, except_job_id, on_event=on_event, cancelled=cancelled)
 
 
 def import_error_body(e: Exception) -> tuple[int, dict] | None:
@@ -362,7 +370,15 @@ def _project_lock(ctx: ProjectContext) -> Iterator[None]:
         lock.release()
 
 
-def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, except_job_id: int | None) -> dict:
+def _import(
+    ctx: ProjectContext,
+    settings: Settings,
+    encrypted: bool | None,
+    except_job_id: int | None,
+    *,
+    on_event: Callable[[dict], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> dict:
     """Spec 4.2 step 4: the adapter stages into source.new/; the DB changes commit in one transaction;
     only then does source.new/ replace source/. Any failure before that leaves the DB and source/ as they were."""
     with ctx.Session() as db:
@@ -376,10 +392,23 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         name = project.installed_patch_name
         ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
         excluded = frozenset([name]) if ours else frozenset()
+        hooks = {"on_event": on_event, "cancelled": cancelled} if isinstance(adapter, HibikiAdapter) else {}
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,
-                                        db.query(Line.id).first() is None)
+                                        db.query(Line.id).first() is None, **hooks)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
+            if on_event is not None:
+                on_event({
+                    "id": 0,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "stage": "import",
+                    "kind": "info",
+                    "decision": False,
+                    "message": f"saving {len(result.files)} script(s), "
+                               f"{sum(len(f.messages) for f in result.files)} line(s) to the project",
+                    "line_ids": [],
+                    "data": {},
+                })
             summary = _apply(db, project, result, adapter)
             if result.parser_keys:
                 project.parser_config = {**project.parser_config, **result.parser_keys}

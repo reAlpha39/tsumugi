@@ -30,6 +30,7 @@ def record(
     line_ids: Sequence[int] = (),
     data: dict | None = None,
     chunk_index: int | None = None,
+    decision: bool | None = None,
 ) -> JobEvent:
     """Adds the event without committing: the caller commits it alone or with the work it describes."""
     payload = dict(data) if data is not None else {}
@@ -39,7 +40,7 @@ def record(
         job_id=job_id,
         stage=stage,
         kind=kind,
-        decision=kind in DECISION_KINDS,
+        decision=kind in DECISION_KINDS if decision is None else decision,
         message=message,
         line_ids=list(line_ids),
         data=payload,
