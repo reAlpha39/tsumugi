@@ -13,9 +13,9 @@ export const HostActionsContext = createContext<boolean>(false)
 export const EngineContext = createContext<string>('kirikiri')
 
 /** True for an engine whose raw scripts come from an extraction job that needs no host actions (BGI, Yu-ris, Artemis,
- * Siglus and AdvHD), rather than the Kirikiri dump, bundled-tool chain or agent. */
+ * Siglus, AdvHD and Hibiki), rather than the Kirikiri dump, bundled-tool chain or agent. */
 export function extractsByJob(engine: string): boolean {
-  return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'siglus' || engine === 'advhd'
+  return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'siglus' || engine === 'advhd' || engine === 'hibiki'
 }
 
 /** What ProjectShell hands its pages through the Outlet. */

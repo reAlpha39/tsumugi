@@ -21,13 +21,14 @@ function buildError(err: unknown, slug: string, engine: string): ReactNode {
   if (err instanceof ApiError && err.detail === 'stale') {
     const file = (err.body as { file?: unknown }).file
     const where = typeof file === 'string' ? ` Changed file: ${file}.` : ''
-    // a BGI or Yu-ris game has no Re-import: its extraction job reads the scripts again and imports them
+    // a BGI, Yu-ris or Hibiki game has no Re-import: its extraction job reads the scripts again and imports them
     const byJob = extractsByJob(engine)
+    const again = byJob && engine !== 'hibiki' ? 'Extract' : 'Import'
     return (
       <>
-        {`Settings changed since import: ${byJob ? 'extract' : 'import'} again first.${where} `}
+        {`Settings changed since import: ${again.toLowerCase()} again first.${where} `}
         <Link to={`/p/${slug}/settings/game#${byJob ? 'get-scripts' : 'reimport'}`} className={link}>
-          {byJob ? 'Extract again' : 'Import again'}
+          {`${again} again`}
         </Link>
       </>
     )

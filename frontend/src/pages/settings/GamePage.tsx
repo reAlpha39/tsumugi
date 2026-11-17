@@ -44,7 +44,7 @@ function Path({
 }
 
 /** Where the game and its raw scripts are. These are paths the server reads and runs, so they follow the host-actions switch. */
-function GameSection({
+export function GameSection({
   project,
   onDirtyChange,
 }: {
@@ -81,9 +81,11 @@ function GameSection({
               id="extracted-dir"
               label="Raw scripts folder"
               help={
-                extractsByJob(project.engine)
-                  ? 'Set by Extract with bundled tools below.'
-                  : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
+                project.engine === 'hibiki'
+                  ? 'Not used for Hibiki: scripts are read directly from the game folder.'
+                  : extractsByJob(project.engine)
+                    ? 'Set by Extract with bundled tools below.'
+                    : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
               }
               value={extracted}
               onChange={setExtracted}

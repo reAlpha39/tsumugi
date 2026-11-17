@@ -449,6 +449,35 @@ test('autoStart starts the yu-ris extraction once', async () => {
   expect(start).toHaveBeenCalledTimes(1)
 })
 
+const HIBIKI_INTRO = "Reads the game's executable and .dat archives directly and imports each .ks script, without running or changing the game."
+
+test('a hibiki project imports its raw scripts as a streaming job', async () => {
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream!: Stream
+  const open = vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+    stream = handlers
+    return () => {}
+  })
+  const onImported = vi.fn()
+  render(<GetScriptsPanel slug="s" onImported={onImported} />, { engine: 'hibiki', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Import raw scripts' })).toBeEnabled()
+  expect(screen.getByText(HIBIKI_INTRO)).toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions from the LAN/)).not.toBeInTheDocument()
+  expect(open).not.toHaveBeenCalled() // nothing was running, so the panel opens no stream yet
+  await userEvent.click(screen.getByRole('button', { name: 'Import raw scripts' }))
+  expect(start).toHaveBeenCalledWith('s')
+  expect(await screen.findByText('Reading and importing the scripts. Stop ends it without importing anything.')).toBeInTheDocument()
+  expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object))
+  act(() => stream.onLog(ev({ id: 1, stage: 'extract', kind: 'output', message: 'reading the game executable' })))
+  expect(screen.getByText('reading the game executable')).toBeInTheDocument()
+  act(() => {
+    stream.onLog(ev({ id: 2, stage: 'extract', kind: 'info', message: 'Imported: 5 new, 1 kept, 0 moved, 0 orphaned lines', data: summary }))
+    stream.onJob(finish('done'))
+  })
+  expect(await screen.findByText('Kept 1, moved 0, new 5, orphaned 0')).toBeInTheDocument()
+  expect(onImported).toHaveBeenCalledWith(summary)
+})
+
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 
 test('an artemis project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {

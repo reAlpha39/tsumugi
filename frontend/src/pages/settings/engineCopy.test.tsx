@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { EngineContext, HostActionsContext } from '../../context'
 import * as api from '../../services/api'
-import { GetScriptsSection, ReimportSection } from './GamePage'
+import { project } from '../../test/factories'
+import { GameSection, GetScriptsSection, ReimportSection } from './GamePage'
 
 /** The parser card and the raw-scripts card are the two settings places whose copy is engine-dependent. The pages
  * themselves need a router and the settings loader, so the card is what is exercised here. */
@@ -33,6 +34,23 @@ describe('engine-aware settings copy', () => {
     withEngine(engine, true, <ReimportSection slug="s" onImported={() => {}} />)
     expect(screen.queryByRole('heading', { name: 'Re-import' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /import raw scripts/i })).not.toBeInTheDocument()
+  })
+
+  it('gives a hibiki project Import raw scripts on a LAN device without host actions', async () => {
+    withEngine('hibiki', false, <GetScriptsSection slug="s" onImported={() => {}} />)
+    expect(await screen.findByRole('button', { name: 'Import raw scripts' })).toBeInTheDocument()
+    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
+  })
+
+  it('drops the Re-import card for hibiki, whose scripts come from the import job', () => {
+    withEngine('hibiki', true, <ReimportSection slug="s" onImported={() => {}} />)
+    expect(screen.queryByRole('heading', { name: 'Re-import' })).not.toBeInTheDocument()
+  })
+
+  it('tells a hibiki project the raw scripts folder is not used', () => {
+    withEngine('hibiki', true, <GameSection project={{ ...project(), engine: 'hibiki' }} />)
+    expect(screen.getByText('Not used for Hibiki: scripts are read directly from the game folder.')).toBeInTheDocument()
   })
 
   it('keeps the Re-import card for kirikiri', () => {

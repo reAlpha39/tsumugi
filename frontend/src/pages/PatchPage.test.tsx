@@ -98,6 +98,15 @@ test.each(['bgi', 'yuris'])('a stale %s build links to Extract with bundled tool
   expect(await screen.findByRole('link', { name: 'Extract again' })).toHaveAttribute('href', '/p/s/settings/game#get-scripts')
 })
 
+test('a stale hibiki build links to Import again in Settings', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'data01000.arc' }))
+  renderPatch(false, false, 'hibiki')
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Settings changed since import: import again first.')
+  expect(screen.getByRole('link', { name: 'Import again' })).toHaveAttribute('href', '/p/s/settings/game#get-scripts')
+})
+
 test('a stale build links to the re-import in Settings', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'scenario/first.ks' }))
