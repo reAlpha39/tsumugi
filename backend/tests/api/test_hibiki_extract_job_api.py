@@ -76,6 +76,8 @@ def test_run_hibiki_extract_streams_job_events_and_imports_lines(hibiki, ctx_for
         assert any("key_method" in e.data for e in events)
         assert any(e.message.startswith("patch slot ") for e in events)
         imported = next(e for e in events if e.message.startswith("Imported: "))
+        assert any(e.message.startswith("saving ") for e in events)
+        assert "events" not in imported.data
         assert imported.message == "Imported: 1 new, 0 kept, 0 moved, 0 orphaned lines"
         assert (imported.data["new"], imported.data["kept"]) == (1, 0)
         assert imported.decision is True
