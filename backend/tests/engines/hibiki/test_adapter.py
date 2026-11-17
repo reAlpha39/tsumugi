@@ -951,11 +951,12 @@ def test_hibiki_is_registered_and_detected_before_advhd(tmp_path):
     assert isinstance(detect(load_settings(), write_game(tmp_path / "game")), HibikiAdapter)
 
 
-def test_extract_cxdec_refuses_a_hibiki_project(app, lan_client, tmp_path):
-    """Hibiki has no bundled-tool extraction: the route answers 409 with the adapter's own reason, from the LAN and
-    without the host-action gate (there is no job to start)."""
+@pytest.mark.parametrize("route", ["extract", "dump/start"])
+def test_agent_extract_and_dump_still_refuse_a_hibiki_project(app, client, tmp_path, route):
+    """Hibiki has its own streaming import job at `/extract/cxdec`; Kirikiri's dump and agent extraction still refuse it,
+    from the host, with the adapter's own reason."""
     game = write_game(tmp_path / "game")
     create_project(load_settings(), title="hibiki", game_path=game, extracted_dir=None,
                    game_exe="bride.exe", engine="hibiki")
-    r = lan_client.post("/api/projects/hibiki/extract/cxdec")
-    assert (r.status_code, r.json()["detail"]) == (409, NOTHING_TO_EXTRACT)
+    r = client.post(f"/api/projects/hibiki/{route}")
+    assert (r.status_code, r.json()) == (409, {"detail": NOTHING_TO_EXTRACT})
