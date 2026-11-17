@@ -228,13 +228,38 @@ def parse_ks(text: str) -> list[HibikiRegion]:
 
 
 def _escape(text: str, start: int, value: str) -> str:
-    """Keep a quoted value quoted: a `"` inside a `"`-quoted value becomes the full-width `”`."""
+    """Keep a quoted value quoted: a `"` inside a `"`-quoted value becomes the full-width `”`.
+
+    An unquoted value that is empty, holds whitespace or `]`, or starts with a quote must be quoted, because it
+    would otherwise split into another attribute on re-parse.
+    """
     quote = text[start - 1] if start > 0 and text[start - 1] in "\"'" else None
     if quote == '"':
         return value.replace('"', "”")
     if quote == "'":
         return value.replace("'", "’")
-    return value
+    if value and not re.search(r"[\s\]]|^[\"']", value):
+        return value
+    return '"' + value.replace('"', "”") + '"'
+
+
+_FULL_WIDTH = {"*": "＊", ";": "；", "@": "＠", "/": "／"}
+_LINE_MARK = re.compile(r"\t*(?:[*;@]|/(?=/))")
+
+
+def _at_line_start(text: str, pos: int) -> bool:
+    while pos > 0 and text[pos - 1] == "\t":
+        pos -= 1
+    return pos == 0 or text[pos - 1] in "\r\n"
+
+
+def _guard_line_start(text: str, pos: int, new: str) -> str:
+    """At a line start a leading `*`, `;`, `//` or `@` would re-parse as a label, comment or command."""
+    m = _LINE_MARK.match(new)
+    if m is None or not _at_line_start(text, pos):
+        return new
+    i = m.end() - 1
+    return new[:i] + _FULL_WIDTH[new[i]] + new[i + 1:]
 
 
 def rewrite_ks(text: str, messages: list[ExportMessage], rel: str) -> str:
@@ -249,6 +274,8 @@ def rewrite_ks(text: str, messages: list[ExportMessage], rel: str) -> str:
         if region.line_type == "choice":
             splices.append((region.start, region.end, _escape(text, region.start, body)))
             continue
+        if body != region.body_raw:  # an unchanged body stays verbatim (it may start with `@cmd`)
+            body = _guard_line_start(text, region.start, body)
         splices.append((region.start, region.end, body))
         if msg.speaker and region.speaker_span is not None:
             s, e = region.speaker_span

@@ -651,6 +651,68 @@ def test_a_reimport_refuses_when_a_replacement_backup_is_gone(tmp_path):
     assert (game / "arc/system.dat").read_bytes() == patch.read_bytes()
 
 
+# --- exclude_archives (the project's own installed-set check) ---------------
+
+
+def test_exclude_archives_skips_a_rebuilt_new_slot(tmp_path):
+    """build(H1) -> install(H1) -> build(H2): the project passes our slot; the new slot is skipped, not read as the game."""
+    game, work, result = imported(tmp_path)
+    promote_source(work)
+    patch, _ = build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello.")]})
+    install(game, patch)
+    h1 = (game / "append7.dat").read_bytes()
+    build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello again.")]})  # H2 overwrites the record
+
+    again = adapter().import_scripts(game, None, work, {}, frozenset(["append7.dat"]), None)
+
+    assert file_of(again, "common.ks").messages[0].source_raw == "こんにちは"
+    meta = json.loads((work / "source.new" / META_FILE).read_text(encoding="utf-8"))
+    assert meta["slot_rel"] == "append7.dat"  # the skipped new slot still counts as free
+    assert meta["replaces_existing"] is False
+    assert (game / "append7.dat").read_bytes() == h1  # H1 was not touched
+
+
+def test_exclude_archives_reads_a_rebuilt_replacement_from_its_backup(tmp_path):
+    """build(H1) -> install(H1) -> build(H2): the replacement's own archive is read from `.tsumugi-orig`, not H1."""
+    game, work, result, patch, original = replacement(tmp_path)
+    install(game, patch)
+    build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello again.")]})  # H2
+
+    again = adapter().import_scripts(game, None, work, {}, frozenset(["arc/system.dat"]), None)
+
+    assert file_of(again, "common.ks").messages[0].source_raw == "こんにちは"
+    meta = json.loads((work / "source.new" / META_FILE).read_text(encoding="utf-8"))
+    assert meta["replaces_existing"] is True
+    assert meta["original_sha256"] == sha(original)
+
+
+def test_exclude_archives_refuses_a_replacement_whose_backup_is_gone(tmp_path):
+    """build(H1) -> install(H1) -> build(H2) -> backup deleted: the project's exclude set must refuse, not read H1."""
+    game, work, result, patch, _original = replacement(tmp_path)
+    install(game, patch)
+    h1 = (game / "arc/system.dat").read_bytes()
+    build(tmp_path, work, {"common.ks": [message(result, "common.ks", "Hello again.")]})  # H2
+    (game / "arc/system.dat.tsumugi-orig").unlink()
+
+    with pytest.raises(ImportFailed, match="backup is missing"):
+        adapter().import_scripts(game, None, work, {}, frozenset(["arc/system.dat"]), None)
+    assert (game / "arc/system.dat").read_bytes() == h1
+
+
+def test_import_wraps_a_parse_error_from_a_command_line(tmp_path):
+    """An unclosed quote on an `@` line is a `ParseError`; the import reports it as an `ImportFailed`."""
+    game = write_game(tmp_path / "game",
+                      archives=[("arc/system.dat", {"bad.ks": '@nm t="愛子\nこんにちは[np]\n'}, True)],
+                      init_text=REPLACE_INIT)
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ImportFailed) as exc:
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    assert exc.value.relative_path == "bad.ks"
+    assert "unclosed quote" in exc.value.reason
+    assert not (work / "source.new").exists()
+
+
 # --- registry wiring -------------------------------------------------------
 
 

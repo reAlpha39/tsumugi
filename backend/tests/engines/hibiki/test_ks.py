@@ -277,3 +277,38 @@ def test_rewrite_handles_multiple_edits():
         "a.ks",
     )
     assert out == '@nm t="Aiko"\nHello[r]there[np]\n@nm t="Sister"\nHi[np]\n'
+
+
+def test_rewrite_quotes_an_unquoted_speaker_with_spaces():
+    text = "@nm t=愛子\nやあ[np]\n"
+    (region,) = parse_ks(text)
+    out = rewrite_ks(text, [ExportMessage(0, region.source_hash, "Aiko Tanaka", "Hi")], "a.ks")
+    assert out == '@nm t="Aiko Tanaka"\nHi[np]\n'
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("*smile*", "＊smile*"),
+    (";note", "；note"),
+    ("//note", "／/note"),
+    ("@cmd", "＠cmd"),
+    ("\t*smile*", "\t＊smile*"),
+])
+def test_rewrite_guards_a_line_start_marker(body, expected):
+    text = '@nm t="愛子"\nこんにちは[np]\n'
+    (region,) = parse_ks(text)
+    out = rewrite_ks(text, [ExportMessage(0, region.source_hash, None, body)], "a.ks")
+    assert out == f'@nm t="愛子"\n{expected}[np]\n'
+
+
+def test_rewrite_leaves_a_marker_that_is_not_at_line_start():
+    text = '@nm t="愛子"\nこんにちは[np]\n'
+    (region,) = parse_ks(text)
+    out = rewrite_ks(text, [ExportMessage(0, region.source_hash, None, "say *smile*")], "a.ks")
+    assert out == '@nm t="愛子"\nsay *smile*[np]\n'
+
+
+def test_rewrite_leaves_an_unchanged_body_verbatim():
+    text = "smile *now*[np]\n"
+    (region,) = parse_ks(text)
+    out = rewrite_ks(text, [ExportMessage(0, region.source_hash, None, region.body_raw)], "a.ks")
+    assert out == text

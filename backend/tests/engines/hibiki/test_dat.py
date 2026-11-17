@@ -159,6 +159,21 @@ def test_read_exe_bundle_decrypts_init_and_lsts(tmp_path):
     assert bundle.lsts["system"] == sys_lst
 
 
+def test_lst_lookup_is_case_insensitive(tmp_path):
+    """A `System.lst` in the exe still describes `arc/system.dat`, and the key is stored lower-case."""
+    (tmp_path / "arc").mkdir()
+    sys_dat, sys_lst = make_dat_with_lst([("only.ks", b"sysbody")])
+    (tmp_path / "arc/system.dat").write_bytes(sys_dat)
+    idi = build_dat([("init.txt", b'@addarc path="arc/system.dat"\n'),
+                     ("System.lst", encode_toc(sys_lst))], KEY)
+    exe = tmp_path / "bride.exe"
+    exe.write_bytes(build_pe(idi))
+    bundle = read_exe_bundle(exe)
+    assert bundle.lsts["system"] == sys_lst
+    scripts, _ = read_archive_scripts(tmp_path, bundle)
+    assert scripts[0][0] == "only.ks"
+
+
 def _lst_bytes_with_garbage(entries, garbage_index: int, garbage: bytes) -> bytes:
     """`encode_toc(entries)` with non-0x80 bytes after one entry's NUL terminator (a reused C `char[256]`)."""
     raw = bytearray(encode_toc(entries))
