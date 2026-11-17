@@ -1,11 +1,6 @@
 """The hibiki engine against the real game 新妻ＬＯＶＥＬＹ×Ｃ∧ＴＩＯＮ.
 
 Every test here is guarded by REAL_GAME.is_dir(), and every write goes into tmp_path: nothing in the game folder is created, changed or deleted. The values (the 259-byte key, the 15 *.lst tables, 446 imported scripts, 53,898 messages/choices and the 00共通_010401_00.ks round-trip) come from this installed game.
-
-Two product bugs this file surfaced on the real game are pinned with xfail(strict=True): the marker turns into a hard failure the moment the bug is fixed, at which point the marker must be removed. Both block key recovery, so every step after detection is unreachable today.
-
-1. app/engines/hibiki/dat.py _lst_decrypted demands every padding byte of a .lst record's 256-byte name field be 0x80. The real alpha.lst has one record whose name field carries leftover non-0x80 bytes (entry 16, al_01_vertical_010_o.png), so _key_decrypts rejects the true 259-byte key and both key-recovery methods (recover_key's .text loop and _scan_lst_fallback) fail. The key itself is located correctly; only the verification is too strict.
-2. app/engines/hibiki/adapter.py HibikiAdapter.export_scripts reads the staged script with Path.read_text(encoding="cp932"), whose default universal-newline mode turns the real game's CRLF into LF. rewrite_ks then re-parses the script and compares each region's source_hash against the import's, so every multi-line message fails with StaleExport. Reading bytes and decoding (read_bytes().decode("cp932")) keeps the hashes identical; synthetic fixtures use \n only, which is why the unit tests never caught it.
 """
 
 from __future__ import annotations
@@ -18,8 +13,9 @@ import pytest
 from app.core.config import load_settings
 from app.engines import detect
 from app.engines.base import ExportMessage, promote_source
+from app.engines.hibiki import dat as dat_module
 from app.engines.hibiki.adapter import BUILD_MANIFEST, HibikiAdapter
-from app.engines.hibiki.dat import parse_toc, read_exe_bundle, xor_payload
+from app.engines.hibiki.dat import extract_rsrc_idi_arc, parse_toc, read_exe_bundle, xor_payload
 
 REAL_GAME = Path(r"E:\OFFICELOVE\hibiki works\ALL×CATION\新妻ＬＯＶＥＬＹ×Ｃ∧ＴＩＯＮ")
 TARGET_SCRIPT = "00共通_010401_00.ks"
@@ -57,8 +53,6 @@ def test_detect_picks_the_hibiki_adapter_for_the_real_game():
 # --- executable bundle and key recovery --------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="dat._lst_decrypted rejects the true key: alpha.lst entry 16 has non-0x80 "
-                                       "bytes in its name-field padding")
 def test_read_exe_bundle_recovers_the_key_init_and_every_lst():
     bundle = read_exe_bundle(REAL_GAME / "bride.exe")
 
@@ -69,11 +63,15 @@ def test_read_exe_bundle_recovers_the_key_init_and_every_lst():
         "psb", "rule", "sound", "system", "thumbnail", "voice",
     ]
 
+    # Method B (the .lst padding fallback) must recover the same key from bride.exe, including alpha.lst's
+    # entry 16 with its leftover non-0x80 name-field bytes.
+    exe_bytes = (REAL_GAME / "bride.exe").read_bytes()
+    assert dat_module._scan_lst_fallback(exe_bytes, extract_rsrc_idi_arc(exe_bytes)) == bundle.key
+
 
 # --- import ------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="import needs the recovered key, blocked by the same _lst_decrypted bug")
 def test_import_reads_every_script_from_the_real_game(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
@@ -85,7 +83,7 @@ def test_import_reads_every_script_from_the_real_game(tmp_path):
     assert len(result.files) == IMPORTED_FILES
     assert all(f.relative_path.endswith(".ks") for f in result.files)
 
-    meta = json.loads((work / "source.new" / "hibiki-meta.json").read_text(encoding="utf-8"))
+    meta = json.loads((work / "source" / "hibiki-meta.json").read_text(encoding="utf-8"))
     assert len(bytes.fromhex(meta["key"])) == KEY_LENGTH
     assert meta["slot_rel"] == "append7.dat"
     assert meta["replaces_existing"] is False
@@ -102,8 +100,6 @@ def test_import_reads_every_script_from_the_real_game(tmp_path):
 # --- export and build round-trip ---------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="export needs the import (key recovery) and then hits the CRLF read_text "
-                                       "newline translation that makes every multi-line message StaleExport")
 def test_export_and_build_round_trip_one_real_script(tmp_path):
     work = tmp_path / "work"
     work.mkdir()

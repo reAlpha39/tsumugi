@@ -49,6 +49,11 @@ REPLACE_INIT = '@addarc path="arc/system.dat"\n'
 NO_KS_INIT = '@addarc path="arc/system.dat"\n@addarc path="append7.dat"\n'
 NO_KS_ARCHIVES = [("arc/system.dat", {"readme.txt": "hello"}, True)]
 
+# CRLF throughout: a multi-line message whose region raw holds `[r]\r\n`, which the import hashes as-is. Reading
+# the staged script in text mode would translate it to `\n` and raise StaleExport.
+CRLF_DIALOGUE = '@nm t="愛子"\r\nHello[r]\r\nworld[np]\r\n'
+CRLF_ARCHIVES = [("arc/system.dat", {"crlf.ks": CRLF_DIALOGUE.encode("cp932")}, True)]
+
 
 def write_game(folder: Path, *, archives=ARCHIVES, init_text=INIT, key: bytes = KEY,
                with_loop: bool = True) -> Path:
@@ -324,6 +329,23 @@ def test_export_refuses_text_cp932_cannot_store(tmp_path):
     with pytest.raises(UnencodableText):
         adapter().export_scripts(work, {}, {"common.ks": [message(result, "common.ks", "An—em dash")]},
                                  tmp_path / "build/scripts")
+
+
+def test_export_preserves_crlf_and_does_not_raise_stale_export(tmp_path):
+    game = write_game(tmp_path / "game", archives=CRLF_ARCHIVES)
+    work = tmp_path / "work"
+    work.mkdir()
+    result = adapter().import_scripts(game, None, work, {}, frozenset(), None)
+    promote_source(work)
+    src = file_of(result, "crlf.ks").messages[0]
+    msg = ExportMessage(src.ordinal, src.source_hash, src.speaker_raw, "EN first[r]EN second")
+    patch, _ = build(tmp_path, work, {"crlf.ks": [msg]})
+
+    text = read_patch(patch)["crlf.ks"]
+    assert "EN first[r]EN second" in text
+    assert text.endswith("\r\n")  # the staged bytes are read and written raw, never newline-translated
+    assert "\r\r\n" not in text
+    assert "\n" not in text.replace("\r\n", "")
 
 
 # --- install and uninstall -------------------------------------------------

@@ -6,6 +6,7 @@ from app.engines.hibiki.dat import (
     HibikiFormatError,
     build_dat,
     choose_patch_slot,
+    encode_toc,
     extract_rsrc_idi_arc,
     parse_toc,
     read_archive_scripts,
@@ -156,6 +157,32 @@ def test_read_exe_bundle_decrypts_init_and_lsts(tmp_path):
     assert bundle.key == KEY
     assert bundle.init_text == INIT
     assert bundle.lsts["system"] == sys_lst
+
+
+def _lst_bytes_with_garbage(entries, garbage_index: int, garbage: bytes) -> bytes:
+    """`encode_toc(entries)` with non-0x80 bytes after one entry's NUL terminator (a reused C `char[256]`)."""
+    raw = bytearray(encode_toc(entries))
+    base = 2 + garbage_index * 266
+    terminator = raw[base:base + 256].find(b"\x80")
+    assert terminator > 0
+    tail = 256 - terminator - 1  # keep the 0x80 terminator itself; garbage goes after it
+    raw[base + terminator + 1:base + 256] = (garbage * tail)[:tail]
+    return bytes(raw)
+
+
+def test_recover_key_accepts_leftover_non_0x80_name_padding(tmp_path):
+    # bride.exe's alpha.lst entry 16 carries leftover non-0x80 bytes after its name's NUL terminator. Entry 0
+    # stays clean so Method B's seed (its 0x80 padding) is intact.
+    lst = [DatEntry("a.ks", 0xFFFF, 4, 2), DatEntry("b.ks", 0xFFFF, 4, 6)]
+    lst_payload = _lst_bytes_with_garbage(lst, 1, b"\x84\x04\xde\x00")
+    idi = build_dat([("init.txt", INIT.encode("cp932")), ("system.lst", lst_payload)], KEY)
+    exe = tmp_path / "bride.exe"
+    for with_loop in (True, False):  # Method A then Method B both verify through _key_decrypts/_lst_decrypted
+        exe.write_bytes(build_pe(idi, with_loop=with_loop))
+        bundle = read_exe_bundle(exe)
+        assert bundle.key == KEY
+        assert bundle.lsts["system"] == lst
+    assert dat_module._scan_lst_fallback(exe.read_bytes(), idi) == KEY
 
 
 # --- init.txt load order ---------------------------------------------------------------
