@@ -21,6 +21,7 @@ from tests.engines.hibiki.helpers import (
     make_dat_with_lst,
     variant_loop,
 )
+from app.engines.hibiki import dat as dat_module
 
 # A long comment (longer than the key) pins the key length in Method B: one byte short
 # half-decrypts byte 258 ('A' ^ 0x55 = a control byte) and fails the init.txt text check.
@@ -257,3 +258,87 @@ def test_choose_patch_slot_finds_the_next_unused_add_patch_slot(tmp_path):
     init = INIT_BASE + '@add_patch name="arc\\\\add"\n'
     ks = _ks_archives(tmp_path, init, sys_lst)
     assert choose_patch_slot(tmp_path, init, ks) == "arc/add1.dat"
+
+
+# --- fix round 1: edge branches --------------------------------------------------------
+
+
+def test_encode_name_rejects_a_non_cp932_name():
+    # An emoji has no CP932 mapping, so build_dat's TOC encoder must raise, not write garbage.
+    with pytest.raises(HibikiFormatError, match="cp932"):
+        build_dat([("\U0001F600.ks", b"x")], KEY)
+
+
+def test_parse_toc_rejects_a_name_that_is_not_cp932():
+    # A lone 0x81 (a two-byte lead with its trail byte cut off by the NUL terminator) is invalid CP932.
+    raw = bytearray((1 ^ 0x8080).to_bytes(2, "little"))
+    record = bytearray(266)
+    record[0] = 0x81
+    raw += bytes(b ^ 0x80 for b in record)
+    with pytest.raises(HibikiFormatError, match="not CP932"):
+        parse_toc(bytes(raw))
+
+
+def test_read_exe_bundle_raises_without_an_idi_arc_resource(tmp_path):
+    exe = tmp_path / "bride.exe"
+    exe.write_bytes(build_pe(build_idi_arc(b"@addarc path=\"x.dat\"\n", [])).replace(
+        "IDI_ARC".encode("utf-16-le"), "OTHERXX".encode("utf-16-le")))
+    with pytest.raises(HibikiFormatError, match="IDI_ARC"):
+        read_exe_bundle(exe)
+
+
+def test_choose_patch_slot_raises_without_ks_archives_or_init(tmp_path):
+    with pytest.raises(HibikiFormatError, match="no \\.ks archive"):
+        choose_patch_slot(tmp_path, None, [])
+    # An empty init.txt has no directives to scan, so the slot lookup fails instead.
+    with pytest.raises(HibikiFormatError, match="no free patch slot"):
+        choose_patch_slot(tmp_path, "", [])
+
+
+def test_choose_patch_slot_raises_when_init_has_no_free_slot(tmp_path):
+    init = '@addarc path="arc\\\\system.dat"\n'
+    (tmp_path / "arc").mkdir()
+    (tmp_path / "arc" / "system.dat").write_bytes(b"")
+    with pytest.raises(HibikiFormatError, match="no free patch slot"):
+        choose_patch_slot(tmp_path, init, [])
+
+
+def test_choose_patch_slot_uses_a_skipped_existing_file_as_the_slot(tmp_path):
+    sys_lst = _game_with_base(tmp_path)
+    (tmp_path / "append7.dat").write_bytes(b"")
+    init = INIT_BASE + '@addarc path="append7.dat"\n'
+    ks = _ks_archives(tmp_path, init, sys_lst)
+    # Existing and not skipped -> fall back to the last .ks archive.
+    assert choose_patch_slot(tmp_path, init, ks) == "add0.dat"
+    # Skipped (it is our own earlier new-slot patch) -> it counts as free again.
+    assert choose_patch_slot(tmp_path, init, ks, skip_paths={tmp_path / "append7.dat"}) == "append7.dat"
+
+
+def test_scan_text_loop_is_none_without_pe_or_text_section():
+    idi = build_dat([("init.txt", INIT.encode("cp932"))], KEY)
+    assert dat_module._scan_text_loop(b"not a pe", idi) is None
+    section_less = build_pe(idi, text=b"")
+    assert extract_rsrc_idi_arc(section_less) is not None  # valid PE, just no .text payload
+    assert dat_module._scan_text_loop(section_less, idi) is None
+    with pytest.raises(HibikiFormatError, match="could not recover"):
+        recover_key(section_less, idi)
+
+
+def test_recover_key_accepts_an_idi_arc_with_only_init_txt(tmp_path):
+    # No .lst at all: Method A must still verify on init.txt alone (the relaxed `checked > 0`).
+    init = '; ' + 'A' * 400 + '\n@addarc path="arc\\\\system.dat"\n'
+    idi = build_dat([("init.txt", init.encode("cp932"))], KEY)
+    exe = tmp_path / "bride.exe"
+    exe.write_bytes(build_pe(idi))
+    bundle = read_exe_bundle(exe)
+    assert bundle.key == KEY
+    assert bundle.init_text == init
+    assert bundle.lsts == {}
+
+
+def test_init_paths_with_dot_dot_are_refused(tmp_path):
+    walking_out = '@addarc path="..\\\\evil.dat"\n'
+    with pytest.raises(HibikiFormatError, match=r"must not contain '\.\.'"):
+        resolve_archives(tmp_path, walking_out)
+    with pytest.raises(HibikiFormatError, match=r"must not contain '\.\.'"):
+        choose_patch_slot(tmp_path, walking_out, [])
