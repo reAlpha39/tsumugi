@@ -10,6 +10,7 @@ from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
 from app.db.models import Job, Project
+from app.engines import extraction_refusal
 from app.extract_agent.approval import answer
 from app.projects import ProjectContext
 from app.queries import active_extract
@@ -97,5 +98,7 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
         return {'job_id': _host_action(siglus_extract.start_siglus_extract, ctx, request)}
     if engine == 'advhd':
         return {'job_id': _host_action(advhd_extract.start_advhd_extract, ctx, request)}
+    if reason := extraction_refusal(engine):  # an engine with no bundled-tool chain (hibiki) has nothing to extract
+        raise HTTPException(status_code=409, detail=reason)
     require_host_action(request)
     return {'job_id': _host_action(cxdec_extract.start_cxdec, ctx, request)}
