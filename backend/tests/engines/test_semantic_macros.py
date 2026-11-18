@@ -77,10 +77,9 @@ def test_unknown_annotations_are_inert_and_only_canonical_marker_restores():
     assert tags.unmask('⟪SELF99:[[T1]]', m) == '⟪SELF99:[[[[T1]]'
 
 
-def test_macro_problems_handles_malformed_annotation_but_not_external_tag():
+def test_macro_problems_reports_annotations_even_with_external_malformed_tag():
     assert tags.macro_problems('', '⟪SELF99:[', config(), engine='hibiki', line_type='dialogue') == ('⟪SELF99:[',)
-    with pytest.raises(ParseError):
-        tags.macro_problems('', '[broken ⟪SELF99:x⟫', config(), engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems('', '[broken ⟪SELF99:x⟫', config(), engine='hibiki', line_type='dialogue') == ('⟪SELF99:x⟫',)
 
 
 def test_hibiki_hard_coded_boundary_cannot_be_semantic():
