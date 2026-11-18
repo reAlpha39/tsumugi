@@ -111,3 +111,13 @@ test('uses monospace for pair tags but not names', () => {
   expect(screen.getByText('心の声').className).not.toContain('font-mono')
   expect(screen.getByText('iscript … endscript').className).toContain('font-mono')
 })
+
+test('meaningful macros apply when saved and open JSON editing', async () => {
+  const { onEditJson } = renderBlocks({ config: { semantic_macros: { 一人称: 'first_person' } } })
+  const block = screen.getByTestId('parser-block-semantic_macros')
+  expect(within(block).getByRole('heading', { name: 'Meaningful macros' })).toBeTruthy()
+  expect(within(block).getByText('On save')).toBeTruthy()
+  expect(within(block).queryByText('After a re-import')).toBeNull()
+  await userEvent.click(within(block).getByRole('button', { name: 'Edit as JSON' }))
+  expect(onEditJson).toHaveBeenCalledOnce()
+})

@@ -72,7 +72,7 @@ export const PARSER_KEYS: readonly ParserKeySpec[] = [
     group: 'choices', control: 'tags', defaultValue: [], defaultWords: 'none', addLabel: '+ Attribute',
   },
   {
-    key: 'semantic_macros', label: 'Verified macro meanings', help: 'Meanings verified in the game, rather than variables to preserve.',
+    key: 'semantic_macros', label: 'Meaningful macros', help: 'Use meanings verified in the game; required variables stay protected. Saving rechecks QC.',
     group: 'choices', control: 'object', defaultValue: {}, defaultWords: 'none',
   },
   {
