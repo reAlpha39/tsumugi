@@ -42,7 +42,7 @@ def build_judge_studio_request(
     masked = mask_for_line(line, config, engine=project.engine)
     source = plain_source(masked.view)
     entry = next((e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in source), None)
-    translation = mask_translation(line.translation, masked)
+    translation = mask_translation(line.translation, masked) if masked.semantic_active else line.translation
     form = (entry.target_term if entry and entry.target_term else translation)
     ask = Ask(line.id, entry.id if entry else 0, translation, (Option(translation, form, "sample question"),))
     return build_judge_request(db, project, [line], [ask], config, template, no_entry=NO_ENTRY)

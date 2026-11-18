@@ -172,3 +172,30 @@ def test_judge_studio_masks_baseline_and_option(db, project, imported_lines):
     assert item['text'] == '⟪SELF0:first-person⟫と[[T1]]'
     assert item['baseline'] == '⟪SELF0:first-person⟫ and [[T1]]'
     assert item['options'][0]['text'] == item['baseline']
+
+
+@pytest.mark.parametrize('engine,line_type,mapping', [
+    ('hibiki', 'dialogue', {}),
+    ('hibiki', 'choice', {'一人称': 'first_person'}),
+    ('kirikiri', 'dialogue', {'一人称': 'first_person'}),
+])
+def test_judge_studio_keeps_raw_baseline_when_semantics_inactive(db, project, imported_lines, engine, line_type, mapping):
+    project.engine = engine
+    project.parser_config = {'semantic_macros': mapping} if mapping else {}
+    line = imported_lines[0]
+    line.line_type = line_type
+    line.source_raw = '[名前]と[一人称]'
+    line.translation = '[名前] and [[literal]'
+    db.flush()
+    request = build_studio_request(db, project, 'judge', line, _judge_template())
+    (item,) = json.loads(request.user)
+    assert item['baseline'] == line.translation
+    assert item['options'][0]['text'] == line.translation
+    assert item['options'][0]['form'] == line.translation
+    expected = [{'id': str(line.id), 'speaker': line.speaker_raw, 'text': '[[T0]]と[[T1]]',
+                 'baseline': line.translation, 'options': [{'letter': 'A', 'text': line.translation,
+                 'form': line.translation, 'reason': 'sample question', 'make_flexible': False}],
+                 'entry': 0, 'draft_notes': ''}]
+    assert request.user == json.dumps(expected, ensure_ascii=False)
+    if not mapping:
+        assert request.system == '(no entry in this line)|(none)'
