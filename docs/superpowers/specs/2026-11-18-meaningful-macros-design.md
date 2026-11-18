@@ -1,6 +1,6 @@
 # Meaningful first-person macros
 
-2026-11-18. **Draft for owner review; implementation not authorized by this document.** This covers item 1 of [translation-quality follow-ups](../../2026-11-18-translation-quality-followups.md). The owner authorized writing this design after the investigation. The mechanism and defaults below are proposed implementation choices, not previously approved details.
+2026-11-18. **Approved by the owner (“lgtm”); implementation planning complete, execution pending plan review.** This covers item 1 of [translation-quality follow-ups](../../2026-11-18-translation-quality-followups.md). The approved mechanism and defaults below were developed after the investigation. [Implementation plan](../plans/2026-11-18-meaningful-macros.md).
 
 ## Problem, evidence and boundary
 
@@ -16,7 +16,7 @@ The goal is natural grammatical realization of a known first-person macro while 
 |---|---|
 | Explain the macro only in the style guide | Smallest edit, but mandatory placeholders and deterministic guards still conflict with resolving it. Rejected. |
 | Reuse `reflow` to drop it and expose a pronoun in Draft | The disposable trial established feasibility, but `reflow` erases meaning elsewhere, and it leaves later stages, legacy English and saves inconsistent. Rejected as a product solution. |
-| Explicit project-scoped semantic policy in shared masking | Adds one narrow semantic kind, reuses the pipeline and existing settings/QC paths, and leaves other projects unchanged. Recommended for approval. |
+| Explicit project-scoped semantic policy in shared masking | Adds one narrow semantic kind, reuses the pipeline and existing settings/QC paths, and leaves other projects unchanged. Selected in the owner-approved design. |
 
 There is no need for a general macro interpreter, runtime English inflector, new dependency, new DB table or new translation stage.
 
@@ -103,4 +103,4 @@ An independent native Sol builder check reviewed this draft against relevant cod
 
 The builder may choose helper placement, annotation representation and test organization within this contract. New languages/semantic kinds, automatic macro discovery, a dedicated settings UI and live activation require separate scope decisions.
 
-After owner approval of this design, write the implementation plan. This draft does not authorize implementation, live activation, deployment or pushing.
+The owner approved this design on 2026-11-18. The implementation plan is written and awaits review before execution. Live activation, deployment and pushing are not authorized by design approval.
