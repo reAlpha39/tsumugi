@@ -1,0 +1,67 @@
+from collections import Counter
+from types import SimpleNamespace
+
+import pytest
+
+from app.engines.kirikiri.ks_parser import ParserConfig, ParseError
+from app.engines.kirikiri import tags
+
+
+def config():
+    return ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}})
+
+
+def test_default_and_mapping_roundtrip():
+    assert 'semantic_macros' not in ParserConfig().to_dict()
+    assert config().to_dict()['semantic_macros'] == {'一人称': 'first_person'}
+
+
+def test_stable_mixed_identity_and_roundtrip():
+    m = tags.mask('[一人称]は[名前]と[苗字][unknown value=1]', config())
+    assert m.tags == ('[一人称]', '[名前]', '[苗字]', '[unknown value=1]')
+    assert m.semantic == (0,)
+    assert m.view == '⟪SELF0:first-person⟫は[[T1]]と[[T2]][[T3]]'
+    assert tags.unmask('I greet [[T1]] [[T2]][[T3]]', m) == 'I greet [名前] [苗字][unknown value=1]'
+    assert tags.unmask(tags.mask_translation("[一人称]'s room", m), m) == "[一人称]'s room"
+    assert tags.unmask('[[T0]] ⟪SELF99:first-person⟫', m) == '[一人称] ⟪SELF99:first-person⟫'
+
+
+def test_repeated_exact_tokens_and_escaped_literals():
+    raw = '[一人称][名前][一人称][一人称 x=1][一人称 ] [[一人称]'
+    m = tags.mask(raw, config())
+    assert m.semantic == (0, 2)
+    assert m.view == '⟪SELF0:first-person⟫[[T1]]⟪SELF2:first-person⟫[[T3]][[T4]] [一人称]'
+    assert tags.mask_translation(raw, m) == m.view
+    assert tags.keep_tags(raw, config()) == Counter({'[名前]': 1, '[一人称 x=1]': 1, '[一人称 ]': 1})
+
+
+@pytest.mark.parametrize('mapping', [None, [], {'': 'first_person'}, {'x y': 'first_person'}, {'x]': 'first_person'}, {'x': 'other'}, {'名前': 'first_person'}, {'苗字': 'first_person'}, {'r': 'first_person'}, {'p': 'first_person'}, {'link': 'first_person'}, {'iscript': 'first_person'}])
+def test_invalid_mapping(mapping):
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict({'semantic_macros': mapping})
+
+
+def test_custom_structural_conflicts():
+    for extra in ({'tag_classes': {'keep': ['self']}}, {'boundary_tags': ['self']}, {'skip_blocks': [['self', 'end']]}, {'choice_pairs': [['link', 'self']]}, {'text_attrs': ['self.text']}, {'speaker_tag': 'self.name'}):
+        with pytest.raises(ValueError):
+            ParserConfig.from_dict({'semantic_macros': {'self': 'first_person'}, **extra})
+
+
+def test_line_policy_and_problems():
+    cfg = config()
+    line = SimpleNamespace(source_raw='[一人称]は[名前]', line_type='dialogue')
+    assert tags.mask_for_line(line, cfg, engine='hibiki').semantic == (0,)
+    for engine, line_type in [('kirikiri', 'dialogue'), ('hibiki', 'choice')]:
+        assert tags.effective_config(cfg, engine=engine, line_type=line_type).semantic_macros == {}
+        assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine=engine, line_type=line_type) == ()
+    assert cfg.semantic_macros
+    assert tags.macro_problems(line.source_raw, '[[一人称]', cfg, engine='hibiki', line_type='dialogue') == ()
+    assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems(line.source_raw, 'broken ⟪SELF99', cfg, engine='hibiki', line_type='dialogue')
+
+
+def test_collisions_and_reserved_source_prefix():
+    assert tags.semantic_collisions('@一人称\ntext', config()) == ('[一人称]',)
+    assert tags.semantic_collisions('[一人称 x=1]', config()) == ()
+    with pytest.raises(ParseError, match='SELF'):
+        tags.mask('literal ⟪SELF0:first-person⟫', config())
