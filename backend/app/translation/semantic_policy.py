@@ -7,6 +7,7 @@ from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import effective_config
 from app.projects import parser_config
+from app.semantic_macros import masking_context_key
 
 
 @dataclass(frozen=True)
@@ -14,11 +15,12 @@ class PolicyStamp:
     engine: str
     line_type: str
     mapping: tuple[tuple[str, str], ...]
+    masking_context: tuple
 
 
 def _stamp(engine: str, line_type: str, config: ParserConfig) -> PolicyStamp:
-    mapping = effective_config(config, engine=engine, line_type=line_type).semantic_macros
-    return PolicyStamp(engine, line_type, tuple(sorted(mapping.items())))
+    config = effective_config(config, engine=engine, line_type=line_type)
+    return PolicyStamp(engine, line_type, tuple(sorted(config.semantic_macros.items())), masking_context_key(config))
 
 
 def capture_policy(project: Project, line: Line) -> PolicyStamp:

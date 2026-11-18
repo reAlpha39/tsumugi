@@ -400,3 +400,52 @@ def test_invalid_judge_ask_is_excluded_while_valid_sibling_continues(db, project
     result = RunnerResult({10: reply('⟪SELF99:first-person⟫ kitty'), 11: reply('kitty came')}, None, None, None, 'fake')
     asks = collect_asks(db, 'fluency', lines, [result], config)
     assert [ask.line_id for ask in asks] == [11]
+
+
+def test_standalone_rejects_masking_context_change(ctx_with_lines, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.api import lines as api
+    from app.db.models import Line, Project, Revision
+    from tests.fakes import FakeRunner
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        line = db.get(Line, lines[1].id)
+        line.line_type, line.translation, line.status = 'dialogue', 'old', 'drafted'
+        db.commit()
+    class ChangingRunner(FakeRunner):
+        def translate(self, request, on_retry=None):
+            with ctx.Session() as db:
+                db.query(Project).one().parser_config = {'semantic_macros': {'一人称': 'first_person'}, 'skip_blocks': []}
+                db.commit()
+            return super().translate(request, on_retry)
+    monkeypatch.setattr(api, 'runner_for', lambda *args: ChangingRunner())
+    with pytest.raises(HTTPException) as error:
+        api.retranslate_line(lines[1].id, SimpleNamespace(state=SimpleNamespace(settings=None)), ctx)
+    assert error.value.status_code == 409
+    with ctx.Session() as db:
+        assert db.query(Revision).count() == 0
+        assert db.get(Line, lines[1].id).translation == 'old'
+
+
+def test_masking_context_key_uses_expanded_defaults_and_only_active_policy():
+    defaults = ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}})
+    explicit = ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}, 'skip_blocks': defaults.skip_blocks,
+                                       'tag_classes': defaults.tag_classes})
+    assert semantic_macros.masking_context_key(defaults) == semantic_macros.masking_context_key(explicit)
+    assert semantic_macros.masking_context_key(ParserConfig.from_dict({'skip_blocks': []})) == ()
+    changed = ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}, 'tag_classes': {'reflow': []}})
+    assert semantic_macros.masking_context_key(defaults) != semantic_macros.masking_context_key(changed)
+
+
+def test_stamp_ignores_masking_context_when_semantics_inactive():
+    from app.translation.semantic_policy import _stamp
+    a = ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}})
+    b = ParserConfig.from_dict({'semantic_macros': {'一人称': 'first_person'}, 'skip_blocks': []})
+    assert _stamp('hibiki', 'choice', a) == _stamp('hibiki', 'choice', b)
+    assert _stamp('kirikiri', 'dialogue', a) == _stamp('kirikiri', 'dialogue', b)
+    assert _stamp('hibiki', 'dialogue', a) != _stamp('hibiki', 'dialogue', b)

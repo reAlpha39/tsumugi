@@ -298,3 +298,51 @@ def test_stale_full_config_is_compared_after_current_writer_commits(client, proj
     assert results and results[0].status_code == 409
     with session_for(project_slug) as db:
         assert db.get(Project, project_slug).parser_config == MAPPING
+
+
+def test_removing_skip_block_refuses_newly_exposed_collision(client, project_slug):
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine = 'hibiki'
+        line = db.query(Line).first()
+        line.source_raw = '[iscript]\n@一人称\n[endscript]'
+        db.commit()
+        line_id = line.id
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 200
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': {**MAPPING, 'skip_blocks': []}})
+    assert response.status_code == 422
+    assert '一人称' in response.text
+    with session_for(project_slug) as db:
+        assert db.get(Project, project_slug).parser_config == MAPPING
+        assert db.get(Line, line_id).source_raw == '[iscript]\n@一人称\n[endscript]'
+
+
+def test_masking_context_change_refused_during_active_job(client, project_slug):
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine, project.parser_config = 'hibiki', MAPPING
+        db.add(Job(stage='draft', status='running', runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': {**MAPPING, 'skip_blocks': []}})
+    assert response.status_code == 409
+
+
+def test_unrelated_parser_change_allowed_during_job_with_active_mapping(client, project_slug):
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine, project.parser_config = 'hibiki', MAPPING
+        db.add(Job(stage='draft', status='running', runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': {**MAPPING, 'speaker_tag_export': False}}).status_code == 200
+
+
+def test_default_explicit_masking_context_allowed_during_job(client, project_slug):
+    from app.engines.kirikiri.ks_parser import ParserConfig
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine, project.parser_config = 'hibiki', MAPPING
+        db.add(Job(stage='draft', status='running', runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    defaults = ParserConfig.from_dict(MAPPING)
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': {**MAPPING, 'skip_blocks': defaults.skip_blocks, 'tag_classes': defaults.tag_classes}})
+    assert response.status_code == 200

@@ -15,6 +15,14 @@ def valid_mapping(value: object) -> bool:
     )
 
 
+def masking_context_key(config: "ParserConfig") -> tuple:
+    """Default-expanded masking inputs relevant while semantic meanings are enabled."""
+    if not config.semantic_macros:
+        return ()
+    return (tuple(tuple(pair) for pair in config.skip_blocks),
+            tuple((name, tuple(sorted(set(values)))) for name, values in sorted(config.tag_classes.items())))
+
+
 def self_marker(index: int) -> str:
     return f"⟪SELF{index}:first-person⟫"
 

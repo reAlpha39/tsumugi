@@ -40,6 +40,7 @@ from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
+from app.semantic_macros import masking_context_key
 from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
@@ -267,8 +268,10 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
         project = _locked_project(db, ctx) if "parser_config" in changes else _project(db, ctx)
         if "parser_config" in changes:
             config = ParserConfig.from_dict(changes["parser_config"])
-            old_mapping = (project.parser_config or {}).get("semantic_macros") or {}
-            if config.semantic_macros != old_mapping:
+            old_config = parser_config(project)
+            if (config.semantic_macros, masking_context_key(config)) != (
+                old_config.semantic_macros, masking_context_key(old_config)
+            ):
                 locks.enter_context(_project_lock(ctx))
                 _refuse_semantic_activity(db, ctx)
                 _check_semantic_engine(config, project.engine)
