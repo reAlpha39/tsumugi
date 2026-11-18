@@ -53,6 +53,27 @@ def test_activation_refuses_collision_without_changes(client, project_slug):
         assert not db.get(Project, project_slug).parser_config.get('semantic_macros')
 
 
+def test_activation_refuses_reserved_self_marker_in_source(client, project_slug):
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.query(Line).first().source_raw = '⟪SELF0:first-person⟫は'
+        db.commit()
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})
+    assert response.status_code == 422
+    assert 'SELF' in response.text
+    with session_for(project_slug) as db:
+        assert not db.get(Project, project_slug).parser_config.get('semantic_macros')
+
+
+def test_activation_skips_a_source_that_no_longer_parses(client, project_slug):
+    # Such a line already waits for a re-import and is never masked or exported; it must not 500 the save.
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.query(Line).first().source_raw = '[一人称]は[broken'
+        db.commit()
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 200
+
+
 def test_active_try_blocks_mapping_change(client, project_slug, monkeypatch):
     import app.api.projects as projects
     with session_for(project_slug) as db:
