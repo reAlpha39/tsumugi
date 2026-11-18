@@ -429,3 +429,40 @@ def test_semantic_recheck_demotes_only_accepted_and_preserves_owner_text(db):
     assert [line.status for line in lines] == ["drafted", "reviewed", "approved"]
     assert all(line.qc_status == "error" for line in lines)
     assert [(line.source_raw, line.source_hash, line.ordinal, line.translation) for line in lines] == before
+
+
+def test_semantic_mapping_leaves_a_hibiki_choice_with_its_raw_macro_clean(db):
+    # A choice keeps the macro as required code: neither the preview nor the re-check may read it as unresolved.
+    project = db.query(Project).one()
+    project.engine = "hibiki"
+    project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+    sf = ScriptFile(relative_path="test.ks", source_sha256="source-hash")
+    db.add(sf)
+    db.flush()
+    line = _make_line(db, sf.id, 1, "[narrator]と行く", "Go with [narrator]")
+    line.line_type = "choice"
+    db.flush()
+    assert preview(db).sent_back == 0
+    assert recheck_lines(db, [line], "semantic mapping").sent_back == 0
+    assert (line.status, line.qc_status, line.qc_issues) == ("accepted", "clean", [])
+
+
+def test_unresolved_macro_reads_as_a_tag_problem_in_triage(db):
+    from app.api.lines import queue_reasons
+    from app.needs_reasons import line_groups, reason_group
+    from app.projects import parser_config
+    from app.qc.rules import apply_qc
+
+    project = db.query(Project).one()
+    project.engine = "hibiki"
+    project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+    sf = ScriptFile(relative_path="test.ks", source_sha256="source-hash")
+    db.add(sf)
+    db.flush()
+    line = _make_line(db, sf.id, 1, "[narrator]は[name]", "[narrator] saw [name]", status="drafted")
+    apply_qc(line, parser_config(project))
+    db.flush()
+    labels = queue_reasons(db)[line.id]
+    assert labels == ["Untranslated game macro"]
+    assert reason_group(labels[0]) == "tag-problem"
+    assert line_groups(labels) == {"tag-problem"}
