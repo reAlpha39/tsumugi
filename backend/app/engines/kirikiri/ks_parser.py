@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from app.semantic_macros import valid_mapping
+
 
 class NotText(Exception):
     """The bytes are not a plain-text script (binary or encrypted)."""
@@ -121,6 +123,7 @@ def _check_advhd_reader(v: Any) -> bool:
 
 
 _CHECKS = {
+    "semantic_macros": valid_mapping,
     "boundary_tags": _is_str_list,
     "blank_line_ends_message": lambda v: isinstance(v, bool),
     "text_attrs": _is_str_list,
@@ -142,6 +145,7 @@ _CHECKS = {
 
 @dataclass(frozen=True)
 class ParserConfig:
+    semantic_macros: dict[str, str] = field(default_factory=dict)
     boundary_tags: list[str] = field(default_factory=lambda: ["p", "cm", "er"])
     skip_blocks: list[list[str]] = field(
         default_factory=lambda: [["iscript", "endscript"], ["macro", "endmacro"]]
@@ -184,7 +188,16 @@ class ParserConfig:
         values = dict(d)
         if "tag_classes" in values:  # a partial dict keeps defaults for the missing classes
             values["tag_classes"] = {**_default_tag_classes(), **values["tag_classes"]}
-        return cls(**values)
+        config = cls(**values)
+        structural = set(config.boundary_tags)
+        structural.update(name for pair in config.skip_blocks + config.choice_pairs for name in pair)
+        structural.update(item.split(".", 1)[0] for item in config.text_attrs)
+        if config.speaker_tag:
+            structural.add(config.speaker_tag.split(".", 1)[0])
+        structural.update(name for names in config.tag_classes.values() for name in names)
+        if structural.intersection(config.semantic_macros):
+            raise ValueError("semantic_macros conflicts with a tag class or structural tag")
+        return config
 
     def to_dict(self) -> dict:
         out = {
@@ -199,6 +212,8 @@ class ParserConfig:
             "text_attrs": list(self.text_attrs),
             "tag_classes": {k: list(v) for k, v in self.tag_classes.items()},
         }
+        if self.semantic_macros:
+            out["semantic_macros"] = dict(self.semantic_macros)
         if self.speaker_tag_shown_after_slash:  # written only when on, so other games' saved configs stay as they are
             out["speaker_tag_shown_after_slash"] = True
         if self.speaker_tag_keep:  # written only when set, like the key above

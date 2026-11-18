@@ -72,6 +72,10 @@ export const PARSER_KEYS: readonly ParserKeySpec[] = [
     group: 'choices', control: 'tags', defaultValue: [], defaultWords: 'none', addLabel: '+ Attribute',
   },
   {
+    key: 'semantic_macros', label: 'Verified macro meanings', help: 'Meanings verified in the game, rather than variables to preserve.',
+    group: 'choices', control: 'object', defaultValue: {}, defaultWords: 'none',
+  },
+  {
     key: 'tag_classes', label: 'Ruby tag class', help: 'Opens the JSON editor; it is an object.',
     group: 'choices', control: 'object',
     defaultValue: { keep: ['voice', 'wait', 'playse', 'font', 'resetfont', 'l', 'p'], reflow: ['r'], ruby: ['ruby'] },

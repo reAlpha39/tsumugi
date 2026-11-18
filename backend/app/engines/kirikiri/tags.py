@@ -2,10 +2,14 @@
 
 import re
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Literal
 
-from app.engines.kirikiri.ks_parser import ParserConfig, Token, tokenize
+from app.engines.kirikiri.ks_parser import ParserConfig, ParseError, Token, tokenize
+from app.semantic_macros import self_marker
+
+if TYPE_CHECKING:
+    from app.db.models import Line
 
 TagClass = Literal["keep", "reflow", "ruby"]
 
@@ -27,6 +31,7 @@ class Masked:
     tags: tuple[str, ...]  # tags[n] is the inline form of placeholder n
     # Reflow tag names, so unmask can drop them from an LLM view; a cache of the config, not identity.
     reflow: tuple[str, ...] = field(default=("r",), compare=False)
+    semantic: tuple[int, ...] = ()
 
 
 def _inline(raw: str, tok: Token) -> str:
@@ -39,10 +44,44 @@ def _ruby_text(tok: Token) -> str | None:
     return next((a.value for a in tok.attrs if a.name == "text"), None)
 
 
+def _semantic(raw: str, tok: Token, config: ParserConfig) -> bool:
+    return tok.kind == "tag" and tok.name in config.semantic_macros and raw[tok.start:tok.end] == f"[{tok.name}]"
+
+
+def effective_config(config: ParserConfig, *, engine: str, line_type: str) -> ParserConfig:
+    if engine == "hibiki" and line_type in ("dialogue", "narration"):
+        return config
+    return replace(config, semantic_macros={}) if config.semantic_macros else config
+
+
+def mask_for_line(line: "Line", config: ParserConfig, *, engine: str) -> Masked:
+    return mask(line.source_raw, effective_config(config, engine=engine, line_type=line.line_type))
+
+
+def semantic_collisions(raw: str, config: ParserConfig) -> tuple[str, ...]:
+    return tuple(_inline(raw, tok) for tok in tokenize(raw, config)
+                 if tok.kind in ("tag", "cmd") and not _semantic(raw, tok, config)
+                 and _inline(raw, tok) in {f"[{name}]" for name in config.semantic_macros})
+
+
+def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, engine: str, line_type: str) -> tuple[str, ...]:
+    config = effective_config(config, engine=engine, line_type=line_type)
+    if not config.semantic_macros:
+        return ()
+    problems = [raw for tok in tokenize(translation, config, at_line_start=False)
+                if _semantic(translation, tok, config) for raw in [translation[tok.start:tok.end]]]
+    problems.extend(re.findall(r"⟪SELF[^⟫]*(?:⟫|$)", translation))
+    return tuple(problems)
+
+
 def mask(raw: str, config: ParserConfig) -> Masked:
+    if config.semantic_macros and "⟪SELF" in raw:
+        raise ParseError(len(re.findall(r"\r\n|\r|\n", raw[:raw.index("⟪SELF")])) + 1,
+                         "reserved SELF marker prefix in source")
     tokens = tokenize(raw, config, at_line_start=True)
     parts: list[str] = []
     tags: list[str] = []
+    semantic: list[int] = []
     ruby: str | None = None
     after_break = False
     for tok in tokens:
@@ -62,11 +101,15 @@ def mask(raw: str, config: ParserConfig) -> Masked:
         cls = classify(tok.name, config)
         after_break = cls == "reflow"
         if cls == "keep":
-            parts.append(f"[[T{len(tags)}]]")
+            if _semantic(raw, tok, config):
+                semantic.append(len(tags))
+                parts.append(self_marker(len(tags)))
+            else:
+                parts.append(f"[[T{len(tags)}]]")
             tags.append(_inline(raw, tok))
         elif cls == "ruby":
             ruby = _ruby_text(tok)
-    return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())))
+    return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())), tuple(semantic))
 
 
 def clean(view: str, reflow: tuple[str, ...]) -> str:
@@ -81,15 +124,19 @@ def clean(view: str, reflow: tuple[str, ...]) -> str:
 def unmask(view: str, masked: Masked) -> str:
     """Decision 12 cleanup, then known placeholders become tags and every other `[` is escaped."""
     text = clean(view, masked.reflow)
+    # Restore only known markers, alongside ordinary placeholders in the same pass.
 
     def restore(m: re.Match[str]) -> str:
         literal = m.group(0)
         if literal == "[":
             return "[["
+        if m.group(2) is not None:
+            n = int(m.group(2))
+            return masked.tags[n] if n in masked.semantic else literal
         n = int(m.group(1))
         return masked.tags[n] if n < len(masked.tags) else literal.replace("[", "[[")
 
-    return re.sub(r"\[\[T(\d+)\]\]|\[", restore, text)
+    return re.sub(r"\[\[T(\d+)\]\]|⟪SELF(\d+):first-person⟫|\[", restore, text)
 
 
 def mask_translation(translation: str, masked: Masked) -> str:
@@ -106,7 +153,8 @@ def mask_translation(translation: str, masked: Masked) -> str:
         if tag == "[[":  # tags start `[name`, so a `[[` match is always the escape
             return "["
         queue = indices[tag]  # each occurrence takes the next unused index, then falls back to the first
-        return f"[[T{queue.popleft() if queue else first[tag]}]]"
+        n = queue.popleft() if queue else first[tag]
+        return self_marker(n) if n in masked.semantic else f"[[T{n}]]"
 
     return pattern.sub(replace, translation)
 
@@ -116,6 +164,7 @@ def keep_tags(raw: str, config: ParserConfig, at_line_start: bool = True) -> Cou
         _inline(raw, tok)
         for tok in tokenize(raw, config, at_line_start)
         if tok.kind in ("tag", "cmd") and classify(tok.name, config) == "keep"
+        and not _semantic(raw, tok, config)
     )
 
 
