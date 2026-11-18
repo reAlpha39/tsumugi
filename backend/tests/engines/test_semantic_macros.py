@@ -58,11 +58,16 @@ def test_line_policy_and_problems():
         assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine=engine, line_type=line_type) == ()
     assert cfg.semantic_macros
     assert tags.macro_problems(line.source_raw, '[[一人称]', cfg, engine='hibiki', line_type='dialogue') == ()
-    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='dialogue')
-    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='dialogue')
-    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='narration')
-    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='narration')
-    assert tags.macro_problems(line.source_raw, 'broken ⟪SELF99', cfg, engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='dialogue') == ('[一人称]',)
+    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='dialogue') == ('⟪SELF99:first-person⟫',)
+    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='narration') == ('[一人称]',)
+    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='narration') == ('⟪SELF99:first-person⟫',)
+    assert tags.macro_problems(line.source_raw, 'broken ⟪SELF99', cfg, engine='hibiki', line_type='dialogue') == ('⟪SELF99',)
+
+
+def test_macro_problems_ignores_parameterized_and_whitespace_variants():
+    # Only the exact `[name]` form is the semantic macro; variants stay ordinary required code.
+    assert tags.macro_problems('', '[一人称 x=1] [一人称 ]', config(), engine='hibiki', line_type='dialogue') == ()
 
 
 def test_collisions_and_reserved_source_prefix():
@@ -94,7 +99,7 @@ def test_hibiki_hard_coded_boundary_cannot_be_semantic():
 
 def test_annotation_in_valid_unknown_tag_attribute_does_not_break_tokenization():
     raw = '[unknown value="⟪SELF99:["]'
-    assert tags.macro_problems('', raw, config(), engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems('', raw, config(), engine='hibiki', line_type='dialogue') == ('⟪SELF99:["]',)
 
 
 def test_annotation_handling_respects_active_policy_without_source_slots():

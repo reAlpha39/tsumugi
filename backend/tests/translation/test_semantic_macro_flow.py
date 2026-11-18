@@ -449,3 +449,102 @@ def test_stamp_ignores_masking_context_when_semantics_inactive():
     assert _stamp('hibiki', 'choice', a) == _stamp('hibiki', 'choice', b)
     assert _stamp('kirikiri', 'dialogue', a) == _stamp('kirikiri', 'dialogue', b)
     assert _stamp('hibiki', 'dialogue', a) != _stamp('hibiki', 'dialogue', b)
+
+
+def _rejected_restore(db, line, candidate):
+    """A re-review restore whose rejected Auto-fix candidate is still on record for the line's current text."""
+    from app.db.models import AiResponse, Revision
+
+    revision = Revision(line_id=line.id, stage='review', author='test', text=line.translation,
+                        rejected_autofix={'source': line.source_raw, 'candidate': candidate})
+    db.add(revision)
+    db.flush()
+    db.add(AiResponse(line_id=line.id, revision_id=revision.id, stage='review', author='test', action='restored', note='lost meaning'))
+    db.flush()
+
+
+def _stage_request(db, project, line, config, stage):
+    from app.translation.autofix import build_autofix_request
+    from app.translation.escalate import build_escalate_request
+    from app.translation.fluency import build_fluency_request
+    from app.translation.judge import Ask, Option, build_judge_request
+    from app.translation.review import build_review_request
+
+    if stage == 'judge':
+        return build_judge_request(db, project, [line], [Ask(line.id, 1, 'base', (Option('option', 'option', 'reason'),))], config)
+    builders = {'review': build_review_request, 'review-earlier': build_review_request, 'fluency': build_fluency_request,
+                'autofix': build_autofix_request, 'autofix-restore': build_autofix_request,
+                'escalate': build_escalate_request, 'escalate-restore': build_escalate_request}
+    return builders[stage](db, project, [line], config)
+
+
+@pytest.mark.parametrize('stage', ['review', 'review-earlier', 'fluency', 'autofix', 'autofix-restore',
+                                   'escalate', 'escalate-restore', 'judge'])
+def test_choice_line_requests_keep_the_macro_as_required_code(ctx_with_lines, stage):
+    from app.db.models import Line, Project
+    from app.projects import parser_config
+    from tests.translation.test_earlier import history
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        line = db.get(Line, lines[1].id)
+        line.line_type, line.source_raw, line.translation = 'choice', '[一人称]の[名前]', '[一人称] and [名前]'
+        db.flush()
+        # The judge shows the source only; its baseline arrives already masked by collect_asks.
+        expected = ['[[T0]]の[[T1]]'] if stage == 'judge' else ['[[T0]]の[[T1]]', '[[T0]] and [[T1]]']
+        if stage == 'review-earlier':
+            history(db, line, [(1, 'draft', '[一人称] with [名前]'), (2, 'fluency', line.translation)])
+            expected.append('[[T0]] with [[T1]]')
+        if stage.endswith('-restore'):
+            _rejected_restore(db, line, '[一人称] near [名前]')
+            expected.append('[[T0]] near [[T1]]')
+        request = _stage_request(db, project, line, parser_config(project), stage)
+        for text in expected:
+            assert text in request.user
+        assert '⟪SELF' not in request.user
+
+
+@pytest.mark.parametrize('stage', ['autofix-restore', 'escalate-restore'])
+def test_legacy_raw_macro_in_a_rejected_candidate_shows_as_self(ctx_with_lines, stage):
+    from app.db.models import Line, Project
+    from app.projects import parser_config
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        line = db.get(Line, lines[1].id)
+        line.line_type, line.source_raw, line.translation = 'dialogue', '[一人称]の[名前]', 'My [名前]'
+        db.flush()
+        # Stored before the mapping existed, so the candidate still carries the raw macro.
+        _rejected_restore(db, line, '[一人称] near [名前]')
+        request = _stage_request(db, project, line, parser_config(project), stage)
+        assert '"rejected_candidate": "⟪SELF0:first-person⟫ near [[T1]]"' in request.user
+
+
+def test_choice_line_overflow_retry_candidate_keeps_the_macro_as_required_code(ctx_with_lines):
+    from app.db.models import Line, Project
+    from app.projects import parser_config
+    from app.qc.rules import apply_qc
+    from app.translation.autofix import overflow_feedback
+    from app.translation.runners import Reply
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        project.chars_per_line, project.lines_per_box = 10, 1
+        line = db.get(Line, lines[1].id)
+        line.line_type, line.source_raw, line.status = 'choice', '[一人称]の[名前]', 'drafted'
+        line.translation = '[一人称] and [名前] go somewhere far away'
+        db.flush()
+        config = parser_config(project)
+        apply_qc(line, config)
+        assert [issue['rule'] for issue in line.qc_issues] == ['BOX_OVERFLOW']
+        feedback = overflow_feedback(db, line, Reply('[[T0]] and [[T1]] go somewhere else', None), config)
+        assert feedback['rejected_candidate'] == '[[T0]] and [[T1]] go somewhere else'

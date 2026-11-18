@@ -40,3 +40,30 @@ Accepted, not fixed:
 - A build-time policy mismatch would be reported as `nothing_to_export` by the build route; it is unreachable while Build holds the project lock.
 
 After the fixes, from `backend`: `.venv/bin/python -m pytest -n auto`: 6,066 passed, 8 skipped, 10 failed on the first run (the nine baseline Siglus failures plus one that did not recur); the immediate rerun failed only the nine Siglus tests. No frontend file changed. Task 7 (matched real-runner run and copied-game check) remains open.
+
+## Task 1 to 3 review (2026-11-19)
+
+At the owner's request, three fresh Claude reviewers each read one of Tasks 1 to 3 (parser and masking, QC and Triage, stage requests). None found a correctness defect. They named behaviour that held but no test pinned, so these tests were added; each was run against a temporary mutation of the named production line, failed there, and passed again once the line was restored:
+
+- `tests/engines/test_semantic_macros.py::test_macro_problems_ignores_parameterized_and_whitespace_variants`: `[一人称 x=1]` and `[一人称 ]` are not semantic problems. Kills `macro_problems` matching any tag by name instead of the exact `[name]` form (`_semantic`). The truthiness-only `macro_problems` assertions in `test_line_policy_and_problems` and `test_annotation_in_valid_unknown_tag_attribute_does_not_break_tokenization` now compare exact tuples.
+- `tests/test_qc_recheck.py::test_semantic_mapping_leaves_a_hibiki_choice_with_its_raw_macro_clean`: an accepted Hibiki choice line holding the raw macro stays clean and accepted through `preview` and `recheck_lines`. Kills `apply_qc` dropping `line_type=` (the line was then read as narration and sent back), and, separately, `preview` dropping it.
+- `tests/test_qc_recheck.py::test_unresolved_macro_reads_as_a_tag_problem_in_triage`: a drafted line with an unresolved macro has exactly the Triage reason "Untranslated game macro", grouped as `tag-problem`. Kills removing the `UNRESOLVED_MACRO` branch of `qc_label`, and removing its `_TAG_PREFIXES` entry in `needs_reasons.py`.
+- `tests/translation/test_semantic_macro_flow.py::test_choice_line_requests_keep_the_macro_as_required_code`, over Review, Review with an earlier text, Fluency, Auto-fix, Auto-fix with a restore block, Escalate, Escalate with a restore block, and the Judge: a Hibiki choice line in a project with a mapping shows `[[T0]]` for its source, draft, earlier text and rejected candidate, and no `⟪SELF` anywhere in the request. Kills a raw `mask(line.source_raw, config)` in place of `mask_for_line` in the Auto-fix builder (`autofix.py`), in Review's earlier text (`review.py`), in `restore_block` (`earlier.py`), and in `context_line` (`chunker.py`, which Review, Fluency, Escalate and the Judge read).
+- `tests/translation/test_semantic_macro_flow.py::test_choice_line_overflow_retry_candidate_keeps_the_macro_as_required_code`: the overflow retry's `rejected_candidate` for a choice line keeps `[[T0]]`. Kills the same raw-mask swap in `overflow_feedback`.
+- `tests/translation/test_semantic_macro_flow.py::test_legacy_raw_macro_in_a_rejected_candidate_shows_as_self`, for Auto-fix and Escalate: a rejected candidate stored with the raw `[一人称]` before the mapping existed reaches the request as `⟪SELF0:first-person⟫` on a dialogue line. Kills `restore_block` masking as Kirikiri instead of the project's engine.
+
+Accepted LOW limits, not fixed:
+
+- A closed unknown annotation with a real tag inside, such as `⟪SELF9:[名前]⟫`, changes on a save that otherwise changes nothing, because the annotation is inert and its bracket is escaped. The line already fails QC.
+- `@一人称` on a later physical line of a raw API write is not flagged as an unresolved macro.
+- A whitespace variant `[一人称 ]` in the English would pass the export precheck if the stored QC result were stale or ignored. This cannot be reached from the UI, and `TAG_PRESERVATION` still reports it as an error.
+- Reviewed or approved lines with `UNRESOLVED_MACRO` do not appear in Triage, and the backend approve route does not refuse a line with QC errors; only the Scripts line card does.
+- The SELF instruction says the macro "may disappear into natural English", and nothing checks for a dropped subject.
+
+Still untested:
+
+- The `apply_fix` save path's masking of a choice line (`autofix.py`, the `mask_for_line` call in `apply_fix`): swapping it for a raw `mask` left all of `tests/translation`, `tests/test_qc.py` and `tests/test_semantic_macro_qc.py` passing. It only differs when a model writes a SELF annotation for a choice line.
+- The Judge's baseline is masked by `collect_asks`, not by the request builder, so the Judge case above checks only the source.
+- The overflow retry cannot carry a legacy raw macro: its candidate is the current reply, so only the restore block was checked for that case.
+
+From `backend`: the touched files with `tests/test_semantic_macro_qc.py` and `tests/test_needs_reasons.py`, 136 passed; `.venv/bin/python -m pytest tests/translation tests/test_qc.py -n auto`, 1,796 passed. No file under `backend/app` or `frontend/src` changed.
