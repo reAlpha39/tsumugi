@@ -67,10 +67,11 @@ def semantic_collisions(raw: str, config: ParserConfig) -> tuple[str, ...]:
 
 
 def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, engine: str, line_type: str) -> tuple[str, ...]:
+    annotations = list(re.finditer(_SELF_ANNOTATION, translation)) if config.semantic_macros else []
     config = effective_config(config, engine=engine, line_type=line_type)
     if not config.semantic_macros:
-        return ()
-    annotations = list(re.finditer(_SELF_ANNOTATION, translation))
+        # A choice in a mixed chunk sees SELF beside it; a copied annotation is never valid English.
+        return tuple(m.group() for m in annotations)
     # Preserve offsets while keeping malformed syntax inside annotations inert.
     scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
     problems: list[str] = []
