@@ -298,8 +298,15 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
 
 @router.patch("/{slug}/game", dependencies=[Depends(require_host_action)])
 def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    def state(project: Project) -> tuple:
+        return (project.game_path, project.extracted_dir, project.game_exe, project.engine,
+                project.installed_patch_name, project.dump_state, project.parser_config)
+
     with ctx.Session() as db, ExitStack() as locks:
-        project = _locked_project(db, ctx)
+        # Detection can walk the whole game tree, so it runs before the SQLite write lock; a change made meanwhile
+        # is refused below rather than overwritten.
+        project = _project(db, ctx)
+        seen = state(project)
         fields = {"game_path": project.game_path, "extracted_dir": project.extracted_dir, "game_exe": project.game_exe}
         fields |= {key: value or None for key, value in body.model_dump(exclude_unset=True).items()}
         if fields["game_path"] is None:
@@ -313,6 +320,9 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         adapter = _checked_adapter(
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
         )
+        project = _locked_project(db, ctx)
+        if state(project) != seen:
+            raise HTTPException(status_code=409, detail="the project changed while the game folder was checked; try again")
         if project.parser_config.get("semantic_macros"):
             _check_semantic_engine(parser_config(project), adapter.engine_name())
         # An engine change alters the macro policy; a folder change would strand a patch an Install is copying.

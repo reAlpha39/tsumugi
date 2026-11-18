@@ -731,6 +731,30 @@ def test_game_folder_change_is_refused_while_install_copies(tmp_path, monkeypatc
         assert Path(db.get_one(Project, ctx.slug).game_path) == game
 
 
+@pytest.mark.parametrize("change_during_detection", [False, True])
+def test_game_folder_detection_runs_without_the_database_write_lock(tmp_path, monkeypatch, client, change_during_detection):
+    # Detection can walk the whole game tree; a job's saves must not wait it out, and a change made meanwhile wins.
+    import sqlite3
+    game, other = tmp_path / "game", tmp_path / "other"
+    game.mkdir()
+    other.mkdir()
+    ctx = create_project(load_settings(), title="Slow detect", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    def detect(*args):
+        db = sqlite3.connect(ctx.dir / "project.db", timeout=0.2)
+        try:
+            db.execute("UPDATE project SET game_exe = ?" if change_during_detection else "UPDATE project SET title = title",
+                       ("elsewhere.exe",) if change_during_detection else ())
+            db.commit()
+        finally:
+            db.close()
+        return HibikiAdapter(load_settings())
+    monkeypatch.setattr("app.api.projects._checked_adapter", detect)
+    response = client.patch(f"/api/projects/{ctx.slug}/game", json={"game_path": str(other)})
+    assert response.status_code == (409 if change_during_detection else 200)
+    with ctx.Session() as db:
+        assert Path(db.get_one(Project, ctx.slug).game_path) == (game if change_during_detection else other)
+
+
 def test_install_does_not_hold_the_database_write_lock_while_copying(tmp_path, monkeypatch):
     # A pipeline job may run during Install; its saves must not wait out a long archive copy and fail as locked.
     import sqlite3
