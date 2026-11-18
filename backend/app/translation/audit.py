@@ -11,6 +11,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.glossary_matching import target_mentioned
 from app.importer import ORPHANED
 from app.qc.rules import glossary_source
+from app.engines.kirikiri.tags import effective_config
 from app.translation.candidates import (
     MIN_LINES,
     SAMPLES_BLOCKED,
@@ -116,12 +117,12 @@ def _context(line: Line | None, config: ParserConfig) -> ContextLine | None:
         return None
 
 
-def audit_terms(candidates: Sequence[Candidate], lines: Sequence[Line], config: ParserConfig) -> list[AuditTerm]:
+def audit_terms(candidates: Sequence[Candidate], lines: Sequence[Line], config: ParserConfig, *, engine: str = 'kirikiri') -> list[AuditTerm]:
     """Every translated line holding each term (what recheck_terms matches), and up to AUDIT_SAMPLES of them with neighbours."""
     by_id = {line.id: line for line in lines}
     by_place = {(line.file_id, line.ordinal): line for line in lines}
     ordered = sorted((line for line in lines if _translated(line)), key=lambda l: (l.file_id, l.ordinal))
-    holders = [(line, glossary_source(line.source_raw, config)) for line in ordered]
+    holders = [(line, glossary_source(line.source_raw, effective_config(config, engine=engine, line_type=line.line_type))) for line in ordered]
     result: list[AuditTerm] = []
     for candidate in candidates:
         term_ids = tuple(line.id for line, text in holders if text is not None and candidate.term in text)

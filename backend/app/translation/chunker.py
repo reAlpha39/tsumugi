@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Job, Line, Project
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation
+from app.engines.kirikiri.tags import mask, mask_for_line, mask_translation
 from app.importer import ORPHANED
 from app.projects import parser_config
 
@@ -79,8 +79,8 @@ def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
     return chunks
 
 
-def context_line(line: Line, config: ParserConfig) -> ContextLine:
-    masked = mask(line.source_raw, config)
+def context_line(line: Line, config: ParserConfig, *, engine: str = 'kirikiri') -> ContextLine:
+    masked = mask_for_line(line, config, engine=engine)
     translation = None if line.translation is None else mask_translation(line.translation, masked)
     return ContextLine(line.id, line.speaker_raw, masked.view, translation, line.character_id)
 
@@ -90,6 +90,7 @@ def build_context(
     chunk: list[Line],
     config: ParserConfig,
     *,
+    engine: str = 'kirikiri',
     history_lines: int = HISTORY_LINES,
     preview_lines: int = PREVIEW_LINES,
 ) -> ChunkContext:
@@ -104,9 +105,9 @@ def build_context(
     # during a run applies from the next chunk) comes from the table.
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     return ChunkContext(
-        history=[context_line(line, config) for line in reversed(before.all()) if _parses(line, config)],
-        lines=[replace(context_line(line, config), character_id=holders[line.id]) for line in chunk],
-        preview=[context_line(line, config) for line in after if _parses(line, config)],
+        history=[context_line(line, config, engine=engine) for line in reversed(before.all()) if _parses(line, config)],
+        lines=[replace(context_line(line, config, engine=engine), character_id=holders[line.id]) for line in chunk],
+        preview=[context_line(line, config, engine=engine) for line in after if _parses(line, config)],
     )
 
 

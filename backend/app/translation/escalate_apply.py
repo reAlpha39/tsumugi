@@ -8,10 +8,10 @@ from typing import Literal
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
-from app.db.models import AiResponse, GlossaryEntry, Line, Revision
+from app.db.models import AiResponse, GlossaryEntry, Line, Project, Revision
 from app.glossary_forms import parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation, unmask
+from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
 from app.translation.autofix import _minus, is_progress, issue_ids
 from app.translation.escalate import AGENT_FLAG_STAGES, BLOCKED_KIND
@@ -117,7 +117,7 @@ def apply_escalate(
     if action == "rewrite":
         if not reply.text.strip():
             return None
-        masked = mask(line.source_raw, config)
+        masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
         text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
         if text == selected or reply.text in (selected, mask_translation(selected, masked)):
             action = "keep"  # nothing to rewrite
@@ -150,7 +150,7 @@ def apply_escalate(
         entry = db.get(GlossaryEntry, proposed_form.entry_id)
         env = with_form(env, entry.source_term, proposed_form.form)
     old = line.qc_issues or []
-    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
+    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)]
     # A line holding a flag needs only no new issue (the flag is what the rewrite fixes); a line that is only
     # failing QC must also clear one, since "Too long for box" has the same id whatever the length.
     only_no_new = bool(line.flags) or not old

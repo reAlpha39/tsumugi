@@ -168,7 +168,7 @@ def test_a_draft_chunk_builds_its_context_once(ctx_with_lines, make_job_ctx, mon
     ctx, _ = ctx_with_lines
     calls = []
     real = pipeline_module.build_context
-    monkeypatch.setattr(pipeline_module, "build_context", lambda *args: calls.append(1) or real(*args))
+    monkeypatch.setattr(pipeline_module, "build_context", lambda *args, **kwargs: calls.append(1) or real(*args, **kwargs))
     assert run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), FakeRunner()) == "done"
     assert len(calls) == 1  # the one chunk: the request and the Context event share the context
 

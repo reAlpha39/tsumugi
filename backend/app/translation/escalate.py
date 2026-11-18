@@ -5,6 +5,7 @@ import json
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.semantic_macros import with_semantic_rules
 from app.db.models import Line, Project
 from app.glossary_forms import notes_for_lines
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -108,7 +109,7 @@ def build_escalate_request(
     when the floor is still over budget: the caller checks over_budget()."""
     template = template or active_template(db, "escalate")
     before_cap, after_cap = window_caps(history_lines)
-    context = build_context(db, chunk, config, history_lines=before_cap, preview_lines=after_cap)
+    context = build_context(db, chunk, config, engine=project.engine, history_lines=before_cap, preview_lines=after_cap)
     target = chunk[0]
     (target_line,) = context.lines
     term_notes = notes_for_lines(db, [target_line.id]).get(target_line.id, [])
@@ -144,7 +145,7 @@ def build_escalate_request(
         ),
     }
 
-    restored = restore_block(db, [target], config)
+    restored = restore_block(db, [target], config, engine=project.engine)
 
     def render_request(history: list[ContextLine], preview: list[ContextLine]) -> ChunkRequest:
         values = {
@@ -153,7 +154,7 @@ def build_escalate_request(
             "preview": format_context(preview, with_translation=True),
         }
         return ChunkRequest(
-            system=render(template.system, values),
+            system=with_semantic_rules(render(template.system, values), config),
             user=render(template.user, values) + restored,
             line_ids=(target.id,),
             review=True,

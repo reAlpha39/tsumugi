@@ -22,6 +22,7 @@ from app.patching import speaker_names
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
+from app.translation.semantic_policy import capture_policy, policy_matches
 from app.translation.autofix import apply_fix, build_autofix_request
 from app.translation.escalate import BLOCKED_KIND
 from app.translation.pipeline import build_request, runner_for, save_translation
@@ -376,6 +377,7 @@ def retranslate_line(line_id: int, app, ctx: ProjectContext, expect: dict | None
         line = _line(db, line_id)
         _editable(line, config, project.engine)
         expect_unchanged(line, expect)  # no runner call is wasted on a line that is already off limits
+        policy = capture_policy(project, line)
         try:
             runner = runner_for(app.state.settings, project, "draft")
         except AgyPathError as e:
@@ -389,6 +391,8 @@ def retranslate_line(line_id: int, app, ctx: ProjectContext, expect: dict | None
         if (reply := result.replies.get(line.id)) is None:
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
+        if not policy_matches(db, line_id, policy):
+            raise HTTPException(status_code=409, detail="settings changed while translating; try again")
         _editable(line, config, project.engine)
         expect_unchanged(line, expect)
         save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
@@ -410,6 +414,7 @@ def autofix_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = N
         line = _line(db, line_id)
         _editable(line, config, project.engine)
         expect_unchanged(line, expect)
+        policy = capture_policy(project, line)
         if line.qc_status == "clean":
             raise HTTPException(status_code=409, detail="nothing to fix")
         try:
@@ -425,6 +430,8 @@ def autofix_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = N
         if (reply := result.replies.get(line.id)) is None:
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
+        if not policy_matches(db, line_id, policy):
+            raise HTTPException(status_code=409, detail="settings changed while translating; try again")
         _editable(line, config, project.engine)
         expect_unchanged(line, expect)
         if line.qc_status == "clean":  # fixed or dismissed meanwhile, say by a second Alt+Q
