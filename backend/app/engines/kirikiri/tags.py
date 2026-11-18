@@ -33,6 +33,7 @@ class Masked:
     # Reflow tag names, so unmask can drop them from an LLM view; a cache of the config, not identity.
     reflow: tuple[str, ...] = field(default=("r",), compare=False)
     semantic: tuple[int, ...] = ()
+    semantic_active: bool = field(default=False, compare=False)
 
 
 def _inline(raw: str, tok: Token) -> str:
@@ -69,12 +70,17 @@ def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, e
     config = effective_config(config, engine=engine, line_type=line_type)
     if not config.semantic_macros:
         return ()
-    annotations = re.findall(_SELF_ANNOTATION, translation)
-    # Hide annotations from the tokenizer while preserving offsets and line breaks.
-    scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
-    problems = [translation[tok.start:tok.end] for tok in tokenize(scanned, config, at_line_start=False)
-                if _semantic(scanned, tok, config)]
-    problems.extend(annotations)
+    annotations = list(re.finditer(_SELF_ANNOTATION, translation))
+    try:
+        tokens = tokenize(translation, config, at_line_start=False)
+    except ParseError:
+        # An annotation can contain malformed tag syntax. Preserve offsets and line breaks.
+        scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
+        tokens = tokenize(scanned, config, at_line_start=False)
+    problems = [translation[tok.start:tok.end] for tok in tokens
+                if not any(m.start() <= tok.start < m.end() for m in annotations)
+                and _semantic(translation, tok, config)]
+    problems.extend(m.group() for m in annotations)
     return tuple(problems)
 
 
@@ -113,7 +119,7 @@ def mask(raw: str, config: ParserConfig) -> Masked:
             tags.append(_inline(raw, tok))
         elif cls == "ruby":
             ruby = _ruby_text(tok)
-    return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())), tuple(semantic))
+    return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())), tuple(semantic), bool(config.semantic_macros))
 
 
 def clean(view: str, reflow: tuple[str, ...], *, protect_self: bool = False) -> str:
@@ -132,7 +138,7 @@ def clean(view: str, reflow: tuple[str, ...], *, protect_self: bool = False) -> 
 
 def unmask(view: str, masked: Masked) -> str:
     """Decision 12 cleanup, then known placeholders become tags and every other `[` is escaped."""
-    text = clean(view, masked.reflow, protect_self=True)
+    text = clean(view, masked.reflow, protect_self=masked.semantic_active)
     markers = {self_marker(n): masked.tags[n] for n in masked.semantic}
 
     def restore(m: re.Match[str]) -> str:
@@ -144,7 +150,8 @@ def unmask(view: str, masked: Masked) -> str:
         n = int(m.group(1))
         return masked.tags[n] if n < len(masked.tags) else literal.replace("[", "[[")
 
-    return re.sub(rf"{_SELF_ANNOTATION}|\[\[T(\d+)\]\]|\[", restore, text)
+    pattern = rf"{_SELF_ANNOTATION}|" if masked.semantic_active else ""
+    return re.sub(pattern + r"\[\[T(\d+)\]\]|\[", restore, text)
 
 
 def mask_translation(translation: str, masked: Masked) -> str:

@@ -86,3 +86,19 @@ def test_macro_problems_handles_malformed_annotation_but_not_external_tag():
 def test_hibiki_hard_coded_boundary_cannot_be_semantic():
     with pytest.raises(ValueError):
         ParserConfig.from_dict({'semantic_macros': {'np': 'first_person'}})
+
+
+def test_annotation_in_valid_unknown_tag_attribute_does_not_break_tokenization():
+    raw = '[unknown value="⟪SELF99:["]'
+    assert tags.macro_problems('', raw, config(), engine='hibiki', line_type='dialogue')
+
+
+def test_annotation_handling_respects_active_policy_without_source_slots():
+    raw = '[名前]'
+    inactive = tags.mask(raw, ParserConfig())
+    active = tags.mask(raw, config())
+    view = '⟪SELF note [[T0]]⟫ [r] end'
+    assert tags.unmask(view, inactive) == '⟪SELF note [名前]⟫ end'
+    assert tags.unmask(view, active) == '⟪SELF note [[[[T0]]⟫ end'
+    assert tags.unmask('⟪SELF note [r]⟫', inactive) == '⟪SELF note ⟫'
+    assert tags.unmask('⟪SELF note [r]⟫', active) == '⟪SELF note [[r]⟫'
