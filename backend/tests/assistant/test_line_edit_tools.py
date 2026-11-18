@@ -147,7 +147,8 @@ def test_card_shows_japanese_current_and_proposed(setup):
     with ctx.Session() as db:
         card = pending_card(db).card
         line = db.get(Line, line_id)
-        source, current = lines._views(line, parser_config(db.get(Project, ctx.slug)))
+        project = db.get(Project, ctx.slug)
+        source, current = lines._views(line, parser_config(project), project.engine)
     assert card['diff'] == {'japanese': source, 'current': current, 'proposed': 'Night falls.'}
     assert source and current == 'Night'
     assert card['summary'] == f'Edit line #{line_id} (now drafted)'
@@ -196,7 +197,8 @@ def test_edit_text_is_unmasked_like_the_route(setup, client):
     answer(app, ctx)
     with ctx.Session() as db:
         line = db.get(Line, first)
-        masked = lines._masked(line, parser_config(db.get(Project, ctx.slug)))
+        project = db.get(Project, ctx.slug)
+        masked = lines._masked(line, parser_config(project), project.engine)
         assert line.translation == lines.unmask('[[T0]]"Back!" [[T9]]', masked)
         assert line.translation.startswith('[voice storage="s01"]"Back!"')
 
@@ -345,3 +347,22 @@ def test_switching_the_line_edit_group_off_hides_both_tools_and_refuses_a_pendin
         app.state.settings.assistant.groups.line_edit = True
     assert state(ctx, line_id) == ('drafted', 'Night')
     assert last_tool_result(ctx) == {'error': 'Unknown or disabled tool.'}
+
+
+def test_edit_card_uses_hibiki_semantic_view(setup):
+    app, ctx, _, _, line_id = setup
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        line = db.get(Line, line_id)
+        line.line_type = 'dialogue'
+        line.source_raw = '[一人称]と[名前]'
+        line.translation = 'I and [名前]'
+        line.status = 'drafted'
+        db.commit()
+    assert invoke(app, ctx, 'edit_line', args_for('edit_line', line_id))[2] == 'card'
+    with ctx.Session() as db:
+        diff = pending_card(db).card['diff']
+    assert diff['japanese'] == '⟪SELF0:first-person⟫と[[T1]]'
+    assert diff['current'] == 'I and [[T1]]'

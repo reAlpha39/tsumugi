@@ -56,7 +56,10 @@ def test_line_policy_and_problems():
         assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine=engine, line_type=line_type) == ()
     assert cfg.semantic_macros
     assert tags.macro_problems(line.source_raw, '[[一人称]', cfg, engine='hibiki', line_type='dialogue') == ()
-    assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='dialogue')
+    assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='narration')
+    assert tags.macro_problems(line.source_raw, '⟪SELF99:first-person⟫', cfg, engine='hibiki', line_type='narration')
     assert tags.macro_problems(line.source_raw, 'broken ⟪SELF99', cfg, engine='hibiki', line_type='dialogue')
 
 

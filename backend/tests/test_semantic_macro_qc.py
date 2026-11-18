@@ -10,9 +10,10 @@ ENV = QcEnv(engine="hibiki")
 def test_semantic_macro_resolved_while_other_tags_remain(english):
     assert run_qc("[narrator]は[name]と[code]", english, CONFIG, [], ENV, line_type="dialogue") == []
 
+@pytest.mark.parametrize("line_type", ["dialogue", "narration"])
 @pytest.mark.parametrize("english", ["[narrator] saw [name]", "⟪SELF99⟫ saw [name]"])
-def test_unresolved_macro_cannot_be_ignored(english):
-    issues = run_qc("[narrator]は[name]", english, CONFIG, ["UNRESOLVED_MACRO"], ENV, line_type="dialogue")
+def test_unresolved_macro_cannot_be_ignored(english, line_type):
+    issues = run_qc("[narrator]は[name]", english, CONFIG, ["UNRESOLVED_MACRO"], ENV, line_type=line_type)
     assert any(issue.rule == "UNRESOLVED_MACRO" and issue.severity == "error" for issue in issues)
 
 def test_name_tag_still_required():
