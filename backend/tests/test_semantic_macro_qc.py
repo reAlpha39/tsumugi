@@ -29,3 +29,13 @@ def test_policy_inactive_for_other_engines_and_choices(engine, line_type):
     issues = run_qc("[narrator]", "I", CONFIG, [], QcEnv(engine=engine), line_type=line_type)
     assert any(issue.rule == "TAG_PRESERVATION" for issue in issues)
     assert not any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)
+
+@pytest.mark.parametrize("english", ["[narrator] [unclosed", "[unclosed\n[narrator]", "[[[narrator] [unclosed", "⟪SELF99⟫ [unclosed"])
+def test_malformed_text_with_semantic_content_cannot_bypass_qc(english):
+    issues = run_qc("[narrator]", english, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
+    assert any(issue.rule == "UNRESOLVED_MACRO" and issue.severity == "error" for issue in issues)
+
+@pytest.mark.parametrize("english", ["ordinary [unclosed", "[[narrator] [unclosed", '[name value="[narrator]"] [unclosed'])
+def test_malformed_text_without_semantic_content_stays_ignorable(english):
+    issues = run_qc("[narrator]", english, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
+    assert not any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)

@@ -76,7 +76,40 @@ def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, e
     except ParseError:
         # An annotation can contain malformed tag syntax. Preserve offsets and line breaks.
         scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
-        tokens = tokenize(scanned, config, at_line_start=False)
+        try:
+            tokens = tokenize(scanned, config, at_line_start=False)
+        except ParseError:
+            # On malformed input, detect potential semantic content without interpreting it.
+            # Pairs of opening brackets are escaped literals; only an odd final bracket starts a tag.
+            names = "|".join(re.escape(name) for name in config.semantic_macros)
+            candidates = re.finditer(r"(?<!\[)(?:\[\[)*(\[(?:" + names + r")\])", translation)
+            for candidate in candidates:
+                pos = candidate.start(1)
+                # A complete required tag may legitimately quote the spelling as an attribute value.
+                quoted = False
+                for start in range(pos):
+                    if translation[start] != "[" or (start and translation[start - 1] == "["):
+                        continue
+                    for end in range(candidate.end(1), len(translation)):
+                        if translation[end] != "]":
+                            continue
+                        try:
+                            parsed = tokenize(translation[start:end + 1], config, at_line_start=False)
+                        except ParseError:
+                            continue
+                        if parsed and parsed[0].kind == "tag" and any(
+                            attr.quote and start + attr.start <= pos < start + attr.end
+                            for attr in parsed[0].attrs
+                        ):
+                            quoted = True
+                            break
+                    if quoted:
+                        break
+                if not quoted:
+                    return (candidate.group(1),)
+            if annotations:
+                return (annotations[0].group(),)
+            raise
     problems = [translation[tok.start:tok.end] for tok in tokens
                 if not any(m.start() <= tok.start < m.end() for m in annotations)
                 and _semantic(translation, tok, config)]
