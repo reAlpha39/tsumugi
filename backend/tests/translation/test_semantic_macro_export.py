@@ -83,7 +83,7 @@ def test_semantics_survive_stage_saves_and_real_hibiki_pack(tmp_path):
         for message in exports['common.ks']:
             assert message.body in result
             assert '[名前]' in message.body and '[謎]' in message.body
-        assert '[r]' in result
+        assert 'They told me a very[r]long story about [名前][r]and [謎][np]' in result
         assert '[一人称]は[名前]と[謎]5' in result
         assert source.read_bytes() == original
         assert hashlib.sha256(source.read_bytes()).digest() == hashlib.sha256(original).digest()
