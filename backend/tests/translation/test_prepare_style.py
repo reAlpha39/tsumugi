@@ -122,12 +122,12 @@ def test_samples_take_ten_of_each_kind_and_three_when_blocked(db):
     assert [len(v) for v in style_samples(ask, by_id, SAMPLE_CONFIG, blocked=True).values()] == [3, 3]
 
 
-def test_parse_a_proposed_guide_keeps_its_line_breaks():
+def test_parse_additions_preserves_the_existing_guide_and_line_breaks():
     r = parse_style_reply(
-        Reply("Rule one.\nRule two.\n", "Added tense.", {}),
+        Reply("- Rule two.\n- Rule three.\n", "Added tense.", {}),
         current="Rule one.",
     )
-    assert r == StyleReply("Rule one.\nRule two.", "Added tense.")
+    assert r == StyleReply("Rule one.\n\n- Rule two.\n- Rule three.", "Added tense.")
 
 
 def test_nothing_to_add_is_a_reply_without_text():
@@ -153,11 +153,11 @@ def test_a_missing_reply_and_a_guide_over_the_cut_are_unusable():
 
 def test_note_is_flattened_and_cut_and_empty_reply_is_unusable():
     r = parse_style_reply(
-        Reply("New guide", "Line 1\n  line 2  " + "x" * 400, {}),
+        Reply("- New rule.", "Line 1\n  line 2  " + "x" * 400, {}),
         current="Old",
     )
     assert r is not None
-    assert r.text == "New guide"
+    assert r.text == "Old\n\n- New rule."
     assert "\n" not in r.note
     assert len(r.note) <= NOTES_CUT
 
