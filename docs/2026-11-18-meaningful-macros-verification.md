@@ -27,6 +27,7 @@ The planned native Sol whole-branch review stopped at an account usage limit wit
 - MEDIUM, fixed in `20843986`: Install held a SQLite write transaction across `adapter.install_patch`, so a running job's save could fail as `database is locked` during a long archive copy. Install now reads the project plainly under the project lock, which every policy change also needs.
 - LOW, fixed in `20843986`: a SELF annotation copied from a neighbour into a choice line passed QC and then failed the cp932 build. It is now `UNRESOLVED_MACRO` whenever the project has a mapping; the raw tag on a choice stays required code.
 - LOW, fixed in `116ae4bc`: a literal `⟪SELF` in an eligible source now refuses activation or import with its file and line; a source that no longer parses is skipped by the collision check (it already waits for a re-import) instead of answering 500.
+- Follow-up to the MEDIUM fix, in `ff790d53`: with Install off the database lock, a game-folder change could land mid-install and strand the patch. A folder change now takes the project lock, as an engine change already did, so it answers 409 while Install, Build, import or a dump step runs. The Install and activation race test now pins the refusal deterministically (40 of 40 looped runs).
 
 Accepted, not fixed:
 - An unclosed SELF prefix keeps the rest of its line inert, so `⟪SELF0 meet [[T1]]` stores `[[[[T1]]` rather than `[名前]`. Earlier tests pin annotation contents as inert by design; the line fails QC and cannot export, so a repair stage rewrites it.
@@ -34,6 +35,7 @@ Accepted, not fixed:
 - A Judge `suggest` hint is not scanned for SELF text; the spec only requires excluding invalid asks.
 - Starting a Prompt Studio try now takes the project lock, so it answers 409 while a Build, Install, import or dump holds it, on every project.
 - Reference, speaker-naming and audit samples mask with the full project config and no SELF explanation; the spec's same-view requirement names only the translation stages.
+- `update_game` still holds the SQLite write lock while detecting the engine in the new folder; detection is a quick file check and the route is host-only.
 - A build-time policy mismatch would be reported as `nothing_to_export` by the build route; it is unreachable while Build holds the project lock.
 
 After the fixes, from `backend`: `.venv/bin/python -m pytest -n auto`: 6,064 passed, 8 skipped, 9 failed (the same nine baseline-reproduced Siglus failures). No frontend file changed. Task 7 (matched real-runner run and copied-game check) remains open.
