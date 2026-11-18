@@ -412,3 +412,20 @@ def test_preview_cuts_a_sample_translation_at_80_characters(db):
     assert len(by_line) == 2
     assert sorted(by_line.values(), key=len) == [short_text, long_text[:80]]
     assert len(long_text) > 80
+
+
+def test_semantic_recheck_demotes_only_accepted_and_preserves_owner_text(db):
+    project = db.query(Project).one()
+    project.engine = "hibiki"
+    project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+    sf = ScriptFile(relative_path="test.ks", source_sha256="source-hash")
+    db.add(sf)
+    db.flush()
+    lines = [_make_line(db, sf.id, i, "[narrator]は[name]", "[narrator] saw [name]", status)
+             for i, status in enumerate(("accepted", "reviewed", "approved"))]
+    before = [(line.source_raw, line.source_hash, line.ordinal, line.translation) for line in lines]
+    result = recheck_lines(db, lines, "semantic mapping")
+    assert result.sent_back == 1
+    assert [line.status for line in lines] == ["drafted", "reviewed", "approved"]
+    assert all(line.qc_status == "error" for line in lines)
+    assert [(line.source_raw, line.source_hash, line.ordinal, line.translation) for line in lines] == before

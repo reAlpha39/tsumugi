@@ -26,7 +26,7 @@ REASON_GROUPS: tuple[tuple[str, str], ...] = (
 GROUP_LABELS: dict[str, str] = dict(REASON_GROUPS)
 _LABEL_TO_GROUP: dict[str, str] = {label: key for key, label in REASON_GROUPS}
 _TAG_LABEL = re.compile(r"^(Missing|Extra) \S+ tag$")
-_TAG_PREFIXES = ("Unknown placeholder", "Malformed tag")
+_TAG_PREFIXES = ("Unknown placeholder", "Malformed tag", "Untranslated game macro")
 _ORDER_INDEX: dict[str, int] = {key: i for i, (key, _) in enumerate(REASON_GROUPS)}
 
 

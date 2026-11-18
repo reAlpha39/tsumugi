@@ -10,13 +10,14 @@ from app.db.models import GlossaryEntry, Line, Project
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import keep_tags, mask, stray_placeholders
+from app.engines.kirikiri.tags import effective_config, keep_tags, macro_problems, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
 from app.translation.names import plain_source
 from app.wrap import visible_text, wrap_lines
 
 Severity = Literal["error", "warning"]
 
+UNRESOLVED_MACRO = "UNRESOLVED_MACRO"
 TAG_PRESERVATION = "TAG_PRESERVATION"
 EMPTY_TRANSLATION = "EMPTY_TRANSLATION"
 RESIDUAL_JAPANESE = "RESIDUAL_JAPANESE"
@@ -46,6 +47,7 @@ class QcEnv:
     chars_per_line: int = 60
     lines_per_box: int = 3
     glossary: tuple[GlossaryTerm, ...] = ()
+    engine: str = "kirikiri"
 
 
 def with_form(env: QcEnv, source: str, form: str) -> QcEnv:
@@ -100,10 +102,17 @@ def run_qc(
     config: ParserConfig,
     ignored: list[str],
     env: QcEnv = QcEnv(),
+    *, line_type: str = "narration",
 ) -> list[Issue]:
     if translation is None:
         return []
     issues: list[Issue] = []
+    try:
+        problems = macro_problems(source_raw, translation, config, engine=env.engine, line_type=line_type)
+    except ParseError:
+        problems = ()  # tag preservation reports malformed input
+    issues.extend(Issue(UNRESOLVED_MACRO, f"Untranslated game macro: {p}", "error") for p in problems)
+    config = effective_config(config, engine=env.engine, line_type=line_type)
     if TAG_PRESERVATION not in ignored:
         issues += _tag_issues(source_raw, translation, config)
     if EMPTY_TRANSLATION not in ignored and not translation.strip():
@@ -194,6 +203,8 @@ _PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", REIMPORT_NEEDED)
 
 def qc_label(issue: dict) -> str:
     rule = issue.get("rule")
+    if rule == UNRESOLVED_MACRO:
+        return "Untranslated game macro"
     if rule == RESIDUAL_JAPANESE:
         return "Japanese left"
     if rule == JP_PUNCTUATION:
@@ -224,14 +235,15 @@ def qc_env(db: Session) -> QcEnv:
         for e in db.query(GlossaryEntry).all()
         if e.source_term and e.target_term
     )
-    return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms)
+    return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms,
+                 engine=project.engine if project is not None else "kirikiri")
 
 
 def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
     if env is None:
         session = object_session(line)
         env = qc_env(session) if session is not None else QcEnv()
-    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env)
+    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type)
     line.qc_status = qc_status(issues)
     line.qc_issues = [asdict(i) for i in issues]  # reassigned, so MutableList tracks it
     if line.status == "accepted" and line.qc_issues:

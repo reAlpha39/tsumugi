@@ -18,6 +18,7 @@ from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleE
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
 from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
+from app.engines.kirikiri.tags import macro_problems
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
 from app.wrap import wrap_for_export
@@ -61,6 +62,11 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
     for line, rel in rows:
+        try:
+            if macro_problems(line.source_raw, line.translation, config, engine=project.engine, line_type=line.line_type):
+                continue
+        except ParseError:
+            continue  # malformed text cannot safely pass the structural check
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             # A choice is a literal attribute value the engine draws as-is, so it must not be `[r]`/`\r\n` wrapped.
             kind = "attr" if line.line_type == "choice" else "message"

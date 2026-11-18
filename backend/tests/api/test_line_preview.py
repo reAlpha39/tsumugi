@@ -49,3 +49,20 @@ def test_preview_missing_line_and_invalid_body(client, project_slug):
     url = f'/api/projects/{project_slug}/lines/999999/preview'
     assert client.post(url, json={'translation': 'text'}).status_code == 404
     assert client.post(url, json={}).status_code == 422
+
+
+def test_preview_semantic_markers_are_not_saved(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.engine = "hibiki"
+        project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        line = db.query(Line).first()
+        line.line_type, line.source_raw, line.translation = "dialogue", "[narrator][name]", "I [name]"
+        db.commit()
+        line_id = line.id
+    url = f"/api/projects/{project_slug}/lines/{line_id}/preview"
+    result = client.post(url, json={"translation": "I [[T1]]"})
+    assert result.status_code == 200
+    assert result.json()["lines"] == ["I"]
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).translation == "I [name]"

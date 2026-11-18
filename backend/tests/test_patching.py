@@ -497,3 +497,31 @@ def test_build_passes_the_names_map(tmp_path, monkeypatch):
     monkeypatch.setattr(BgiAdapter, "build_patch", pack)
     build(ctx, load_settings())
     assert seen["names"] == expected == {"\u9234\u82bd": "Suzume", "\u5c11\u5973": "Girl"}
+
+
+def test_collect_exports_blocks_stale_unresolved_semantic_macro_without_writes(db, project_ctx):
+    project = db.query(Project).one()
+    project.engine = "hibiki"
+    project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+    script = ScriptFile(relative_path="scenario/opening.ks.scn", source_sha256="source-hash")
+    db.add(script)
+    db.flush()
+    bad = Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="[narrator]は[name]",
+               source_hash="bad-hash", translation="[narrator] saw [name]", status="accepted",
+               qc_status="clean", qc_ignored=["UNRESOLVED_MACRO"])
+    good = Line(file_id=script.id, ordinal=1, line_type="dialogue", source_raw="[narrator]は[name]",
+                source_hash="good-hash", translation="I saw [name]", status="accepted", qc_status="clean")
+    choice = Line(file_id=script.id, ordinal=2, line_type="choice", source_raw="[narrator]",
+                  source_hash="choice-hash", translation="[narrator]", status="accepted", qc_status="clean")
+    db.add_all([bad, good, choice])
+    staged = project_ctx.dir / "source" / script.relative_path
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_bytes(b"original staged bytes")
+    db.flush()
+    before = [(line.source_raw, line.source_hash, line.ordinal, line.translation, line.status, line.qc_status)
+              for line in (bad, good, choice)]
+    messages = collect_exports(db, project, KirikiriAdapter(load_settings()))[script.relative_path]
+    assert [(m.ordinal, m.body) for m in messages] == [(1, "I saw [name]"), (2, "[narrator]")]
+    assert staged.read_bytes() == b"original staged bytes"
+    assert [(line.source_raw, line.source_hash, line.ordinal, line.translation, line.status, line.qc_status)
+            for line in (bad, good, choice)] == before

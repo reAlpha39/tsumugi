@@ -14,7 +14,7 @@ from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
+from app.engines.kirikiri.tags import Masked, clean, mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.line_history import build_history
 from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
@@ -42,16 +42,16 @@ class LineEdit(BaseModel):
     translation: str
 
 
-def _masked(line: Line, config: ParserConfig) -> Masked | None:
+def _masked(line: Line, config: ParserConfig, engine: str) -> Masked | None:
     try:
-        return mask(line.source_raw, config)
+        return mask_for_line(line, config, engine=engine)
     except ParseError:  # parser_config changed since the import; QC reports "Re-import needed"
         return None
 
 
-def _views(line: Line, config: ParserConfig) -> tuple[str, str | None]:
+def _views(line: Line, config: ParserConfig, engine: str) -> tuple[str, str | None]:
     """Masked source and translation views; the raw text when the source no longer parses."""
-    masked = _masked(line, config)
+    masked = _masked(line, config, engine)
     if masked is None:
         return line.source_raw, line.translation
     translation = None if line.translation is None else mask_translation(line.translation, masked)
@@ -124,7 +124,7 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
     failures = _failures(db) if with_reasons else {}
     out = []
     for line in lines:
-        source, translation = _views(line, config)
+        source, translation = _views(line, config, project.engine)
         out.append({
             "id": line.id,
             "character_id": line.character_id,
@@ -263,7 +263,7 @@ def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
         after = live.filter(Line.ordinal > line.ordinal).order_by(Line.ordinal).limit(1).all()
 
         def context(other: Line) -> dict:
-            source, translation = _views(other, config)
+            source, translation = _views(other, config, project.engine)
             return {"id": other.id, "speaker_raw": other.speaker_raw, "source": source, "translation": translation}
 
         return {
@@ -281,7 +281,7 @@ def history(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
-        masked = _masked(line, config)
+        masked = _masked(line, config, project.engine)
         view = (lambda t: t) if masked is None else (lambda t: mask_translation(t, masked))
         return {"entries": build_history(db, line, view)}
 
@@ -296,7 +296,7 @@ def preview_line(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(pro
     with ctx.Session() as db:
         project = _project(db, ctx)
         line = _line(db, line_id)
-        masked = _masked(line, parser_config(project))
+        masked = _masked(line, parser_config(project), project.engine)
         if masked is None:
             raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
         return _preview(unmask(body.translation, masked), project)
@@ -316,7 +316,7 @@ def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: st
                 raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
             text = ""
         else:
-            if (masked := _masked(line, config)) is None:
+            if (masked := _masked(line, config, project.engine)) is None:
                 raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
             text = unmask(translation, masked)
             line.status = "reviewed" if text else "untranslated"
@@ -354,11 +354,11 @@ def approve_line(ctx: ProjectContext, line_id: int, expect: dict | None = None) 
         return line_outs(db, project, [line])[0]
 
 
-def _editable(line: Line, config: ParserConfig) -> None:
+def _editable(line: Line, config: ParserConfig, engine: str) -> None:
     """A translation can be written to the line: it is live and its source still parses."""
     if line.status == ORPHANED:  # a translation would bring it back to life at its parked ordinal
         raise HTTPException(status_code=409, detail="an orphaned line cannot be re-translated")
-    if _masked(line, config) is None:
+    if _masked(line, config, engine) is None:
         raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
 
 
@@ -374,7 +374,7 @@ def retranslate_line(line_id: int, app, ctx: ProjectContext, expect: dict | None
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
-        _editable(line, config)
+        _editable(line, config, project.engine)
         expect_unchanged(line, expect)  # no runner call is wasted on a line that is already off limits
         try:
             runner = runner_for(app.state.settings, project, "draft")
@@ -389,7 +389,7 @@ def retranslate_line(line_id: int, app, ctx: ProjectContext, expect: dict | None
         if (reply := result.replies.get(line.id)) is None:
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
-        _editable(line, config)
+        _editable(line, config, project.engine)
         expect_unchanged(line, expect)
         save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
         db.commit()
@@ -408,7 +408,7 @@ def autofix_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = N
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
-        _editable(line, config)
+        _editable(line, config, project.engine)
         expect_unchanged(line, expect)
         if line.qc_status == "clean":
             raise HTTPException(status_code=409, detail="nothing to fix")
@@ -425,7 +425,7 @@ def autofix_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = N
         if (reply := result.replies.get(line.id)) is None:
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
-        _editable(line, config)
+        _editable(line, config, project.engine)
         expect_unchanged(line, expect)
         if line.qc_status == "clean":  # fixed or dismissed meanwhile, say by a second Alt+Q
             raise HTTPException(status_code=409, detail="nothing to fix")
