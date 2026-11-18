@@ -89,3 +89,71 @@ def test_semantics_survive_stage_saves_and_real_hibiki_pack(tmp_path):
         assert hashlib.sha256(source.read_bytes()).digest() == hashlib.sha256(original).digest()
         assert [(l.source_raw, l.source_hash, l.ordinal) for l in lines] == baseline
         assert [(r.id, r.text, r.stage) for r in db.query(Revision).filter(Revision.id.in_([x[0] for x in seeded])).all()] == seeded
+
+
+def test_pipeline_semantics_reach_real_hibiki_patch(tmp_path, make_job_ctx):
+    from app.db.models import Job
+    from app.translation.pipeline import run_pipeline
+    from app.translation.runners import RunnerResult
+    from app.translation.speakers import SYSTEM_PREFIX
+    from tests.fakes import FakeRunner
+
+    raw = ('@nm t="愛子"\n[一人称]は[名前]と[謎]会った[np]\n'
+           '@nm t="愛子"\n[一人称]は[名前]と[謎]待つ[np]\n')
+    game = write_game(tmp_path / 'game', archives=[('arc/system.dat', {'common.ks': raw}, True)],
+                      init_text='@addarc path="arc/system.dat"\n')
+    ctx = create_project(load_settings(), title='pipeline proof', game_path=game, extracted_dir=None,
+                         game_exe='bride.exe', engine='hibiki')
+    adapter = HibikiAdapter(load_settings())
+    with ctx.Session() as db:
+        apply_import(db, adapter.import_scripts(game, None, ctx.dir, {}, frozenset(), None))
+        db.commit()
+    promote_source(ctx.dir)
+    staged = ctx.dir / 'source/common.ks'
+    original = staged.read_bytes()
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        lines = db.query(Line).order_by(Line.ordinal).all()
+        good, bad = [line.id for line in lines]
+        identities = [(line.source_raw, line.source_hash, line.ordinal) for line in lines]
+        prior = Revision(line_id=good, stage='draft', author='test', text='Earlier history')
+        db.add(prior)
+        db.commit()
+        prior_id = prior.id
+
+    class SemanticRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                return super().translate(req, on_retry)
+            self.requests.append(req)
+            answers = {good: 'I met [[T1]] and [[T2]]', bad: '⟪SELF0:first-person⟫ [[T1]] [[T2]]'}
+            return RunnerResult({i: Reply(answers[i], None, {}) for i in req.line_ids}, 100, 20, 5, 'fake-model')
+
+    runner = SemanticRunner()
+    job_id = make_job_ctx(ctx, stage='draft', options={'pipeline': True})
+    run_pipeline(ctx, job_id, runner)
+    draft = runner.requests[0]
+    assert set(draft.line_ids) == {good, bad}
+    assert any(set(request.line_ids) == {bad} for request in runner.requests[1:])
+    assert '⟪SELF0:first-person⟫' in draft.user
+    assert '[[T1]]' in draft.user and '[[T2]]' in draft.user
+    assert 'Translate their meaning naturally in context' in draft.system
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        lines = db.query(Line).order_by(Line.ordinal).all()
+        assert db.get(Job, job_id).status in ('done', 'done_with_errors')
+        assert (lines[0].status, lines[0].translation, lines[0].qc_status) == ('accepted', 'I met [名前] and [謎]', 'clean')
+        assert lines[1].status != 'accepted'
+        assert any(issue['rule'] == 'UNRESOLVED_MACRO' for issue in lines[1].qc_issues)
+        assert (db.get(Revision, prior_id).stage, db.get(Revision, prior_id).author,
+                db.get(Revision, prior_id).text) == ('draft', 'test', 'Earlier history')
+        assert [(line.source_raw, line.source_hash, line.ordinal) for line in lines] == identities
+        exports = collect_exports(db, project, adapter)
+        assert [message.ordinal for message in exports['common.ks']] == [0]
+        scripts = ctx.dir / 'build/scripts'
+        adapter.export_scripts(ctx.dir, {}, exports, scripts)
+        packed = read_patch(adapter.build_patch(scripts, ctx.dir / 'build', ctx.dir))['common.ks']
+        assert 'I met [名前] and [謎]' in packed
+        assert '[一人称]は[名前]と[謎]待つ' in packed
+        assert staged.read_bytes() == original
