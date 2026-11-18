@@ -189,7 +189,8 @@ class ParserConfig:
         if "tag_classes" in values:  # a partial dict keeps defaults for the missing classes
             values["tag_classes"] = {**_default_tag_classes(), **values["tag_classes"]}
         config = cls(**values)
-        structural = set(config.boundary_tags)
+        structural = {"np"}  # Hibiki always treats [np] as a message boundary.
+        structural.update(config.boundary_tags)
         structural.update(name for pair in config.skip_blocks + config.choice_pairs for name in pair)
         structural.update(item.split(".", 1)[0] for item in config.text_attrs)
         if config.speaker_tag:

@@ -16,6 +16,7 @@ TagClass = Literal["keep", "reflow", "ruby"]
 _PLACEHOLDER = re.compile(r"\[\[T(\d+)\]\]")
 _LINE_BREAKS = re.compile(r"\r\n|\r|\n")
 _SPACES = re.compile(" {2,}")
+_SELF_ANNOTATION = r"⟪SELF[^⟫]*(?:⟫|$)"
 
 
 def classify(name: str, config: ParserConfig) -> TagClass:
@@ -68,9 +69,12 @@ def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, e
     config = effective_config(config, engine=engine, line_type=line_type)
     if not config.semantic_macros:
         return ()
-    problems = [raw for tok in tokenize(translation, config, at_line_start=False)
-                if _semantic(translation, tok, config) for raw in [translation[tok.start:tok.end]]]
-    problems.extend(re.findall(r"⟪SELF[^⟫]*(?:⟫|$)", translation))
+    annotations = re.findall(_SELF_ANNOTATION, translation)
+    # Hide annotations from the tokenizer while preserving offsets and line breaks.
+    scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
+    problems = [translation[tok.start:tok.end] for tok in tokenize(scanned, config, at_line_start=False)
+                if _semantic(scanned, tok, config)]
+    problems.extend(annotations)
     return tuple(problems)
 
 
@@ -112,31 +116,35 @@ def mask(raw: str, config: ParserConfig) -> Masked:
     return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())), tuple(semantic))
 
 
-def clean(view: str, reflow: tuple[str, ...]) -> str:
+def clean(view: str, reflow: tuple[str, ...], *, protect_self: bool = False) -> str:
     """Decision 12: reflow tags and line breaks become one space, repeated spaces collapse, the ends are trimmed."""
     names = "|".join(re.escape(n) for n in reflow)
     text = _LINE_BREAKS.sub(" ", view)
     if names:
-        text = re.sub(rf"\[(?:{names})\]", " ", text)
+        pattern = rf"\[(?:{names})\]"
+        if protect_self:
+            text = re.sub(rf"{_SELF_ANNOTATION}|{pattern}",
+                          lambda m: m.group() if m.group().startswith("⟪SELF") else " ", text)
+        else:
+            text = re.sub(pattern, " ", text)
     return _SPACES.sub(" ", text).strip()
 
 
 def unmask(view: str, masked: Masked) -> str:
     """Decision 12 cleanup, then known placeholders become tags and every other `[` is escaped."""
-    text = clean(view, masked.reflow)
-    # Restore only known markers, alongside ordinary placeholders in the same pass.
+    text = clean(view, masked.reflow, protect_self=True)
+    markers = {self_marker(n): masked.tags[n] for n in masked.semantic}
 
     def restore(m: re.Match[str]) -> str:
         literal = m.group(0)
         if literal == "[":
             return "[["
-        if m.group(2) is not None:
-            n = int(m.group(2))
-            return masked.tags[n] if n in masked.semantic else literal
+        if literal.startswith("⟪SELF"):
+            return markers.get(literal, literal.replace("[", "[["))
         n = int(m.group(1))
         return masked.tags[n] if n < len(masked.tags) else literal.replace("[", "[[")
 
-    return re.sub(r"\[\[T(\d+)\]\]|⟪SELF(\d+):first-person⟫|\[", restore, text)
+    return re.sub(rf"{_SELF_ANNOTATION}|\[\[T(\d+)\]\]|\[", restore, text)
 
 
 def mask_translation(translation: str, masked: Masked) -> str:
