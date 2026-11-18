@@ -525,3 +525,177 @@ def test_collect_exports_blocks_stale_unresolved_semantic_macro_without_writes(d
     assert staged.read_bytes() == b"original staged bytes"
     assert [(line.source_raw, line.source_hash, line.ordinal, line.translation, line.status, line.qc_status)
             for line in (bad, good, choice)] == before
+
+
+def test_semantic_install_refuses_missing_policy_before_adapter(tmp_path, monkeypatch):
+    calls = []
+    class StubAdapter(HibikiAdapter):
+        def install_patch(self, *args):
+            calls.append(args)
+            raise AssertionError("stale patch must not install")
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    original = game / "original.dat"
+    original.write_bytes(b"original")
+    ctx = create_project(load_settings(), title="Policy install", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.parser_config = {"semantic_macros": {"私": "first_person"}}
+        db.commit()
+    patch = ctx.dir / "build" / "patch.dat"
+    patch.parent.mkdir()
+    patch.write_bytes(b"old patch")
+    with pytest.raises(ValueError, match="build the patch again: macro policy changed"):
+        install(ctx, load_settings())
+    assert calls == []
+    assert original.read_bytes() == b"original"
+    assert list(game.iterdir()) == [original]
+
+
+def test_build_records_policy_and_failed_rebuild_removes_record(tmp_path, monkeypatch):
+    from app.build_policy import build_policy_matches, project_policy
+    game = tmp_path / "game"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Policy build", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        db.commit()
+    def export(self, workdir, config, messages, scripts, names=None):
+        scripts.mkdir(parents=True, exist_ok=True)
+        return [scripts / "a"]
+    def pack(self, scripts, out, workdir):
+        (out / "patch.dat").write_bytes(b"patch")
+        return out / "patch.dat"
+    monkeypatch.setattr(HibikiAdapter, "export_scripts", export)
+    monkeypatch.setattr(HibikiAdapter, "build_patch", pack)
+    build(ctx, load_settings())
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        mapping, context = project_policy(project)
+        assert build_policy_matches(ctx.dir / "build", engine="hibiki", mapping=mapping,
+                                    masking_context=context, built_at=project.patch_built_at)
+        timestamp = project.patch_built_at
+    def fail(*args):
+        raise RuntimeError("pack failed")
+    monkeypatch.setattr(HibikiAdapter, "build_patch", fail)
+    with pytest.raises(RuntimeError, match="pack failed"):
+        build(ctx, load_settings())
+    assert not (ctx.dir / "build" / "semantic-policy.json").exists()
+    with ctx.Session() as db:
+        assert db.get_one(Project, ctx.slug).patch_built_at == timestamp
+    with pytest.raises(ValueError):
+        install(ctx, load_settings())
+
+
+def test_build_blocks_api_policy_change_while_packing(tmp_path, monkeypatch, client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    game = tmp_path / "game"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Build race", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    entered, release = Event(), Event()
+    def export(self, workdir, config, messages, scripts, names=None):
+        scripts.mkdir(parents=True, exist_ok=True)
+        return [scripts / "a"]
+    def pack(self, scripts, out, workdir):
+        entered.set()
+        assert release.wait(10)
+        (out / "patch.dat").write_bytes(b"patch")
+        return out / "patch.dat"
+    monkeypatch.setattr(HibikiAdapter, "export_scripts", export)
+    monkeypatch.setattr(HibikiAdapter, "build_patch", pack)
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(build, ctx, load_settings())
+        try:
+            assert entered.wait(10)
+            response = client.patch(f"/api/projects/{ctx.slug}", json={"parser_config": {"semantic_macros": {"narrator": "first_person"}}})
+            assert response.status_code == 409
+        finally:
+            release.set()
+        future.result(timeout=10)
+    assert client.patch(f"/api/projects/{ctx.slug}", json={"parser_config": {"semantic_macros": {"narrator": "first_person"}}}).status_code == 200
+    with pytest.raises(ValueError, match="macro policy changed"):
+        install(ctx, load_settings())
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_recorded_policy_changes_refuse_install_for_file_and_folder(tmp_path, monkeypatch, client, loose):
+    from datetime import UTC, datetime
+    from app.build_policy import project_policy, write_build_policy
+    calls = []
+    class StubAdapter(HibikiAdapter):
+        def patch_filename(self):
+            return None if loose else "patch.dat"
+        def install_patch(self, *args):
+            calls.append(args)
+            raise AssertionError("stale patch must not install")
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    original = game / "original.dat"
+    original.write_bytes(b"original")
+    backup = game / "backup.dat"
+    backup.write_bytes(b"backup")
+    ctx = create_project(load_settings(), title="Policy artifact", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    built_at = datetime.now(UTC)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        project.patch_built_at = built_at
+        mapping, context = project_policy(project)
+        db.commit()
+    build_dir = ctx.dir / "build"
+    build_dir.mkdir()
+    artifact = build_dir / ("scripts" if loose else "patch.dat")
+    if loose:
+        artifact.mkdir()
+        (artifact / "script").write_bytes(b"patch")
+    else:
+        artifact.write_bytes(b"patch")
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).parser_config = {"semantic_macros": {"narrator": "first_person"}, "skip_blocks": [["foo", "bar"]]}
+        db.commit()
+    response = client.post(f"/api/projects/{ctx.slug}/patch/install")
+    assert response.status_code == 422 and "macro policy changed" in response.json()["detail"]
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).parser_config = {}
+        db.commit()
+    with pytest.raises(ValueError, match="macro policy changed"):
+        install(ctx, load_settings())
+    assert calls == []
+    assert original.read_bytes() == b"original" and backup.read_bytes() == b"backup"
+    assert sorted(p.name for p in game.iterdir()) == ["backup.dat", "original.dat"]
+
+
+def test_install_serializes_with_policy_activation(tmp_path, monkeypatch, client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    entered, release, activating = Event(), Event(), Event()
+    class StubAdapter(HibikiAdapter):
+        def install_patch(self, patch, game_path, *args):
+            entered.set()
+            assert release.wait(10)
+            return InstallResult(name="patch.dat", sha256="x", dll_installed=False)
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Install race", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    (ctx.dir / "build").mkdir()
+    (ctx.dir / "build" / "patch.dat").write_bytes(b"legacy")
+    def activate():
+        activating.set()
+        return client.patch(f"/api/projects/{ctx.slug}", json={"parser_config": {"semantic_macros": {"narrator": "first_person"}}})
+    with ThreadPoolExecutor() as pool:
+        installed = pool.submit(install, ctx, load_settings())
+        try:
+            assert entered.wait(10)
+            changed = pool.submit(activate)
+            assert activating.wait(10)
+        finally:
+            release.set()
+        assert installed.result(timeout=10).name == "patch.dat"
+        assert changed.result(timeout=10).status_code == 200
+    with pytest.raises(ValueError, match="macro policy changed"):
+        install(ctx, load_settings())

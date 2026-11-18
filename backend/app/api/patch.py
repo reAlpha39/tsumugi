@@ -28,8 +28,7 @@ def get_readiness(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/patch/build")
 def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
     try:
-        with _project_lock(ctx):
-            patch = patching.build(ctx, request.app.state.settings)
+        patch = patching.build(ctx, request.app.state.settings)
     except StaleExport as e:
         return JSONResponse({"detail": "stale", "file": e.relative_path}, status_code=409)
     except UnencodableText as e:  # the message names the lines, so it is not `nothing_to_export`
@@ -59,8 +58,7 @@ def _host_action(action: Callable[[ProjectContext, Settings], Any], ctx: Project
 
 @router.post("/patch/install", dependencies=[Depends(require_host_action)])
 def install(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    with _project_lock(ctx):
-        return {"name": _host_action(patching.install, ctx, request).name}
+    return {"name": _host_action(patching.install, ctx, request).name}
 
 
 @router.post("/patch/uninstall", status_code=204, dependencies=[Depends(require_host_action)])

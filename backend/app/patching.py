@@ -10,6 +10,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.build_policy import POLICY_FILE, build_policy_matches, project_policy, write_build_policy
 from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
@@ -151,10 +152,19 @@ def _remove(path: Path) -> None:
 
 
 def build(ctx: ProjectContext, settings: Settings) -> Path:
+    from app.api.projects import _project_lock
+    with _project_lock(ctx):
+        return _build(ctx, settings)
+
+
+def _build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         adapter = _adapter(settings, project.engine)
+        engine = project.engine
+        mapping, masking_context = project_policy(project)
+        (ctx.dir / "build" / POLICY_FILE).unlink(missing_ok=True)
         # The last build's patch goes first: it is what Install takes, so a build refused before it packs anything
         # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
         _remove(patch_path(ctx.dir / "build", project.engine, settings))
@@ -172,19 +182,37 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         if not written:  # Xp3Pack may refuse an empty folder (M0 checks)
             raise ValueError("nothing to export") from e
         raise
+    from app.api.projects import _locked_project
     with ctx.Session() as db:
-        db.get_one(Project, ctx.slug).patch_built_at = started
+        project = _locked_project(db, ctx)
+        if project.engine != engine or project_policy(project) != (mapping, masking_context):
+            _remove(patch)
+            raise ValueError("build the patch again: macro policy changed")
+        write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
+                           masking_context=masking_context, built_at=started)
+        project.patch_built_at = started
         db.commit()
     return patch
 
 
 def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
+    from app.api.projects import _project_lock
+    with _project_lock(ctx):
+        return _install(ctx, settings)
+
+
+def _install(ctx: ProjectContext, settings: Settings) -> InstallResult:
+    from app.api.projects import _locked_project
     with ctx.Session() as db:
-        project = db.get_one(Project, ctx.slug)
+        project = _locked_project(db, ctx)
         adapter = _adapter(settings, project.engine)
         patch = patch_path(ctx.dir / "build", project.engine, settings)
         if not patch.exists():  # a folder for BGI, a file for the rest
             raise ValueError("build the patch first")
+        mapping, masking_context = project_policy(project)
+        if not build_policy_matches(ctx.dir / "build", engine=project.engine, mapping=mapping,
+                                    masking_context=masking_context, built_at=project.patch_built_at):
+            raise ValueError("build the patch again: macro policy changed")
         if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)

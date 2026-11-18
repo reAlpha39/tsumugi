@@ -166,3 +166,13 @@ def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
     assert [r["path"] for r in rows[1:]] == sorted(r["path"] for r in rows[1:])
     assert {"a.ks"} <= {r["path"] for r in rows}  # a file with no lines still lists
     assert set(rows[0]) == {"id", "path", "lines", "done", "triage"}
+
+
+def test_semantic_policy_without_sidecar_is_stale(db, imported_lines, project, tmp_path):
+    patch = tmp_path / "p.zip"
+    patch.write_bytes(b"old")
+    imported_lines[0].translation = "translated"
+    project.engine = "hibiki"
+    project.parser_config = {"semantic_macros": {"私": "first_person"}}
+    db.flush()
+    assert _kinds(db, tmp_path)["patch"]["reason"] == "stale"
