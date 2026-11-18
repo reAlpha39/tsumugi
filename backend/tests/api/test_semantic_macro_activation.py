@@ -162,3 +162,139 @@ def test_start_cannot_enter_while_mapping_change_is_committing(client, project_s
         release.set()
         thread.join(5)
     assert results[0].status_code == 200
+
+
+def test_unrelated_parser_update_succeeds_while_project_lock_busy(client, project_slug):
+    from app.api.projects import _project_lock
+    from app.core.config import load_settings
+    from app.projects import open_project
+    ctx = open_project(load_settings(), project_slug)
+    with _project_lock(ctx):
+        response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': {'speaker_tag_export': False}})
+    assert response.status_code == 200
+
+
+def test_same_engine_game_update_succeeds_while_project_lock_busy(client, project_slug, sample_game):
+    from app.api.projects import _project_lock
+    from app.core.config import load_settings
+    from app.projects import open_project
+    ctx = open_project(load_settings(), project_slug)
+    with _project_lock(ctx):
+        response = client.patch(f'/api/projects/{project_slug}/game', json={'game_path': str(sample_game)})
+    assert response.status_code == 200
+
+
+def test_mapping_recheck_and_removal_preserve_source_and_history(client, project_slug):
+    from app.db.models import Revision, ScriptFile
+    from sqlalchemy import inspect
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        line = db.query(Line).first()
+        line.source_raw, line.translation, line.status = '[一人称]は', '[一人称] is', 'accepted'
+        db.add(Revision(line_id=line.id, stage='human', author='owner', text='old [一人称]'))
+        db.commit()
+        line_id = line.id
+        sources = [(x.id, x.file_id, x.ordinal, x.source_raw, x.source_hash) for x in db.query(Line).order_by(Line.id)]
+        files = [(x.id, x.relative_path, x.source_sha256) for x in db.query(ScriptFile).order_by(ScriptFile.id)]
+        history = [tuple(getattr(x, c.key) for c in inspect(Revision).columns) for x in db.query(Revision).order_by(Revision.id)]
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 200
+    with session_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == 'drafted' and line.qc_status == 'error'
+        assert any(issue['rule'] == 'UNRESOLVED_MACRO' for issue in line.qc_issues)
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': {}}).status_code == 200
+    with session_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == 'drafted' and line.qc_status == 'clean'
+        assert line.translation == '[一人称] is'
+        assert [(x.id, x.file_id, x.ordinal, x.source_raw, x.source_hash) for x in db.query(Line).order_by(Line.id)] == sources
+        assert [(x.id, x.relative_path, x.source_sha256) for x in db.query(ScriptFile).order_by(ScriptFile.id)] == files
+        assert [tuple(getattr(x, c.key) for c in inspect(Revision).columns) for x in db.query(Revision).order_by(Revision.id)] == history
+
+
+def test_import_detection_away_from_hibiki_stops_before_staging(client, project_slug, monkeypatch):
+    import app.api.projects as projects
+    from app.core.config import load_settings
+    from app.projects import open_project
+    ctx = open_project(load_settings(), project_slug)
+    with ctx.Session() as db:
+        project = db.get(Project, project_slug)
+        project.engine, project.parser_config = 'hibiki', MAPPING
+        db.commit()
+    class Adapter:
+        def engine_name(self): return 'kirikiri'
+        def import_scripts(self, *args, **kwargs): pytest.fail('must not stage')
+    monkeypatch.setattr(projects, '_checked_adapter', lambda *args: Adapter())
+    before = (ctx.dir / 'source/scenario/first.ks').read_bytes()
+    assert client.post(f'/api/projects/{project_slug}/import', json={}).status_code == 422
+    assert (ctx.dir / 'source/scenario/first.ks').read_bytes() == before
+    assert not (ctx.dir / 'source.new').exists()
+    with ctx.Session() as db:
+        assert db.get(Project, project_slug).engine == 'hibiki'
+        assert db.get(Project, project_slug).parser_config == MAPPING
+
+
+def test_job_registration_first_blocks_mapping_update(client, project_slug, monkeypatch):
+    from threading import Event
+    from tests.fakes import FakeRunner
+    entered, release = Event(), Event()
+    def hold(*args, **kwargs):
+        entered.set()
+        release.wait(5)
+    monkeypatch.setattr('app.api.jobs.runner_for', lambda *a: FakeRunner())
+    monkeypatch.setattr('app.api.jobs.run_job', hold)
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.commit()
+    try:
+        assert client.post(f'/api/projects/{project_slug}/jobs', json={'stage': 'draft', 'scope': {}, 'options': {}}).status_code == 201
+        assert entered.wait(5)
+        assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 409
+    finally:
+        release.set()
+
+
+def test_try_registration_first_blocks_mapping_update(client, project_slug, monkeypatch):
+    from threading import Event
+    from tests.fakes import FakeRunner
+    entered, release = Event(), Event()
+    class Slow(FakeRunner):
+        def translate(self, request, on_retry=None):
+            entered.set()
+            release.wait(5)
+            return super().translate(request, on_retry)
+    monkeypatch.setattr('app.api.prompts.runner_named', lambda *args: Slow())
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        line_id = db.query(Line).first().id
+        db.commit()
+    try:
+        response = client.post(f'/api/projects/{project_slug}/prompts/draft/try', json={
+            'line_ids': [line_id], 'runner': 'fake', 'templates': [{'system': 'x', 'user': '{{lines}}'}]})
+        assert response.status_code == 200
+        assert entered.wait(5)
+        assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 409
+    finally:
+        release.set()
+
+
+def test_stale_full_config_is_compared_after_current_writer_commits(client, project_slug):
+    from threading import Event, Thread
+    from sqlalchemy import update
+    started = Event()
+    results = []
+    with session_for(project_slug) as db:
+        db.execute(update(Project).where(Project.id == project_slug).values(engine='hibiki', parser_config=MAPPING))
+        db.add(Job(stage='draft', status='queued', runner={}, scope={}, options={}, log=[]))
+        db.flush()
+        def patch():
+            started.set()
+            results.append(client.patch(f'/api/projects/{project_slug}', json={'parser_config': {}}))
+        thread = Thread(target=patch)
+        thread.start()
+        assert started.wait(5)
+        db.commit()
+    thread.join(5)
+    assert results and results[0].status_code == 409
+    with session_for(project_slug) as db:
+        assert db.get(Project, project_slug).parser_config == MAPPING

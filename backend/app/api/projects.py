@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, BeforeValidator, Field
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, update as sql_update
 from sqlalchemy.orm import Session
 
 from app.characters import resolve_speakers
@@ -263,12 +263,13 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
             ParserConfig.from_dict(changes["parser_config"])
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
-    with (_project_lock(ctx) if "parser_config" in changes else nullcontext()), ctx.Session() as db:
-        project = _project(db, ctx)
+    with ctx.Session() as db, ExitStack() as locks:
+        project = _locked_project(db, ctx) if "parser_config" in changes else _project(db, ctx)
         if "parser_config" in changes:
             config = ParserConfig.from_dict(changes["parser_config"])
             old_mapping = (project.parser_config or {}).get("semantic_macros") or {}
             if config.semantic_macros != old_mapping:
+                locks.enter_context(_project_lock(ctx))
                 _refuse_semantic_activity(db, ctx)
                 _check_semantic_engine(config, project.engine)
                 if config.semantic_macros:
@@ -294,8 +295,8 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
 
 @router.patch("/{slug}/game", dependencies=[Depends(require_host_action)])
 def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    with _project_lock(ctx), ctx.Session() as db:
-        project = _project(db, ctx)
+    with ctx.Session() as db, ExitStack() as locks:
+        project = _locked_project(db, ctx)
         fields = {"game_path": project.game_path, "extracted_dir": project.extracted_dir, "game_exe": project.game_exe}
         fields |= {key: value or None for key, value in body.model_dump(exclude_unset=True).items()}
         if fields["game_path"] is None:
@@ -310,6 +311,8 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
         )
         _check_semantic_engine(parser_config(project), adapter.engine_name())
+        if adapter.engine_name() != project.engine:
+            locks.enter_context(_project_lock(ctx))
         for key, value in fields.items():
             setattr(project, key, value)
         project.engine = adapter.engine_name()  # a project pointed at a different game follows its engine
@@ -448,6 +451,15 @@ def _import(
     if result.events:
         answer["events"] = result.events
     return answer
+
+
+def _locked_project(db: Session, ctx: ProjectContext) -> Project:
+    # Open a SQLite write transaction before reading the full config, just as _locked_line does.
+    db.execute(sql_update(Project).where(Project.id == ctx.slug).values(parser_config=Project.parser_config),
+               execution_options={"synchronize_session": False})
+    if (project := db.get(Project, ctx.slug, populate_existing=True)) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    return project
 
 
 def _check_semantic_engine(config: ParserConfig, engine: str) -> None:
