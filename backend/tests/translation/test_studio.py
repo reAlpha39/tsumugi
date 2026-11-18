@@ -157,3 +157,18 @@ def test_a_studio_fluency_try_shows_the_source(db, project, imported_lines):
     db.flush()
     req = build_studio_request(db, project, 'fluency', line, TemplateText('system', '{{lines}}'))
     assert '"source": "日本語の原文"' in req.user
+
+
+def test_judge_studio_masks_baseline_and_option(db, project, imported_lines):
+    project.engine = 'hibiki'
+    project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+    line = imported_lines[0]
+    line.line_type = 'dialogue'
+    line.source_raw = '[一人称]と[名前]'
+    line.translation = '[一人称] and [名前]'
+    db.flush()
+    request = build_studio_request(db, project, 'judge', line, _judge_template())
+    (item,) = json.loads(request.user)
+    assert item['text'] == '⟪SELF0:first-person⟫と[[T1]]'
+    assert item['baseline'] == '⟪SELF0:first-person⟫ and [[T1]]'
+    assert item['options'][0]['text'] == item['baseline']

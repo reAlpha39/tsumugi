@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask_for_line
+from app.engines.kirikiri.tags import mask_for_line, mask_translation
 from app.projects import parser_config
 from app.translation.autofix import build_autofix_request
 from app.translation.escalate import build_escalate_request
@@ -39,10 +39,12 @@ def build_judge_studio_request(
     about the first glossary entry its source holds. Without one the entry is id 0 and the glossary reads
     `(no entry in this line)`, so the template still renders in full."""
     config = config or parser_config(project)
-    source = plain_source(mask_for_line(line, config, engine=project.engine).view)
+    masked = mask_for_line(line, config, engine=project.engine)
+    source = plain_source(masked.view)
     entry = next((e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in source), None)
-    form = (entry.target_term if entry and entry.target_term else line.translation)
-    ask = Ask(line.id, entry.id if entry else 0, line.translation, (Option(line.translation, form, "sample question"),))
+    translation = mask_translation(line.translation, masked)
+    form = (entry.target_term if entry and entry.target_term else translation)
+    ask = Ask(line.id, entry.id if entry else 0, translation, (Option(translation, form, "sample question"),))
     return build_judge_request(db, project, [line], [ask], config, template, no_entry=NO_ENTRY)
 
 
