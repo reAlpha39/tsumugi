@@ -1,0 +1,164 @@
+import pytest
+
+from app.db.models import Job, Line, Project
+from tests.api.test_projects_api import session_for
+
+MAPPING = {'semantic_macros': {'一人称': 'first_person'}}
+
+
+def test_non_hibiki_activation_rejected(client, project_slug):
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})
+    assert response.status_code == 422
+    with session_for(project_slug) as db:
+        assert not db.get(Project, project_slug).parser_config.get('semantic_macros')
+
+
+@pytest.mark.parametrize('status', ['queued', 'running', 'paused', 'stopping'])
+def test_mapping_change_refused_during_job(client, project_slug, status):
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.add(Job(stage='draft', status=status, runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})
+    assert response.status_code == 409
+
+
+def test_activation_rechecks_translations(client, project_slug):
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        line = db.query(Line).first()
+        line.source_raw = '[一人称]は'
+        line.translation = '[一人称] is'
+        line.status = 'accepted'
+        db.commit()
+        line_id = line.id
+    assert client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING}).status_code == 200
+    with session_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == 'drafted'
+        assert line.qc_status == 'error'
+        assert line.translation == '[一人称] is'
+
+
+def test_activation_refuses_collision_without_changes(client, project_slug):
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        line = db.query(Line).first()
+        line.source_raw = '@一人称\n'
+        db.commit()
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})
+    assert response.status_code == 422
+    assert '一人称' in response.text
+    with session_for(project_slug) as db:
+        assert not db.get(Project, project_slug).parser_config.get('semantic_macros')
+
+
+def test_active_try_blocks_mapping_change(client, project_slug, monkeypatch):
+    import app.api.projects as projects
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.commit()
+    monkeypatch.setattr(projects, 'has_active_try', lambda slug: True)
+    response = client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})
+    assert response.status_code == 409
+
+
+def test_switch_away_requires_clearing_mapping(client, project_slug, sample_game):
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine = 'hibiki'
+        project.parser_config = MAPPING
+        db.commit()
+    response = client.patch(f'/api/projects/{project_slug}/game', json={'game_path': str(sample_game)})
+    assert response.status_code == 422
+    with session_for(project_slug) as db:
+        assert db.get(Project, project_slug).parser_config == MAPPING
+        assert db.get(Project, project_slug).engine == 'hibiki'
+
+
+def test_staged_collision_leaves_source_and_database_unchanged(client, project_slug, monkeypatch):
+    import app.api.projects as projects
+    from app.engines.base import ExtractedFile, ExtractedMessage, ImportResult
+    from app.core.config import load_settings
+    from app.projects import open_project
+
+    ctx = open_project(load_settings(), project_slug)
+    with ctx.Session() as db:
+        project = db.get(Project, project_slug)
+        project.engine = 'hibiki'
+        project.parser_config = MAPPING
+        before = [(line.id, line.source_raw, line.source_hash) for line in db.query(Line)]
+        db.commit()
+    source = ctx.dir / 'source/scenario/first.ks'
+    old = source.read_bytes()
+
+    class Adapter:
+        def engine_name(self): return 'hibiki'
+        def import_scripts(self, *args, **kwargs):
+            (ctx.dir / 'source.new').mkdir()
+            return ImportResult([ExtractedFile('collision.ks', 'hash', [
+                ExtractedMessage(1, 'dialogue', None, '@一人称\ntext', 'hash')])], False)
+
+    monkeypatch.setattr(projects, '_checked_adapter', lambda *args: Adapter())
+    response = client.post(f'/api/projects/{project_slug}/import', json={})
+    assert response.status_code == 422
+    assert 'collision.ks' in response.text and '一人称' in response.text
+    assert source.read_bytes() == old and not (ctx.dir / 'source.new').exists()
+    with ctx.Session() as db:
+        assert [(line.id, line.source_raw, line.source_hash) for line in db.query(Line)] == before
+
+
+def test_try_registration_uses_project_lock(project_slug):
+    from fastapi import HTTPException
+    from app.api.projects import _project_lock
+    from app.core.config import load_settings
+    from app.projects import open_project
+    from app.translation.studio_try import start_try
+    from tests.fakes import FakeRunner
+
+    ctx = open_project(load_settings(), project_slug)
+    with _project_lock(ctx), pytest.raises(HTTPException) as error:
+        start_try(ctx, 'draft', [], FakeRunner(), [])
+    assert error.value.status_code == 409
+
+
+def test_unrelated_settings_allowed_during_job(client, project_slug):
+    with session_for(project_slug) as db:
+        db.add(Job(stage='draft', status='running', runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    assert client.patch(f'/api/projects/{project_slug}', json={'chars_per_line': 42}).status_code == 200
+
+
+def test_start_cannot_enter_while_mapping_change_is_committing(client, project_slug, monkeypatch):
+    from threading import Event, Thread
+    from fastapi import HTTPException
+    import app.api.projects as projects
+    from app.core.config import load_settings
+    from app.projects import open_project
+    from app.translation.studio_try import start_try
+    from tests.fakes import FakeRunner
+
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).engine = 'hibiki'
+        db.commit()
+    entered, release = Event(), Event()
+    original = projects.recheck_lines
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(projects, 'recheck_lines', blocked)
+    results = []
+    thread = Thread(target=lambda: results.append(client.patch(f'/api/projects/{project_slug}', json={'parser_config': MAPPING})))
+    thread.start()
+    try:
+        assert entered.wait(5)
+        assert client.post(f'/api/projects/{project_slug}/jobs', json={'stage': 'draft', 'scope': {}, 'options': {}}).status_code == 409
+        ctx = open_project(load_settings(), project_slug)
+        with pytest.raises(HTTPException) as error:
+            start_try(ctx, 'draft', [], FakeRunner(), [])
+        assert error.value.status_code == 409
+    finally:
+        release.set()
+        thread.join(5)
+    assert results[0].status_code == 200

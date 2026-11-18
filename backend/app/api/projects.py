@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +35,7 @@ from app.engines.base import (
 from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
+from app.engines.kirikiri.tags import semantic_collisions
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
@@ -262,8 +263,19 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
             ParserConfig.from_dict(changes["parser_config"])
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
-    with ctx.Session() as db:
+    with (_project_lock(ctx) if "parser_config" in changes else nullcontext()), ctx.Session() as db:
         project = _project(db, ctx)
+        if "parser_config" in changes:
+            config = ParserConfig.from_dict(changes["parser_config"])
+            old_mapping = (project.parser_config or {}).get("semantic_macros") or {}
+            if config.semantic_macros != old_mapping:
+                _refuse_semantic_activity(db, ctx)
+                _check_semantic_engine(config, project.engine)
+                if config.semantic_macros:
+                    rows = db.query(Line, ScriptFile.relative_path).join(ScriptFile).filter(
+                        Line.status != ORPHANED, Line.line_type.in_(("dialogue", "narration")))
+                    for line, path in rows:
+                        _check_collision(line.source_raw, config, path, line.ordinal)
         old_cpl = project.chars_per_line
         old_lpb = project.lines_per_box
         for key, value in changes.items():
@@ -282,7 +294,7 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
 
 @router.patch("/{slug}/game", dependencies=[Depends(require_host_action)])
 def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    with ctx.Session() as db:
+    with _project_lock(ctx), ctx.Session() as db:
         project = _project(db, ctx)
         fields = {"game_path": project.game_path, "extracted_dir": project.extracted_dir, "game_exe": project.game_exe}
         fields |= {key: value or None for key, value in body.model_dump(exclude_unset=True).items()}
@@ -297,6 +309,7 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         adapter = _checked_adapter(
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
         )
+        _check_semantic_engine(parser_config(project), adapter.engine_name())
         for key, value in fields.items():
             setattr(project, key, value)
         project.engine = adapter.engine_name()  # a project pointed at a different game follows its engine
@@ -387,6 +400,7 @@ def _import(
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
+        _check_semantic_engine(parser_config(project), adapter.engine_name())
         project.engine = adapter.engine_name()  # detection wins: the row follows the game folder, not the reverse
         # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
         name = project.installed_patch_name
@@ -397,6 +411,12 @@ def _import(
                                         db.query(Line.id).first() is None, **hooks)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
+            config = parser_config(project)
+            if config.semantic_macros:
+                for file in result.files:
+                    for message in file.messages:
+                        if message.line_type in ("dialogue", "narration"):
+                            _check_collision(message.source_raw, config, file.relative_path, message.ordinal)
             if on_event is not None:
                 on_event({
                     "id": 0,
@@ -428,6 +448,25 @@ def _import(
     if result.events:
         answer["events"] = result.events
     return answer
+
+
+def _check_semantic_engine(config: ParserConfig, engine: str) -> None:
+    if config.semantic_macros and engine != "hibiki":
+        raise HTTPException(status_code=422, detail="invalid value for parser_config key: semantic_macros (clear it before using a non-Hibiki game)")
+
+
+def _check_collision(raw: str, config: ParserConfig, path: str, ordinal: int) -> None:
+    collisions = semantic_collisions(raw, config)
+    if collisions:
+        raise HTTPException(status_code=422, detail=f"invalid value for parser_config key: semantic_macros (collision in {path}, line {ordinal}: {collisions[0]})")
+
+
+def _refuse_semantic_activity(db: Session, ctx: ProjectContext) -> None:
+    if db.query(Job.id).filter(or_(Job.status.in_((*INTERRUPTED_STATUSES, "stopping")),
+                                   and_(Job.status == "cancelled", Job.finished_at.is_(None)))).first():
+        raise HTTPException(status_code=409, detail="stop the active job before changing semantic_macros")
+    if has_active_try(ctx.slug):
+        raise HTTPException(status_code=409, detail="stop the active Prompt Studio try before changing semantic_macros")
 
 
 def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None:

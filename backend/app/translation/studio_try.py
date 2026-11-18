@@ -56,7 +56,10 @@ def has_active_try(slug: str) -> bool:
 def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runner,
               templates: list[TemplateText]) -> str:
     try_id = uuid4().hex
-    with _lock:
+    # Import lazily to share the project lock without a module import cycle.
+    from app.api.projects import _project_lock
+
+    with _project_lock(ctx), _lock:
         _active[ctx.slug] = _active.get(ctx.slug, 0) + 1
         state = _Try(ctx.slug, stage, (f'try:{ctx.slug}', next(_counter)),
                      [TryCell(line_id, column, 'pending') for line_id in line_ids
