@@ -65,3 +65,24 @@ def test_collisions_and_reserved_source_prefix():
     assert tags.semantic_collisions('[一人称 x=1]', config()) == ()
     with pytest.raises(ParseError, match='SELF'):
         tags.mask('literal ⟪SELF0:first-person⟫', config())
+
+
+def test_unknown_annotations_are_inert_and_only_canonical_marker_restores():
+    m = tags.mask('[一人称][名前]', config())
+    assert tags.unmask('⟪SELF0:first-person⟫', m) == '[一人称]'
+    assert tags.unmask('⟪SELF00:first-person⟫', m) == '⟪SELF00:first-person⟫'
+    huge = '⟪SELF' + '9' * 5000 + ':first-person⟫'
+    assert tags.unmask(huge, m) == huge
+    assert tags.unmask('⟪SELF99:[[T1]]⟫', m) == '⟪SELF99:[[[[T1]]⟫'
+    assert tags.unmask('⟪SELF99:[[T1]]', m) == '⟪SELF99:[[[[T1]]'
+
+
+def test_macro_problems_handles_malformed_annotation_but_not_external_tag():
+    assert tags.macro_problems('', '⟪SELF99:[', config(), engine='hibiki', line_type='dialogue') == ('⟪SELF99:[',)
+    with pytest.raises(ParseError):
+        tags.macro_problems('', '[broken ⟪SELF99:x⟫', config(), engine='hibiki', line_type='dialogue')
+
+
+def test_hibiki_hard_coded_boundary_cannot_be_semantic():
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict({'semantic_macros': {'np': 'first_person'}})
