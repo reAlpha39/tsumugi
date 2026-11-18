@@ -581,7 +581,7 @@ def test_build_records_policy_and_failed_rebuild_removes_record(tmp_path, monkey
     monkeypatch.setattr(HibikiAdapter, "build_patch", fail)
     with pytest.raises(RuntimeError, match="pack failed"):
         build(ctx, load_settings())
-    assert not (ctx.dir / "build" / "semantic-policy.json").exists()
+    assert (ctx.dir / "build" / "semantic-policy.json").exists()
     with ctx.Session() as db:
         assert db.get_one(Project, ctx.slug).patch_built_at == timestamp
     with pytest.raises(ValueError):
@@ -697,5 +697,84 @@ def test_install_serializes_with_policy_activation(tmp_path, monkeypatch, client
             release.set()
         assert installed.result(timeout=10).name == "patch.dat"
         assert changed.result(timeout=10).status_code == 200
+    with pytest.raises(ValueError, match="macro policy changed"):
+        install(ctx, load_settings())
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_interrupted_rebuild_does_not_expose_old_semantic_artifact_as_legacy(tmp_path, monkeypatch, loose):
+    from datetime import UTC, datetime
+    from app import patching
+    from app.build_policy import project_policy, write_build_policy
+    class StubAdapter(HibikiAdapter):
+        def patch_filename(self):
+            return None if loose else "patch.dat"
+        def install_patch(self, *args):
+            raise AssertionError("old semantic artifact must not install")
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    original = game / "original.dat"
+    original.write_bytes(b"original")
+    ctx = create_project(load_settings(), title="Interrupted policy build", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    built_at = datetime.now(UTC)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        project.patch_built_at = built_at
+        mapping, context = project_policy(project)
+        db.commit()
+    build_dir = ctx.dir / "build"
+    build_dir.mkdir()
+    artifact = build_dir / ("scripts" if loose else "patch.dat")
+    if loose:
+        artifact.mkdir()
+        (artifact / "scene").write_bytes(b"semantic")
+    else:
+        artifact.write_bytes(b"semantic")
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).parser_config = {}
+        db.commit()
+    def interrupt(path):
+        raise RuntimeError("interrupted at artifact removal")
+    monkeypatch.setattr(patching, "_remove", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted at artifact removal"):
+        build(ctx, load_settings())
+    with pytest.raises(ValueError, match="macro policy changed"):
+        install(ctx, load_settings())
+    assert original.read_bytes() == b"original" and artifact.exists()
+
+
+def test_empty_policy_ignores_masking_context_edits(db, project):
+    from app.build_policy import project_policy
+    project.engine = "hibiki"
+    project.parser_config = {}
+    before = project_policy(project)
+    project.parser_config = {"skip_blocks": [["foo", "bar"]], "tag_classes": {"keep": ["example"]}}
+    assert project_policy(project) == before == ({}, ())
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_partial_failed_pack_is_never_treated_as_legacy(tmp_path, monkeypatch, loose):
+    class StubAdapter(HibikiAdapter):
+        def patch_filename(self):
+            return None if loose else "patch.dat"
+        def export_scripts(self, workdir, config, messages, scripts, names=None):
+            scripts.mkdir(parents=True, exist_ok=True)
+            (scripts / "scene").write_bytes(b"partial")
+            return [scripts / "scene"]
+        def build_patch(self, scripts, out, workdir):
+            if not loose:
+                (out / "patch.dat").write_bytes(b"partial")
+            raise RuntimeError("pack failed")
+        def install_patch(self, *args):
+            raise AssertionError("partial build must not install")
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Partial pack", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    with pytest.raises(RuntimeError, match="pack failed"):
+        build(ctx, load_settings())
     with pytest.raises(ValueError, match="macro policy changed"):
         install(ctx, load_settings())

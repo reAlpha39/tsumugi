@@ -26,18 +26,27 @@ def _record(engine: str, mapping: dict[str, str], masking_context: tuple, built_
             "masking_context": masking_context, "built_at": built_at.astimezone(UTC).isoformat()}
 
 
-def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
-                       masking_context: tuple, built_at: datetime) -> None:
+def _write_record(build_dir: Path, record: dict) -> None:
     build_dir.mkdir(parents=True, exist_ok=True)
     name = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=build_dir, delete=False) as f:
             name = f.name
-            json.dump(_record(engine, mapping, masking_context, built_at), f, ensure_ascii=False)
+            json.dump(record, f, ensure_ascii=False)
         os.replace(name, build_dir / POLICY_FILE)
     finally:
         if name is not None:
             Path(name).unlink(missing_ok=True)
+
+
+
+def invalidate_build_policy(build_dir: Path) -> None:
+    _write_record(build_dir, {"schema": 1, "state": "building"})
+
+
+def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
+                       masking_context: tuple, built_at: datetime) -> None:
+    _write_record(build_dir, _record(engine, mapping, masking_context, built_at))
 
 
 def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str],
