@@ -313,7 +313,8 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         adapter = _checked_adapter(
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
         )
-        _check_semantic_engine(parser_config(project), adapter.engine_name())
+        if project.parser_config.get("semantic_macros"):
+            _check_semantic_engine(parser_config(project), adapter.engine_name())
         if adapter.engine_name() != project.engine:
             locks.enter_context(_project_lock(ctx))
         for key, value in fields.items():
@@ -406,7 +407,8 @@ def _import(
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
-        _check_semantic_engine(parser_config(project), adapter.engine_name())
+        if project.parser_config.get("semantic_macros"):
+            _check_semantic_engine(parser_config(project), adapter.engine_name())
         project.engine = adapter.engine_name()  # detection wins: the row follows the game folder, not the reverse
         # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
         name = project.installed_patch_name
@@ -417,8 +419,8 @@ def _import(
                                         db.query(Line.id).first() is None, **hooks)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
-            config = parser_config(project)
-            if config.semantic_macros:
+            if project.parser_config.get("semantic_macros"):
+                config = parser_config(project)
                 for file in result.files:
                     for message in file.messages:
                         if message.line_type in ("dialogue", "narration"):

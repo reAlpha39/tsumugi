@@ -39,7 +39,8 @@ def _describe_edit(db, args):
     line = db.get(Line, line_id)
     if line is None:
         raise ToolError('404: line not found')
-    source, current = lines._views(line, parser_config(db.query(Project).one()))  # one project per database
+    project = db.query(Project).one()  # one project per database
+    source, current = lines._views(line, parser_config(project), project.engine)
     return CardText(f'Edit line #{line.id} (now {line.status})', diff={'japanese': source, 'current': current, 'proposed': proposed})
 
 
