@@ -47,7 +47,7 @@ def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_
     guide = proposals(project_ctx, "style_guide")["style_guide"]
     assert (guide.status, guide.payload, guide.note) == (
         "accepted",  # an empty guide is accepted at once (base guide spec 2.2)
-        {"text": "Revised guide.", "based_on": "", "sample_line_ids": []},
+        {"text": "Revised guide.", "based_on": "", "sample_line_ids": [1, 6, 2, 7, 3, 8, 4, 9, 5, 10]},
         "added a tense rule",
     )
 
@@ -199,7 +199,7 @@ def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted
     assert (row.status, row.payload["text"]) == ("pending", "Guide A")
 
 
-def test_mixed_batches_run_at_once_and_a_second_run_asks_nothing(project_ctx):
+def test_mixed_batches_run_at_once_and_a_second_run_only_reviews_the_guide(project_ctx):
     def slowly(answer):
         def wrapped(req):
             time.sleep(0.01)  # lets the workers overlap
@@ -221,6 +221,6 @@ def test_mixed_batches_run_at_once_and_a_second_run_asks_nothing(project_ctx):
     assert (len(proposals(project_ctx)), len(proposals(project_ctx, "character"))) == (25, 8)
     assert list(proposals(project_ctx, "style_guide")) == ["style_guide"] and job.summary["proposed"] == 34
 
-    second = PrepareRunner(answer, max_concurrency=4)
+    second = PrepareRunner(by_kind(style=lambda req: {1: Reply("-", "Already covered.", {})}), max_concurrency=4)
     again = run_prepare_job(project_ctx, rows_for(25), second, ask_style=True)
-    assert (request_kinds(second), again.status, again.chunks_total) == ([], "done", 0)
+    assert (request_kinds(second), again.status, again.chunks_total) == (["style_guide"], "done", 1)

@@ -59,7 +59,9 @@ from app.translation.prepare_style import (
     style_guide_request,
     style_samples,
     without_context_placeholder,
+    STYLE_GUIDE_CUT,
 )
+from app.translation.prepare_evidence import ReferenceEvidence
 from app.translation.prepare_judge import (
     JUDGE_BATCH,
     JUDGE_SCAN_SYSTEM,  # noqa: F401 (the Scan's judge prompt, beside SYSTEM for whoever reads either)
@@ -87,12 +89,13 @@ SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
 Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
 Never propose ordinary words, ordinary loanwords, or sound effects.
 Follow the style guide for honorifics and forms of address.
+Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
 Reply with only one JSON object from each candidate number to:
 - "text": the proposed English translation, or "-" if no entry is needed.
 - "note": a short reason why you proposed this rendering or declined it.
 - "category": one of "location", "item", "concept", "other".
 - "marker": "drift" if translations in the samples are inconsistent, "stiff" if the current rendering is overly literal, or "" otherwise.
-- "entry_note": guidance to put in the glossary notes, or "".
+- "entry_note": operational guidance under 160 characters, with the exact recommended wording first, or "". Put explanations in "note".
 - "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase); "fixed" when unsure. A "stiff" marker on a way of speaking is a strong hint for "flexible"; when "kind" is "flexible", say why in "note".
 Write no other text.
 Example reply: {{"1": {{"text": "Hyouji", "note": "Setting term, samples drift between Hyouji and Hakarigoto.", "category": "concept", "marker": "drift", "entry_note": "Keep Hyouji.", "kind": "fixed"}}, "2": {{"text": "-", "note": "Ordinary word.", "category": "other", "marker": "", "entry_note": "", "kind": "fixed"}}}}"""
@@ -251,6 +254,7 @@ class _Env:
     fallback_gate: threading.Semaphore | None = None  # the fallback's max_concurrency, for the whole run
     base_style: str = BASE_STYLE_GUIDE  # what an empty guide is written from
     guide: str = ""  # the guide the glossary and character prompts carry: the project's, else the base, never stored
+    evidence: ReferenceEvidence | None = None
 
 
 _Item = TypeVar("_Item")
@@ -306,7 +310,7 @@ def _request_glossary(
     samples: dict[str, list[Sample]] = {}
     for cand in items:
         limit = sample_limit(cand, env.by_id, blocked=blocked)
-        samples[cand.term] = pick_samples(cand, env.by_id, env.config, limit)
+        samples[cand.term] = env.evidence.glossary(cand, limit) if env.evidence else pick_samples(cand, env.by_id, env.config, limit)
     return glossary_request(env.project, env.characters, env.entries, items, samples, style_guide=env.guide), samples
 
 
@@ -314,7 +318,7 @@ def _request_characters(
     env: _Env, items: Sequence[SpeakerCandidate], *, blocked: bool
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     limit = SAMPLES_BLOCKED if blocked else SPEAKER_SAMPLES
-    samples = {cand.term: pick_samples(cand, env.by_id, env.config, limit) for cand in items}
+    samples = {cand.term: env.evidence.character(cand, limit) if env.evidence else pick_samples(cand, env.by_id, env.config, limit) for cand in items}
     return character_request(env.project, items, samples, style_guide=env.guide), samples
 
 
@@ -322,6 +326,8 @@ def _request_style_guide(
     env: _Env, ask: StyleAsk, *, blocked: bool
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     samples = style_samples(ask, env.by_id, env.config, blocked=blocked)
+    if env.evidence and (context := env.evidence.relationship(blocked=blocked)):
+        samples["context"] = context
     return style_guide_request(env.project, samples, env.base_style), samples
 
 
@@ -432,7 +438,7 @@ def _collect_characters(
     return _harvest_of(proposals)
 
 
-def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult) -> _Harvest:
+def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult, samples: Mapping[str, Sequence[Sample]]) -> _Harvest:
     parsed = parse_style_reply(
         res.replies.get(1),
         current=env.project.style_guide or "",
@@ -441,7 +447,8 @@ def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult) -> _Harves
         return _Harvest(usable=False)
     if parsed.text is None:
         return _Harvest(usable=True)
-    payload = {"text": parsed.text, "based_on": env.project.style_guide or "", "sample_line_ids": []}
+    payload = {"text": parsed.text, "based_on": env.project.style_guide or "",
+               "sample_line_ids": list(dict.fromkeys(s.line_id for group in samples.values() for s in group))}
     guide = Proposal(
         kind=STYLE_GUIDE_KEY,
         key=STYLE_GUIDE_KEY,
@@ -465,7 +472,7 @@ def _collect(
         return _collect_characters(env, _items(batch, SpeakerCandidate), res, samples)
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
-        return _collect_style_guide(env, ask, res)
+        return _collect_style_guide(env, ask, res, samples)
     if batch.kind == AUDIT_KIND:
         from app.translation.audit import AuditTerm, collect_audit  # it imports this module
 
@@ -613,15 +620,19 @@ def _run_batch(env: _Env, batch: _Batch) -> _Harvest:
 
 
 def _without_stale_guide(db: Session, harvest: _Harvest) -> _Harvest:
-    """The harvest as it is to be stored. A style guide proposal replaces the old non-pending row; when a pending
-    row exists by now (the owner restored the rejected one during the run) that row wins and the proposal is dropped."""
+    """Replace stale unaccepted guide proposals, retaining accepted snapshots and their Roll back action.
+    An older pending proposal restored during the run wins over this run's proposal."""
     guides = [p for p in harvest.proposals if p.kind == STYLE_GUIDE_KEY]
     if not guides:
         return harvest
     if db.query(Proposal.id).filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "pending").first():
         kept = tuple(p for p in harvest.proposals if p.kind != STYLE_GUIDE_KEY)
         return _Harvest(kept, harvest.proposed - len(guides), harvest.declined, harvest.usable)
-    db.execute(delete(Proposal).where(Proposal.kind == STYLE_GUIDE_KEY))
+    accepted = db.query(Proposal.id).filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "accepted").first()
+    db.execute(delete(Proposal).where(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status != "accepted"))
+    if accepted:
+        for guide in guides:
+            guide.key = f"{STYLE_GUIDE_KEY}:{guide.job_id}"
     return harvest
 
 
@@ -727,7 +738,7 @@ def _plan(
     ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
 ) -> tuple[_Env, list[_Batch], list[_Batch]]:
     """Reads the project, drops the declined proposals when they are asked again, finds the glossary terms and the
-    speakers to ask about, plans the style guide batch (phase 1) when the guide is empty and none is pending, and
+    speakers to ask about, plans the style guide batch (phase 1) when none is pending and it has room, and
     sets the job's counts. Returns the env, the style batches and the glossary and character batches (phase 2)."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
@@ -758,7 +769,7 @@ def _plan(
             for i in range(0, len(speaker_cands), CHARACTER_BATCH)
         ]
 
-        # Style guide batch: only for an empty guide, and not while an older proposal waits for the owner
+        # Saved guides receive pending additions; only an initial guide auto-accepts.
         guide = (project.style_guide or "").strip()
         style_batches: list[_Batch] = []
         has_pending_guide = (
@@ -767,7 +778,7 @@ def _plan(
             .first()
             is not None
         )
-        ask = style_ask(lines) if not guide and not has_pending_guide else None
+        ask = style_ask(lines) if len(guide) < STYLE_GUIDE_CUT and not has_pending_guide else None
         if not guide and has_pending_guide:
             record(
                 db, job_id, PREPARE_STAGE, "info",
@@ -792,7 +803,9 @@ def _plan(
         db.commit()
 
     by_id = {line.id: line for line in lines}
-    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style, guide=guide or without_context_placeholder(base_style))
+    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style,
+               guide=guide or without_context_placeholder(base_style),
+               evidence=ReferenceEvidence(by_id, config) if style_batches or batches else None)
     return env, style_batches, batches
 
 
@@ -1075,7 +1088,7 @@ def run_prepare(
     base_style: str = BASE_STYLE_GUIDE,
     judge: Runner | None = None,
 ) -> None:
-    """Runs a prepare job. Phase 1: the style guide batch alone, for an empty guide, accepted when it is usable.
+    """Runs a prepare job. Phase 1: review the guide alone; only an empty guide's initial proposal auto-accepts.
     Phase 2: the glossary and character batches, which carry that guide (spec 2.1-2.3). Phase 3, with a judge: it
     settles every pending glossary proposal."""
     with _fails_job_on_error(ctx, job_id):
@@ -1089,7 +1102,9 @@ def run_prepare(
             hit_failed_limit = _run_batches(env, style_batches)
             if hit_failed_limit or _is_stopped(env):
                 return _finish(ctx, job_id, hit_failed_limit)
-            if (written := _accept_written_guide(env)) is None:
+            if (env.project.style_guide or "").strip():
+                pass  # additions to an existing guide wait on Reference, never used before Accept
+            elif (written := _accept_written_guide(env)) is None:
                 if _is_stopped(env):
                     return _finish(ctx, job_id, False)
                 _warn_guide_not_written(env)

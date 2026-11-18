@@ -35,10 +35,11 @@ def without_context_placeholder(base: str) -> str:
 
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
-Keep the owner's wording and every existing rule, add and do not rewrite.
+Keep the owner's wording and every existing rule, add and do not rewrite. Inspect source exchanges for recurring address conventions or misunderstandings whose setup a literal rule would erase. Infer no family relationship from an age-based address alone. Add only source-supported rules, never a guess from a lone fragment.
 For an empty guide you get a base guide: replace its Context placeholder (the text in < >) with one or two sentences about this game from the samples, keep every base rule, and add only what this game needs.
+For a nonempty guide, return only up to two short bullet additions in "text" (each beginning "- "), never the existing guide. The app appends them and leaves the proposal for owner review. Do not repeat rules already covered or contradict explicit owner choices.
 Reply with only one JSON object:
-{{"1": {{"text": "<the complete revised guide>", "note": "<what you added, one sentence>"}}}}
+{{"1": {{"text": "<complete initial guide, or bullet additions to a saved guide>", "note": "<what you added, one sentence>"}}}}
 Or reply with "text": "-" when nothing is missing.
 Write no other text."""
 
@@ -106,7 +107,8 @@ def style_guide_request(
     else:
         parts.append(f"The style guide is empty. Base style guide:\n{base_text}")
 
-    for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:")):
+    for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:"),
+                          ("context", "Source exchange (in scene order; speaker labels are context):")):
         kind_samples = samples.get(kind, ())
         if kind_samples:
             lines = [heading]
@@ -149,6 +151,15 @@ def parse_style_reply(
         return None
     elif BASE_CONTEXT_MARK in raw_text:  # the base guide's Context left unfilled
         return None
+    elif current.strip():
+        additions = raw_text.splitlines()
+        if not 1 <= len(additions) <= 2 or any(not line.startswith("- ") or not line[2:].strip() for line in additions):
+            return None
+        existing = {line.strip() for line in current.splitlines()}
+        additions = list(dict.fromkeys(line for line in additions if line not in existing))
+        text = current + "\n\n" + "\n".join(additions) if additions else None
+        if text is not None and len(text) > STYLE_GUIDE_CUT:
+            return None
     else:
         text = raw_text
 

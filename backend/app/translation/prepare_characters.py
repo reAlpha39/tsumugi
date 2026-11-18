@@ -21,6 +21,8 @@ CHARACTERS_PREFIX = "You help set up the characters"
 SYSTEM = f"""{CHARACTERS_PREFIX} of a visual novel translation.
 Write how the speaker talks in one or two plain English sentences (register, rhythm, verbal habits, how they address others), at most 300 characters.
 Describe the voice, never translate lines. Do not contradict the style guide.
+Prefer concrete habits over generic personality adjectives: self-naming, forms of address, register and rhythm. Give a brief English rendering of a distinctive family address, suited to this speaker's age and formality. Generic family words in the guide are defaults; do not infer age or an actual family relationship from an address alone.
+Preserve self-naming where the source uses it and it sounds natural in English; never prescribe it for every line. Nearby speakers are context, not evidence of this speaker's habits. Do not infer a consistent habit from a single ambiguous example.
 For a label with no character, also give a short English name in "name" (one to three words, romanise a name, translate a description, ??? for question marks).
 Reply with "text": "-" when the samples show no distinct voice.
 Reply with only one JSON object from each number to:

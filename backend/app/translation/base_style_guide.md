@@ -1,7 +1,7 @@
-Context: <One or two sentences for this game: genre, setting, tone. Example: "This is the English localization of a Japanese high-school slice-of-life visual novel. The story is fictional, and the students' banter is light-hearted."> Translate every line, preserving its meaning, intent, and place in the scene.
+Context: <One or two sentences for this game: genre, setting, tone.> Translate every line, preserving its meaning, intent, and place in the scene.
 
 Translation approach
-- Write idiomatic, readable English rather than following Japanese word order or sentence structure. Preserve the source's meaning and emotional weight; do not add facts, implications, jokes, or emphasis it does not support.
+- Write idiomatic English, preserving meaning and emotional weight. Do not add unsupported facts, implications, jokes, or emphasis.
 - Use nearby lines to understand fragments, omitted subjects, callbacks, and shifts in thought. A fragment may be reshaped or lightly connected to read naturally in English, but do not invent a connection the context does not support.
 - You may reorder, combine, or split ideas within a line when needed for natural English. Keep each line faithful and concise; do not omit meaningful details just to shorten it.
 - Keep the source's register and character voice. Casual speech should sound casual and warm where the Japanese does, without making every character sound alike. Use contractions freely in dialogue. Do not soften, censor, or add jokes.
@@ -18,10 +18,12 @@ Names and address
 
 Honorifics
 - After a name, keep honorifics attached with a hyphen and lowercase: -san, -kun, -chan, -sama, -senpai, -sensei, -dono, -jou, -nee, -nii (Yuuto-kun, Aya-nee). Never replace them with "Mr.", "Miss" or "Lady".
+- Company and institution names take no -san.
 - 嬢 after a name is -jou (末崎嬢 is Matsuzaki-jou). お嬢様, お嬢さん and お嬢ちゃん used as a noun are translated ("young lady", "the young mistress").
 - Used alone as a form of address, capitalize them: Senpai, Sensei, Nii-san, Onii-chan, Onee-chan. Sibling address stays romanized, as is usual in visual novels (兄さん is Nii-san, お姉ちゃん is Onee-chan, never "big brother" or "big sister"). Translate family address English has a natural word for, by who the person is: "Dad", "Mom", "Auntie", "Grandpa". Said to a stranger, these words mean an age, not family ("ma'am", "mister", "old lady" when rude). Never Otou-san, Okaa-san or Oba-san. Used as a plain noun about someone ("she's my 先輩", "the 先生 said"), translate naturally ("my senior", "the teacher").
 - Self-styled titles take priority over fluency. When a character coins a title or name for themselves (a first-person pronoun or boast plus an honorific), keep its romanized form as one fixed glossary term in every line. Do not smooth it into "the great me", "Lady Me", or similar. Keep the surrounding English natural, and keep distinct titles distinct.
 - Render a repeated address noun the same way every time; do not vary it with synonyms. Keep an honorific only where the address stays Japanese: after a name or a romanized address word. A translated address noun ("Auntie", "my owner") drops it; carry affection or condescension naturally in English. For example, 下僕ちゃん is "little servant", plain 下僕 is "servant"; never "servant-chan".
+- Choose family address for the speaker's age and warmth. If an exchange hinges on an ambiguous address, preserve its setup until the misunderstanding resolves; do not explain it early.
 
 Japanese terms
 - Keep romanized: names, honorifics, glossary terms, and Japanese words common in English (ramen, sushi, mochi, onigiri, bento, kotatsu, yukata, miso soup).

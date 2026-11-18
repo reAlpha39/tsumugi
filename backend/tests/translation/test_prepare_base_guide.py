@@ -91,13 +91,16 @@ def test_the_base_text_is_never_stored_as_the_guide(project_ctx):
     assert guide_of(project_ctx) == ""
 
 
-def test_a_guide_that_exists_is_not_asked_about_at_all(project_ctx):
+def test_a_guide_that_exists_is_reviewed_but_never_auto_replaced(project_ctx):
     set_style_guide(project_ctx, "Keep honorifics.")
-    runner = PrepareRunner(by_kind())
+    runner = PrepareRunner(by_kind(style=lambda req: {1: Reply("- Preserve source wordplay.", "Added wordplay.", {})}))
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
-    assert request_kinds(runner) == ["glossary"] and job.chunks_total == 1
-    assert "Style guide:\nKeep honorifics." in runner.requests[0].user
+    assert request_kinds(runner) == ["style_guide", "glossary"] and job.chunks_total == 2
+    assert "Style guide:\nKeep honorifics." in runner.requests[1].user
     assert guide_of(project_ctx) == "Keep honorifics."
+    prop = proposals(project_ctx, "style_guide")["style_guide"]
+    assert prop.status == "pending"
+    assert prop.payload["text"] == "Keep honorifics.\n\n- Preserve source wordplay."
     assert not any("not asked" in m for m in events(project_ctx, job.id, "info"))
 
 
