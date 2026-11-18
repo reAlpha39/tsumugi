@@ -81,7 +81,7 @@ def saved(monkeypatch):
     """Replaces save_batch (Task 5) with a recorder."""
     calls = []
 
-    def fake(ctx, run, chunks_by_id, state, client, *, batch_id, elapsed_s):
+    def fake(ctx, run, chunks_by_id, state, client, *, batch_id, elapsed_s, policies_by_id):
         calls.append({"chunks": chunks_by_id, "state": state, "batch_id": batch_id})
 
     monkeypatch.setattr(batch_draft, "save_batch", fake)
@@ -804,3 +804,95 @@ def test_a_halted_run_saves_the_answers_and_makes_no_normal_call(two_files, make
     assert outcome == "failed" and inner.requests == []  # neither the errored chunk nor the missing line was sent
     assert _lines(ctx, chunks[0])[chunks[0][0]].translation == f"EN{chunks[0][0]}"
     assert _lines(ctx, chunks[2])[chunks[2][0]].translation == f"EN{chunks[2][0]}"
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_batch_request_uses_draft_context_and_effective_semantics(ctx_with_lines, make_job_ctx, saved, enabled):
+    from app.db.models import Project
+    from app.projects import parser_config
+    from app.translation.pipeline import build_request
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        project.parser_config = {'semantic_macros': {'一人称': 'first_person'}} if enabled else {}
+        line = db.get(Line, lines[1].id)
+        line.line_type, line.source_raw = 'dialogue', '[一人称]の[名前]'
+        db.commit()
+        chunk = [db.get(Line, l.id) for l in lines[1:3]]
+        expected = build_request(db, project, chunk, parser_config(project))
+    client = FakeBatchClient([_state('completed', 3, 3)])
+    _run(ctx, _job(make_job_ctx, ctx), BatchRunner(FakeRunner(), client))
+    messages = client.submits[0][0][1]['messages']
+    assert messages[0]['content'] == expected.system
+    assert messages[1]['content'] == expected.user
+    assert ('⟪SELF0:first-person⟫の[[T1]]' if enabled else '[[T0]]の[[T1]]') in expected.user
+
+
+@pytest.mark.parametrize('change', ['mapping', 'remove_mapping', 'engine', 'line_type'])
+def test_outstanding_batch_rejects_stale_policy_through_pause_resume(ctx_with_lines, make_job_ctx, change):
+    from app.db.models import Project
+
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine = 'hibiki'
+        if change == 'remove_mapping':
+            project.parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+        db.commit()
+    chunks = _chunk_ids(ctx)
+    target = chunks[0][0]
+    replies = [_ok(n, ids, skip=(ids[-1],) if n == 1 else ()) for n, ids in enumerate(chunks, 1)]
+    client = FakeBatchClient([_state('in_progress', 0), _done(replies)])
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+    calls = []
+    def pause_and_change(_seconds):
+        calls.append(1)
+        with ctx.Session() as db:
+            if len(calls) == 1:
+                db.get(Job, job_id).status = 'paused'
+                if change == 'mapping':
+                    db.query(Project).one().parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+                elif change == 'remove_mapping':
+                    db.query(Project).one().parser_config = {}
+                elif change == 'engine':
+                    db.query(Project).one().engine = 'kirikiri'
+                else:
+                    db.get(Line, target).line_type = 'choice'
+            elif len(calls) == 2:
+                db.get(Job, job_id).status = 'running'
+            db.commit()
+    _run(ctx, job_id, BatchRunner(inner, client), pause_and_change)
+    with ctx.Session() as db:
+        assert db.get(Line, target).translation is None
+        assert db.query(Revision).filter_by(line_id=target, job_id=job_id).count() == 0
+        assert any('settings changed' in entry['error'].lower() for entry in db.get(Job, job_id).log)
+    assert not any(target in request.line_ids for request in inner.requests)
+    assert [event.message for event in _events(ctx, job_id, 'info') if event.message in ('Paused', 'Resumed')] == ['Paused', 'Resumed']
+
+
+def test_batch_retry_cannot_save_after_policy_changes_during_retry(ctx_with_lines, make_job_ctx):
+    from app.db.models import Project
+
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        db.query(Project).one().engine = 'hibiki'
+        db.commit()
+    chunks = _chunk_ids(ctx)
+    results = [_ok(n, ids, skip=(ids[-1],) if n == 1 else ()) for n, ids in enumerate(chunks, 1)]
+    class ChangingRunner(FakeRunner):
+        def translate(self, request, on_retry=None):
+            with ctx.Session() as db:
+                db.query(Project).one().parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+                db.commit()
+            return super().translate(request, on_retry)
+    runner = ChangingRunner()
+    job_id = _job(make_job_ctx, ctx)
+    _run(ctx, job_id, BatchRunner(runner, FakeBatchClient([_done(results)])))
+    assert len(runner.requests) == 1
+    with ctx.Session() as db:
+        assert db.query(Revision).filter_by(job_id=job_id).count() == 0
+        assert all(db.get(Line, lid).translation is None for lid in chunks[0])
+        assert any('settings changed' in entry['error'].lower() for entry in db.get(Job, job_id).log)
