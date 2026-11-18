@@ -473,7 +473,13 @@ def _check_semantic_engine(config: ParserConfig, engine: str) -> None:
 
 
 def _check_collision(raw: str, config: ParserConfig, path: str, ordinal: int) -> None:
-    collisions = semantic_collisions(raw, config)
+    if "⟪SELF" in raw:
+        raise HTTPException(status_code=422, detail=f"invalid value for parser_config key: semantic_macros (reserved ⟪SELF marker in {path}, line {ordinal})")
+    try:
+        collisions = semantic_collisions(raw, config)
+    except ParseError:
+        return  # this line already waits for a re-import, and is never masked or exported until it parses
+
     if collisions:
         raise HTTPException(status_code=422, detail=f"invalid value for parser_config key: semantic_macros (collision in {path}, line {ordinal}: {collisions[0]})")
 
