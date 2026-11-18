@@ -202,9 +202,10 @@ def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
 
 
 def _install(ctx: ProjectContext, settings: Settings) -> InstallResult:
-    from app.api.projects import _locked_project
+    # The caller holds the project lock, which every policy change also needs, so a plain read is current. A SQLite
+    # write lock here would last the whole archive copy and fail a running job's saves as "database is locked".
     with ctx.Session() as db:
-        project = _locked_project(db, ctx)
+        project = db.get_one(Project, ctx.slug)
         adapter = _adapter(settings, project.engine)
         patch = patch_path(ctx.dir / "build", project.engine, settings)
         if not patch.exists():  # a folder for BGI, a file for the rest

@@ -701,6 +701,30 @@ def test_install_serializes_with_policy_activation(tmp_path, monkeypatch, client
         install(ctx, load_settings())
 
 
+def test_install_does_not_hold_the_database_write_lock_while_copying(tmp_path, monkeypatch):
+    # A pipeline job may run during Install; its saves must not wait out a long archive copy and fail as locked.
+    import sqlite3
+    writes = []
+    class StubAdapter(HibikiAdapter):
+        def install_patch(self, *args):
+            other = sqlite3.connect(ctx.dir / "project.db", timeout=0.2)
+            try:
+                other.execute("UPDATE project SET title = title")
+                other.commit()
+                writes.append("ok")
+            finally:
+                other.close()
+            return InstallResult(name="patch.dat", sha256="x", dll_installed=False)
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    game = tmp_path / "game"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Install lock", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    (ctx.dir / "build").mkdir()
+    (ctx.dir / "build" / "patch.dat").write_bytes(b"legacy")
+    assert install(ctx, load_settings()).name == "patch.dat"
+    assert writes == ["ok"]
+
+
 @pytest.mark.parametrize("loose", [False, True])
 def test_interrupted_rebuild_does_not_expose_old_semantic_artifact_as_legacy(tmp_path, monkeypatch, loose):
     from datetime import UTC, datetime

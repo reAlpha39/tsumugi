@@ -53,7 +53,9 @@ def test_line_policy_and_problems():
     assert tags.mask_for_line(line, cfg, engine='hibiki').semantic == (0,)
     for engine, line_type in [('kirikiri', 'dialogue'), ('hibiki', 'choice')]:
         assert tags.effective_config(cfg, engine=engine, line_type=line_type).semantic_macros == {}
-        assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine=engine, line_type=line_type) == ()
+        # The raw tag stays required code there, but a copied SELF annotation is never valid text.
+        assert tags.macro_problems(line.source_raw, '[一人称] ⟪SELF99:first-person⟫', cfg, engine=engine, line_type=line_type) == ('⟪SELF99:first-person⟫',)
+        assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine=engine, line_type=line_type) == ()
     assert cfg.semantic_macros
     assert tags.macro_problems(line.source_raw, '[[一人称]', cfg, engine='hibiki', line_type='dialogue') == ()
     assert tags.macro_problems(line.source_raw, '[一人称]', cfg, engine='hibiki', line_type='dialogue')
