@@ -26,6 +26,8 @@ from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.config import RunnerConfig, Settings
 from app.core.secrets import get_key
+from app.semantic_macros import with_semantic_rules
+from app.translation.semantic_policy import capture_policy, policy_matches
 from app.db.models import (
     AiResponse,
     GlossaryEntry,
@@ -37,7 +39,7 @@ from app.db.models import (
     ScriptFile,
 )
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import mask, unmask
+from app.engines.kirikiri.tags import mask_for_line, unmask
 from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
@@ -104,7 +106,7 @@ MISSING_ERROR = "Invalid reply: no valid entry after one retry"
 
 
 def _request(
-    db: Session, project: Project, chunk: list[Line], context: ChunkContext, *, characters: bool = True,
+    db: Session, project: Project, chunk: list[Line], context: ChunkContext, config: ParserConfig, *, characters: bool = True,
     template: TemplateText | None = None,
 ) -> ChunkRequest:
     template = template or active_template(db, "draft")
@@ -119,7 +121,7 @@ def _request(
         "lines": lines_json(context.lines),
     }
     return ChunkRequest(
-        system=render(template.system, values),
+        system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
     )
@@ -128,7 +130,7 @@ def _request(
 def build_request(
     db: Session, project: Project, chunk: list[Line], config: ParserConfig, *, template: TemplateText | None = None
 ) -> ChunkRequest:
-    return _request(db, project, chunk, build_context(db, chunk, config), template=template)
+    return _request(db, project, chunk, build_context(db, chunk, config, engine=project.engine), config, template=template)
 
 
 RequestBuilder = Callable[[Session, Project, list[Line], ParserConfig, int | None, bool], ChunkRequest]
@@ -144,10 +146,10 @@ def _build_draft_request(
     *,
     template: TemplateText | None = None,
 ) -> ChunkRequest:
-    context = build_context(db, piece, config)
+    context = build_context(db, piece, config, engine=project.engine)
     if history_lines is not None:
         context = with_history(context, history_lines)
-    return _request(db, project, piece, context, characters=characters, template=template)
+    return _request(db, project, piece, context, config, characters=characters, template=template)
 
 
 def _build_autofix_request(
@@ -213,7 +215,7 @@ def _build_escalate_request(
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask(line.source_raw, config)))  # raw LLM output
+    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask_for_line(line, config, engine=db.query(Project.engine).scalar())))  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id
@@ -1353,11 +1355,15 @@ def _save(
     results: list[RunnerResult],
     failures: list[Failure],
     judged: Judged | None = None,
+    policies: dict | None = None,
 ) -> None:
     """One transaction: the chunk's translations, its events, its failures and its progress."""
     # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
     db.execute(update(Job).where(Job.id == run.job_id).values(chunks_done=Job.chunks_done + 1))
     db.refresh(job)  # the log as of the lock, since other workers append to it too
+    if policies is not None and not all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()):
+        results, judged = [], None
+        failures = [Failure(list(policies), "Settings changed while translating; result skipped")]
     for result in results:
         _record_reply(db, run, result)
     _count_fallback(job, results)
@@ -1388,12 +1394,13 @@ def _save(
 def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk: list[Line]) -> None:
     run = replace(run, chunk_index=index)
     config = parser_config(project)  # the current settings: they may have changed since selection
+    policies = {line.id: capture_policy(project, line) for line in chunk}
     try:
         if run.stage == "draft":  # built once: the request and the Context event share it
-            context = build_context(db, chunk, config)
-            request = _request(db, project, chunk, context)
+            context = build_context(db, chunk, config, engine=project.engine)
+            request = _request(db, project, chunk, context, config)
         elif run.stage in ("review", "fluency"):
-            context = build_context(db, chunk, config)
+            context = build_context(db, chunk, config, engine=project.engine)
             request = run.build_request(db, project, chunk, config, None, True)
         else:
             context, request = None, run.build_request(db, project, chunk, config, None, True)
@@ -1407,7 +1414,8 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         return
     _announce(db, run, project, index, chunk, request, context)
     results, failures = _translate(db, run, job, project, chunk, config, request)
-    if run.stage == "autofix" and results and _proceed(db, job, run):
+    if (run.stage == "autofix" and results and _proceed(db, job, run)
+            and all(policy_matches(db, lid, stamp) for lid, stamp in policies.items())):
         # Column reads see owner edits without replacing the selected ORM objects used by the final save guard.
         current = {row.id: row for row in db.query(
             Line.id, Line.source_raw, Line.translation, Line.status, Line.qc_ignored, Line.qc_status
@@ -1434,8 +1442,9 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
             retried, retry_failures = _translate(db, retry_run, job, project, piece, config, retry_request)
             results += retried
             failures += retry_failures
-    judged = _ask_judge(db, run, job, project, chunk, config, results)
-    _save(db, run, job, chunk, config, results, failures, judged)
+    judged = (_ask_judge(db, run, job, project, chunk, config, results)
+              if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
+    _save(db, run, job, chunk, config, results, failures, judged, policies)
 
 
 def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:

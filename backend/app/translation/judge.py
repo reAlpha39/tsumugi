@@ -7,9 +7,10 @@ from dataclasses import dataclass, replace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, GlossaryEntry, GlossaryForm, Line, Project
-from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.engines.kirikiri.tags import macro_problems, mask, mask_for_line, mask_translation, unmask
 from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, JudgeWrite, entry_hints, forms_of, judge_write, notes_for_lines
 from app.translation.chunker import build_context, format_context
 from app.translation.escalate import over_budget
@@ -83,11 +84,21 @@ def parse_ask(
     if not _is_id(entry_id) or not isinstance(raw_options, list) or not 1 <= len(raw_options) <= MAX_OPTIONS:
         return None
     entry = db.get(GlossaryEntry, entry_id)
-    if entry is None or not entry.source_term or entry.source_term not in plain_source(mask(line.source_raw, config or ParserConfig()).view):
+    if entry is None or not entry.source_term or entry.source_term not in plain_source(mask_for_line(line, config or ParserConfig(), engine=db.query(Project.engine).scalar()).view):
         return None  # a guessed id: the question is only about a term the line holds
     options = tuple(_parse_option(item, baseline) for item in raw_options)
     if None in options:
         return None
+    if config and config.semantic_macros:
+        engine = db.query(Project.engine).scalar()
+        masked = mask_for_line(line, config, engine=engine)
+        try:
+            if any(macro_problems(line.source_raw, text, config, engine=engine, line_type=line.line_type)
+                   or macro_problems(line.source_raw, unmask(text, masked), config, engine=engine, line_type=line.line_type)
+                   for text in (baseline, *(option.text for option in options))):
+                return None
+        except ParseError:
+            return None
     if stage == "review":
         listed = {form.casefold() for form in forms_of(db, entry)}
         if len(options) != 1 or options[0].form.casefold() not in listed:
@@ -165,7 +176,7 @@ def build_judge_request(
     template = template or active_template(db, "judge")
     asked = {ask.line_id for ask in asks}
     chunk = [line for line in lines if line.id in asked]
-    context = build_context(db, chunk, config, history_lines=JUDGE_HISTORY, preview_lines=JUDGE_PREVIEW)
+    context = build_context(db, chunk, config, engine=project.engine, history_lines=JUDGE_HISTORY, preview_lines=JUDGE_PREVIEW)
     by_id = {line.id: line for line in context.lines}
     notes = notes_for_lines(db, asked)
     entries = [e for e in (db.get(GlossaryEntry, i) for i in dict.fromkeys(ask.entry_id for ask in asks)) if e]
@@ -187,7 +198,7 @@ def build_judge_request(
 
     def render_request(evidence: str) -> ChunkRequest:
         values = {**base, "evidence": evidence}
-        return ChunkRequest(render(template.system, values), render(template.user, values), tuple(by_id))
+        return ChunkRequest(with_semantic_rules(render(template.system, values), config), render(template.user, values), tuple(by_id))
 
     request = render_request(judge_evidence(db, entries, asked))
     return render_request(EVIDENCE_CUT) if over_budget(request) else request
@@ -215,6 +226,9 @@ def collect_asks(
             if line_id not in by_id or action not in ("keep", "rewrite"):
                 continue
             baseline = reply.text if action == "rewrite" else by_id[line_id].translation
+            if action == "keep" and baseline and config and config.semantic_macros:
+                engine = db.query(Project.engine).scalar()
+                baseline = mask_translation(baseline, mask_for_line(by_id[line_id], config, engine=engine))
             if ask := parse_ask(db, by_id[line_id], reply, stage=stage, baseline=baseline or "", config=config):
                 asks.append(ask)
     return tuple(asks)

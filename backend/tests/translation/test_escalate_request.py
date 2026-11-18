@@ -354,7 +354,7 @@ def test_escalate_budget_counts_the_block(ctx_with_lines, monkeypatch):
         )
         db.flush()
         monkeypatch.setattr(escalate, "ESCALATE_PROMPT_BUDGET", 10**9)
-        monkeypatch.setattr(escalate, "restore_block", lambda *args: "")
+        monkeypatch.setattr(escalate, "restore_block", lambda *args, **kwargs: "")
         no_block = _build(db, line)
         assert no_block.window[1] > ESCALATE_MIN_AFTER
         budget = no_block.prompt_chars + 30  # slack: the per-line cost estimate runs a character high

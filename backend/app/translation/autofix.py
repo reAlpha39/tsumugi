@@ -8,9 +8,10 @@ from typing import Literal
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
+from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation, unmask
+from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
@@ -88,7 +89,7 @@ def build_autofix_request(
     template = template or active_template(db, "autofix")
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     context_lines = [
-        replace(context_line(line, config), character_id=holders.get(line.id, line.character_id)) for line in chunk
+        replace(context_line(line, config, engine=project.engine), character_id=holders.get(line.id, line.character_id)) for line in chunk
     ]
     context = ChunkContext(history=[], lines=context_lines, preview=[])
 
@@ -98,7 +99,7 @@ def build_autofix_request(
 
     lines_data = []
     for line in chunk:
-        masked = mask(line.source_raw, config)
+        masked = mask_for_line(line, config, engine=project.engine)
         draft_masked = mask_translation(line.translation, masked) if line.translation else ""
         before_candidates = (
             db.query(Line)
@@ -117,7 +118,7 @@ def build_autofix_request(
         for bl in reversed(before_candidates):
             if not _parses(bl, config):
                 continue
-            cl = context_line(bl, config)
+            cl = context_line(bl, config, engine=project.engine)
             before_data.append({"speaker": cl.speaker, "text": cl.source, "translation": cl.translation})
 
         issues_data = [issue["message"] for issue in (line.qc_issues or [])]
@@ -143,7 +144,7 @@ def build_autofix_request(
         "history": "",
         "preview": "",
     }
-    user = render(template.user, values) + restore_block(db, chunk, config)
+    user = render(template.user, values) + restore_block(db, chunk, config, engine=project.engine)
     if feedback:
         rejected = [{"id": str(line.id), **feedback[line.id]} for line in chunk if line.id in feedback]
         user += (
@@ -153,7 +154,7 @@ def build_autofix_request(
             + json.dumps(rejected, ensure_ascii=False)
         )
     return ChunkRequest(
-        system=render(template.system, values),
+        system=with_semantic_rules(render(template.system, values), config),
         user=user,
         line_ids=tuple(line.id for line in chunk),
     )
@@ -180,9 +181,9 @@ def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfi
     old = line.qc_issues or []
     if not old or any(issue["rule"] != BOX_OVERFLOW for issue in old):
         return None
-    masked = mask(line.source_raw, config)
+    masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
-    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db))]
+    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db), line_type=line.line_type)]
     if not new or any(issue["rule"] != BOX_OVERFLOW for issue in new) or is_progress(old, new):
         return None
     if _was_restored(db, line, text):
@@ -206,11 +207,11 @@ def apply_fix(
     config: ParserConfig,
 ) -> FixOutcome:
     """Applies a fix candidate to a line if it makes strict progress; otherwise keeps the old text. The caller commits."""
-    masked = mask(line.source_raw, config)
+    masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
     env = qc_env(db)
     old_issues = line.qc_issues or []
-    new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env)
+    new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)
     new_issues = [asdict(i) for i in new_issues_raw]
 
     before = line.translation or ""

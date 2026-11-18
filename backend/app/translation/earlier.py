@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Line, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation
+from app.engines.kirikiri.tags import mask_for_line, mask_translation
 
 RESTORE_BLOCK_INTRO = (
     "\n\nEarlier shortenings of these lines were rejected by review because they lost meaning. "
@@ -76,11 +76,11 @@ def restores(db: Session, line: Line) -> list[Restore]:
     return found
 
 
-def restore_block(db: Session, lines: Sequence[Line], config: ParserConfig) -> str:
+def restore_block(db: Session, lines: Sequence[Line], config: ParserConfig, *, engine: str = 'kirikiri') -> str:
     entries = []
     for line in lines:
         found = restores(db, line)
-        masked = mask(line.source_raw, config) if found else None
+        masked = mask_for_line(line, config, engine=engine) if found else None
         entries += [
             {"id": str(line.id), "rejected_candidate": mask_translation(r.candidate, masked),
              "review_note": r.note}

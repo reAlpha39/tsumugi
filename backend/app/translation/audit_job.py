@@ -63,7 +63,7 @@ def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: st
         candidates, total = audit_candidates(lines, config, name_keys(characters), entries, audit_skip_keys(db))
         guide = (project.style_guide or "").strip() or without_context_placeholder(base_style)
         fits, alone = audit_batches(
-            lambda terms: audit_request(project, characters, entries, terms, guide), audit_terms(candidates, lines, config)
+            lambda terms: audit_request(project, characters, entries, terms, guide), audit_terms(candidates, lines, config, engine=project.engine)
         )
         job = db.get(Job, job_id)
         job.started_at = job.started_at or datetime.now(UTC)

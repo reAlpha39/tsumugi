@@ -331,3 +331,23 @@ def test_unknown_line_is_a_404_tool_error_without_a_card(setup):
             assert ok is False and '404' in result['error']
     with ctx.Session() as db:
         assert pending_card(db) is None
+
+
+@pytest.mark.parametrize('tool', ['retranslate_line', 'autofix_line'])
+def test_assistant_repair_rejects_policy_change(setup, monkeypatch, tool):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id, 'drafted', 'Too long text …', overflow=True)
+    with ctx.Session() as db:
+        db.query(Project).one().engine = 'hibiki'
+        db.commit()
+    class ChangingRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                db.query(Project).one().parser_config = {'semantic_macros': {'一人称': 'first_person'}}
+                db.commit()
+            return super().translate(req, on_retry)
+    monkeypatch.setattr('app.api.lines.runner_for', lambda *a: ChangingRunner())
+    before, before_counts = state(ctx, line_id), counts(ctx, line_id)
+    result, _, ok = invoke(app, ctx, tool, {'reason': 'redo', 'line_id': line_id}, 'yolo')
+    assert ok is False and result['error'] == '409: settings changed while translating; try again'
+    assert state(ctx, line_id) == before and counts(ctx, line_id) == before_counts

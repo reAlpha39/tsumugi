@@ -10,11 +10,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
+from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Character, GlossaryEntry, GlossaryForm, Line, Project, Revision
 from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.glossary_matching import source_mentioned
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation, unmask
+from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.projects import parser_config
 from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
 from app.queries import needs_polish_filter
@@ -168,7 +169,7 @@ def build_fluency_request(
     The stage sees each edited line's source and English, plus bilingual glossary usage notes."""
     template = template or active_template(db, "fluency")
 
-    context = build_context(db, chunk, config)
+    context = build_context(db, chunk, config, engine=project.engine)
     if history_lines is not None:
         context = with_history(context, history_lines)
 
@@ -205,7 +206,7 @@ def build_fluency_request(
     }
 
     return ChunkRequest(
-        system=render(template.system, values),
+        system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
@@ -268,7 +269,7 @@ def apply_fluency(
         )
 
     if action == "rewrite":
-        masked = mask(line.source_raw, config)
+        masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
         masked_selected = mask_translation(selected, masked)
         text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
 
@@ -363,7 +364,7 @@ def apply_fluency(
         if proposed_form:
             entry = db.get(GlossaryEntry, proposed_form.entry_id)
             env = with_form(env, entry.source_term, proposed_form.form)
-        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
+        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)]
         candidate_counts = issue_ids(candidate_issues)
         current_counts = issue_ids(line.qc_issues or [])
         if not (candidate_counts <= current_counts):

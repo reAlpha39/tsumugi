@@ -9,9 +9,10 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
+from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, mask_translation, unmask
+from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import apply_qc, qc_env
@@ -84,7 +85,7 @@ def build_review_request(
     history_lines and characters can shorten the prompt as part of the retry ladder."""
     template = template or active_template(db, "review")
 
-    context = build_context(db, chunk, config)
+    context = build_context(db, chunk, config, engine=project.engine)
     if history_lines is not None:
         context = with_history(context, history_lines)
 
@@ -103,7 +104,7 @@ def build_review_request(
     for line, data in zip(chunk, lines_data, strict=True):
         earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
         if earlier is not None:
-            data["earlier"] = mask_translation(earlier.text, mask(line.source_raw, config))
+            data["earlier"] = mask_translation(earlier.text, mask_for_line(line, config, engine=project.engine))
             data["changed_by"] = earlier.changed_by
 
     values = {
@@ -118,7 +119,7 @@ def build_review_request(
         "term_rule": term_rule_text("review", judge_on),
     }
     return ChunkRequest(
-        system=render(template.system, values),
+        system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
@@ -167,7 +168,7 @@ def apply_review(
         if action == "restore":
             text = earlier.text
         else:
-            masked = mask(line.source_raw, config)
+            masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
             text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
         if action == "rewrite" and text == selected:
             ai_resp = AiResponse(
