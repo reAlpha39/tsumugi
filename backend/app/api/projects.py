@@ -315,7 +315,8 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         )
         if project.parser_config.get("semantic_macros"):
             _check_semantic_engine(parser_config(project), adapter.engine_name())
-        if adapter.engine_name() != project.engine:
+        # An engine change alters the macro policy; a folder change would strand a patch an Install is copying.
+        if adapter.engine_name() != project.engine or Path(fields["game_path"]) != Path(project.game_path):
             locks.enter_context(_project_lock(ctx))
         for key, value in fields.items():
             setattr(project, key, value)

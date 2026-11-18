@@ -670,9 +670,10 @@ def test_recorded_policy_changes_refuse_install_for_file_and_folder(tmp_path, mo
 
 
 def test_install_serializes_with_policy_activation(tmp_path, monkeypatch, client):
+    # Activation while Install copies is refused outright; once Install ends it applies and the old patch is stale.
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    entered, release, activating = Event(), Event(), Event()
+    entered, release = Event(), Event()
     class StubAdapter(HibikiAdapter):
         def install_patch(self, patch, game_path, *args):
             entered.set()
@@ -684,21 +685,50 @@ def test_install_serializes_with_policy_activation(tmp_path, monkeypatch, client
     ctx = create_project(load_settings(), title="Install race", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
     (ctx.dir / "build").mkdir()
     (ctx.dir / "build" / "patch.dat").write_bytes(b"legacy")
-    def activate():
-        activating.set()
-        return client.patch(f"/api/projects/{ctx.slug}", json={"parser_config": {"semantic_macros": {"narrator": "first_person"}}})
+    mapping = {"parser_config": {"semantic_macros": {"narrator": "first_person"}}}
     with ThreadPoolExecutor() as pool:
         installed = pool.submit(install, ctx, load_settings())
         try:
             assert entered.wait(10)
-            changed = pool.submit(activate)
-            assert activating.wait(10)
+            assert client.patch(f"/api/projects/{ctx.slug}", json=mapping).status_code == 409
         finally:
             release.set()
         assert installed.result(timeout=10).name == "patch.dat"
-        assert changed.result(timeout=10).status_code == 200
+    with ctx.Session() as db:
+        assert not db.get_one(Project, ctx.slug).parser_config.get("semantic_macros")
+    assert client.patch(f"/api/projects/{ctx.slug}", json=mapping).status_code == 200
     with pytest.raises(ValueError, match="macro policy changed"):
         install(ctx, load_settings())
+
+
+def test_game_folder_change_is_refused_while_install_copies(tmp_path, monkeypatch, client):
+    # Install records its patch against the folder it copied into; moving the project mid-copy would lose it.
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    entered, release = Event(), Event()
+    class StubAdapter(HibikiAdapter):
+        def install_patch(self, patch, game_path, *args):
+            entered.set()
+            assert release.wait(10)
+            return InstallResult(name="patch.dat", sha256="x", dll_installed=False)
+    monkeypatch.setitem(BY_ENGINE, "hibiki", StubAdapter)
+    monkeypatch.setattr("app.api.projects._checked_adapter", lambda *args: StubAdapter(load_settings()))
+    game, other = tmp_path / "game", tmp_path / "other"
+    game.mkdir()
+    other.mkdir()
+    ctx = create_project(load_settings(), title="Install move", game_path=game, extracted_dir=None, game_exe=None, engine="hibiki")
+    (ctx.dir / "build").mkdir()
+    (ctx.dir / "build" / "patch.dat").write_bytes(b"legacy")
+    with ThreadPoolExecutor() as pool:
+        installed = pool.submit(install, ctx, load_settings())
+        try:
+            assert entered.wait(10)
+            assert client.patch(f"/api/projects/{ctx.slug}/game", json={"game_path": str(other)}).status_code == 409
+        finally:
+            release.set()
+        assert installed.result(timeout=10).name == "patch.dat"
+    with ctx.Session() as db:
+        assert Path(db.get_one(Project, ctx.slug).game_path) == game
 
 
 def test_install_does_not_hold_the_database_write_lock_while_copying(tmp_path, monkeypatch):
