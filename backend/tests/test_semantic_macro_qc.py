@@ -39,3 +39,9 @@ def test_malformed_text_with_semantic_content_cannot_bypass_qc(english):
 def test_malformed_text_without_semantic_content_stays_ignorable(english):
     issues = run_qc("[narrator]", english, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
     assert not any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)
+
+
+def test_nested_text_in_quoted_attribute_cannot_hide_later_macro():
+    text = '''[outer v="[nested v='"] [narrator] '] [broken'''
+    issues = run_qc("[narrator]", text, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
+    assert any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)

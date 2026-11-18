@@ -5,7 +5,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
-from app.engines.kirikiri.ks_parser import ParserConfig, ParseError, Token, tokenize
+from app.engines.kirikiri.ks_parser import ParserConfig, ParseError, Token, iter_tokens, tokenize
 from app.semantic_macros import self_marker
 
 if TYPE_CHECKING:
@@ -71,48 +71,24 @@ def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, e
     if not config.semantic_macros:
         return ()
     annotations = list(re.finditer(_SELF_ANNOTATION, translation))
+    # Preserve offsets while keeping malformed syntax inside annotations inert.
+    scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
+    problems: list[str] = []
+    parsed_end = 0
     try:
-        tokens = tokenize(translation, config, at_line_start=False)
+        for tok in iter_tokens(scanned, config, at_line_start=False):
+            parsed_end = tok.end
+            if _semantic(translation, tok, config):
+                problems.append(translation[tok.start:tok.end])
     except ParseError:
-        # An annotation can contain malformed tag syntax. Preserve offsets and line breaks.
-        scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
-        try:
-            tokens = tokenize(scanned, config, at_line_start=False)
-        except ParseError:
-            # On malformed input, detect potential semantic content without interpreting it.
-            # Pairs of opening brackets are escaped literals; only an odd final bracket starts a tag.
-            names = "|".join(re.escape(name) for name in config.semantic_macros)
-            candidates = re.finditer(r"(?<!\[)(?:\[\[)*(\[(?:" + names + r")\])", translation)
-            for candidate in candidates:
-                pos = candidate.start(1)
-                # A complete required tag may legitimately quote the spelling as an attribute value.
-                quoted = False
-                for start in range(pos):
-                    if translation[start] != "[" or (start and translation[start - 1] == "["):
-                        continue
-                    for end in range(candidate.end(1), len(translation)):
-                        if translation[end] != "]":
-                            continue
-                        try:
-                            parsed = tokenize(translation[start:end + 1], config, at_line_start=False)
-                        except ParseError:
-                            continue
-                        if parsed and parsed[0].kind == "tag" and any(
-                            attr.quote and start + attr.start <= pos < start + attr.end
-                            for attr in parsed[0].attrs
-                        ):
-                            quoted = True
-                            break
-                    if quoted:
-                        break
-                if not quoted:
-                    return (candidate.group(1),)
-            if annotations:
-                return (annotations[0].group(),)
+        # Inspect only the unparsed tail, conservatively, without interpreting its syntax.
+        names = "|".join(re.escape(name) for name in config.semantic_macros)
+        pattern = r"(?<!\[)(?:\[\[)*(\[(?:" + names + r")\])"
+        problems.extend(m.group(1) for m in re.finditer(pattern, scanned[parsed_end:]))
+        problems.extend(m.group() for m in annotations)
+        if not problems:
             raise
-    problems = [translation[tok.start:tok.end] for tok in tokens
-                if not any(m.start() <= tok.start < m.end() for m in annotations)
-                and _semantic(translation, tok, config)]
+        return tuple(problems)
     problems.extend(m.group() for m in annotations)
     return tuple(problems)
 
