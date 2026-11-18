@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
+from app.build_policy import build_policy_matches, project_policy
 from app.db.models import Character, GlossaryEntry, Line, Project, Revision, ScriptFile
 from app.importer import ORPHANED
 from app.queries import latest_pipeline_job, needs_you_filter, pending_proposal_count
@@ -44,7 +45,12 @@ def _patch_item(db: Session, patch_file: Path) -> dict | None:
         return None
     if not patch_file.exists():  # a file for Kirikiri, a folder of loose scripts for BGI
         return {"kind": "patch", "count": None, "reason": "not_built"}
-    built_at = db.scalars(select(Project.patch_built_at)).first()
+    project = db.scalars(select(Project)).first()
+    mapping, masking_context = project_policy(project)
+    if not build_policy_matches(patch_file.parent, engine=project.engine, mapping=mapping,
+                                masking_context=masking_context, built_at=project.patch_built_at):
+        return {"kind": "patch", "count": None, "reason": "stale"}
+    built_at = project.patch_built_at
     if built_at is None:  # a build older than the saved time
         built_at = datetime.fromtimestamp(patch_file.stat().st_mtime, UTC)
     newest = db.scalar(select(Revision.created_at).order_by(Revision.id.desc()).limit(1))

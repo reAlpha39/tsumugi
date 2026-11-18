@@ -1,0 +1,54 @@
+"""Identity of the semantic settings used to build a patch."""
+
+import json
+import os
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.db.models import Project
+from app.engines.kirikiri.tags import effective_config
+from app.projects import parser_config
+from app.semantic_macros import masking_context_key
+
+POLICY_FILE = "semantic-policy.json"
+
+
+def project_policy(project: Project) -> tuple[dict[str, str], tuple]:
+    config = effective_config(parser_config(project), engine=project.engine, line_type="dialogue")
+    return dict(config.semantic_macros), masking_context_key(config)
+
+
+def _record(engine: str, mapping: dict[str, str], masking_context: tuple, built_at: datetime) -> dict:
+    if built_at.tzinfo is None:
+        built_at = built_at.replace(tzinfo=UTC)
+    return {"schema": 1, "engine": engine, "mapping": dict(sorted(mapping.items())),
+            "masking_context": masking_context, "built_at": built_at.astimezone(UTC).isoformat()}
+
+
+def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
+                       masking_context: tuple, built_at: datetime) -> None:
+    build_dir.mkdir(parents=True, exist_ok=True)
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=build_dir, delete=False) as f:
+            name = f.name
+            json.dump(_record(engine, mapping, masking_context, built_at), f, ensure_ascii=False)
+        os.replace(name, build_dir / POLICY_FILE)
+    finally:
+        if name is not None:
+            Path(name).unlink(missing_ok=True)
+
+
+def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str],
+                         masking_context: tuple, built_at: datetime | None) -> bool:
+    try:
+        record = json.loads((build_dir / POLICY_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return not mapping
+    except (OSError, ValueError, UnicodeError):
+        return False
+    if built_at is None:
+        return False
+    expected = _record(engine, mapping, masking_context, built_at)
+    return record == json.loads(json.dumps(expected, ensure_ascii=False))
