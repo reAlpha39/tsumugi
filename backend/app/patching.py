@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.build_policy import POLICY_FILE, build_policy_matches, project_policy, write_build_policy
+from app.build_policy import build_policy_matches, invalidate_build_policy, project_policy, write_build_policy
 from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
@@ -164,7 +164,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         adapter = _adapter(settings, project.engine)
         engine = project.engine
         mapping, masking_context = project_policy(project)
-        (ctx.dir / "build" / POLICY_FILE).unlink(missing_ok=True)
+        invalidate_build_policy(ctx.dir / "build")
         # The last build's patch goes first: it is what Install takes, so a build refused before it packs anything
         # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
         _remove(patch_path(ctx.dir / "build", project.engine, settings))
