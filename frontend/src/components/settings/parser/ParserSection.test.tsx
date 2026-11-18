@@ -208,3 +208,35 @@ test('JSON preserves newer hidden keys that were not edited', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { siglus_font: 'new', blank_line_ends_message: true } }))
 })
+
+test('meaningful macros survive JSON and blocks, other edits, removal and re-addition', async () => {
+  const user = userEvent.setup()
+  const mapping = { 一人称: 'first_person' }
+  const config = { semantic_macros: mapping, speaker_tag_export: false }
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...project(), ...body }))
+  renderSection(config)
+  await user.click(screen.getAllByRole('button', { name: 'Edit as JSON' })[0])
+  expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual(config)
+  await user.click(screen.getByRole('button', { name: 'Edit as form' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Write English into the speaker tag' }))
+  await user.click(screen.getAllByRole('button', { name: 'Edit as JSON' })[0])
+  expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual({ ...config, speaker_tag_export: true })
+  await user.click(screen.getByRole('button', { name: 'Edit as form' }))
+  await user.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...config, speaker_tag_export: true } }))
+  expect(screen.queryByText(/Import again below/)).not.toBeInTheDocument()
+  const block = screen.getByTestId('parser-block-semantic_macros')
+  await user.click(within(block).getByRole('button', { name: 'Remove, back to the default' }))
+  await user.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await user.click(screen.getByRole('menuitem', { name: /Meaningful macros/ }))
+  await user.click(within(screen.getByTestId('parser-block-semantic_macros')).getByRole('button', { name: 'Edit as JSON' }))
+  expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual({ semantic_macros: {}, speaker_tag_export: true })
+})
+
+test('meaningful macro validation error identifies its block', async () => {
+  const message = 'invalid value for parser_config key: semantic_macros (collision in a.ks, line 1: [一人称])'
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: message }))
+  renderSection({ semantic_macros: { 一人称: 'first_person' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(screen.getByTestId('parser-block-semantic_macros')).findByText(message)).toBeInTheDocument()
+})
