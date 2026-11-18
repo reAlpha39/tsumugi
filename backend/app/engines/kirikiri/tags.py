@@ -74,22 +74,32 @@ def macro_problems(source_raw: str, translation: str, config: ParserConfig, *, e
     # Preserve offsets while keeping malformed syntax inside annotations inert.
     scanned = re.sub(_SELF_ANNOTATION, lambda m: re.sub(r"[^\r\n]", " ", m.group()), translation)
     problems: list[str] = []
-    parsed_end = 0
-    try:
-        for tok in iter_tokens(scanned, config, at_line_start=False):
-            parsed_end = tok.end
-            if _semantic(translation, tok, config):
-                problems.append(translation[tok.start:tok.end])
-    except ParseError:
-        # Inspect only the unparsed tail, conservatively, without interpreting its syntax.
-        names = "|".join(re.escape(name) for name in config.semantic_macros)
-        pattern = r"(?<!\[)(?:\[\[)*(\[(?:" + names + r")\])"
-        problems.extend(m.group(1) for m in re.finditer(pattern, scanned[parsed_end:]))
-        problems.extend(m.group() for m in annotations)
-        if not problems:
-            raise
-        return tuple(problems)
+    names = "|".join(re.escape(name) for name in config.semantic_macros)
+    pattern = r"(?<!\[)(?:\[\[)*(\[(?:" + names + r")\])"
+    offset = 0
+    first_error: ParseError | None = None
+    while offset < len(scanned):
+        part = scanned[offset:]
+        parsed_end = 0
+        try:
+            for tok in iter_tokens(part, config, at_line_start=offset != 0):
+                parsed_end = tok.end
+                if _semantic(part, tok, config):
+                    problems.append(translation[offset + tok.start:offset + tok.end])
+            break
+        except ParseError as error:
+            if first_error is None:
+                first_error = error
+            # A malformed tag ends at the physical line; an unclosed skip block can span lines.
+            line_end = None if error.reason.endswith(" block") else re.search(r"\r\n|\r|\n", part[parsed_end:])
+            tail_end = parsed_end + line_end.start() if line_end else len(part)
+            problems.extend(m.group(1) for m in re.finditer(pattern, part[parsed_end:tail_end]))
+            if line_end is None:
+                break
+            offset += parsed_end + line_end.end()
     problems.extend(m.group() for m in annotations)
+    if first_error is not None and not problems:
+        raise first_error
     return tuple(problems)
 
 

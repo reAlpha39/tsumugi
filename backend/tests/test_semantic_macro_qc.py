@@ -45,3 +45,16 @@ def test_nested_text_in_quoted_attribute_cannot_hide_later_macro():
     text = '''[outer v="[nested v='"] [narrator] '] [broken'''
     issues = run_qc("[narrator]", text, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
     assert any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)
+
+
+def test_malformed_line_does_not_reinterpret_next_line_quoted_attribute():
+    text = '[broken\n[name value="[narrator]"]'
+    source = '[narrator] [name value="[narrator]"]'
+    issues = run_qc(source, text, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
+    assert not any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)
+
+
+def test_recovery_preserves_multiline_skip_blocks():
+    text = '[broken\n[iscript]\n[narrator]\n[endscript]\n[name value="[narrator]"]'
+    issues = run_qc("[narrator]", text, CONFIG, ["TAG_PRESERVATION"], ENV, line_type="dialogue")
+    assert not any(issue.rule == "UNRESOLVED_MACRO" for issue in issues)
