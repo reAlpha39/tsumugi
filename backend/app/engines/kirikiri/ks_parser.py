@@ -6,6 +6,7 @@ the original text by span.
 
 import hashlib
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -334,27 +335,26 @@ def _read_text(text: str, i: int) -> Token:
     return Token("text", i, j, value="".join(parts))
 
 
-def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> list[Token]:
+def iter_tokens(text: str, config: ParserConfig, at_line_start: bool = True) -> Iterator[Token]:
     skip_ends = {start: end for start, end in config.skip_blocks}
-    tokens: list[Token] = []
     n, i, line_start = len(text), 0, at_line_start
     while True:
         if line_start:  # Decision 7: leading tabs are ignored (and belong to no token)
             while i < n and text[i] == "\t":
                 i += 1
         if i >= n:
-            return tokens
+            return
         c = text[i]
         if c in "\r\n":
             end = i + 2 if text.startswith("\r\n", i) else i + 1
-            tokens.append(Token("newline", i, end))
+            yield Token("newline", i, end)
             i, line_start = end, True
             continue
         was_line_start, line_start = line_start, False
         if was_line_start and (c in ";*" or text.startswith("//", i)):
             m = _LINE_BREAK.search(text, i)
             end = m.start() if m else n
-            tokens.append(Token("label" if c == "*" else "comment", i, end))
+            yield Token("label" if c == "*" else "comment", i, end)
             i = end
             continue
         if was_line_start and c == "@":
@@ -367,8 +367,12 @@ def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> lis
             tok = _read_text(text, i)
         if tok.name in skip_ends:
             tok = Token("skip", tok.start, _skip_end(text, tok.end, tok, skip_ends[tok.name]), tok.name)
-        tokens.append(tok)
+        yield tok
         i = tok.end
+
+
+def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> list[Token]:
+    return list(iter_tokens(text, config, at_line_start))
 
 
 # --- regions ----------------------------------------------------------------
