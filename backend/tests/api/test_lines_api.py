@@ -1106,3 +1106,52 @@ def test_triage_id_search_finds_orphan(client, project_slug, db_for):
     assert result["total"] == 1
     assert [item["id"] for item in result["items"]] == [first["id"]]
     assert result["items"][0]["reasons"] == ["Orphaned"]
+
+
+def test_semantic_editor_and_history_keep_raw_revisions_and_name_indices(client, project_slug, db_for):
+    from app.db.models import Project
+
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.engine = "hibiki"
+        project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        line = db.query(Line).first()
+        line.line_type = "dialogue"
+        line.source_raw = "[narrator]は[name]と[code]"
+        line.source_hash = "unchanged-hash"
+        line.translation = "[narrator] saw [name] [code]"
+        line.status = "reviewed"
+        db.add(Revision(line_id=line.id, stage="human", author="human", text=line.translation))
+        db.commit()
+        line_id, ordinal, raw = line.id, line.ordinal, line.source_raw
+    url = f"/api/projects/{project_slug}/lines/{line_id}"
+    view = client.get(url + "/detail").json()["line"]
+    assert view["source"] == "⟪SELF0:first-person⟫は[[T1]]と[[T2]]"
+    assert view["translation"] == "⟪SELF0:first-person⟫ saw [[T1]] [[T2]]"
+    history = client.get(url + "/history").json()["entries"]
+    assert any("⟪SELF0:first-person⟫ saw [[T1]] [[T2]]" in str(entry) for entry in history)
+    result = client.patch(url, json={"translation": view["translation"]})
+    assert result.status_code == 200
+    assert result.json()["qc_status"] == "error"
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert (line.source_raw, line.source_hash, line.ordinal) == (raw, "unchanged-hash", ordinal)
+        assert [r.text for r in db.query(Revision).filter_by(line_id=line_id).order_by(Revision.id)] == [
+            "[narrator] saw [name] [code]", "[narrator] saw [name] [code]"
+        ]
+
+
+def test_semantic_mapping_does_not_change_choice_editor(client, project_slug, db_for):
+    from app.db.models import Project
+
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.engine = "hibiki"
+        project.parser_config = {"semantic_macros": {"narrator": "first_person"}}
+        line = db.query(Line).first()
+        line.line_type, line.source_raw, line.translation = "choice", "[narrator] [name]", "[narrator] [name]"
+        db.commit()
+        line_id = line.id
+    view = client.get(f"/api/projects/{project_slug}/lines/{line_id}/detail").json()["line"]
+    assert view["source"] == "[[T0]] [[T1]]"
+    assert view["translation"] == "[[T0]] [[T1]]"

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.tags import effective_config
 from app.importer import ORPHANED
 from app.needs_reasons import GROUP_LABELS, line_groups, reason_group
 from app.projects import parser_config
@@ -45,7 +46,7 @@ def preview(db: Session) -> RecheckReport:
     candidates_by_group: dict[str, list[dict]] = defaultdict(list)
 
     for line in lines:
-        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env)
+        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type)
         if line.status == "accepted" and issues:
             would_send_back += 1
             labels = [qc_label(asdict(iss)) for iss in issues]
@@ -147,7 +148,9 @@ def recheck_terms(db: Session, terms: Iterable[str], cause: str) -> RecheckRepor
     config = parser_config(project) if project is not None else ParserConfig()
 
     def matches(line: Line) -> bool:
-        source = glossary_source(line.source_raw, config)  # the text the glossary rule matches in
+        line_config = effective_config(config, engine=project.engine if project is not None else "kirikiri",
+                                       line_type=line.line_type)
+        source = glossary_source(line.source_raw, line_config)
         return source is not None and any(term in source for term in clean_terms)
 
     return recheck_lines(db, [line for line in translated_lines(db) if matches(line)], cause)
