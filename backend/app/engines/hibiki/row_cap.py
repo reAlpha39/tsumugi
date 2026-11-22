@@ -5,7 +5,7 @@ mid-word after about 30 characters while each row is half empty. The cap is foun
 the exe's hash, and only its immediate's low byte changes.
 """
 
-MIN_CAP = 31  # one above the game's own 0x1f: a lower cap would only shorten rows
+MIN_CAP = 32  # one above the game's own cap of 31 (0x1f): 31 would swap an identical exe, lower would shorten rows
 MAX_CAP = 255  # the immediate's low byte; the other three stay zero
 
 # `mov dword ptr [eax+0xc8], 0x1f`: the opcode and offset, then the 32-bit immediate holding the game's cap of 31.
