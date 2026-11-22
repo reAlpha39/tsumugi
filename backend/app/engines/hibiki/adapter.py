@@ -126,12 +126,16 @@ def _exe_with_arc(game_path: Path) -> Path | None:
     return None
 
 
-def _bundle(game_path: Path, log: "_EventLog"):
-    """The exe and its key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not."""
-    exe = _exe_with_arc(game_path)
-    if exe is None:
+def _bundle(game_path: Path, log: "_EventLog", installed_files: Mapping[str, str]):
+    """The exe's name, the game's own exe and its key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not.
+
+    While our row cap exe is installed (`installed_files` records it), the game's own is its `.tsumugi-orig` backup.
+    """
+    found = _exe_with_arc(game_path)
+    if found is None:
         raise ImportFailed("", 0, "no game executable with an ARC/IDI_ARC resource in the game folder")
-    log.add("info", f"found game executable {exe.name}", data={"exe": exe.name})
+    log.add("info", f"found game executable {found.name}", data={"exe": found.name})
+    exe = original_for_read(found, installed_files.get(found.name), found.name)
     try:
         bundle = read_exe_bundle(exe)
     except (HibikiFormatError, OSError) as e:
@@ -142,7 +146,7 @@ def _bundle(game_path: Path, log: "_EventLog"):
         decision=True,
         data={"key_method": bundle.key_method, "key_bytes": len(bundle.key)},
     )
-    return exe, bundle
+    return found.name, exe, bundle
 
 
 def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[Path, Path]]:
@@ -370,6 +374,7 @@ class HibikiAdapter(EngineAdapter):
         *,
         on_event: Callable[[dict], None] | None = None,
         cancelled: Callable[[], bool] | None = None,
+        installed_files: Mapping[str, str] | None = None,
     ) -> ImportResult:
         """Read every `.ks` from the archives in `init.txt` order and stage it with the import record.
 
@@ -379,14 +384,15 @@ class HibikiAdapter(EngineAdapter):
         `_patch_state` for a direct caller).
 
         `on_event` streams each event as it is logged; `cancelled` is polled at the start, per script and before the
-        patch slot is chosen, and a true answer raises `ImportCancelled` with `source.new` removed.
+        patch slot is chosen, and a true answer raises `ImportCancelled` with `source.new` removed. `installed_files`
+        (the project's) says whether the game's exe is our row cap patch, so its backup is read and staged instead.
         """
         game_path = Path(game_path)
         log = _EventLog(on_event)
         try:
             if cancelled is not None and cancelled():
                 raise ImportCancelled()
-            exe, bundle = _bundle(game_path, log)
+            exe_name, exe, bundle = _bundle(game_path, log, installed_files or {})
             if exclude_archives:
                 skip, override = _excluded_state(workdir, game_path, exclude_archives)
             else:
@@ -450,10 +456,10 @@ class HibikiAdapter(EngineAdapter):
                 try:
                     # The build patches a copy of the game's own exe, so a rebuild never reads our patched one.
                     (stage / EXE_DIR).mkdir()
-                    shutil.copyfile(exe, stage / EXE_DIR / exe.name)
+                    shutil.copyfile(exe, stage / EXE_DIR / exe_name)
                     (stage / META_FILE).write_text(json.dumps({
                         "key": bundle.key.hex(), "slot_rel": slot_rel, "replaces_existing": replaces,
-                        "original_sha256": original, "exe_rel": exe.name,
+                        "original_sha256": original, "exe_rel": exe_name,
                     }), encoding="utf-8")
                 except OSError as e:
                     raise ImportFailed("", 0, f"cannot stage the import: {e}") from e
