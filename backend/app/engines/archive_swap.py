@@ -37,22 +37,23 @@ def require_backup(backup: Path, original: str | None, reason: str) -> None:
 
 
 def check_install(target: Path, original: str, installed_sha: str | None, recorded_original: str | None,
-                  label: str) -> bool:
+                  label: str, redo: str = "extract and build again") -> bool:
     """Refuses a `label` that is not the game's or our last patch; True when the backup is still to be made.
 
     `original` is the hash the build says it was made from, `installed_sha` the hash of the patch we installed last
-    time (None on a first install) and `recorded_original` the hash install recorded for the backup. Writes nothing.
+    time (None on a first install) and `recorded_original` the hash install recorded for the backup. `redo` is what
+    the owner does to refresh the original (an engine that reads it at import says so). Writes nothing.
     """
     current = _sha256(target)
     if installed_sha is not None and current == installed_sha:  # ours: only the patch changes
         if original != recorded_original:
             raise InstallConflict(f"this patch was built from a different {label} than the one this project "
-                                  "backed up; extract and build again")
+                                  f"backed up; {redo}")
         require_backup(backup_of(target), recorded_original, "restore it by hand before installing again")
         return False
     if current != original:
         raise InstallConflict(f"the {label} in the game folder is neither the one this patch was built from nor "
-                              "our last patch; the game may have been updated: extract and build again")
+                              f"our last patch; the game may have been updated: {redo}")
     # the first install, or the original put back by hand
     backup = backup_of(target)
     if backup.exists() and not _is_ours(backup, original):  # never overwritten
