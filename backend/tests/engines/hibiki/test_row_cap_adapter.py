@@ -357,6 +357,7 @@ def test_build_install_and_reimport_through_the_project(tmp_path):
         line.translation, line.status = "Hello.", "accepted"
         db.get_one(Project, ctx.slug).parser_config = CAP
         db.commit()
+        line_id = line.id
 
     patching.build(ctx, settings)
     patching.install(ctx, settings)
@@ -364,6 +365,8 @@ def test_build_install_and_reimport_through_the_project(tmp_path):
 
     _import(ctx, settings, None, None)
     assert (ctx.dir / "source" / EXE_DIR / "bride.exe").read_bytes() == original
+    with ctx.Session() as db:
+        assert db.get_one(Line, line_id).translation == "Hello."  # the re-import kept the translation
     patching.uninstall(ctx, settings)
     assert (game / "bride.exe").read_bytes() == original
     assert not (game / "bride.exe.tsumugi-orig").exists()
