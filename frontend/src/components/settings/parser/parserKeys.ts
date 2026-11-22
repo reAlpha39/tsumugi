@@ -88,6 +88,7 @@ export const EXTRACTION_KEYS: readonly string[] = [
   'siglus_font',
   'siglus_game_font',
   'advhd_reader',
+  'hibiki_row_cap',
 ]
 
 export const DEFAULTS_SENTENCE = 'Messages end at p, cm or er; a speaker is read from 【name】 at the start of a line; choices are link … endlink.'
