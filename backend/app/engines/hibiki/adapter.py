@@ -600,7 +600,10 @@ class HibikiAdapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        """Put a replaced archive back from its backup, or delete the new slot we wrote."""
+        """Put a replaced archive back from its backup, or delete the new slot we wrote, and put back a row cap exe.
+
+        The exe and the slot are both checked before either changes; each is touched only while it is still ours.
+        """
         if installed_name is None or installed_sha is None:
             return
         slot_rel = installed_name.replace("\\", "/")
