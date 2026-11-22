@@ -9,10 +9,14 @@ import json
 
 import pytest
 
-from app.engines.base import promote_source
+from app.engines.base import InstallConflict, promote_source
+from app.engines.hibiki import adapter as hibiki_adapter
+from app.engines.hibiki import exe_swap
 from app.engines.hibiki.adapter import BUILD_MANIFEST, EXE_DIR, META_FILE
 from app.engines.hibiki.row_cap import CAP_STORE, patch_row_cap
-from tests.engines.hibiki.test_adapter import adapter, message, sha, write_game
+from tests.engines.hibiki.test_adapter import (
+    DIALOGUE, REPLACE_INIT, RUBY, adapter, install, message, sha, snapshot, uninstall, write_game,
+)
 
 CAP = {"hibiki_row_cap": 61}
 
@@ -102,3 +106,207 @@ def test_build_with_a_row_cap_refuses_an_import_without_the_staged_exe(tmp_path)
         build(work, result, CAP)
     assert not (work / "build/patch.dat").exists()
     assert build(work, result, {}).is_file()  # without the option the build does not need it
+
+
+# --- install and uninstall --------------------------------------------------
+
+REPLACE = {"archives": [("arc/system.dat", {"common.ks": DIALOGUE, "system_only.ks": RUBY}, True)],
+           "init_text": REPLACE_INIT}
+
+
+def test_install_swaps_the_exe_beside_a_new_slot_and_uninstall_puts_it_back(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    patch = build(work, result, CAP)
+    ours = (work / "build/bride.exe").read_bytes()
+    before = snapshot(game)
+
+    installed = install(game, patch)
+
+    assert installed.name == "append7.dat"
+    assert installed.files == {"bride.exe": sha(ours), "bride.exe.tsumugi-orig": sha(original)}
+    assert (game / "bride.exe").read_bytes() == ours
+    assert (game / "bride.exe.tsumugi-orig").read_bytes() == original
+    assert (game / "append7.dat").read_bytes() == patch.read_bytes()
+
+    uninstall(game, installed)
+    assert snapshot(game) == before
+
+
+def test_install_swaps_the_exe_beside_a_replaced_archive(tmp_path):
+    game, work, result = imported_with_store(tmp_path, **REPLACE)
+    original = (game / "bride.exe").read_bytes()
+    patch = build(work, result, CAP)
+    before = snapshot(game)
+
+    installed = install(game, patch)
+
+    assert set(installed.files) == {"arc/system.dat", "arc/system.dat.tsumugi-orig", "bride.exe",
+                                    "bride.exe.tsumugi-orig"}
+    assert installed.files["bride.exe.tsumugi-orig"] == sha(original)
+    uninstall(game, installed)
+    assert snapshot(game) == before
+
+
+def test_a_reinstall_with_another_cap_swaps_only_our_exe(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    first = install(game, build(work, result, CAP))
+
+    second = install(game, build(work, result, {"hibiki_row_cap": 70}), first)
+
+    assert (game / "bride.exe").read_bytes() == patch_row_cap(original, 70)
+    assert (game / "bride.exe.tsumugi-orig").read_bytes() == original
+    assert second.files["bride.exe.tsumugi-orig"] == sha(original)
+
+
+def test_install_refuses_an_exe_the_game_updated_and_changes_nothing(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    patch = build(work, result, CAP)
+    (game / "bride.exe").write_bytes((game / "bride.exe").read_bytes() + b"official update")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="bride.exe in the game folder is neither"):
+        install(game, patch)
+    assert snapshot(game) == before
+
+
+def test_install_refuses_an_exe_that_changed_after_the_build(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    patch = build(work, result, CAP)
+    (work / "build/bride.exe").write_bytes(b"edited")
+    before = snapshot(game)
+
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(game, patch)
+    assert snapshot(game) == before
+
+
+def failing_archive_copy(monkeypatch, name):
+    """Copying into the game file `name` fails, as it does on Windows while the game holds it open."""
+    real = hibiki_adapter._copy_in_place
+
+    def copy(source, target):
+        if target.name == name:
+            raise OSError("sharing violation")
+        real(source, target)
+
+    for module in (hibiki_adapter, exe_swap):
+        monkeypatch.setattr(module, "_copy_in_place", copy)
+
+
+@pytest.mark.parametrize("kw, slot", [({}, "append7.dat"), (REPLACE, "system.dat")])
+def test_a_failed_archive_copy_rolls_the_exe_back(tmp_path, monkeypatch, kw, slot):
+    game, work, result = imported_with_store(tmp_path, **kw)
+    patch = build(work, result, CAP)
+    before = snapshot(game)
+    failing_archive_copy(monkeypatch, slot)
+
+    with pytest.raises(InstallConflict, match="close the game"):
+        install(game, patch)
+    assert snapshot(game) == before  # our exe went back and the backup this call made is gone
+
+
+def test_a_failed_archive_copy_on_a_reinstall_puts_our_last_exe_back(tmp_path, monkeypatch):
+    game, work, result = imported_with_store(tmp_path)
+    first = install(game, build(work, result, CAP))
+    patch = build(work, result, {"hibiki_row_cap": 70})
+    before = snapshot(game)
+    failing_archive_copy(monkeypatch, "append7.dat")
+
+    with pytest.raises(InstallConflict):
+        install(game, patch, first)
+    assert snapshot(game) == before
+
+
+def test_a_failed_exe_copy_leaves_the_game_alone(tmp_path, monkeypatch):
+    game, work, result = imported_with_store(tmp_path)
+    patch = build(work, result, CAP)
+    before = snapshot(game)
+    failing_archive_copy(monkeypatch, "bride.exe")
+
+    with pytest.raises(InstallConflict, match="could not replace bride.exe: close the game"):
+        install(game, patch)
+    assert snapshot(game) == before
+
+
+def test_an_install_without_the_option_puts_the_original_exe_back(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    first = install(game, build(work, result, CAP))
+
+    second = install(game, build(work, result, {}), first)
+
+    assert (game / "bride.exe").read_bytes() == original
+    assert not (game / "bride.exe.tsumugi-orig").exists()
+    assert second.files == {}
+
+
+def test_an_install_without_the_option_clears_the_backup_of_an_exe_put_back_by_hand(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    first = install(game, build(work, result, CAP))
+    (game / "bride.exe").write_bytes(original)
+
+    install(game, build(work, result, {}), first)
+
+    assert (game / "bride.exe").read_bytes() == original
+    assert not (game / "bride.exe.tsumugi-orig").exists()
+
+
+def test_an_install_without_the_option_refuses_an_exe_edited_by_hand(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    first = install(game, build(work, result, CAP))
+    patch = build(work, result, {})
+    (game / "bride.exe").write_bytes(b"edited by hand")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="bride.exe in the game folder is not the patch we installed"):
+        install(game, patch, first)
+    assert snapshot(game) == before
+
+
+def test_uninstall_refuses_an_exe_edited_by_hand_and_changes_nothing(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    installed = install(game, build(work, result, CAP))
+    (game / "bride.exe").write_bytes(b"edited by hand")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="bride.exe in the game folder is not the patch we installed"):
+        uninstall(game, installed)
+    assert snapshot(game) == before
+
+
+def test_uninstall_restores_the_exe_when_the_new_slot_is_already_gone(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    installed = install(game, build(work, result, CAP))
+    (game / "append7.dat").unlink()
+
+    uninstall(game, installed)
+
+    assert (game / "bride.exe").read_bytes() == original
+    assert not (game / "bride.exe.tsumugi-orig").exists()
+
+
+def test_a_failed_archive_copy_without_the_option_keeps_our_exe_and_its_backup(tmp_path, monkeypatch):
+    game, work, result = imported_with_store(tmp_path)
+    first = install(game, build(work, result, CAP))
+    patch = build(work, result, {})
+    before = snapshot(game)
+    failing_archive_copy(monkeypatch, "append7.dat")
+
+    with pytest.raises(InstallConflict):
+        install(game, patch, first)
+    assert snapshot(game) == before
+
+
+def test_uninstall_refuses_a_slot_edited_by_hand_before_touching_the_exe(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    installed = install(game, build(work, result, CAP))
+    (game / "append7.dat").write_bytes(b"edited by hand")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="append7.dat in the game folder is not the patch we installed"):
+        uninstall(game, installed)
+    assert snapshot(game) == before
