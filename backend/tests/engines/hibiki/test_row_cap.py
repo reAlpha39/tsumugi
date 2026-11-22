@@ -33,20 +33,27 @@ def test_row_cap_rejects_a_bool_another_type_or_a_value_out_of_range(bad):
 # --- patch_row_cap ---
 
 STORE = bytes.fromhex("C7 80 C8 00 00 00 1F 00 00 00")
-EXE = b"MZ" + b"\x90" * 64 + STORE + b"\xcc" * 32
+NAME = bytes.fromhex("B8 4F EC C4 4E F7 6D 08 C7 05 BC F9 68 00 00 00 00 00 C1 FA 03")
+EXE = b"MZ" + b"\x90" * 64 + STORE + b"\xcc" * 32 + NAME + b"\xcc" * 16
+CAP_AT = EXE.index(STORE) + 6
+NAME_AT = EXE.index(NAME) + len(NAME) - 1
 
 
-def test_patch_row_cap_writes_the_immediate_low_byte_only():
+def changed(a: bytes, b: bytes) -> list[int]:
+    return [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+
+
+def test_patch_row_cap_writes_the_cap_and_halves_the_name_box_divisor_only():
     patched = patch_row_cap(EXE, 61)
-    at = EXE.index(STORE) + 6
     assert len(patched) == len(EXE)
-    assert patched[at] == 61
-    assert patched[:at] + patched[at + 1:] == EXE[:at] + EXE[at + 1:]
+    assert changed(EXE, patched) == [CAP_AT, NAME_AT]
+    assert patched[CAP_AT] == 61
+    assert patched[NAME_AT] == 0x02  # `sar edx,3` becomes `sar edx,2`: width / 13 instead of width / 26
 
 
 def test_patch_row_cap_refuses_an_exe_without_the_store():
     with pytest.raises(RowCapError, match="no known row cap; remove hibiki_row_cap"):
-        patch_row_cap(b"MZ" + b"\x90" * 64, 61)
+        patch_row_cap(EXE.replace(STORE, b"\x90" * len(STORE)), 61)
 
 
 def test_patch_row_cap_refuses_an_exe_with_the_store_twice():
@@ -57,6 +64,22 @@ def test_patch_row_cap_refuses_an_exe_with_the_store_twice():
 def test_patch_row_cap_refuses_an_exe_already_patched():
     with pytest.raises(RowCapError, match="no known row cap"):
         patch_row_cap(patch_row_cap(EXE, 61), 70)
+
+
+def test_patch_row_cap_refuses_an_exe_without_the_name_box_site():
+    with pytest.raises(RowCapError, match="no known name box width; remove hibiki_row_cap"):
+        patch_row_cap(EXE.replace(NAME, b"\x90" * len(NAME)), 61)
+
+
+def test_patch_row_cap_refuses_an_exe_with_the_name_box_site_twice():
+    with pytest.raises(RowCapError, match="no known name box width; remove hibiki_row_cap"):
+        patch_row_cap(EXE + NAME, 61)
+
+
+def test_patch_row_cap_refuses_an_exe_whose_name_box_is_already_patched():
+    halved = EXE[:NAME_AT] + b"\x02" + EXE[NAME_AT + 1:]
+    with pytest.raises(RowCapError, match="no known name box width"):
+        patch_row_cap(halved, 61)
 
 
 @pytest.mark.parametrize("bad", [31, 30, 256, True, "61"])

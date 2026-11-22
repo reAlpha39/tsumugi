@@ -1,7 +1,7 @@
 """The Hibiki row cap through the adapter: the import stages the game's exe, the build patches a copy, and install and
 uninstall swap it with a backup beside the archive slot.
 
-Every game is `test_adapter`'s synthetic folder; the cap store is appended to its tiny PE, which the bundle reader
+Every game is `test_adapter`'s synthetic folder; the cap store and the name box divide are appended to its tiny PE, which the bundle reader
 ignores (it reads the resource and the key loop through the section table).
 """
 
@@ -18,7 +18,7 @@ from app.engines.base import ImportFailed, InstallConflict, promote_source
 from app.engines.hibiki import adapter as hibiki_adapter
 from app.engines.hibiki import exe_swap
 from app.engines.hibiki.adapter import BUILD_MANIFEST, EXE_DIR, META_FILE
-from app.engines.hibiki.row_cap import CAP_STORE, patch_row_cap
+from app.engines.hibiki.row_cap import CAP_STORE, NAME_BOX_DIVIDE, patch_row_cap
 from app.projects import create_project
 from tests.engines.hibiki.test_adapter import (
     DIALOGUE, REPLACE_INIT, RUBY, adapter, install, message, sha, snapshot, uninstall, write_game,
@@ -30,7 +30,7 @@ CAP = {"hibiki_row_cap": 61}
 def game_with_store(tmp_path, **kw):
     game = write_game(tmp_path / "game", **kw)
     exe = game / "bride.exe"
-    exe.write_bytes(exe.read_bytes() + CAP_STORE + b"\xcc" * 8)
+    exe.write_bytes(exe.read_bytes() + CAP_STORE + b"\xcc" * 8 + NAME_BOX_DIVIDE + b"\xcc" * 8)
     return game
 
 
