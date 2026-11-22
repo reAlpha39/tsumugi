@@ -77,7 +77,7 @@ def test_build_with_a_row_cap_writes_the_patched_exe_and_records_it(tmp_path):
     patched = (work / "build/bride.exe").read_bytes()
     assert patched == patch_row_cap(original, 61)
     assert manifest(work)["exe"] == {"rel": "bride.exe", "original_sha256": sha(original),
-                                     "patch_sha256": sha(patched), "row_cap": 61}
+                                     "patch_sha256": sha(patched), "row_cap": 61, "name_box": True}
     assert (game / "bride.exe").read_bytes() == original  # the build never writes into the game
 
 
