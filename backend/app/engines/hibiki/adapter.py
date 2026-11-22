@@ -36,6 +36,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.hibiki import exe_swap
 from app.engines.hibiki.dat import (
     HibikiFormatError,
     build_dat,
@@ -297,6 +298,29 @@ def _write_exe(out_dir: Path, meta: dict, exe: tuple[str, bytes, bytes] | None, 
             "patch_sha256": hashlib.sha256(patched).hexdigest(), "row_cap": row_cap}
 
 
+def _replace_slot(patch: Path, target: Path, slot_rel: str, original: str, needs_backup: bool) -> dict[str, str]:
+    """Copy the patch over an existing archive, backing it up once; the slot's two `installed_files` keys."""
+    if needs_backup:
+        make_backup(target, original)
+    try:
+        _copy_in_place(patch, target)
+    except OSError as e:  # a sharing violation: the game is open, so nothing half-done is left
+        if needs_backup:
+            backup_of(target).unlink(missing_ok=True)
+        raise InstallConflict(f"could not replace {slot_rel}: close the game and try again") from e
+    return {slot_rel: _sha256(target), slot_rel + BACKUP_SUFFIX: original}
+
+
+def _write_new_slot(patch: Path, target: Path, slot_rel: str) -> dict[str, str]:
+    """Write the patch into a free `init.txt` slot; a new slot is tracked by the install's own hash, not a key."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)  # a slot under `arc/` (a test, a rebuild)
+        _copy_in_place(patch, target)
+    except OSError as e:
+        raise InstallConflict(f"could not write {slot_rel}: close the game and try again") from e
+    return {}
+
+
 class HibikiAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -528,7 +552,11 @@ class HibikiAdapter(EngineAdapter):
 
         The record beside the patch must match the patch's bytes. A replacement follows `archive_swap`'s rules (the
         game's own archive is kept once as `<name>.tsumugi-orig`); a new slot refuses a file that is not our own
-        earlier install. `needs_dll` does not apply: the exe is untouched.
+        earlier install. `needs_dll` does not apply.
+
+        A row cap build also replaces the game's exe by the same rules (`exe_swap`), and a build without one puts back
+        the exe an earlier install replaced. The exe and the slot are both checked before either changes, and the exe
+        goes back when the archive copy then fails.
         """
         record = _built(patch)
         slot_rel = record["slot_rel"].replace("\\", "/")
@@ -536,30 +564,27 @@ class HibikiAdapter(EngineAdapter):
         if not _inside(target, game_path):
             raise InstallConflict(f"the {slot_rel} {NOT_INSIDE}")
         files = dict(installed_files or {})
-        if bool(record.get("replaces_existing")):
+        exe = exe_swap.plan_install(record.get("exe"), patch.parent, game_path, files)
+        replaces = bool(record.get("replaces_existing"))
+        if replaces:
             original = record.get("original_sha256")
             if not isinstance(original, str) or not original:
                 raise ValueError(STALE_PATCH)
             previous = installed_sha if installed_name == slot_rel else None
             needs_backup = check_install(target, original, previous, files.get(slot_rel + BACKUP_SUFFIX), slot_rel)
-            if needs_backup:
-                make_backup(target, original)
-            try:
-                _copy_in_place(patch, target)
-            except OSError as e:  # a sharing violation: the game is open, so nothing half-done is left
-                if needs_backup:
-                    backup_of(target).unlink(missing_ok=True)
-                raise InstallConflict(f"could not replace {slot_rel}: close the game and try again") from e
-            digest = _sha256(target)
-            return InstallResult(slot_rel, digest, False, {slot_rel: digest, slot_rel + BACKUP_SUFFIX: original})
-        if (target.exists() or target.is_symlink()) and not (installed_name == slot_rel and _is_ours(target, installed_sha)):
+        elif (target.exists() or target.is_symlink()) and not (installed_name == slot_rel and _is_ours(target, installed_sha)):
             raise InstallConflict(f"the game folder already has a {slot_rel} that is not ours; move it out first")
+        prior = exe_swap.apply(exe)
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)  # a slot under `arc/` (a test, a rebuild)
-            _copy_in_place(patch, target)
-        except OSError as e:
-            raise InstallConflict(f"could not write {slot_rel}: close the game and try again") from e
-        return InstallResult(slot_rel, _sha256(target), False)
+            if replaces:
+                slot_files = _replace_slot(patch, target, slot_rel, original, needs_backup)
+            else:
+                slot_files = _write_new_slot(patch, target, slot_rel)
+        except BaseException:
+            exe_swap.undo(exe, prior)
+            raise
+        exe_swap.finish(exe)
+        return InstallResult(slot_rel, _sha256(target), False, slot_files | (exe.recorded if exe else {}))
 
     def uninstall_patch(
         self,
@@ -577,12 +602,15 @@ class HibikiAdapter(EngineAdapter):
         if not _inside(target, game_path):
             raise InstallConflict(f"the {slot_rel} {NOT_INSIDE}; nothing was changed")
         files = dict(installed_files or {})
-        if slot_rel + BACKUP_SUFFIX in files:
+        exe = exe_swap.plan_restore(game_path, files)  # checked with the slot, before either changes
+        slot_backup = slot_rel + BACKUP_SUFFIX in files
+        if slot_backup:
             original = files.get(slot_rel + BACKUP_SUFFIX)
-            finish_uninstall(target, check_uninstall(target, installed_sha, original, slot_rel), original)
-            return
-        if not target.exists():
-            return  # an earlier uninstall, or the owner removed it by hand
-        if not _is_ours(target, installed_sha):
+            restore = check_uninstall(target, installed_sha, original, slot_rel)
+        elif target.exists() and not _is_ours(target, installed_sha):
             raise InstallConflict(f"the {slot_rel} in the game folder is not the patch we installed; nothing was changed")
-        target.unlink()
+        exe_swap.uninstall(exe)  # first: a running game locks it, and then nothing else has changed
+        if slot_backup:
+            finish_uninstall(target, restore, original)
+        else:
+            target.unlink(missing_ok=True)  # gone already: an earlier uninstall, or the owner removed it by hand
