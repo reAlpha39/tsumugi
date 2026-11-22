@@ -38,7 +38,7 @@ describe('parser form rules', () => {
 
   test('allows nullable pattern and extraction settings', () => {
     expect(formProblem({ speaker_pattern: null, speaker_tag_pattern: null, speaker_tag: null,
-      siglus_const_profile: 2, siglus_game_font: null, advhd_reader: 'cp932-3' })).toBeNull()
+      siglus_const_profile: 2, siglus_game_font: null, advhd_reader: 'cp932-3', hibiki_row_cap: 61 })).toBeNull()
     expect(EXTRACTION_KEYS).toContain('siglus_font')
   })
 
