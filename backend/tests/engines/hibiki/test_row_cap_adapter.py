@@ -365,3 +365,25 @@ def test_build_install_and_reimport_through_the_project(tmp_path):
     patching.uninstall(ctx, settings)
     assert (game / "bride.exe").read_bytes() == original
     assert not (game / "bride.exe.tsumugi-orig").exists()
+
+
+def test_install_refuses_a_foreign_new_slot_before_touching_the_exe(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    patch = build(work, result, CAP)
+    (game / "append7.dat").write_bytes(b"someone else's archive")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="not ours"):
+        install(game, patch)
+    assert snapshot(game) == before
+
+
+def test_install_refuses_a_changed_replaced_archive_before_touching_the_exe(tmp_path):
+    game, work, result = imported_with_store(tmp_path, **REPLACE)
+    patch = build(work, result, CAP)
+    (game / "arc/system.dat").write_bytes(b"official update")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="arc/system.dat in the game folder is neither"):
+        install(game, patch)
+    assert snapshot(game) == before
