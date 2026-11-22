@@ -229,3 +229,11 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - Every stage write puts back a `"` a runner dropped from a line whose Japanese is one speech in 「」 or 『』 (`with_dialogue_quotes`). A speech that runs on into the next line, English with typographic quotes (QC flags those separately), and English with several quoted parts are left alone. A person's edit is never changed.
 - Lines translated earlier are fixed once with `POST /api/projects/{slug}/qc/fix-dialogue-quotes` (no button; it skips reviewed and approved lines and writes a History entry per line). The two added characters can push a line already at the box limit over it; the line keeps its status and QC shows the overflow.
+
+## Hibiki row cap
+
+- Hibiki row cap (2026-11-22): **only the message window's cap is changed.** The backlog (`messageLogW` 780) is another window class whose row cap was not traced, so long English rows there may still break early.
+- Hibiki row cap: **the wrap counts one cell per character.** `wrap.py` counts a full-width `…` or `―` as one character although the game draws it at about two half-width letters, so `chars_per_line` is set below the measured pixel limit (50 against 54 on `niizumalc`). Width-aware wrapping waits for the field check to show overflow.
+- Hibiki row cap: **the patch site is the one instruction `mov dword ptr [eax+0xc8], 0x1f`** (`C7 80 C8 00 00 00 1F 00 00 00`). A Hibiki game whose exe stores the cap any other way, or holds the bytes twice, refuses the build ("remove hibiki_row_cap"); only `bride.exe` was measured.
+- Hibiki row cap: **a project imported before this part must be imported again before a build with `hibiki_row_cap`.** The build patches a copy of the game's exe that the import stages in `source/game-exe/`, never the exe in the game folder (which may be our patched one); without that copy the build refuses with "import the game again". Without the option nothing changes.
+- Hibiki row cap: **the setting has no form control.** `hibiki_row_cap` is set in Settings > Text box > Parser as JSON; the parser form does not list it, so switching that JSON back to the form reports it as an unknown key (saving as JSON works).
