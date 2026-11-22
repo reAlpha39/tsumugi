@@ -135,3 +135,17 @@ def test_export_and_build_round_trip_one_real_script(tmp_path):
     # The import wrote nothing into the game folder, only into tmp_path.
     assert not list(REAL_GAME.glob("*.tsumugi-orig"))
     assert not (REAL_GAME / "append7.dat").exists()
+
+
+# --- row cap -------------------------------------------------------------------
+
+
+def test_the_row_cap_store_occurs_once_at_the_measured_offset():
+    """The owner's in-game check changed file offset 0x60176 (`1F` to `3D`); the pattern must find exactly that byte."""
+    from app.engines.hibiki.row_cap import CAP_STORE, patch_row_cap
+
+    exe_bytes = (REAL_GAME / "bride.exe").read_bytes()
+    assert exe_bytes.count(CAP_STORE) == 1
+    assert exe_bytes.find(CAP_STORE) + 6 == 0x60176
+    patched = patch_row_cap(exe_bytes, 61)
+    assert [i for i, (a, b) in enumerate(zip(exe_bytes, patched)) if a != b] == [0x60176]
