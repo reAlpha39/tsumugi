@@ -123,6 +123,13 @@ def _check_advhd_reader(v: Any) -> bool:
     return isinstance(v, str) and v in READERS
 
 
+def _check_row_cap(v: Any) -> bool:
+    """A Hibiki row cap; None is unset. A bool is rejected by name, as for the const profile."""
+    from app.engines.hibiki.row_cap import MAX_CAP, MIN_CAP  # not at module level: keeps this module engine-free
+
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and MIN_CAP <= v <= MAX_CAP)
+
+
 _CHECKS = {
     "semantic_macros": valid_mapping,
     "boundary_tags": _is_str_list,
@@ -141,6 +148,7 @@ _CHECKS = {
     "siglus_font": _check_font,
     "siglus_game_font": lambda v: v is None or _check_font(v),
     "advhd_reader": _check_advhd_reader,
+    "hibiki_row_cap": _check_row_cap,
 }
 
 
@@ -175,6 +183,8 @@ class ParserConfig:
     siglus_game_font: str | None = None
     # An AdvHD game's script reader, found by its extraction; every VNTextPatch call on the game pins it.
     advhd_reader: str | None = None
+    # A Hibiki game's per-row character cap the build writes into its exe (the owner's choice); None leaves the exe.
+    hibiki_row_cap: int | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -227,6 +237,8 @@ class ParserConfig:
                 out[key] = getattr(self, key)
         if self.advhd_reader is not None:
             out["advhd_reader"] = self.advhd_reader
+        if self.hibiki_row_cap is not None:
+            out["hibiki_row_cap"] = self.hibiki_row_cap
         return out
 
 
