@@ -6,6 +6,7 @@ ignores (it reads the resource and the key loop through the section table).
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -403,3 +404,45 @@ def test_a_reinstall_from_another_original_exe_says_to_import_again(tmp_path):
         install(game, patch, first)
     assert refused.value.message.endswith("import the game again, then build")
     assert snapshot(game) == before
+
+
+def test_a_backup_that_cannot_be_cleared_does_not_fail_the_install(tmp_path, monkeypatch, caplog):
+    """The original exe is back and the archive is in: a locked backup is logged and left, the install still records."""
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    first = install(game, build(work, result, CAP))
+    patch = build(work, result, {})
+
+    def locked(*args, **kwargs):
+        raise PermissionError("held by a scanner")
+
+    monkeypatch.setattr(exe_swap, "finish_uninstall", locked)
+    second = install(game, patch, first)
+
+    assert second.files == {}
+    assert (game / "bride.exe").read_bytes() == original
+    assert (game / "append7.dat").read_bytes() == patch.read_bytes()
+    assert "bride.exe.tsumugi-orig" in caplog.text
+
+
+def test_a_failed_rollback_names_our_exe_and_its_backup(tmp_path, monkeypatch):
+    game, work, result = imported_with_store(tmp_path)
+    patch = build(work, result, CAP)
+    failing_archive_copy(monkeypatch, "append7.dat")
+    real_replace = exe_swap.os.replace
+    exe_writes = []
+
+    def replace(source, target):
+        if Path(target).name == "bride.exe":
+            exe_writes.append(target)
+            if len(exe_writes) == 2:  # the install's copy goes in; the rollback after the failed archive cannot
+                raise PermissionError("locked")
+        real_replace(source, target)
+
+    monkeypatch.setattr(exe_swap.os, "replace", replace)
+
+    with pytest.raises(InstallConflict, match="bride.exe in the game folder is still our patch; the original is "
+                                              "bride.exe.tsumugi-orig"):
+        install(game, patch)
+    assert (game / "bride.exe.tsumugi-orig").is_file()  # kept: it is the only copy of the original
+    assert not (game / "bride.exe.part").exists()
