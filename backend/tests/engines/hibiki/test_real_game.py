@@ -140,12 +140,19 @@ def test_export_and_build_round_trip_one_real_script(tmp_path):
 # --- row cap -------------------------------------------------------------------
 
 
-def test_the_row_cap_store_occurs_once_at_the_measured_offset():
-    """The owner's in-game check changed file offset 0x60176 (`1F` to `3D`); the pattern must find exactly that byte."""
-    from app.engines.hibiki.row_cap import CAP_STORE, patch_row_cap
+def test_both_row_cap_sites_occur_once_at_the_measured_offsets():
+    """The owner's in-game checks changed 0x60176 (`1F` to `3D`, the main window's cap) and 0x61A0B (`03` to `02`, the
+    name box's `sar`); the patterns must find exactly those bytes, and cap 61 must give the exe the owner played."""
+    import hashlib
+
+    from app.engines.hibiki.row_cap import CAP_STORE, NAME_BOX_DIVIDE, patch_row_cap
 
     exe_bytes = (REAL_GAME / "bride.exe").read_bytes()
+    assert hashlib.sha256(exe_bytes).hexdigest().startswith("14ebc2b2")
     assert exe_bytes.count(CAP_STORE) == 1
     assert exe_bytes.find(CAP_STORE) + 6 == 0x60176
+    assert exe_bytes.count(NAME_BOX_DIVIDE) == 1
+    assert exe_bytes.find(NAME_BOX_DIVIDE) + len(NAME_BOX_DIVIDE) - 1 == 0x61A0B
     patched = patch_row_cap(exe_bytes, 61)
-    assert [i for i, (a, b) in enumerate(zip(exe_bytes, patched)) if a != b] == [0x60176]
+    assert [i for i, (a, b) in enumerate(zip(exe_bytes, patched)) if a != b] == [0x60176, 0x61A0B]
+    assert hashlib.sha256(patched).hexdigest() == "cdaced7de62d7ba0973ede9b3270f7f4a54d5a41f09b603643ec27151d619eda"
