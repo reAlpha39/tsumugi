@@ -5,6 +5,7 @@ The install plans the exe and the slot before changing either (`plan_install`, `
 recorded in `installed_files` as `{exe: our hash, exe + ".tsumugi-orig": the game's hash}`.
 """
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +20,8 @@ from app.engines.archive_swap import (
 )
 from app.engines.base import InstallConflict
 from app.engines.yuris.adapter import _copy_in_place, _sha256
+
+logger = logging.getLogger(__name__)
 
 STALE_EXE = "build the patch again: the build record does not match its exe"
 REDO = "import the game again, then build"
@@ -99,17 +102,23 @@ def undo(step: ExeStep | None, prior: bytes | None) -> None:
     try:
         staging.write_bytes(prior)
         os.replace(staging, step.target)
-    except BaseException:
+    except OSError as e:  # the backup stays: it is the only copy of the game's own exe
         staging.unlink(missing_ok=True)
-        raise
+        raise InstallConflict(f"the install failed and could not put the exe back: {step.rel} in the game folder is "
+                              f"still our patch; the original is {backup_of(step.target).name}; close the game and "
+                              "copy it back by hand") from e
     if step.needs_backup:
         backup_of(step.target).unlink(missing_ok=True)
 
 
 def finish(step: ExeStep | None) -> None:
     """Once the install succeeded: clear the backup of an exe that is the original again."""
-    if step is not None and step.done_with_backup:
+    if step is None or not step.done_with_backup:
+        return
+    try:
         finish_uninstall(step.target, False, step.original)  # removes the backup only when it is the original
+    except OSError as e:  # the folder is already right; a leftover backup must not undo the install's record
+        logger.warning("could not remove %s after restoring %s: %s", backup_of(step.target).name, step.rel, e)
 
 
 def uninstall(step: ExeStep | None) -> None:
