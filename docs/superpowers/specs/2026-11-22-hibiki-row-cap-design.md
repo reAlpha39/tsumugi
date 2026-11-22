@@ -20,7 +20,7 @@ Owner checks on a disposable copy, 2026-11-22:
 
 ## Decisions
 
-1. **Opt-in per project.** `parser_config["hibiki_row_cap"]`: an integer 31 to 255, absent by default. Absent leaves the exe untouched, as today. `ParserConfig` declares it like `advhd_reader`.
+1. **Opt-in per project.** `parser_config["hibiki_row_cap"]`: an integer 32 to 255 (one above the game's own 31), absent by default. Absent leaves the exe untouched, as today. `ParserConfig` declares it like `advhd_reader`.
 2. **Patch site by pattern, not by hash.** Build finds the byte sequence `C7 80 C8 00 00 00 1F 00 00 00` (the cap store) in the game's exe. Exactly one occurrence is required; zero or several refuses the build with "this game's exe has no known row cap; remove hibiki_row_cap". Only the immediate byte changes. A different-length exe or another Hibiki title with the same store works without a hash list.
 3. **Build writes the patched exe** to `build/<exe name>` from the game's own exe, read through `archive_swap.original_for_read` (so a rebuild while our exe is installed reads the `.tsumugi-orig` backup). `hibiki-build.json` gains `exe: {rel, original_sha256, patch_sha256, row_cap}`; absent when the option is unset.
 4. **Install and Uninstall follow `archive_swap`.** Install checks the exe and the archive slot before changing either, backs the exe up once as `<exe>.tsumugi-orig`, copies ours, and rolls the exe back if the archive copy then fails. `installed_files` records `{exe rel: patch sha, exe rel + ".tsumugi-orig": original sha}` beside the existing slot keys. Uninstall restores the exe only while it is still ours. A build without `exe` on a project whose last install patched the exe restores the original on install.
