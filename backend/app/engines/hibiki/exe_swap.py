@@ -21,6 +21,7 @@ from app.engines.base import InstallConflict
 from app.engines.yuris.adapter import _copy_in_place, _sha256
 
 STALE_EXE = "build the patch again: the build record does not match its exe"
+REDO = "import the game again, then build"
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,8 @@ def plan_install(built: object, build_dir: Path, game_path: Path, files: dict[st
     if _sha256(source) != ours:
         raise ValueError(STALE_EXE)
     target = game_path / rel
-    needs_backup = check_install(target, original, files.get(rel), files.get(rel + BACKUP_SUFFIX), rel)
+    needs_backup = check_install(target, original, files.get(rel), files.get(rel + BACKUP_SUFFIX), rel,
+                                 redo=REDO)  # the import, not an extraction, reads the game's exe
     return ExeStep(target, rel, original, source, needs_backup=needs_backup,
                    recorded={rel: ours, rel + BACKUP_SUFFIX: original})
 

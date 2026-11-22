@@ -171,8 +171,9 @@ def test_install_refuses_an_exe_the_game_updated_and_changes_nothing(tmp_path):
     (game / "bride.exe").write_bytes((game / "bride.exe").read_bytes() + b"official update")
     before = snapshot(game)
 
-    with pytest.raises(InstallConflict, match="bride.exe in the game folder is neither"):
+    with pytest.raises(InstallConflict, match="bride.exe in the game folder is neither") as refused:
         install(game, patch)
+    assert refused.value.message.endswith("the game may have been updated: import the game again, then build")
     assert snapshot(game) == before
 
 
@@ -386,4 +387,19 @@ def test_install_refuses_a_changed_replaced_archive_before_touching_the_exe(tmp_
 
     with pytest.raises(InstallConflict, match="arc/system.dat in the game folder is neither"):
         install(game, patch)
+    assert snapshot(game) == before
+
+
+def test_a_reinstall_from_another_original_exe_says_to_import_again(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    first = install(game, build(work, result, CAP))
+    patch = build(work, result, CAP)
+    record = manifest(work)
+    record["exe"]["original_sha256"] = "0" * 64  # a build from an exe this project did not back up
+    (work / "build" / BUILD_MANIFEST).write_text(json.dumps(record), encoding="utf-8")
+    before = snapshot(game)
+
+    with pytest.raises(InstallConflict, match="different bride.exe") as refused:
+        install(game, patch, first)
+    assert refused.value.message.endswith("import the game again, then build")
     assert snapshot(game) == before
