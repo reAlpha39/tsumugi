@@ -9,11 +9,16 @@ import json
 
 import pytest
 
-from app.engines.base import InstallConflict, promote_source
+from app import patching
+from app.api.projects import _import
+from app.core.config import load_settings
+from app.db.models import Line, Project
+from app.engines.base import ImportFailed, InstallConflict, promote_source
 from app.engines.hibiki import adapter as hibiki_adapter
 from app.engines.hibiki import exe_swap
 from app.engines.hibiki.adapter import BUILD_MANIFEST, EXE_DIR, META_FILE
 from app.engines.hibiki.row_cap import CAP_STORE, patch_row_cap
+from app.projects import create_project
 from tests.engines.hibiki.test_adapter import (
     DIALOGUE, REPLACE_INIT, RUBY, adapter, install, message, sha, snapshot, uninstall, write_game,
 )
@@ -310,3 +315,53 @@ def test_uninstall_refuses_a_slot_edited_by_hand_before_touching_the_exe(tmp_pat
     with pytest.raises(InstallConflict, match="append7.dat in the game folder is not the patch we installed"):
         uninstall(game, installed)
     assert snapshot(game) == before
+
+
+# --- import while our exe is installed --------------------------------------
+
+
+def test_a_reimport_with_the_installed_files_reads_the_original_exe(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    installed = install(game, build(work, result, CAP))
+
+    adapter().import_scripts(game, None, work, {}, frozenset(), None, installed_files=installed.files)
+    promote_source(work)
+
+    assert (work / "source" / EXE_DIR / "bride.exe").read_bytes() == original
+    build(work, result, {"hibiki_row_cap": 70})  # so a rebuild patches the game's exe, not ours
+    assert (work / "build/bride.exe").read_bytes() == patch_row_cap(original, 70)
+    assert manifest(work)["exe"]["original_sha256"] == sha(original)
+
+
+def test_a_reimport_without_a_record_of_our_exe_refuses(tmp_path):
+    game, work, result = imported_with_store(tmp_path)
+    install(game, build(work, result, CAP))
+
+    with pytest.raises(ImportFailed, match="holds a bride.exe this project has no record of"):
+        adapter().import_scripts(game, None, work, {}, frozenset(), None)
+
+
+def test_build_install_and_reimport_through_the_project(tmp_path):
+    """`patching` hands the export the project's parser config, and the import the project's installed files."""
+    game = game_with_store(tmp_path)
+    original = (game / "bride.exe").read_bytes()
+    settings = load_settings()
+    ctx = create_project(settings, title="hibiki", game_path=game, extracted_dir=None, game_exe="bride.exe",
+                         engine="hibiki")
+    _import(ctx, settings, None, None)
+    with ctx.Session() as db:
+        line = db.query(Line).filter(Line.line_type == "dialogue").first()
+        line.translation, line.status = "Hello.", "accepted"
+        db.get_one(Project, ctx.slug).parser_config = CAP
+        db.commit()
+
+    patching.build(ctx, settings)
+    patching.install(ctx, settings)
+    assert (game / "bride.exe").read_bytes() == patch_row_cap(original, 61)
+
+    _import(ctx, settings, None, None)
+    assert (ctx.dir / "source" / EXE_DIR / "bride.exe").read_bytes() == original
+    patching.uninstall(ctx, settings)
+    assert (game / "bride.exe").read_bytes() == original
+    assert not (game / "bride.exe.tsumugi-orig").exists()

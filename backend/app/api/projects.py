@@ -425,7 +425,8 @@ def _import(
         name = project.installed_patch_name
         ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
         excluded = frozenset([name]) if ours else frozenset()
-        hooks = {"on_event": on_event, "cancelled": cancelled} if isinstance(adapter, HibikiAdapter) else {}
+        hooks = ({"on_event": on_event, "cancelled": cancelled, "installed_files": dict(project.installed_files or {})}
+                 if isinstance(adapter, HibikiAdapter) else {})
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,
                                         db.query(Line.id).first() is None, **hooks)
         try:
