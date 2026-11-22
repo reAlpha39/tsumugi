@@ -51,6 +51,10 @@ Gate 4 (28 candidate realizations grammatical in case and number) passes; gate 5
 - Read back through the executable's archive order: `00共通_010401_00.ks` loads from that `append7.dat`, bytes equal to the build; 299 message bodies equal the production export wrapped at 60, none left Japanese; the only other change is 96 speaker names in English.
 - Live `niizumalc` settings, `project.db`, WAL and logical dump digests unchanged before prep, after the runs and after the install. The scheduled task and its control folder were deleted.
 
+## In-game check (owner, 2026-11-22)
+
+On the disposable copy the owner confirmed the first person (I/me/my and the plural rows), #238 given name and #446 surname substitution, English name boxes and the 僕/俺 switch. **Word wrap fails**, independent of this feature: the engine wraps by itself at about 30 characters even mid-word ("it has been one year since I s / tarted living in Sakuragi and / entered the workforce"), and each 30-character row of English is about half the box width. The box shows 3 rows. The export's `[r]` at the project's default 60 characters lands after "and". So the engine counts each half-width letter as a full-width cell; the project's 60 x 3 box setting cannot fix that alone.
+
 ## Outstanding
 
-The owner's in-game check on the disposable copy: I/me/my, the plural rows, #238 given name and #446 surname substitution, word boundaries on long lines (#326, #356, #459, #462; the box is configured 60 x 3 but an earlier probe split a word near 29 visible characters), English name boxes, and the 僕/俺 switch (it should change no English line). Unobserved checks are not passes. Deployment and live activation are not done; nothing merged or pushed.
+The `niizumalc` wrap issue (engine character limit, likely in the message layout; tracked separately, not a macro defect). Deployment and live activation are not done; nothing merged or pushed.
