@@ -299,7 +299,8 @@ def _write_exe(out_dir: Path, meta: dict, exe: tuple[str, bytes, bytes] | None, 
     rel, original, patched = exe
     (out_dir / rel).write_bytes(patched)
     return {"rel": rel, "original_sha256": hashlib.sha256(original).hexdigest(),
-            "patch_sha256": hashlib.sha256(patched).hexdigest(), "row_cap": row_cap}
+            "patch_sha256": hashlib.sha256(patched).hexdigest(), "row_cap": row_cap,
+            "name_box": True}  # `patch_row_cap` always widens the name box with the cap
 
 
 def _replace_slot(patch: Path, target: Path, slot_rel: str, original: str, needs_backup: bool) -> dict[str, str]:
