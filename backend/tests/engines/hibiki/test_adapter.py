@@ -192,7 +192,7 @@ def test_import_reads_archives_in_order_and_skips_comment_only_scripts(tmp_path)
 
     meta = json.loads((work / "source.new" / META_FILE).read_text(encoding="utf-8"))
     assert meta == {"key": KEY.hex(), "slot_rel": "append7.dat", "replaces_existing": False,
-                    "original_sha256": None}
+                    "original_sha256": None, "exe_rel": "bride.exe"}
     assert file_of(result, "common.ks").source_sha256 == sha((work / "source.new/common.ks").read_bytes())
 
 

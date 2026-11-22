@@ -45,6 +45,7 @@ from app.engines.hibiki.dat import (
     read_exe_bundle,
 )
 from app.engines.hibiki.ks import parse_ks, rewrite_ks
+from app.engines.hibiki.row_cap import RowCapError, patch_row_cap
 from app.engines.kirikiri.ks_parser import ParseError
 from app.engines.yuris.adapter import _copy_in_place, _inside, _is_ours, _sha256
 
@@ -55,9 +56,12 @@ NOTHING_TO_EXTRACT = (
 )
 META_FILE = "hibiki-meta.json"  # in workdir/source: the key and the patch slot chosen at import
 BUILD_MANIFEST = "hibiki-build.json"  # beside patch.dat: what the install needs to place and account for it
+EXPORT_RECORD = "hibiki-export.json"  # beside the exported scripts: the build options the export was given
+EXE_DIR = "game-exe"  # in workdir/source: the game's own exe, staged at import for the row cap build
 
 STALE_PATCH = "build the patch again: the build record is missing"
 STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match the patch"
+NO_STAGED_EXE = "this project's import has no copy of the game's exe for hibiki_row_cap; import the game again"
 NOT_INSIDE = "is not inside the game folder"
 
 PROGRESS_EVERY = 50  # scripts between periodic progress events while a streaming import reads
@@ -122,7 +126,7 @@ def _exe_with_arc(game_path: Path) -> Path | None:
 
 
 def _bundle(game_path: Path, log: "_EventLog"):
-    """The exe's key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not."""
+    """The exe and its key, `init.txt` and `*.lst` tables, or an `ImportFailed` naming why not."""
     exe = _exe_with_arc(game_path)
     if exe is None:
         raise ImportFailed("", 0, "no game executable with an ARC/IDI_ARC resource in the game folder")
@@ -137,7 +141,7 @@ def _bundle(game_path: Path, log: "_EventLog"):
         decision=True,
         data={"key_method": bundle.key_method, "key_bytes": len(bundle.key)},
     )
-    return bundle
+    return exe, bundle
 
 
 def _patch_state(workdir: Path, game_path: Path) -> tuple[frozenset[Path], dict[Path, Path]]:
@@ -250,6 +254,49 @@ def _built(patch: Path) -> dict:
     return record
 
 
+def _exported_row_cap(scripts_dir: Path) -> int | None:
+    """The `hibiki_row_cap` the export was given, or None (unset, or a caller that did not export)."""
+    try:
+        record = json.loads((scripts_dir / EXPORT_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record.get("row_cap") if isinstance(record, dict) else None
+
+
+def _staged_exe_rel(meta: dict) -> str | None:
+    rel = meta.get("exe_rel")
+    return rel if isinstance(rel, str) and rel and Path(rel).name == rel else None
+
+
+def _patched_exe(source: Path, meta: dict, row_cap: int | None) -> tuple[str, bytes, bytes] | None:
+    """`(exe name, the game's exe, ours)` for a set row cap, from the copy the import staged; None when unset."""
+    if row_cap is None:
+        return None
+    rel = _staged_exe_rel(meta)
+    try:
+        original = (source / EXE_DIR / rel).read_bytes() if rel else None
+    except OSError:
+        original = None
+    if original is None:
+        raise RuntimeError(NO_STAGED_EXE)
+    try:
+        return rel, original, patch_row_cap(original, row_cap)
+    except RowCapError as e:
+        raise RuntimeError(str(e)) from e
+
+
+def _write_exe(out_dir: Path, meta: dict, exe: tuple[str, bytes, bytes] | None, row_cap: int | None) -> dict | None:
+    """Write our exe beside the patch and return its build record; without one, a stale exe goes."""
+    if exe is None:
+        if rel := _staged_exe_rel(meta):
+            (out_dir / rel).unlink(missing_ok=True)  # Install must not find an exe the build no longer asks for
+        return None
+    rel, original, patched = exe
+    (out_dir / rel).write_bytes(patched)
+    return {"rel": rel, "original_sha256": hashlib.sha256(original).hexdigest(),
+            "patch_sha256": hashlib.sha256(patched).hexdigest(), "row_cap": row_cap}
+
+
 class HibikiAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -315,7 +362,7 @@ class HibikiAdapter(EngineAdapter):
         try:
             if cancelled is not None and cancelled():
                 raise ImportCancelled()
-            bundle = _bundle(game_path, log)
+            exe, bundle = _bundle(game_path, log)
             if exclude_archives:
                 skip, override = _excluded_state(workdir, game_path, exclude_archives)
             else:
@@ -377,9 +424,12 @@ class HibikiAdapter(EngineAdapter):
                         (" (replaces an existing archive)" if replaces else " (new archive)"),
                         decision=True, data={"slot_rel": slot_rel, "replaces_existing": replaces})
                 try:
+                    # The build patches a copy of the game's own exe, so a rebuild never reads our patched one.
+                    (stage / EXE_DIR).mkdir()
+                    shutil.copyfile(exe, stage / EXE_DIR / exe.name)
                     (stage / META_FILE).write_text(json.dumps({
                         "key": bundle.key.hex(), "slot_rel": slot_rel, "replaces_existing": replaces,
-                        "original_sha256": original,
+                        "original_sha256": original, "exe_rel": exe.name,
                     }), encoding="utf-8")
                 except OSError as e:
                     raise ImportFailed("", 0, f"cannot stage the import: {e}") from e
@@ -433,6 +483,8 @@ class HibikiAdapter(EngineAdapter):
             written.append(target)
         if not written:
             raise ValueError("nothing to export")
+        # The build has no config of its own, so it reads the option the export was given (as Siglus's font).
+        (out_dir / EXPORT_RECORD).write_text(json.dumps({"row_cap": config.get("hibiki_row_cap")}), encoding="utf-8")
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
@@ -446,7 +498,10 @@ class HibikiAdapter(EngineAdapter):
         except ValueError as e:
             raise RuntimeError("the import record's key is not valid hex; import the game again") from e
         entries = [(p.relative_to(scripts_dir).as_posix(), p.read_bytes()) for p in scripts]
+        row_cap = _exported_row_cap(scripts_dir)
+        exe = _patched_exe(workdir / "source", meta, row_cap)  # refuses before anything is written
         out_dir.mkdir(parents=True, exist_ok=True)
+        exe_record = _write_exe(out_dir, meta, exe, row_cap)
         target = out_dir / self.patch_filename()
         try:
             target.write_bytes(build_dat(entries, key))
@@ -456,6 +511,7 @@ class HibikiAdapter(EngineAdapter):
             "slot_rel": meta["slot_rel"], "patch_sha256": _sha256(target),
             "replaces_existing": bool(meta.get("replaces_existing")),
             "original_sha256": meta.get("original_sha256"),
+            **({"exe": exe_record} if exe_record else {}),
         }), encoding="utf-8")
         return target
 
