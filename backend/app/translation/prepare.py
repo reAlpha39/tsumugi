@@ -392,11 +392,12 @@ def _glossary_proposal(
     return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=note, job_id=job_id)
 
 
-def align_with_characters(db: Session) -> list[tuple[Proposal, str]]:
+def align_with_characters(db: Session) -> list[tuple[Proposal, str, str]]:
     """Gives every pending glossary proposal whose key names a character that character's English (an earlier Scan,
-    before the character existed, may hold the model's guess). Returns each changed proposal with its old English."""
+    before the character existed, may hold the model's guess). Returns each changed proposal with its old English and
+    the naming character's Japanese name."""
     characters = db.query(Character).all()
-    changed: list[tuple[Proposal, str]] = []
+    changed: list[tuple[Proposal, str, str]] = []
     for prop in db.query(Proposal).filter_by(kind="glossary", status="pending"):
         old = prop.payload.get("english")
         if (found := _naming_character(characters, prop.key)) is None or found[1] == old:
@@ -405,7 +406,7 @@ def align_with_characters(db: Session) -> list[tuple[Proposal, str]]:
         source = f"English from character {c.name_jp}"
         prop.payload = {**prop.payload, "english": known, "kind": KIND_FIXED}
         prop.note = f"{prop.note} ({source})" if prop.note else source
-        changed.append((prop, old))
+        changed.append((prop, old, c.name_jp))
     return changed
 
 
@@ -416,8 +417,7 @@ def _naming_character(characters: Sequence[Character], key: str) -> tuple[Charac
 
 def _align_proposals(env: _Env) -> None:
     with env.ctx.Session() as db:
-        for prop, old in align_with_characters(db):
-            name = _naming_character(env.characters, prop.key)[0].name_jp
+        for prop, old, name in align_with_characters(db):
             record(
                 db, env.job_id, PREPARE_STAGE, "judged",
                 f'"{prop.key}": {old} -> {prop.payload["english"]} (English from character {name})',
