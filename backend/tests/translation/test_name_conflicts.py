@@ -1,8 +1,8 @@
 from app.translation.name_conflicts import Reading, conflict_reason, find_conflicts, first_conflict
 
 
-def R(key, english, pid=None):
-    return Reading(key, english, pid)
+def R(key, english, pid=None, name=True):
+    return Reading(key, english, pid, is_name=name)
 
 
 def test_a_short_name_missing_from_the_longer_english_conflicts():
@@ -39,3 +39,7 @@ def test_first_conflict_looks_both_ways():
     assert first_conflict(short, [short, long]) == long
     assert first_conflict(long, [short, long]) == short
     assert first_conflict(R("別人", "Betsu"), [short, long]) is None
+
+
+def test_a_non_name_reading_is_never_the_shorter_side():
+    assert find_conflicts([R("学園", "Academy", name=False), R("学園長", "Principal", 2, name=False)]) == []

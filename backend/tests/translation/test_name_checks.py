@@ -1,4 +1,4 @@
-from app.db.models import Character
+from app.db.models import Character, GlossaryEntry, JobEvent, Proposal
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 from tests.translation.test_prepare_judge import judge_of
@@ -90,9 +90,6 @@ def test_a_realigned_given_name_proposal_is_accepted_by_the_judge(project_ctx):
 
 # --- name reading conflicts (Task 4) ---
 
-from app.db.models import GlossaryEntry, Proposal  # noqa: E402
-from tests.prepare_helpers import set_status  # noqa: E402
-
 FLAGGED = "(Flagged by the name check: name reading conflicts with"
 
 
@@ -130,8 +127,10 @@ def test_owner_data_is_never_flagged(project_ctx):
     scan(project_ctx, setup)
     with project_ctx.Session() as db:
         assert db.query(Proposal).filter(Proposal.status == "flagged").count() == 0
-        assert db.query(Character).one().name_en == "Kazuto"
-        assert db.query(GlossaryEntry).one().target_term == "Ichito Tokisaka"
+        assert db.query(JobEvent).filter(JobEvent.kind == "judged").count() == 0
+        character, entry = db.query(Character).one(), db.query(GlossaryEntry).one()
+        assert (character.name_jp, character.name_en) == ("一登", "Kazuto")
+        assert (entry.source_term, entry.target_term) == ("常坂一登", "Ichito Tokisaka")
 
 
 def test_a_pending_proposal_against_owner_data_is_flagged(project_ctx):
@@ -143,7 +142,18 @@ def test_a_pending_proposal_against_owner_data_is_flagged(project_ctx):
     p = scan(project_ctx, setup)["常坂一登"]
     assert p.status == "flagged" and "一登 = Kazuto" in p.note
     with project_ctx.Session() as db:
-        assert db.query(Character).one().name_en == "Kazuto"
+        character = db.query(Character).one()
+        assert (character.name_jp, character.name_en, character.aliases) == ("一登", "Kazuto", [])
+
+
+def test_a_name_part_reading_conflicts_with_a_pending_address(project_ctx):
+    def setup(db):
+        (line,) = add_lines(db, [("file1.ks", "一登君の話", "Kazuto-kun's story")])
+        add_character(db, "常坂 一登", family_en="Tokisaka", given_en="Ichito", name_en="Tokisaka Ichito")
+        glossary_proposal(db, "一登君", english="Kazuto-kun", sample_line_ids=[line.id])
+
+    p = scan(project_ctx, setup)["一登君"]
+    assert p.status == "flagged" and p.note.endswith(f"{FLAGGED} 一登 = Ichito)")
 
 
 def test_the_judge_is_not_asked_about_a_name_flagged_proposal(project_ctx):
@@ -163,11 +173,11 @@ def test_a_second_scan_does_not_flag_again(project_ctx):
 
 def test_a_judge_edit_that_conflicts_is_flagged(project_ctx):
     def setup(db):
-        (line,) = add_lines(db, [("file1.ks", "二乃の話", "Nyno's story")])
-        glossary_proposal(db, "二乃ちゃん", english="Nino-chan", sample_line_ids=[line.id]).status = "accepted"
-        glossary_proposal(db, "二乃", english="Nino", sample_line_ids=[line.id])
+        (line,) = add_lines(db, [("file1.ks", "二乃ちゃんの話", "Nyno-chan's story")])
+        add_character(db, "二乃", name_en="Nino")
+        glossary_proposal(db, "二乃ちゃん", english="Nino-chan", sample_line_ids=[line.id])
 
-    judge = judge_of({"二乃": {"text": "Spelling.", "verdict": "edit", "english": "Nyno"}})
-    p = scan(project_ctx, setup, judge=judge)["二乃"]
+    judge = judge_of({"二乃ちゃん": {"text": "Spelling.", "verdict": "edit", "english": "Nyno-chan"}})
+    p = scan(project_ctx, setup, judge=judge)["二乃ちゃん"]
     assert p.status == "flagged"
-    assert p.payload["judged"]["gate"] == "name reading conflicts with 二乃ちゃん = Nino-chan"
+    assert p.payload["judged"]["gate"] == "name reading conflicts with 二乃 = Nino"

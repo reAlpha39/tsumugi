@@ -171,7 +171,7 @@ def settle(
         pattern = re.compile(_word_pattern(english).pattern, re.IGNORECASE)  # a change of case alone is backed
         if not any(pattern.search(_flat(t)) for t in translations):
             return Settled("flag", reason, {}, UNBACKED_EDIT, english)
-    mine = Reading(proposal.key, english, proposal.id)
+    mine = Reading(proposal.key, english, proposal.id, any(name_part_english(c, proposal.key) for c in characters))
     if (other := first_conflict(mine, [r for r in readings if r.proposal_id != proposal.id])) is not None:
         return Settled("flag", reason, {}, conflict_reason(other), edits.get("english", ""))
     return Settled("edit" if edits else "accept", reason, edits)
