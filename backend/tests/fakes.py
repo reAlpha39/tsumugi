@@ -77,20 +77,36 @@ class FlakyRunner(FakeRunner):
 
 
 class PrepareRunner:
-    """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError."""
+    """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError. The Scan's
+    speaker-naming call (its system text starts with SYSTEM_PREFIX) never reaches `answer`: it is kept in
+    `naming_requests` (so `requests` holds only the Scan's own batches) and answered from `names` (number -> name;
+    no replies, which leaves every tag unnamed, when it is None) or raises `naming_error`."""
 
     author, name, model = "api:fake", "fake", "fake-model"
     chunk_size = 30
 
     def __init__(
-        self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError], max_concurrency: int = 1, cost: float | None = None
+        self,
+        answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError],
+        max_concurrency: int = 1,
+        cost: float | None = None,
+        names: dict[int, str] | None = None,
+        naming_error: RunnerError | None = None,
     ):
         self.answer = answer
         self.cost = cost
         self.max_concurrency = max_concurrency
+        self.names, self.naming_error = names, naming_error
         self.requests: list[ChunkRequest] = []
+        self.naming_requests: list[ChunkRequest] = []
 
     def translate(self, req: ChunkRequest, on_retry=None) -> RunnerResult:
+        if req.system.startswith(SYSTEM_PREFIX):
+            self.naming_requests.append(req)
+            if self.naming_error is not None:
+                raise self.naming_error
+            names = self.names or {}
+            return RunnerResult({i: Reply(names[i], None) for i in req.line_ids if i in names}, 100, 20, 5, "fake-model")
         self.requests.append(req)
         result = self.answer(req)
         if isinstance(result, RunnerError):

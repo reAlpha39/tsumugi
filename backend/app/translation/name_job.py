@@ -3,14 +3,9 @@ own instead of at the start of a draft run (spec 2.9). The events are the ones `
 
 from datetime import UTC, datetime
 
-from sqlalchemy.orm import Session
-
 from app.core import proc as procs
-from app.db.models import Job, Line, Project
-from app.engines.kirikiri.ks_parser import ParserConfig
-from app.importer import ORPHANED
+from app.db.models import Job, Project
 from app.projects import ProjectContext, parser_config
-from app.translation.chunker import _parses
 from app.translation.events import record, record_naming_conflicts, record_naming_reply
 from app.translation.pipeline import (
     _fails_job_on_error,
@@ -21,17 +16,10 @@ from app.translation.pipeline import (
 )
 from app.translation.prepare import _claim
 from app.translation.runners import Runner, RunnerError
-from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
+from app.translation.speakers import MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags
 
 NAMES_STAGE = "names"
 ERROR_CUT = 200
-
-
-def speaker_lines(db: Session, config: ParserConfig) -> list[Line]:
-    """The live lines with a speaker tag and no character, in file and ordinal order. A line whose source no longer
-    parses is left out, as a draft run leaves it out."""
-    query = db.query(Line).filter(Line.status != ORPHANED, Line.speaker_raw.is_not(None), Line.character_id.is_(None))
-    return [line for line in query.order_by(Line.file_id, Line.ordinal) if _parses(line, config)]
 
 
 def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
