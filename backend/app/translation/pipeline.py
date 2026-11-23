@@ -67,7 +67,13 @@ from app.translation.escalate import (
     select_escalate_lines,
 )
 from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
-from app.translation.events import figures_with_stages, prune_old_runs, record, record_naming_reply
+from app.translation.events import (
+    figures_with_stages,
+    prune_old_runs,
+    record,
+    record_naming_conflicts,
+    record_naming_reply,
+)
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdicts, build_judge_request, collect_asks
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
@@ -2099,9 +2105,10 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
                 pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
                 data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
                 record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
-            else:
+            elif not naming.conflicts:
                 message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
                 record(db, job_id, job.stage, "info", message)
+            record_naming_conflicts(db, job_id, job.stage, naming)
             record_naming_reply(db, job_id, job.stage, naming)
         if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
             if left > 1:

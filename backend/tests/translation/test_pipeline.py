@@ -574,6 +574,21 @@ def test_the_naming_event_is_visible_while_the_runner_works(ctx_with_lines, make
     assert seen == ["Run started", "Naming 1 speaker"]
 
 
+def test_a_glossary_named_tag_and_a_refused_guess_are_logged(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    rename_speaker(ctx, lines, "創眞")
+    with ctx.Session() as db:
+        db.add(GlossaryEntry(source_term="創眞さん", target_term="Souma-san"))
+        db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner(names={1: "Soma"}))
+    with ctx.Session() as db:
+        log = messages(db, job_id)
+        assert 'Left "創眞" unnamed: name reading conflicts with 創眞さん = Souma-san' in log
+        assert "Could not name 1 speaker (no usable reply). Drafting goes on." not in log
+        assert db.query(Character).count() == 0
+
+
 def test_a_call_that_names_nobody_says_so_and_drafting_goes_on(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})

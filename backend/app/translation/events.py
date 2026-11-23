@@ -50,11 +50,20 @@ def record(
 
 
 def record_naming_reply(db: Session, job_id: int, stage: str, naming: "Naming") -> None:
-    """The naming call's usage, as a reply event marked `naming` so the job's figures can tell it from a draft's."""
+    """The naming call's usage, as a reply event marked `naming` so the job's figures can tell it from a draft's.
+    Nothing when the glossary named every tag and no call was made."""
+    if naming.tokens_in is None and naming.latency_ms == 0:
+        return
     data = {"tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out, "latency_ms": naming.latency_ms, "naming": True}
     if naming.cost is not None:
         data["cost"] = naming.cost
     record(db, job_id, stage, "reply", f"Reply in {naming.latency_ms / 1000:.1f} s: speaker names", data=data)
+
+
+def record_naming_conflicts(db: Session, job_id: int, stage: str, naming: "Naming") -> None:
+    """One info event per tag left unnamed because the name check refused the model's guess."""
+    for tag, reason in naming.conflicts.items():
+        record(db, job_id, stage, "info", f'Left "{tag}" unnamed: {reason}')
 
 
 def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:

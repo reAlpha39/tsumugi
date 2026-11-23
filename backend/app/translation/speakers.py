@@ -3,15 +3,16 @@ The request reuses the runners' numbered-id form: tag k is id k and the reply is
 Nothing here commits: the caller owns the transaction."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 
 from sqlalchemy.orm import Session
 
 from app.characters import FORBIDDEN_IN_NAME, KeyConflict, character_keys, check_keys, resolve_speakers
-from app.db.models import Character, Line, Project
+from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
+from app.translation.name_conflicts import Reading, conflict_reason, first_conflict, project_readings
 from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, RetryHook, Runner
@@ -45,6 +46,7 @@ class Naming:
     tokens_out: int | None
     latency_ms: int
     cost: float | None = None
+    conflicts: dict[str, str] = field(default_factory=dict)  # tag -> why a guess was refused and the tag left unnamed
 
 
 def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
@@ -73,8 +75,23 @@ def _known_names(known: Sequence[Character], text: str) -> list[str]:
     return [f"{_flat(c.name_jp)} = {_flat(c.name_en)}" for c in ranked[:KNOWN_NAMES]]
 
 
+def _related_glossary(glossary: Sequence[GlossaryEntry], tags: Sequence[str]) -> list[str]:
+    """`source = English` for the entries whose key holds an asked tag or sits inside one (`創眞さん` for `創眞`);
+    a one-character key is too common to count."""
+    related = [
+        e for e in glossary
+        if e.target_term.strip() and len(e.source_term) >= MIN_MENTION_KEY
+        and any(e.source_term in tag or tag in e.source_term for tag in tags)
+    ]
+    return [f"{_flat(e.source_term)} = {_flat(e.target_term)}" for e in related[:KNOWN_NAMES]]
+
+
 def naming_request(
-    project: Project, config: ParserConfig, known: Sequence[Character], tags: dict[str, list[Line]]
+    project: Project,
+    config: ParserConfig,
+    known: Sequence[Character],
+    tags: dict[str, list[Line]],
+    glossary: Sequence[GlossaryEntry] = (),
 ) -> ChunkRequest:
     labels = [
         (_flat(tag)[:TAG_CUT], [_example(line, config) for line in lines[:EXAMPLES]]) for tag, lines in tags.items()
@@ -87,6 +104,8 @@ def naming_request(
         parts.append(f"Style guide:\n{project.style_guide}")
     if names := _known_names(known, "\n".join(f"{tag}\n" + "\n".join(examples) for tag, examples in labels)):
         parts.append("Known names (Japanese = English):\n" + "\n".join(names))
+    if related := _related_glossary(glossary, [_flat(tag) for tag in tags]):
+        parts.append("Glossary (Japanese = English):\n" + "\n".join(related))
     numbered = [
         "\n".join([f"{number}. {tag}", *(f"   - {example}" for example in examples)])
         for number, (tag, examples) in enumerate(labels, start=1)
@@ -157,14 +176,31 @@ def name_speakers(
     if not tags:
         return None
     asked = dict(islice(tags.items(), MAX_SPEAKERS))
-    known = db.query(Character).order_by(Character.id).all()
-    result = runner.translate(naming_request(project, config, known, asked), on_retry)
+    glossary = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
+    owned = {e.source_term: e.target_term.strip() for e in glossary if e.target_term.strip()}
     named: dict[str, str] = {}
-    for number, tag in enumerate(asked, start=1):
-        reply = result.replies.get(number)
-        name = _ascii_marks(clean_speaker_name(reply.text)) if reply else ""
-        if name and name != tag and _create(db, tag, name):
-            named[tag] = name
+    for tag in asked:  # a glossary key is the owner's decision: no guess, no check
+        if tag in owned and _create(db, tag, owned[tag]):
+            named[tag] = owned[tag]
+    guessed = {tag: lines for tag, lines in asked.items() if tag not in owned}
+    conflicts: dict[str, str] = {}
+    result = None
+    if guessed:
+        known = db.query(Character).order_by(Character.id).all()
+        result = runner.translate(naming_request(project, config, known, guessed, glossary), on_retry)
+        for number, tag in enumerate(guessed, start=1):
+            reply = result.replies.get(number)
+            name = _ascii_marks(clean_speaker_name(reply.text)) if reply else ""
+            if not name or name == tag:
+                continue
+            if other := first_conflict(Reading(tag, name, None, True), project_readings(db)):
+                conflicts[tag] = conflict_reason(other)
+            elif _create(db, tag, name):
+                named[tag] = name
     if named:
         resolve_speakers(db)
-    return Naming(named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost)
+    if result is None:
+        return Naming(named, len(tags) - len(named), None, None, 0, conflicts=conflicts)
+    return Naming(
+        named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost, conflicts
+    )

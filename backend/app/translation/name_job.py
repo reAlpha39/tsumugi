@@ -11,7 +11,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.translation.chunker import _parses
-from app.translation.events import record, record_naming_reply
+from app.translation.events import record, record_naming_conflicts, record_naming_reply
 from app.translation.pipeline import (
     _fails_job_on_error,
     _finish_job,
@@ -68,9 +68,10 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
             data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
             record(db, job_id, NAMES_STAGE, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
-        else:
+        elif naming is None or not naming.conflicts:
             record(db, job_id, NAMES_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
         if naming is not None:
+            record_naming_conflicts(db, job_id, NAMES_STAGE, naming)
             record_naming_reply(db, job_id, NAMES_STAGE, naming)
         if (left := len(tags) - asked) > 0:
             if left > 1:
