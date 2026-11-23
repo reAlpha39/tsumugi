@@ -2,13 +2,16 @@
 every style passes. Pure: the run in `prepare.py` asks the judge and writes what this settles."""
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 
+from app.glossary_forms import NOTE_CUT
 from app.db.models import Character, GlossaryEntry, Project, Proposal
 from app.translation.candidates import Sample
 from app.translation.names import _flat
 from app.translation.prepare_characters import STYLE_CUT
 from app.translation.prepare_judge import VERDICTS, Settled, judge_header
+from app.translation.speakers import KNOWN_NAMES
 from app.translation.runners import ChunkRequest, Reply
 
 UNKNOWN_NAME = "style names someone the project does not know"
@@ -18,7 +21,7 @@ A cheaper agent proposed each style below from sample lines that are often not t
 - "accept": the style fits the samples and the style guide.
 - "edit": the style is wrong in one detail and you are sure of a better one; give the whole replacement in "style", one or two plain English sentences, at most 300 characters. Never invent a habit the samples do not show.
 - "flag": you cannot settle it (the samples show no clear voice, two voices fit, it contradicts the guide): the owner decides.
-A style may name other people only by the English names under Known characters. Never write a name or an address form of your own invention: if a style names someone else, flag it.
+A style may name other people only by the English names listed above (Known characters and Glossary). Flag a style that names someone by a name or address form that is not listed there; generic family, school or self-reference address forms (Onii-chan, Senpai, Ore-sama) are fine.
 Prefer accept when the style is reasonable.
 Reply with only one JSON object from each proposal number to:
 - "text": one short reason for your verdict.
@@ -29,6 +32,20 @@ Example reply: {"1": {"text": "Matches the teasing in the samples.", "verdict": 
 
 _HONORIFIC = re.compile(r"[A-Za-z][\w']*(?:-[A-Za-z][\w']*)*-(?:kun|san|chan|sama|senpai|sensei|dono|tan)\b", re.IGNORECASE)
 _SUFFIX = re.compile(r"-[A-Za-z]+$")
+MIN_NICKNAME = 3  # letters of a truncated known name (`Ichi-chan` for Ichito) that still count as it
+GENERIC_ADDRESS = frozenset(
+    # kinship
+    "onii onee oni nii nee ani ane oji oba ojii obaa jii baa okaa otou kaa tou imouto otouto "
+    # role
+    "ojou ojo bocchan senpai sempai kouhai sensei danna goshujin oku hime kami "
+    # self-reference
+    "ore boku atashi watashi uchi".split()
+)  # a first segment that is a generic address form: no one in particular, so never an unknown name
+
+
+def _plain(text: str) -> str:
+    """Casefolded, without combining marks: `Ojō` reads `ojo`."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch))
 
 
 def style_judge_request(
@@ -37,9 +54,13 @@ def style_judge_request(
     guide: str,
     props: Sequence[Proposal],
     samples: Mapping[int, Sequence[Sample]],
+    glossary: Sequence[GlossaryEntry] = (),
 ) -> ChunkRequest:
     """One numbered section per proposal: the character, the proposed style and why, and its sample lines."""
     by_key = {c.name_jp: c for c in characters}
+    styles = " ".join(str(p.payload.get("style", "")) for p in props).casefold()
+    named = [c for c in characters if any(w.casefold() in styles for w in _english_words(c) if len(w) >= MIN_NICKNAME)]
+    ordered = [*named, *(c for c in characters if c not in named)]  # the header's cap must not drop a name a style uses
     sections = []
     for number, prop in enumerate(props, start=1):
         lines = [f"{number}. {prop.key}"]
@@ -54,28 +75,40 @@ def style_judge_request(
             for s in samples.get(prop.id, ())
         )
         sections.append("\n".join(lines))
-    parts = [*judge_header(project, characters, guide), "Proposals to judge, each with sample lines:\n" + "\n".join(sections)]
+    parts = judge_header(project, ordered, guide)
+    if known := [f"{e.source_term} = {e.target_term.strip()}" for e in glossary if (e.target_term or "").strip()][:KNOWN_NAMES]:
+        parts.append("Glossary (Japanese = English):\n" + "\n".join(known))
+    parts = [*parts, "Proposals to judge, each with sample lines:\n" + "\n".join(sections)]
     return ChunkRequest(JUDGE_STYLE_SYSTEM, "\n\n".join(parts), tuple(range(1, len(props) + 1)))
 
 
+def _english_words(character: Character) -> list[str]:
+    return [w for text in (character.name_en, character.family_en, character.given_en, character.speaker_en) for w in (text or "").split()]
+
+
 def _known_english(characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> tuple[set[str], set[str]]:
-    """The words of every known English name, and every glossary English whole, casefolded."""
-    names = [n for c in characters for n in (c.name_en, c.family_en, c.given_en, c.speaker_en)]
+    """The words of every known English name and glossary English (whole, and split on hyphens), and every glossary
+    English whole, all plain-cased."""
     terms = [e.target_term for e in glossary]
-    return {w.casefold() for text in [*names, *terms] for w in (text or "").split()}, {t.strip().casefold() for t in terms}
+    words = [w for c in characters for w in _english_words(c)] + [w for t in terms for w in (t or "").split()]
+    return {p for w in words for p in (_plain(w), *_plain(w).split("-")) if p}, {_plain(t.strip()) for t in terms}
 
 
 def unknown_name(style: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> str | None:
-    """The first honorific name in `style` that no character or glossary English backs, or None."""
+    """The first honorific name in `style` that is no generic address form and that no character or glossary English
+    backs (a base of MIN_NICKNAME letters or more that starts a known word counts), or None."""
     words, terms = _known_english(characters, glossary)
-    return next(
-        (
-            token
-            for token in _HONORIFIC.findall(style)
-            if token.casefold() not in terms and _SUFFIX.sub("", token).casefold() not in words
-        ),
-        None,
-    )
+
+    def known(token: str) -> bool:
+        base = _plain(_SUFFIX.sub("", token))
+        return (
+            _plain(token) in terms
+            or base.split("-")[0] in GENERIC_ADDRESS
+            or base in words
+            or (len(base) >= MIN_NICKNAME and any(w.startswith(base) for w in words))
+        )
+
+    return next((token for token in _HONORIFIC.findall(style) if not known(token)), None)
 
 
 def settle_style(
@@ -98,7 +131,7 @@ def settle_style(
     verdict = raw.strip().lower() if isinstance(raw, str) else None
     if verdict not in VERDICTS:
         return None
-    reason = _flat(reply.text)[:STYLE_CUT]
+    reason = _flat(reply.text)[:NOTE_CUT]
     if verdict == "flag":
         return Settled("flag", reason, {})
 
