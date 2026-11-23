@@ -12,6 +12,8 @@ from app.characters import FORBIDDEN_IN_NAME, KeyConflict, character_keys, check
 from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
+from app.importer import ORPHANED
+from app.translation.chunker import _parses
 from app.translation.name_conflicts import Reading, conflict_reason, first_conflict, project_readings
 from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 from app.translation.prompt import LANG_NAMES
@@ -57,6 +59,13 @@ def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
         if tag and line.character_id is None:
             tags.setdefault(tag, []).append(line)
     return tags
+
+
+def speaker_lines(db: Session, config: ParserConfig) -> list[Line]:
+    """The live lines with a speaker tag and no character, in file and ordinal order. A line whose source no longer
+    parses is left out, as a draft run leaves it out."""
+    query = db.query(Line).filter(Line.status != ORPHANED, Line.speaker_raw.is_not(None), Line.character_id.is_(None))
+    return [line for line in query.order_by(Line.file_id, Line.ordinal) if _parses(line, config)]
 
 
 def _example(line: Line, config: ParserConfig) -> str:

@@ -33,7 +33,7 @@ from app.translation.candidates import (
     plain_text,
     sample_limit,
 )
-from app.translation.events import record
+from app.translation.events import record, record_naming_conflicts, record_naming_reply
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
@@ -42,6 +42,7 @@ from app.translation.pipeline import (
     _finish_job,
     _locked_job,
     _retry_hook,
+    _speakers,
     runner_for,
 )
 from app.translation.prepare_characters import (
@@ -75,7 +76,7 @@ from app.translation.prepare_judge import (
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.speaker_merge import MERGED, merge_held_speakers
-from app.translation.speakers import KNOWN_NAMES, usable_english
+from app.translation.speakers import KNOWN_NAMES, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
     from app.translation.audit import AuditTerm
@@ -1136,6 +1137,48 @@ def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _
     return replace(env, fallback=judge_fallback, fallback_gate=gate)
 
 
+ERROR_CUT = 200
+
+
+def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:
+    """Names every speaker tag no character holds (the glossary's English for a glossary-key tag, else a checked
+    model guess) before the Scan proposes characters, so it never proposes a guessed name as a new speaker. Best
+    effort: a runner error is a warning and the Scan goes on. False, with nothing kept, when a Stop landed."""
+    with ctx.Session() as db:
+        project = db.get(Project, ctx.slug)
+        config = parser_config(project)
+        lines = speaker_lines(db, config)
+        if not (tags := unnamed_tags(lines)):
+            return True
+        asked = min(len(tags), MAX_SPEAKERS)
+        record(db, job_id, PREPARE_STAGE, "info", f"Naming {_speakers(asked)}")
+        db.commit()  # visible while the runner works
+        try:
+            hook = _retry_hook(db, job_id, PREPARE_STAGE, runner)
+            with procs.owned_by((ctx.slug, job_id)):  # Stop kills the naming call's child process too
+                naming = name_speakers(db, runner, project, config, lines, hook)
+        except RunnerError as e:
+            naming, error = None, str(e)[:ERROR_CUT]
+        else:
+            error = None
+        if _locked_job(db, job_id).status == "cancelled":  # holds the write lock: a Stop cannot land before the commit
+            db.rollback()  # the characters name_speakers added
+            return False
+        if error is not None:
+            record(db, job_id, PREPARE_STAGE, "warning", f"Could not name {_speakers(asked)} ({error}). The Scan goes on.")
+        elif naming is not None:
+            if naming.named:
+                pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
+                data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
+                record(db, job_id, PREPARE_STAGE, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
+            elif not naming.conflicts:
+                record(db, job_id, PREPARE_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
+            record_naming_conflicts(db, job_id, PREPARE_STAGE, naming)
+            record_naming_reply(db, job_id, PREPARE_STAGE, naming)
+        db.commit()
+    return True
+
+
 def run_prepare(
     ctx: ProjectContext,
     job_id: int,
@@ -1150,6 +1193,8 @@ def run_prepare(
     with _fails_job_on_error(ctx, job_id):
         if not _claim(ctx, job_id):
             return
+        if not _name_speakers_first(ctx, job_id, runner):
+            return _finish(ctx, job_id, False)
         env, style_batches, batches = _plan(ctx, job_id, runner, base_style)
         if chosen := _fallback_for(runner, fallback):
             env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
