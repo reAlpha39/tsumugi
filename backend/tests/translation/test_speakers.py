@@ -1,7 +1,7 @@
 import pytest
 
 from app.characters import FORBIDDEN_IN_NAME
-from app.db.models import Character, GlossaryEntry, Line, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Proposal, ScriptFile
 from app.translation.speakers import (
     EXAMPLE_CUT,
     KNOWN_NAMES,
@@ -342,3 +342,25 @@ def test_a_conflicting_guess_is_not_created(db, project):
     assert [c.name_jp for c in db.query(Character)] == ["少女"]
     assert result.conflicts["創眞"].startswith("name reading conflicts with 創眞さん = Souma-san")
     assert list(result.conflicts) == ["創眞"]
+
+
+def test_a_stale_new_speaker_proposal_does_not_block_a_longer_tag(db, project):
+    glossary(db, 一登="Ichito")
+    db.add(Proposal(kind="character", key="一登", status="pending", payload={"is_new": True, "name": "Kazuto"}))
+    db.flush()
+    lines = add_lines(db, ("一登", "a"), ("常坂一登", "b"))
+
+    result = name_speakers(db, FakeRunner(names={1: "Tokisaka Ichito"}), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"一登": "Ichito", "常坂一登": "Tokisaka Ichito"} and result.conflicts == {}
+
+
+def test_a_glossary_english_with_a_forbidden_character_is_asked_of_the_model(db, project):
+    glossary(db, 一登="[Ichito]")
+    lines = add_lines(db, ("一登", "a"))
+    runner = FakeRunner(names={1: "Ichito"})
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    assert "1. 一登" in runner.naming_requests[0].user and result.named == {"一登": "Ichito"}
+    assert db.query(GlossaryEntry).one().target_term == "[Ichito]"  # the owner's text is untouched

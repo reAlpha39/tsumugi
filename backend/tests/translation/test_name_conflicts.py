@@ -1,4 +1,5 @@
-from app.translation.name_conflicts import Reading, conflict_reason, find_conflicts, first_conflict
+from app.db.models import Character, Proposal
+from app.translation.name_conflicts import Reading, conflict_reason, find_conflicts, first_conflict, project_readings
 
 
 def R(key, english, pid=None, name=True):
@@ -43,3 +44,15 @@ def test_first_conflict_looks_both_ways():
 
 def test_a_non_name_reading_is_never_the_shorter_side():
     assert find_conflicts([R("学園", "Academy", name=False), R("学園長", "Principal", 2, name=False)]) == []
+
+
+def test_a_pending_new_speaker_proposal_for_a_held_key_is_not_a_reading(db):
+    db.add(Character(name_jp="一登", name_en="Ichito", given_en="Ichito"))
+    db.add(Proposal(kind="character", key="一登", status="pending", payload={"is_new": True, "name": "Kazuto"}))
+    db.add(Proposal(kind="character", key="創眞", status="pending", payload={"is_new": True, "name": "Souma"}))
+    db.flush()
+
+    readings = project_readings(db)
+
+    assert [r.english for r in readings if r.key == "一登"] == ["Ichito"]  # the character speaks for the key
+    assert [r.english for r in readings if r.key == "創眞"] == ["Souma"]  # a key nobody holds still counts
