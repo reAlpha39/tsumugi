@@ -323,22 +323,22 @@ describe('NavRail collapse', () => {
     const { unmount } = await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Project' })
     expect(nav).not.toHaveAttribute('data-rail-collapsed')
-    await userEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(nav).toHaveAttribute('data-rail-collapsed')
     expect(localStorage.getItem(NAV_COLLAPSED_KEY)).toBe('true')
     unmount()
     await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
     expect(screen.getByRole('navigation', { name: 'Project' })).toHaveAttribute('data-rail-collapsed')
-    await userEvent.click(screen.getByRole('button', { name: 'Expand navigation' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     expect(screen.getByRole('navigation', { name: 'Project' })).not.toHaveAttribute('data-rail-collapsed')
     expect(localStorage.getItem(NAV_COLLAPSED_KEY)).not.toBe('true')
   })
 
   test('the toggle shows only at xl and carries its name as a tooltip', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
-    const toggle = screen.getByRole('button', { name: 'Collapse navigation' })
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' })
     expect(toggle.parentElement).toHaveClass('hidden', 'xl:block') // itemClass is flex, so the wrapper carries the breakpoint
-    expect(toggle).toHaveAttribute('title', 'Collapse navigation')
+    expect(toggle).toHaveAttribute('title', 'Collapse sidebar')
   })
 
   test('a storage that throws leaves the rail expanded and the toggle working', async () => {
@@ -348,7 +348,7 @@ describe('NavRail collapse', () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Project' })
     expect(nav).not.toHaveAttribute('data-rail-collapsed')
-    await userEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(nav).toHaveAttribute('data-rail-collapsed')
   })
 })
