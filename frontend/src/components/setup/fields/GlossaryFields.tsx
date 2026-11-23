@@ -11,7 +11,7 @@ export interface FieldsProps<P> {
 const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
 
 export const FIELD_CLASS =
-  'w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body read-only:opacity-50 disabled:opacity-50'
+  'w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body [&:is(input,textarea):read-only]:opacity-50 disabled:opacity-50'
 
 export function GlossaryFields({
   item,
