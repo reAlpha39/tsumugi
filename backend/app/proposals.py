@@ -233,12 +233,13 @@ def reject(db: Session, proposal: Proposal) -> None:
     db.flush()
 
 
-def flag(db: Session, proposal: Proposal, reason: str) -> None:
-    """The judge doubts a pending proposal: it waits for the owner, with the reason on its note."""
+def flag(db: Session, proposal: Proposal, reason: str, *, by: str = "the judge") -> None:
+    """The judge (or a code check, named in `by`) doubts a pending proposal: it waits for the owner, with the reason
+    on its note."""
     if proposal.status != "pending":
         raise ProposalConflict(f"proposal is already {proposal.status}")
     proposal.status = "flagged"
-    proposal.note = f"{proposal.note or ''} (Flagged by the judge: {reason})".strip()
+    proposal.note = f"{proposal.note or ''} (Flagged by {by}: {reason})".strip()
     db.flush()
 
 
