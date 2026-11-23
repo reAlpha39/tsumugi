@@ -21,6 +21,7 @@ class Reading:
     key: str
     english: str
     proposal_id: int | None  # None for owner data
+    is_name: bool = False  # a reading of a person's name: only these can be the shorter side of a conflict
 
 
 def conflict_reason(other: Reading) -> str:
@@ -28,9 +29,10 @@ def conflict_reason(other: Reading) -> str:
 
 
 def _conflicts(a: Reading, b: Reading) -> bool:
-    """`a`'s key sits inside `b`'s and `a`'s English, a capitalised name, starts no word of `b`'s English."""
+    """`a`, a name reading, sits inside `b`'s key and its English, a capitalised name, starts no word of `b`'s."""
     return (
-        len(a.key) >= 2
+        a.is_name
+        and len(a.key) >= 2
         and a.key != b.key
         and a.key in b.key
         and a.english[:1].isupper()
@@ -52,20 +54,22 @@ def project_readings(db: Session) -> list[Reading]:
     pending proposals, which are the only ones that carry their id (the only ones a check may flag)."""
     readings: list[Reading] = []
     for c in db.query(Character):
-        keys = [*character_keys(c), "".join(c.name_jp.split())]
+        keys = [*character_keys(c), *c.name_jp.split(), "".join(c.name_jp.split())]
         for key in dict.fromkeys(keys):
             if english := name_part_english(c, key):
-                readings.append(Reading(key, english, None))
-    readings += [Reading(e.source_term, e.target_term, None) for e in db.query(GlossaryEntry) if e.target_term]
+                readings.append(Reading(key, english, None, is_name=True))
+    names = {r.key for r in readings}  # a glossary key naming a character is a name reading too
+    readings += [Reading(e.source_term, e.target_term, None, e.source_term in names)
+                 for e in db.query(GlossaryEntry) if e.target_term]
     for p in db.query(Proposal).filter(Proposal.status.in_(_PROPOSAL_STATUSES)).order_by(Proposal.id):
         if p.kind == "glossary":
-            english = p.payload.get("english")
+            english, is_name = p.payload.get("english"), p.key in names
         elif p.kind == "character" and p.status == "pending" and p.payload.get("is_new"):
-            english = p.payload.get("name")
+            english, is_name = p.payload.get("name"), True
         else:
             continue
         if english:
-            readings.append(Reading(p.key, english, p.id if p.status == "pending" else None))
+            readings.append(Reading(p.key, english, p.id if p.status == "pending" else None, is_name))
     return readings
 
 
