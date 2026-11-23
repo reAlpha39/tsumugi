@@ -103,6 +103,7 @@ def test_an_unbacked_name_reading_is_flagged(project_ctx):
     reason = "name reading does not match the character's English name"
     assert p.status == "flagged" and p.payload["judged"] == {
         "verdict": "flag", "reason": "fine", "gate": reason, "english": "Menowa", "runner": "judge",
+        "suggest": {"english": "Menowa"},
     }
     assert p.note.endswith(f"(Flagged by the judge: {reason})")
     with project_ctx.Session() as db:
@@ -482,3 +483,66 @@ def test_the_rescan_judge_does_not_judge_audit_proposals(project_ctx):
     rescan(project_ctx, judge)
     assert judge.requests == []
     assert proposals(project_ctx, "audit")[term(0)].status == "pending"
+
+
+def flagged_by(ctx, verdict, text="because"):
+    run(ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): {"text": text, "verdict": "flag", **verdict}}))
+    return proposals(ctx)[term(0)]
+
+
+def test_a_flag_carries_the_judges_suggestion(project_ctx):
+    p = flagged_by(project_ctx, {"english": "Mr. Boyfriend", "kind": "flexible", "category": "other"}, "drop the honorific")
+    assert p.status == "flagged"
+    assert p.payload["judged"]["suggest"] == {"english": "Mr. Boyfriend", "kind": "flexible", "category": "other"}
+    assert p.payload["english"] == "Hyouji"
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+
+
+def test_a_suggestion_with_unusable_english_is_dropped_but_the_flag_stays(project_ctx):
+    p = flagged_by(project_ctx, {"english": "", "kind": "flexible"})
+    assert p.status == "flagged" and "suggest" not in p.payload["judged"]
+
+
+def test_a_suggestion_with_an_unknown_category_ignores_it(project_ctx):
+    p = flagged_by(project_ctx, {"category": "person", "kind": "flexible"})
+    assert p.payload["judged"]["suggest"] == {"kind": "flexible"}
+
+
+def test_a_suggestion_equal_to_the_proposal_is_not_stored(project_ctx):
+    p = flagged_by(project_ctx, {"english": "Hyouji", "kind": "fixed", "category": "concept"})
+    assert p.status == "flagged" and "suggest" not in p.payload["judged"]
+
+
+def test_a_gate_turned_edit_becomes_the_suggestion(project_ctx):
+    verdict = {"text": "better", "verdict": "edit", "english": "Hakarigoto", "kind": "flexible"}
+    run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): verdict}))
+    judged = proposals(project_ctx)[term(0)].payload["judged"]
+    assert judged["suggest"] == {"english": "Hakarigoto", "kind": "flexible"} and judged["english"] == "Hakarigoto"
+
+
+def test_an_edit_may_change_the_category(project_ctx):
+    judge = judge_of({term(0): {"text": "an item", "verdict": "edit", "category": "item"}})
+    run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert proposals(project_ctx)[term(0)].status == "accepted"
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).one().category == "item"
+
+
+def test_the_flag_log_line_names_the_suggestion(project_ctx):
+    flagged_by(project_ctx, {"english": "Mr. Boyfriend", "kind": "flexible"})
+    assert judge_events(project_ctx) == [(
+        f'Judge flagged "{term(0)}" ("Hyouji") for you: because (suggests "Mr. Boyfriend", flexible)', True)]
+
+
+def test_the_edit_log_line_names_a_category_change(project_ctx):
+    judge = judge_of({term(0): {"text": "why", "verdict": "edit", "category": "item"}})
+    run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    ((message, _),) = judge_events(project_ctx)
+    assert "category item" in message and "rewrote the note" not in message
+
+
+def test_the_scan_prompt_lets_a_flag_suggest_fields():
+    assert '"category"' in JUDGE_SCAN_SYSTEM and "A flag may also give the fields" in JUDGE_SCAN_SYSTEM

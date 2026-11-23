@@ -3,12 +3,13 @@ every verdict passes. Pure: the run in `prepare.py` asks the judge and writes wh
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeVar
 
 from app.characters import character_keys, name_part_english
 from app.db.models import Character, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KINDS, NOTE_CUT
+from app.proposals import CATEGORIES
 from app.translation.candidates import Sample, _word_pattern
 from app.translation.escalate import over_budget
 from app.translation.name_conflicts import Reading, conflict_reason, first_conflict
@@ -26,15 +27,15 @@ JUDGE_SCAN_SYSTEM = """You judge glossary proposals for a visual novel translati
 A cheaper agent proposed each entry below from sample lines that are often not translated yet. Rule like a judge: settle each proposal now, so the owner only sees the doubtful ones.
 - "accept": the English and the kind fit the samples.
 - "edit": one of them is wrong and you are sure of a better one; give only the fields you change. Never invent a rendering the samples do not support.
-- "flag": you cannot settle it (the rendering is a guess, two renderings fit, it reads like a name nothing backs): the owner decides.
+- "flag": you cannot settle it (the rendering is a guess, two renderings fit, it reads like a name nothing backs): the owner decides. A flag may also give the fields you would pick as a suggestion for the owner, only those you would change, or none.
 Prefer accept when the proposal is reasonable. A known character's name keeps the English given under Known characters, and stays "fixed".
 "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase).
 Reply with only one JSON object from each proposal number to:
 - "text": one short reason for your verdict.
 - "verdict": "accept", "edit" or "flag".
-- "english", "kind", "entry_note": only with "edit", only the fields you change.
+- "english", "kind", "category" ("location", "item", "concept" or "other"), "entry_note": with "edit" only the fields you change; with "flag" an optional suggestion.
 Write no other text.
-Example reply: {"1": {"text": "A setting term, the samples agree.", "verdict": "accept"}, "2": {"text": "Reads stiff; the samples use the shorter name.", "verdict": "edit", "english": "Hyouji"}, "3": {"text": "Two renderings fit the samples.", "verdict": "flag"}}"""
+Example reply: {"1": {"text": "A setting term, the samples agree.", "verdict": "accept"}, "2": {"text": "Reads stiff; the samples use the shorter name.", "verdict": "edit", "english": "Hyouji"}, "3": {"text": "Two renderings fit the samples.", "verdict": "flag"}, "4": {"text": "A way of speaking, not one thing.", "verdict": "flag", "kind": "flexible"}}"""
 
 _Item = TypeVar("_Item")
 
@@ -48,6 +49,7 @@ class Settled:
     edits: Mapping[str, str]
     gate: str = ""  # why the code gate turned the verdict into a flag, when it did
     proposed: str = ""  # the English the judge proposed in an edit the gate turned into a flag
+    suggested: Mapping[str, str] = field(default_factory=dict)  # a flag's advice to the owner: the fields the judge would pick
 
 
 def judge_header(project: Project, characters: Sequence[Character], guide: str) -> list[str]:
@@ -122,6 +124,8 @@ def _edits(payload: Mapping[str, object], extra: Mapping[str, object]) -> Mappin
             edits["english"] = english
     if (kind := extra.get("kind")) in KINDS and kind != payload.get("kind"):
         edits["kind"] = kind
+    if (category := extra.get("category")) in CATEGORIES and category != payload.get("category"):
+        edits["category"] = category
     if isinstance(note := extra.get("entry_note"), str) and (note := note.strip()[:NOTE_CUT]) != payload.get("entry_note"):
         edits["entry_note"] = note
     return edits
@@ -151,7 +155,7 @@ def settle(
         return None
     reason = _flat(reply.text)[:NOTE_CUT]
     if verdict == "flag":
-        return Settled("flag", reason, {})
+        return Settled("flag", reason, {}, suggested=_edits(proposal.payload, extra) or {})  # advice only: no gate
 
     payload = proposal.payload
     edits = _edits(payload, extra) if verdict == "edit" else {}
@@ -166,15 +170,15 @@ def settle(
     expected = name_part_english(holder, proposal.key) if holder is not None else None
     if expected is not None:
         if _words(english) not in (_words(expected), _words(expected)[::-1]):  # either order of a full name
-            return Settled("flag", reason, {}, NAME_MISMATCH, edits.get("english", ""))
+            return Settled("flag", reason, {}, NAME_MISMATCH, edits.get("english", ""), edits)
     elif "english" in edits and sorted(_words(english)) != sorted(_words(str(payload.get("english", "")))):
         pattern = re.compile(_word_pattern(english).pattern, re.IGNORECASE)  # a change of case alone is backed
         if not any(pattern.search(_flat(t)) for t in translations):
-            return Settled("flag", reason, {}, UNBACKED_EDIT, english)
+            return Settled("flag", reason, {}, UNBACKED_EDIT, english, edits)
     is_name = any(name_part_english(c, proposal.key) for c in characters) or any(
         r.is_name and r.key == proposal.key for r in readings
     )  # a pending new speaker with this key makes it a name too
     mine = Reading(proposal.key, english, proposal.id, is_name)
     if (other := first_conflict(mine, [r for r in readings if r.proposal_id != proposal.id])) is not None:
-        return Settled("flag", reason, {}, conflict_reason(other), edits.get("english", ""))
+        return Settled("flag", reason, {}, conflict_reason(other), edits.get("english", ""), edits)
     return Settled("edit" if edits else "accept", reason, edits)
