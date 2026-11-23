@@ -97,11 +97,12 @@ def seed_name(db):
 
 
 def test_an_unbacked_name_reading_is_flagged(project_ctx):
-    job = run(project_ctx, [], PrepareRunner(by_kind()), judge_of(), setup=seed_name)
+    edit = {"text": "fine", "verdict": "edit", "english": "Menowa"}  # the Scan itself now corrects a pending reading
+    job = run(project_ctx, [], PrepareRunner(by_kind()), judge_of({"愛乃亜": edit}), setup=seed_name)
     p = proposals(project_ctx)["愛乃亜"]
     reason = "name reading does not match the character's English name"
     assert p.status == "flagged" and p.payload["judged"] == {
-        "verdict": "flag", "reason": "fine", "gate": reason, "runner": "judge",
+        "verdict": "flag", "reason": "fine", "gate": reason, "english": "Menowa", "runner": "judge",
     }
     assert p.note.endswith(f"(Flagged by the judge: {reason})")
     with project_ctx.Session() as db:

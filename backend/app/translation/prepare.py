@@ -376,11 +376,9 @@ def _glossary_proposal(
     if parsed.english is None:
         return Proposal(kind="glossary", key=cand.term, payload={}, status="declined", note=parsed.note, job_id=job_id)
     english, note = parsed.english, parsed.note
-    for c in characters:  # a key that names a character takes that character's English, not the model's guess
-        if (known := name_part_english(c, cand.term)) is not None:
-            source = f"English from character {c.name_jp}"
-            english, note = known, f"{note} ({source})" if note else source
-            break
+    if (found := _naming_character(characters, cand.term)) is not None:  # not the model's guess
+        source = f"English from character {found[0].name_jp}"
+        english, note = found[1], f"{note} ({source})" if note else source
     payload = {
         "english": english,
         "category": parsed.category,
@@ -391,6 +389,39 @@ def _glossary_proposal(
         "kind": KIND_FIXED if any(cand.term == c.name_jp or cand.term in (c.aliases or []) for c in characters) else parsed.kind,
     }
     return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=note, job_id=job_id)
+
+
+def align_with_characters(db: Session) -> list[tuple[Proposal, str]]:
+    """Gives every pending glossary proposal whose key names a character that character's English (an earlier Scan,
+    before the character existed, may hold the model's guess). Returns each changed proposal with its old English."""
+    characters = db.query(Character).all()
+    changed: list[tuple[Proposal, str]] = []
+    for prop in db.query(Proposal).filter_by(kind="glossary", status="pending"):
+        old = prop.payload.get("english")
+        if (found := _naming_character(characters, prop.key)) is None or found[1] == old:
+            continue
+        c, known = found
+        source = f"English from character {c.name_jp}"
+        prop.payload = {**prop.payload, "english": known, "kind": KIND_FIXED}
+        prop.note = f"{prop.note} ({source})" if prop.note else source
+        changed.append((prop, old))
+    return changed
+
+
+def _naming_character(characters: Sequence[Character], key: str) -> tuple[Character, str] | None:
+    """The first character that has English for `key`, with that English."""
+    return next(((c, known) for c in characters if (known := name_part_english(c, key)) is not None), None)
+
+
+def _align_proposals(env: _Env) -> None:
+    with env.ctx.Session() as db:
+        for prop, old in align_with_characters(db):
+            name = _naming_character(env.characters, prop.key)[0].name_jp
+            record(
+                db, env.job_id, PREPARE_STAGE, "judged",
+                f'"{prop.key}": {old} -> {prop.payload["english"]} (English from character {name})',
+            )
+        db.commit()
 
 
 def _character_proposal(
@@ -1118,6 +1149,8 @@ def run_prepare(
             else:
                 env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
+        if not hit_failed_limit and not _is_stopped(env):
+            _align_proposals(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             _judge_proposals(_with_judge_fallback(env, judge, fallback), judge)
         _finish(ctx, job_id, hit_failed_limit)
