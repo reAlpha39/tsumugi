@@ -6,12 +6,15 @@ import {
   LayoutDashboard,
   List,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Package,
   Play,
   Settings,
   SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react'
+import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import type { ProjectOut } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
@@ -30,6 +33,25 @@ interface Item {
   runMark?: boolean
 }
 
+export const NAV_COLLAPSED_KEY = 'tsumugi.nav.collapsed'
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(NAV_COLLAPSED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function writeCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) localStorage.setItem(NAV_COLLAPSED_KEY, 'true')
+    else localStorage.removeItem(NAV_COLLAPSED_KEY)
+  } catch {
+    // the rail still collapses; it just is not remembered
+  }
+}
+
 // The compact rail item is 40px wide; a longer count would cover the icon.
 const COMPACT_COUNT_MAX = 99
 
@@ -43,6 +65,13 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const status = useRunStatus(slug, pathname)
   const { needs_you } = project.progress
   const { chat, open, setOpen } = useAssistant()
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const toggleCollapsed = () => {
+    setCollapsed(!collapsed)
+    writeCollapsed(!collapsed)
+  }
+  const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation'
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
 
   const items: Item[] = [
     { to: `/p/${slug}/overview`, label: 'Overview', icon: LayoutDashboard },
@@ -66,7 +95,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         items={items}
         assistant={chat?.runner.ok ? { open, toggle: () => setOpen(!open) } : null}
       />
-    <nav aria-label="Project" className="flex w-14 wide:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
+    <nav aria-label="Project" data-rail-collapsed={collapsed ? '' : undefined} className="flex w-14 wide:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
       <div className="px-4 py-4">
         <h1 className="hidden wide:block text-pane font-semibold">{project.title}</h1>
       </div>
@@ -111,6 +140,12 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
           <FolderOpen size={16} aria-hidden="true" />
           <span className="sr-only wide:not-sr-only">All projects</span>
         </NavLink>
+        <div className="hidden xl:block">
+          <button type="button" title={toggleLabel} aria-label={toggleLabel} onClick={toggleCollapsed} className={`${itemClass({ isActive: false })} w-full text-left`}>
+            <ToggleIcon size={16} aria-hidden="true" />
+            <span className="sr-only wide:not-sr-only">{toggleLabel}</span>
+          </button>
+        </div>
         <ThemeSwitch />
       </div>
     </nav>

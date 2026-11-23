@@ -7,7 +7,7 @@ import * as api from '../../services/api'
 import { job, project } from '../../test/factories'
 import { AssistantProvider } from '../assistant/AssistantProvider'
 import type { ChatState } from '../../types'
-import { NavRail } from './NavRail'
+import { NAV_COLLAPSED_KEY, NavRail } from './NavRail'
 
 async function renderRail(ui: ReactElement) {
   let res: ReturnType<typeof render>
@@ -310,5 +310,45 @@ describe('NavRail assistant item', () => {
       expect(screen.getByRole('navigation', { name: 'Project' })).toHaveClass('max-[720px]:hidden')
       expect(screen.getByRole('button', { name: 'Open navigation' }).closest('header')).toHaveClass('hidden', 'max-[720px]:flex')
     })
+  })
+})
+
+describe('NavRail collapse', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+  })
+
+  test('the toggle collapses the rail and remembers it', async () => {
+    const { unmount } = await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Project' })
+    expect(nav).not.toHaveAttribute('data-rail-collapsed')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+    expect(nav).toHaveAttribute('data-rail-collapsed')
+    expect(localStorage.getItem(NAV_COLLAPSED_KEY)).toBe('true')
+    unmount()
+    await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+    expect(screen.getByRole('navigation', { name: 'Project' })).toHaveAttribute('data-rail-collapsed')
+    await userEvent.click(screen.getByRole('button', { name: 'Expand navigation' }))
+    expect(screen.getByRole('navigation', { name: 'Project' })).not.toHaveAttribute('data-rail-collapsed')
+    expect(localStorage.getItem(NAV_COLLAPSED_KEY)).not.toBe('true')
+  })
+
+  test('the toggle shows only at xl and carries its name as a tooltip', async () => {
+    await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+    const toggle = screen.getByRole('button', { name: 'Collapse navigation' })
+    expect(toggle.parentElement).toHaveClass('hidden', 'xl:block') // itemClass is flex, so the wrapper carries the breakpoint
+    expect(toggle).toHaveAttribute('title', 'Collapse navigation')
+  })
+
+  test('a storage that throws leaves the rail expanded and the toggle working', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked') })
+    await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Project' })
+    expect(nav).not.toHaveAttribute('data-rail-collapsed')
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+    expect(nav).toHaveAttribute('data-rail-collapsed')
   })
 })
