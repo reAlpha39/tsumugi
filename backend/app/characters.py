@@ -93,6 +93,20 @@ def character_keys(character: Character) -> list[str]:
     return [character.name_jp, *(character.aliases or [])]  # aliases is None until the INSERT
 
 
+def name_part_english(character: Character, key: str) -> str | None:
+    """The English `key` must have when it is a real part of this character's name: the family part, the given part
+    or the whole name (with or without the space). A nickname alias, a foreign key or a missing English gives None."""
+    parts = character.name_jp.split()  # split() also splits on U+3000
+    if len(parts) == 2:
+        family, given = parts
+        english = {family: character.family_en, given: character.given_en}.get(key)
+        if english is None and "".join(key.split()) == family + given:
+            english = character.name_en
+    else:
+        english = character.name_en if key == character.name_jp else None
+    return (english or "").strip() or None
+
+
 def _key_owners(db: Session, exclude_id: int | None = None) -> dict[str, Character]:
     owners: dict[str, Character] = {}
     for character in db.query(Character).filter(Character.id != exclude_id).order_by(Character.id):
