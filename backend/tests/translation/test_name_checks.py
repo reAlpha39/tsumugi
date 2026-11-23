@@ -207,3 +207,22 @@ def test_an_accepted_proposal_payload_is_not_a_reading(project_ctx):
 
     p = scan(project_ctx, setup)["一登さん"]
     assert p.status == "pending"
+
+
+def test_aligning_does_not_depend_on_the_plan_time_characters(project_ctx):
+    from types import SimpleNamespace
+
+    from app.db.models import Job
+    from app.translation.prepare import _align_proposals
+
+    with project_ctx.Session() as db:
+        seed_older_proposal()(db)
+        job = Job(stage="prepare", status="running")
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    _align_proposals(SimpleNamespace(ctx=project_ctx, job_id=job_id, characters=[]))  # a snapshot without the character
+    with project_ctx.Session() as db:
+        assert db.query(Proposal).one().payload["english"] == "Mizuha"
+        event = db.query(JobEvent).one()
+        assert f"English from character {NAME}" in event.message
