@@ -1,0 +1,154 @@
+from app.db.models import Character, JobEvent, Proposal
+from app.proposals import accept
+from app.translation.speaker_merge import merge_held_speakers
+from tests.fakes import PrepareRunner
+from tests.prepare_helpers import add_character, by_kind, run_prepare_job
+
+KEY = "鷺澤 有里栖"
+TAG = "有里栖"
+
+
+def character_proposal(db, key, *, is_new, status="pending", **extra):
+    payload = {
+        "is_new": is_new,
+        "style": "Soft-spoken.",
+        "held": {"name_en": "", "gender": "", "notes": ""},
+        "line_count": 679,
+        "sample_line_ids": [1, 2],
+        **({"name": "Arisu"} if is_new else {}),
+        **extra,
+    }
+    p = Proposal(kind="character", key=key, payload=payload, status=status, note="Agent note")
+    db.add(p)
+    db.flush()
+    return p
+
+
+def holder(db, **fields):
+    return add_character(db, KEY, aliases=[TAG], name_en="Arisu Sagisawa", gender="female", notes="Quiet.", **fields)
+
+
+def by_key(db, key):
+    db.expire_all()
+    return db.query(Proposal).filter_by(kind="character", key=key).one()
+
+
+def test_a_stale_new_speaker_merges_into_the_existing_proposal(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True)
+    existing = character_proposal(db, KEY, is_new=False)
+    before = dict(existing.payload)
+
+    [(prop, action, name)] = merge_held_speakers(db)
+
+    assert (prop.key, action, name) == (TAG, "merged", KEY)
+    assert prop.status == "declined"
+    assert prop.note.endswith(f" (Merged into {KEY}: the speaker is that character now)")
+    assert (existing.status, existing.payload) == ("pending", before)
+
+
+def test_a_stale_new_speaker_becomes_the_character_style_proposal(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True, judged={"verdict": "flag", "gate": "x", "runner": "name check"})
+
+    [(prop, action, name)] = merge_held_speakers(db)
+
+    assert (prop.key, action, name, prop.status) == (KEY, "rekeyed", KEY, "pending")
+    assert prop.payload["is_new"] is False
+    assert "name" not in prop.payload and "judged" not in prop.payload
+    assert prop.payload["held"] == {"name_en": "Arisu Sagisawa", "gender": "female", "notes": "Quiet."}
+    assert (prop.payload["style"], prop.payload["sample_line_ids"]) == ("Soft-spoken.", [1, 2])
+    assert prop.note.endswith(f" (Now the speaking style for {KEY})")
+
+
+def test_a_character_with_a_style_closes_the_stale_proposal(db):
+    holder(db, personality_prompt="Already written.")
+    character_proposal(db, TAG, is_new=True)
+
+    [(prop, action, _)] = merge_held_speakers(db)
+
+    assert (prop.key, action, prop.status) == (TAG, "merged", "declined")
+
+
+def test_a_target_key_already_proposed_closes_instead(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True)
+    rejected = character_proposal(db, KEY, is_new=False, status="rejected")
+
+    [(prop, action, _)] = merge_held_speakers(db)
+
+    assert (prop.key, action, prop.status) == (TAG, "merged", "declined")
+    assert rejected.status == "rejected"
+
+
+def test_a_flagged_stale_proposal_is_merged(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True, status="flagged")
+
+    [(prop, action, _)] = merge_held_speakers(db)
+
+    assert (prop.key, action, prop.status) == (KEY, "rekeyed", "pending")
+
+
+def test_two_stale_tags_of_one_character_yield_one_proposal(db):
+    holder(db)
+    db.query(Character).one().aliases = [TAG, "有里"]
+    character_proposal(db, TAG, is_new=True)
+    character_proposal(db, "有里", is_new=True)
+
+    actions = sorted(action for _, action, _ in merge_held_speakers(db))
+
+    assert actions == ["merged", "rekeyed"]
+    db.flush()
+
+
+def test_an_unheld_new_speaker_is_untouched(db):
+    holder(db)
+    stale = character_proposal(db, "一登", is_new=True)
+    before = dict(stale.payload)
+
+    assert merge_held_speakers(db) == []
+    assert (stale.key, stale.status, stale.payload) == ("一登", "pending", before)
+
+
+def test_accepted_and_rejected_stale_proposals_are_untouched(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True, status="accepted")
+    character_proposal(db, "有里", is_new=True, status="rejected")
+    db.query(Character).one().aliases = [TAG, "有里"]
+
+    assert merge_held_speakers(db) == []
+
+
+def test_a_second_scan_changes_nothing(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True)
+
+    assert len(merge_held_speakers(db)) == 1
+    assert merge_held_speakers(db) == []
+
+
+def test_a_rekeyed_proposal_accepts_onto_the_character(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True)
+    [(prop, _, _)] = merge_held_speakers(db)
+
+    accept(db, prop)
+
+    db.expire_all()
+    assert db.query(Character).one().personality_prompt == "Soft-spoken."
+
+
+def test_the_scan_logs_each_merge(project_ctx):
+    def setup(db):
+        holder(db)
+        character_proposal(db, TAG, is_new=True)
+        character_proposal(db, KEY, is_new=False)
+
+    job = run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), setup=setup)
+
+    with project_ctx.Session() as db:
+        events = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id, kind="judged")]
+        assert by_key(db, TAG).status == "declined"
+    [message] = [m for m in events if TAG in m]
+    assert KEY in message
