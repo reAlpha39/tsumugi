@@ -200,6 +200,30 @@ describe('ProposalList', () => {
     ).toBeInTheDocument()
   })
 
+  it('marks a flagged character proposal as Flagged', () => {
+    const flagged = characterProposal(1, {
+      key: '少女A',
+      status: 'flagged',
+      note: 'Flagged by the name check: name reading conflicts with 常坂一登 = Ichito Tokisaka',
+      payload: {
+        name: 'Girl A',
+        is_new: true,
+        style: 'Shy.',
+        held: { name_en: '', gender: '', notes: '' },
+        line_count: 5,
+        sample_line_ids: [1],
+      },
+    })
+
+    render(
+      <ProposalList items={[flagged]} selectedId={null} onSelect={vi.fn()} chips={chips} filter="pending" onFilter={vi.fn()} />,
+    )
+
+    const row = within(screen.getByRole('region', { name: 'Queue' })).getByRole('listitem')
+    expect(within(row).getByText('Flagged')).toBeInTheDocument()
+    expect(within(row).queryByText('New speaker')).not.toBeInTheDocument()
+  })
+
   it('ProposalList shows no pill on a pending existing-character row or a pending style guide row', () => {
     const existing = characterProposal(1, { key: '愛乃亜', status: 'pending' })
     const sg = styleGuideProposal(2, { status: 'pending', note: 'Keep honorifics.' })
