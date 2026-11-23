@@ -13,7 +13,7 @@ from app.proposals import flag
 
 CONFLICT = "name reading conflicts with"
 CHECKER = "the name check"
-_PROPOSAL_STATUSES = ("pending", "flagged", "accepted")
+_PROPOSAL_STATUSES = ("pending", "flagged")  # an accepted one is frozen at accept time; the owner's rows hold the truth
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,8 @@ def first_conflict(reading: Reading, readings: Sequence[Reading]) -> Reading | N
 
 
 def project_readings(db: Session) -> list[Reading]:
-    """Every name reading the project holds: the owner's characters and glossary entries, accepted proposals, and the
-    pending proposals, which are the only ones that carry their id (the only ones a check may flag)."""
+    """Every name reading the project holds: the owner's characters and glossary entries and the open proposals, of
+    which only the pending ones carry their id (the only ones a check may flag)."""
     readings: list[Reading] = []
     for c in db.query(Character):
         keys = [*character_keys(c), *c.name_jp.split(), "".join(c.name_jp.split())]
@@ -59,9 +59,11 @@ def project_readings(db: Session) -> list[Reading]:
             if english := name_part_english(c, key):
                 readings.append(Reading(key, english, None, is_name=True))
     names = {r.key for r in readings}  # a glossary key naming a character is a name reading too
+    proposals = db.query(Proposal).filter(Proposal.status.in_(_PROPOSAL_STATUSES)).order_by(Proposal.id).all()
+    names |= {p.key for p in proposals if p.kind == "character" and p.status == "pending" and p.payload.get("is_new")}
     readings += [Reading(e.source_term, e.target_term, None, e.source_term in names)
                  for e in db.query(GlossaryEntry) if e.target_term]
-    for p in db.query(Proposal).filter(Proposal.status.in_(_PROPOSAL_STATUSES)).order_by(Proposal.id):
+    for p in proposals:
         if p.kind == "glossary":
             english, is_name = p.payload.get("english"), p.key in names
         elif p.kind == "character" and p.status == "pending" and p.payload.get("is_new"):
