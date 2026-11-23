@@ -877,6 +877,43 @@ test.describe('layout sweep', () => {
     await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible()
   })
 
+  for (const theme of ['light', 'dark']) {
+    test(`the collapsed rail gives Scripts its width in ${theme}`, async ({ page }) => {
+      await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.removeItem('tsumugi.nav.collapsed'); sessionStorage.setItem('seeded', '1') } })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.route('**/api/settings/agy-usage*', route => route.fulfill({ json: {
+        groups: [{ name: 'Gemini Models', limits: [{ name: 'Weekly Limit Remaining', remaining_percent: 50, resets_at: null }] }],
+        checked_at: new Date().toISOString(), stale: false, error: null,
+      } }))
+      await page.goto('/p/layout/lines')
+      await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+      const rail = page.getByRole('navigation', { name: 'Project' })
+      const width = async () => (await rail.boundingBox())?.width
+      await expect.poll(width).toBe(208)
+      await page.getByRole('button', { name: 'Collapse navigation' }).click()
+      await expect.poll(width).toBe(56)
+      await page.getByRole('complementary', { name: 'Scenes' }).getByRole('button', { name: /^scenario\/first\.ks/ }).click()
+      await page.getByRole('region', { name: 'Lines' }).locator('[data-index="1"]').click()
+      await expect(page.getByRole('complementary', { name: /^Line \d+$/ })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
+      await page.screenshot({ path: `/tmp/nav-collapsed-${theme}.png` })
+      await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
+      const panel = page.getByRole('dialog', { name: 'AGY usage' })
+      await expect.poll(async () => (await panel.boundingBox())?.x).toBe(68)
+      await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+      await page.reload()
+      await expect.poll(width).toBe(56)
+      await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeVisible()
+      await page.setViewportSize({ width: 1024, height: 900 })
+      await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeHidden()
+      await expect.poll(width).toBe(56)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: 'Expand navigation' }).click()
+      await expect.poll(width).toBe(208)
+    })
+  }
+
   test.describe('on a phone', () => {
     const session = async (page: import('@playwright/test').Page) => {
       await page.setViewportSize({ width: 390, height: 844 })
