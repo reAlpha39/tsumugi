@@ -35,7 +35,7 @@ Reply with only one JSON object from each proposal number to:
 - "verdict": "accept", "edit" or "flag".
 - "english", "kind", "category" ("location", "item", "concept" or "other"), "entry_note": with "edit" only the fields you change; with "flag" an optional suggestion.
 Write no other text.
-Example reply: {"1": {"text": "A setting term, the samples agree.", "verdict": "accept"}, "2": {"text": "Reads stiff; the samples use the shorter name.", "verdict": "edit", "english": "Hyouji"}, "3": {"text": "Two renderings fit the samples.", "verdict": "flag"}, "4": {"text": "A way of speaking, not one thing.", "verdict": "flag", "kind": "flexible"}}"""
+Example reply: {"1": {"text": "A setting term, the samples agree.", "verdict": "accept"}, "2": {"text": "Reads stiff; the samples use the shorter name.", "verdict": "edit", "english": "Hyouji"}, "3": {"text": "Two renderings fit the samples.", "verdict": "flag"}, "4": {"text": "The style guide drops the honorific; no sample shows a rendering.", "verdict": "flag", "english": "Mr. Boyfriend", "kind": "flexible"}}"""
 
 _Item = TypeVar("_Item")
 
@@ -155,7 +155,8 @@ def settle(
         return None
     reason = _flat(reply.text)[:NOTE_CUT]
     if verdict == "flag":
-        return Settled("flag", reason, {}, suggested=_edits(proposal.payload, extra) or {})  # advice only: no gate
+        suggested = {k: v for k, v in (_edits(proposal.payload, extra) or {}).items() if v or k != "entry_note"}
+        return Settled("flag", reason, {}, suggested=suggested)  # advice only: no gate; an empty note advises nothing
 
     payload = proposal.payload
     edits = _edits(payload, extra) if verdict == "edit" else {}

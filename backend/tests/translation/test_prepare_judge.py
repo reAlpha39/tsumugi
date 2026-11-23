@@ -546,3 +546,19 @@ def test_the_edit_log_line_names_a_category_change(project_ctx):
 
 def test_the_scan_prompt_lets_a_flag_suggest_fields():
     assert '"category"' in JUDGE_SCAN_SYSTEM and "A flag may also give the fields" in JUDGE_SCAN_SYSTEM
+
+
+def test_an_empty_note_in_a_flag_suggestion_is_dropped(project_ctx):
+    def glossary(req):  # the proposal carries a note, so "" would differ from it
+        return {n: Reply("Hyouji", "why", {"category": "concept", "kind": "fixed", "entry_note": "Keep it."})
+                for _, n in numbered(req).items()}
+
+    judge = judge_of({term(0): {"text": "because", "verdict": "flag", "entry_note": "", "kind": "flexible"}})
+    run(project_ctx, translated_rows(0, "The Hyouji story"), PrepareRunner(by_kind(glossary=glossary)), judge)
+    p = proposals(project_ctx)[term(0)]
+    assert p.payload["entry_note"] == "Keep it." and p.payload["judged"]["suggest"] == {"kind": "flexible"}
+
+
+def test_the_scan_prompt_example_flags_only_what_the_judge_cannot_settle():
+    assert '"text": "The style guide drops the honorific; no sample shows a rendering.", "verdict": "flag", "english": "Mr. Boyfriend"' in JUDGE_SCAN_SYSTEM
+    assert "A way of speaking, not one thing." not in JUDGE_SCAN_SYSTEM
