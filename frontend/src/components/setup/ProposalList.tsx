@@ -28,6 +28,9 @@ function proposalListPill(item: Proposal): { label: string; tone: PillTone } | n
   if (item.status === 'rejected') {
     return { label: 'Rejected', tone: 'neutral' }
   }
+  if (item.status === 'flagged') {
+    return { label: 'Flagged', tone: 'ochre' }
+  }
   if (item.kind === 'glossary') {
     if (item.payload.marker === 'drift') {
       return { label: 'Drift', tone: 'ochre' }
