@@ -106,13 +106,13 @@ export function AgyUsage() {
             void read()
           }
         }}
-        className={`relative flex h-8 w-full items-center justify-center gap-2 rounded-control px-2.5 text-left text-body xl:justify-start ${open ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper'}`}>
+        className={`relative flex h-8 w-full items-center justify-center gap-2 rounded-control px-2.5 text-left text-body wide:justify-start ${open ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper'}`}>
         <ChartNoAxesColumn size={16} aria-hidden="true" />
-        <span className="sr-only xl:not-sr-only xl:flex-1">AGY usage</span>
-        {low && <span role="img" aria-label="Low AGY quota" className="absolute right-1 top-0 size-1.5 rounded-full bg-ochre xl:static" />}
+        <span className="sr-only wide:not-sr-only wide:flex-1">AGY usage</span>
+        {low && <span role="img" aria-label="Low AGY quota" className="absolute right-1 top-0 size-1.5 rounded-full bg-ochre wide:static" />}
       </button>
       {open && <section ref={panel} id={id} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`}
-        className="fixed bottom-5 left-[68px] z-40 flex max-h-[calc(100dvh-40px)] w-[360px] max-w-[calc(100vw-80px)] flex-col rounded-card border border-rule bg-surface text-body text-ink xl:left-[220px] xl:max-w-[calc(100vw-232px)]">
+        className="fixed bottom-5 left-[68px] z-40 flex max-h-[calc(100dvh-40px)] w-[360px] max-w-[calc(100vw-80px)] flex-col rounded-card border border-rule bg-surface text-body text-ink wide:left-[220px] wide:max-w-[calc(100vw-232px)]">
         <header className="shrink-0 border-b border-rule px-3.5 pb-2.5 pt-3">
           <div className="flex items-center gap-2">
             <h2 id={`${id}-title`} className="flex-1 text-pane font-semibold">AGY usage</h2>

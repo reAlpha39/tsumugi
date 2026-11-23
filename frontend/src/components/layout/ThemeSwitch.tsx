@@ -28,13 +28,13 @@ export function ThemeSwitch(): JSX.Element {
 
   return (
     <>
-      <button type="button" aria-label={cycleLabel} title={cycleLabel} onClick={() => handleSelect(next.choice)} className="flex h-8 items-center justify-center rounded-control text-muted hover:bg-paper xl:hidden">
+      <button type="button" aria-label={cycleLabel} title={cycleLabel} onClick={() => handleSelect(next.choice)} className="flex h-8 items-center justify-center rounded-control text-muted hover:bg-paper wide:hidden">
         <current.Icon size={16} aria-hidden="true" />
       </button>
       <div
         role="group"
         aria-label="Theme"
-        className="hidden xl:flex items-center justify-between gap-2 text-meta"
+        className="hidden wide:flex items-center justify-between gap-2 text-meta"
       >
         <span className="text-muted select-none">Theme</span>
         <div className="inline-flex rounded-control border border-rule bg-paper p-0.5">

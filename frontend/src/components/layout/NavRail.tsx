@@ -34,7 +34,7 @@ interface Item {
 const COMPACT_COUNT_MAX = 99
 
 const itemClass =({ isActive }: { isActive: boolean }) =>
-  `relative flex h-8 items-center justify-center xl:justify-start gap-2 rounded-control px-2.5 text-body ${
+  `relative flex h-8 items-center justify-center wide:justify-start gap-2 rounded-control px-2.5 text-body ${
     isActive ? 'bg-indigo-tint text-indigo font-medium' : 'text-muted hover:bg-paper'
   }`
 
@@ -66,22 +66,22 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         items={items}
         assistant={chat?.runner.ok ? { open, toggle: () => setOpen(!open) } : null}
       />
-    <nav aria-label="Project" className="flex w-14 xl:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
+    <nav aria-label="Project" className="flex w-14 wide:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
       <div className="px-4 py-4">
-        <h1 className="hidden xl:block text-pane font-semibold">{project.title}</h1>
+        <h1 className="hidden wide:block text-pane font-semibold">{project.title}</h1>
       </div>
       <div className="flex flex-col gap-0.5 px-2">
         {items.map(({ to, label, icon: Icon, count, runMark }) => (
           <NavLink key={to} to={to} title={label} className={itemClass}>
             <Icon size={16} aria-hidden="true" />
-            <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
+            <span className="sr-only wide:not-sr-only wide:flex-1">{label}</span>
             {runMark ? <RunMark status={status} /> : null}
             {count && count > 0 ? (
-              <span className="absolute -right-1 -top-1.5 xl:static min-w-4 xl:min-w-5 rounded-full bg-ochre-tint px-1 xl:px-1.5 text-center text-[10px] leading-[14px] xl:text-meta xl:leading-4 font-semibold text-ochre-ink">
+              <span className="absolute -right-1 -top-1.5 wide:static min-w-4 wide:min-w-5 rounded-full bg-ochre-tint px-1 wide:px-1.5 text-center text-[10px] leading-[14px] wide:text-meta wide:leading-4 font-semibold text-ochre-ink">
                 {count > COMPACT_COUNT_MAX ? (
                   <>
-                    <span aria-hidden="true" className="xl:hidden">{COMPACT_COUNT_MAX}+</span>
-                    <span className="sr-only xl:not-sr-only">{count}</span>
+                    <span aria-hidden="true" className="wide:hidden">{COMPACT_COUNT_MAX}+</span>
+                    <span className="sr-only wide:not-sr-only">{count}</span>
                   </>
                 ) : count}
               </span>
@@ -91,25 +91,25 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         {chat?.runner.ok && (
           <button type="button" title="Assistant" aria-label="Assistant" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
             <MessageSquare size={16} aria-hidden="true" />
-            <span className="sr-only xl:not-sr-only xl:flex-1">Assistant</span>
+            <span className="sr-only wide:not-sr-only wide:flex-1">Assistant</span>
             {chat.turn.running ? (
-              <span role="img" aria-label="Turn running" className="absolute right-1 top-0 xl:static size-2 rounded-full bg-indigo-solid" />
+              <span role="img" aria-label="Turn running" className="absolute right-1 top-0 wide:static size-2 rounded-full bg-indigo-solid" />
             ) : chat.card ? (
-              <span role="img" aria-label="Waiting for you" className="absolute right-1 top-0 xl:static size-2 rounded-full bg-ochre" />
+              <span role="img" aria-label="Waiting for you" className="absolute right-1 top-0 wide:static size-2 rounded-full bg-ochre" />
             ) : null}
           </button>
         )}
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-rule px-2 py-2">
-        {showRunCard ? <div className="hidden xl:block"><RunCard slug={slug} status={status} /></div> : null}
+        {showRunCard ? <div className="hidden wide:block"><RunCard slug={slug} status={status} /></div> : null}
         <AgyUsage />
         <NavLink to={`/p/${slug}/settings`} title="Settings" className={itemClass}>
           <Settings size={16} aria-hidden="true" />
-          <span className="sr-only xl:not-sr-only">Settings</span>
+          <span className="sr-only wide:not-sr-only">Settings</span>
         </NavLink>
         <NavLink to="/" end title="All projects" aria-label="All projects" className={itemClass}>
           <FolderOpen size={16} aria-hidden="true" />
-          <span className="sr-only xl:not-sr-only">All projects</span>
+          <span className="sr-only wide:not-sr-only">All projects</span>
         </NavLink>
         <ThemeSwitch />
       </div>

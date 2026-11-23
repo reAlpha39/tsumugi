@@ -36,8 +36,8 @@ describe('NavRail', () => {
 
   test('a count over 99 shows 99+ in compact and the full count in the name', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 1026 })} /></MemoryRouter>)
-    expect(screen.getByText('99+')).toHaveClass('xl:hidden')
-    expect(screen.getByText('1026')).toHaveClass('sr-only', 'xl:not-sr-only')
+    expect(screen.getByText('99+')).toHaveClass('wide:hidden')
+    expect(screen.getByText('1026')).toHaveClass('sr-only', 'wide:not-sr-only')
     expect(screen.getByRole('link', { name: /^Triage\s*1026$/ })).toBeInTheDocument()
   })
 
@@ -46,9 +46,9 @@ describe('NavRail', () => {
     for (const label of ['Overview', 'Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
-      expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
+      expect(screen.getByText(label)).toHaveClass('sr-only', 'wide:not-sr-only')
     }
-    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('hidden', 'xl:block')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('hidden', 'wide:block')
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
@@ -204,7 +204,7 @@ describe('NavRail', () => {
     await renderRail(<MemoryRouter initialEntries={['/p/s/lines']}><NavRail slug="s" project={project()} /></MemoryRouter>)
     const usage = screen.getByRole('button', { name: 'AGY usage' })
     expect(usage).toHaveAttribute('title', 'AGY usage')
-    expect(screen.getByText('AGY usage')).toHaveClass('sr-only', 'xl:not-sr-only')
+    expect(screen.getByText('AGY usage')).toHaveClass('sr-only', 'wide:not-sr-only')
     expect(usage.compareDocumentPosition(screen.getByRole('link', { name: 'Settings' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(usage)
     expect(screen.getByRole('dialog', { name: 'AGY usage' })).toHaveTextContent('Server account · all projects')
@@ -244,7 +244,7 @@ describe('NavRail assistant item', () => {
     await rail(chat())
     const item = screen.getByRole('button', { name: /assistant/i })
     expect(item).toHaveAttribute('title', 'Assistant')
-    expect(screen.getByText('Assistant')).toHaveClass('sr-only', 'xl:not-sr-only')
+    expect(screen.getByText('Assistant')).toHaveClass('sr-only', 'wide:not-sr-only')
     expect(item).toHaveAttribute('aria-pressed', 'false')
     await userEvent.click(item)
     expect(item).toHaveAttribute('aria-pressed', 'true')

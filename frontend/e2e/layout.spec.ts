@@ -864,6 +864,19 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('the rail is 208 px at 1440 and 56 px at 896; the Projects theme switch stays segmented at 1440', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const rail = page.getByRole('navigation', { name: 'Project' })
+    for (const [width, expected] of [[1440, 208], [896, 56]] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/p/layout/lines')
+      await expect.poll(async () => (await rail.boundingBox())?.width).toBe(expected)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/')
+    await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible()
+  })
+
   test.describe('on a phone', () => {
     const session = async (page: import('@playwright/test').Page) => {
       await page.setViewportSize({ width: 390, height: 844 })
