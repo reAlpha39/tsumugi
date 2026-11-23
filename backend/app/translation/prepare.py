@@ -428,9 +428,9 @@ def _align_proposals(env: _Env) -> None:
 
 def _merge_held_speakers(env: _Env) -> None:
     with env.ctx.Session() as db:
-        for prop, action, name in merge_held_speakers(db):
+        for _, action, name, old_key in merge_held_speakers(db):
             what = f"merged into {name}" if action == MERGED else f"now the speaking style for {name}"
-            record(db, env.job_id, PREPARE_STAGE, "judged", f'"{prop.key}": {what}')
+            record(db, env.job_id, PREPARE_STAGE, "judged", f'"{old_key}": {what}')
         db.commit()
 
 
