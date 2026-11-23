@@ -103,7 +103,7 @@ def test_an_unbacked_name_reading_is_flagged(project_ctx):
     reason = "name reading does not match the character's English name"
     assert p.status == "flagged" and p.payload["judged"] == {
         "verdict": "flag", "reason": "fine", "gate": reason, "english": "Menowa", "runner": "judge",
-        "suggest": {"english": "Menowa"},
+        "suggest": {"english": "Menowa"}, "suggest_asked": True,
     }
     assert p.note.endswith(f"(Flagged by the judge: {reason})")
     with project_ctx.Session() as db:
@@ -186,7 +186,7 @@ def test_the_judge_flags_a_proposal(project_ctx):
     job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
     p = proposals(project_ctx)[term(0)]
     assert p.status == "flagged" and p.payload["judged"] == {
-        "verdict": "flag", "reason": "two renderings fit", "runner": "judge",
+        "verdict": "flag", "reason": "two renderings fit", "runner": "judge", "suggest_asked": True,
     }
     assert p.note.endswith("(Flagged by the judge: two renderings fit)")
     assert job.summary["judge"] == {"asked": 1, "accepted": 0, "edited": 0, "flagged": 1, "failed": 0}
@@ -233,7 +233,9 @@ def test_old_pending_proposals_are_judged_and_accepted_ones_never_again(project_
         glossary_proposal(db, "甲", english="Kou")
         glossary_proposal(db, "乙", english="Otsu").status = "accepted"
         glossary_proposal(db, "丙", english="Hei").status = "rejected"
-        glossary_proposal(db, "丁", english="Tei").status = "flagged"
+        flagged = glossary_proposal(db, "丁", english="Tei")
+        flagged.status = "flagged"
+        flagged.payload = {**flagged.payload, "judged": {"verdict": "flag", "suggest_asked": True}}  # already asked
 
     judge = judge_of()
     job = run(project_ctx, [], PrepareRunner(by_kind()), judge, setup=setup)
@@ -562,3 +564,103 @@ def test_an_empty_note_in_a_flag_suggestion_is_dropped(project_ctx):
 def test_the_scan_prompt_example_flags_only_what_the_judge_cannot_settle():
     assert '"text": "The style guide drops the honorific; no sample shows a rendering.", "verdict": "flag", "english": "Mr. Boyfriend"' in JUDGE_SCAN_SYSTEM
     assert "A way of speaking, not one thing." not in JUDGE_SCAN_SYSTEM
+
+
+def old_flag(ctx):
+    """A flag as written before the suggestion pass: the judge flagged it with no fields and never `suggest_asked`."""
+    run(ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): {"text": "unsure", "verdict": "flag"}}))
+    with ctx.Session() as db:
+        p = db.query(Proposal).filter_by(kind="glossary").one()
+        judged = {k: v for k, v in p.payload["judged"].items() if k != "suggest_asked"}
+        p.payload = {**p.payload, "judged": judged}
+        db.commit()
+    return proposals(ctx)[term(0)]
+
+
+def suggesting(**fields):
+    return judge_of({term(0): {"text": "because", **fields}})
+
+
+def test_an_old_flag_gets_a_suggestion_on_the_next_scan(project_ctx):
+    before = old_flag(project_ctx)
+    job = rescan(project_ctx, suggesting(verdict="flag", english="Mr. Boyfriend", kind="flexible"))
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["english"] == "Hyouji" and p.note == before.note
+    assert p.payload["judged"] == {
+        **before.payload["judged"], "suggest": {"english": "Mr. Boyfriend", "kind": "flexible"}, "suggest_asked": True,
+    }
+    assert p.payload["judged"]["reason"] == "unsure"
+    assert job.summary["flag_suggest"] == {"asked": 1, "suggested": 1, "failed": 0}
+    said = [m for m, _ in judge_events(project_ctx) if m.startswith("Judge suggests")]
+    assert said == [f'Judge suggests for flagged "{term(0)}": "Mr. Boyfriend", flexible']
+    summary = [m for m, _ in judge_events(project_ctx, "judge_summary") if m.startswith("Judge suggestions")]
+    assert summary == ["Judge suggestions for flags: 1 asked, 1 suggested, 0 failed"]
+
+
+def test_an_edit_reply_gives_a_suggestion_without_accepting(project_ctx):
+    old_flag(project_ctx)
+    rescan(project_ctx, suggesting(verdict="edit", english="Hakarigoto"))
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["judged"]["suggest"] == {"english": "Hakarigoto"}
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+
+
+def test_an_accept_reply_marks_the_flag_asked_without_a_suggestion(project_ctx):
+    old_flag(project_ctx)
+    job = rescan(project_ctx, suggesting(verdict="accept"))
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["judged"]["suggest_asked"] is True and "suggest" not in p.payload["judged"]
+    assert job.summary["flag_suggest"] == {"asked": 1, "suggested": 0, "failed": 0}
+
+
+def test_a_failed_suggestion_call_leaves_the_flag_to_ask_again(project_ctx):
+    before = old_flag(project_ctx)
+    failing = PrepareRunner(lambda req: RunnerError("boom", reason="failed"))
+    failing.name = "judge"
+    job = rescan(project_ctx, failing)
+    assert proposals(project_ctx)[term(0)].payload == before.payload
+    assert job.summary["flag_suggest"] == {"asked": 1, "suggested": 0, "failed": 1}
+    judge = suggesting(verdict="flag", kind="flexible")
+    rescan(project_ctx, judge)
+    assert len(judge.requests) == 1
+    assert proposals(project_ctx)[term(0)].payload["judged"]["suggest"] == {"kind": "flexible"}
+
+
+def test_an_unusable_suggestion_reply_is_not_marked_asked(project_ctx):
+    before = old_flag(project_ctx)
+    job = rescan(project_ctx, suggesting(verdict="maybe"))
+    assert proposals(project_ctx)[term(0)].payload == before.payload and job.summary["flag_suggest"]["failed"] == 1
+
+
+def test_a_flag_already_asked_is_not_asked_again(project_ctx):
+    old_flag(project_ctx)
+    rescan(project_ctx, suggesting(verdict="flag", kind="flexible"))
+    judge = suggesting(verdict="flag", kind="fixed")
+    rescan(project_ctx, judge)
+    assert judge.requests == []
+    assert proposals(project_ctx)[term(0)].payload["judged"]["suggest"] == {"kind": "flexible"}
+
+
+def test_a_flag_the_judge_writes_is_not_asked_in_the_same_scan(project_ctx):
+    judge = judge_of({term(0): {"text": "unsure", "verdict": "flag"}})
+    job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert proposals(project_ctx)[term(0)].payload["judged"]["suggest_asked"] is True
+    assert len(judge.requests) == 1 and "flag_suggest" not in job.summary
+
+
+def test_no_judge_asks_nothing_about_flags(project_ctx):
+    before = old_flag(project_ctx)
+    job = rescan(project_ctx, None)
+    assert proposals(project_ctx)[term(0)].payload == before.payload and "flag_suggest" not in job.summary
+
+
+def test_a_flag_the_owner_settled_is_not_asked(project_ctx):
+    old_flag(project_ctx)
+    with project_ctx.Session() as db:
+        reject(db, db.query(Proposal).filter_by(kind="glossary").one())
+        db.commit()
+    judge = suggesting(verdict="flag", kind="flexible")
+    rescan(project_ctx, judge)
+    assert judge.requests == []

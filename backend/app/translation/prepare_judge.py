@@ -131,6 +131,19 @@ def _edits(payload: Mapping[str, object], extra: Mapping[str, object]) -> Mappin
     return edits
 
 
+def suggestion(proposal: Proposal, reply: Reply | None) -> Mapping[str, str] | None:
+    """The fields a flagged `proposal`'s reply would change, advice only (no gate): empty for an accept or an
+    unusable English, None when the answer is missing or has no verdict."""
+    extra = reply.extra if reply is not None and isinstance(reply.extra, dict) else {}
+    raw = extra.get("verdict")
+    verdict = raw.strip().lower() if isinstance(raw, str) else None
+    if reply is None or verdict not in VERDICTS:
+        return None
+    if verdict == "accept":
+        return {}
+    return {k: v for k, v in (_edits(proposal.payload, extra) or {}).items() if v or k != "entry_note"}
+
+
 def _words(text: str) -> list[str]:
     return text.casefold().split()
 
@@ -155,8 +168,7 @@ def settle(
         return None
     reason = _flat(reply.text)[:NOTE_CUT]
     if verdict == "flag":
-        suggested = {k: v for k, v in (_edits(proposal.payload, extra) or {}).items() if v or k != "entry_note"}
-        return Settled("flag", reason, {}, suggested=suggested)  # advice only: no gate; an empty note advises nothing
+        return Settled("flag", reason, {}, suggested=suggestion(proposal, reply) or {})  # advice only: no gate; an empty note advises nothing
 
     payload = proposal.payload
     edits = _edits(payload, extra) if verdict == "edit" else {}

@@ -72,6 +72,7 @@ from app.translation.prepare_judge import (
     judge_scan_request,
     settle,
     split_to_fit,
+    suggestion,
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
@@ -914,6 +915,11 @@ def _warn_guide_not_written(env: _Env) -> None:
 
 
 JUDGE_KEYS = ("asked", "accepted", "edited", "flagged", "failed")
+FLAG_SUGGEST_KEYS = ("asked", "suggested", "failed")
+
+
+def _tally_keys(key: str) -> tuple[str, ...]:
+    return FLAG_SUGGEST_KEYS if key == "flag_suggest" else JUDGE_KEYS
 
 
 def _judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig) -> dict[int, list[Sample]]:
@@ -937,12 +943,13 @@ def _add_judge_tally(
     job = db.get(Job, env.job_id)
     total = Counter(job.summary.get(key) or {})
     total.update(tally)
-    job.summary = {**job.summary, key: {k: total[k] for k in JUDGE_KEYS}}
-    text = message or (
-        f"{'Judge' if key == 'judge' else 'Style judge'}: {tally['asked']} asked, {tally['accepted']} accepted, {tally['edited']} edited, "
-        f"{tally['flagged']} flagged, {tally['failed']} failed"
-    )
-    record(db, env.job_id, PREPARE_STAGE, "judge_summary", text, data={k: tally[k] for k in JUDGE_KEYS})
+    keys = _tally_keys(key)
+    job.summary = {**job.summary, key: {k: total[k] for k in keys}}
+    if key == "flag_suggest":
+        text = f"Judge suggestions for flags: {tally['asked']} asked, {tally['suggested']} suggested, {tally['failed']} failed"
+    else:
+        text = f"{'Judge' if key == 'judge' else 'Style judge'}: {tally['asked']} asked, {tally['accepted']} accepted, {tally['edited']} edited, {tally['flagged']} flagged, {tally['failed']} failed"
+    record(db, env.job_id, PREPARE_STAGE, "judge_summary", message or text, data={k: tally[k] for k in keys})
 
 
 def _scan_verdict_line(key: str, before: Mapping, settled: Settled) -> str:
@@ -974,23 +981,27 @@ def _scan_flag_line(key: str, before: Mapping, settled: Settled) -> str:
     return f"{head}{proposed}{settled.gate} (judge: {settled.reason})"  # the proposed English is the suggestion
 
 
-def _suggestion_tail(settled: Settled) -> str:
-    """` (suggests ...)` naming the fields a flag suggests, or nothing."""
-    s = settled.suggested
-    parts = [
+def _suggestion_parts(s: Mapping[str, str]) -> str:
+    """The fields a suggestion names, comma-separated."""
+    return ", ".join([
         *([f'"{s["english"]}"'] if "english" in s else []),
         *([s["kind"]] if "kind" in s else []),
         *([f'category {s["category"]}'] if "category" in s else []),
         *(["note"] if "entry_note" in s else []),
-    ]
-    return f" (suggests {', '.join(parts)})" if parts else ""
+    ])
+
+
+def _suggestion_tail(settled: Settled) -> str:
+    """` (suggests ...)` naming the fields a flag suggests, or nothing."""
+    return f" (suggests {parts})" if (parts := _suggestion_parts(settled.suggested)) else ""
 
 
 def _judge_failed(env: _Env, count: int, reason: str, detail: str | None = None, key: str = "judge") -> None:
     """`count` proposals stay pending: the judge's call failed or could not be made. One verdict, no second round."""
     with env.shared.lock, env.ctx.Session() as db:
         name = "Style judge" if key == "style_judge" else "Judge"
-        record(db, env.job_id, PREPARE_STAGE, "warning", f"{name} left {count} proposals pending: {reason}",
+        left = "flagged proposals as they were" if key == "flag_suggest" else "proposals pending"
+        record(db, env.job_id, PREPARE_STAGE, "warning", f"{name} left {count} {left}: {reason}",
                data={"detail": detail} if detail else None)  # the runner's whole answer, for a later look
         _add_judge_tally(db, env, Counter(asked=count, failed=count), key=key)
         db.commit()
@@ -1015,7 +1026,8 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
         before = prop.payload
         judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
                   **({"english": settled.proposed} if settled.proposed else {}),
-                  **({"suggest": dict(settled.suggested)} if settled.suggested else {})}
+                  **({"suggest": dict(settled.suggested)} if settled.suggested else {}),
+                  **({"suggest_asked": True} if settled.verdict == "flag" else {})}  # it had its say
         prop.payload = {**before, "judged": {**judged, **({"gate": settled.gate} if settled.gate else {})}}
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
@@ -1063,11 +1075,12 @@ def _judge_batch(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
+    status: str = "pending",
 ) -> bool:
-    """Asks the judge about these pending proposals, as many requests as the prompt budget needs. False when the
-    job was stopped: nothing of the call it interrupted is written."""
+    """Asks the judge about these proposals (all `status`), as many requests as the prompt budget needs. False when
+    the job was stopped: nothing of the call it interrupted is written."""
     with env.ctx.Session() as db:
-        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending").order_by(Proposal.id).all()
+        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == status).order_by(Proposal.id).all()
         parts = parts_for(env, db, props)
     for chunk_ids, request in parts:
         if request is None:
@@ -1141,19 +1154,51 @@ def _judge_all(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
+    status: str = "pending",
 ) -> None:
     """Starts the job's judge counts (under `key`) at zero, then asks the judge about `ids` in batches of JUDGE_BATCH
     until a Stop."""
     with env.ctx.Session() as db:
         job = db.get(Job, env.job_id)
-        job.summary = {**job.summary, key: dict.fromkeys(JUDGE_KEYS, 0)}
+        job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
         db.commit()
     with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the judge's child process too
         for start in range(0, len(ids), JUDGE_BATCH):
             if not _judge_batch(
-                env, judge, ids[start : start + JUDGE_BATCH], parts_for=parts_for, settle_with=settle_with, key=key
+                env, judge, ids[start : start + JUDGE_BATCH],
+                parts_for=parts_for, settle_with=settle_with, key=key, status=status,
             ):
                 return
+
+
+def _settle_suggest_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
+    """Writes the suggestions of one call, advice only: a flag the owner settled meanwhile, or one whose answer is
+    missing or unusable, stays as it is; any other gets `suggest_asked` and, when the reply gave fields, `suggest`."""
+    tally: Counter[str] = Counter(asked=len(ids))
+    props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "flagged")}
+    for number, pid in enumerate(ids, start=1):
+        if (prop := props.get(pid)) is None:
+            continue
+        if (suggested := suggestion(prop, res.replies.get(number))) is None:
+            tally["failed"] += 1
+            continue
+        judged = {**(prop.payload.get("judged") or {}), "suggest_asked": True, **({"suggest": dict(suggested)} if suggested else {})}
+        prop.payload = {**prop.payload, "judged": judged}
+        if suggested:
+            tally["suggested"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "judged",
+                   f'Judge suggests for flagged "{prop.key}": {_suggestion_parts(suggested)}')
+    return tally
+
+
+def _suggest_for_flags(env: _Env, judge: Runner) -> None:
+    """Once per flagged glossary proposal with no suggestion, asked or not (a flag from before the suggestion, or
+    one the name check wrote): the judge may add a suggestion, nothing else. A failed or unusable call is asked again."""
+    with env.ctx.Session() as db:
+        rows = db.query(Proposal.id, Proposal.payload).filter(Proposal.kind == "glossary", Proposal.status == "flagged").order_by(Proposal.id)
+        ids = [pid for pid, payload in rows if not {"suggest", "suggest_asked"} & ((payload or {}).get("judged") or {}).keys()]
+    if ids:
+        _judge_all(env, judge, ids, settle_with=_settle_suggest_batch, key="flag_suggest", status="flagged")
 
 
 def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
@@ -1307,6 +1352,8 @@ def run_prepare(
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             judge_env = _with_judge_fallback(env, judge, fallback)
             _judge_proposals(judge_env, judge)
+            if not _is_stopped(env):
+                _suggest_for_flags(judge_env, judge)
             if not _is_stopped(env):
                 _judge_styles(judge_env, judge)
         _finish(ctx, job_id, hit_failed_limit)
