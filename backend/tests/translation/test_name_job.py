@@ -1,7 +1,7 @@
 import pytest
 
 from app.characters import resolve_speakers
-from app.db.models import Character, Job, JobEvent, Line, Project, ScriptFile
+from app.db.models import Character, GlossaryEntry, Job, JobEvent, Line, Project, ScriptFile
 from app.translation.name_job import run_name_speakers
 from app.translation.runners import RunnerError
 from app.translation.speakers import MAX_SPEAKERS
@@ -84,6 +84,36 @@ def test_a_reply_nobody_can_use_logs_could_not_name(project_ctx):
     job, events = job_and_events(project_ctx, job_id)
     assert job.status == "done" and characters(project_ctx) == {}
     assert [e.message for e in events][1] == "Could not name 1 speaker (no usable reply)"
+
+
+def test_a_glossary_named_tag_makes_no_call_and_a_refused_guess_is_logged(project_ctx):
+    seed_lines(project_ctx, "一登", "創眞")
+    with project_ctx.Session() as db:
+        db.add_all([GlossaryEntry(source_term="一登", target_term="Ichito"), GlossaryEntry(source_term="創眞さん", target_term="Souma-san")])
+        db.commit()
+    job_id = queue_job(project_ctx)
+    runner = FakeRunner(names={1: "Soma"})
+
+    run_name_speakers(project_ctx, job_id, runner)
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and {c.name_en for c in characters(project_ctx).values()} == {"Ichito"}
+    messages = [e.message for e in events]
+    assert "Named 1 speaker: 一登 → Ichito" in messages
+    assert 'Left "創眞" unnamed: name reading conflicts with 創眞さん = Souma-san' in messages
+
+
+def test_every_tag_named_by_the_glossary_logs_no_reply_event(project_ctx):
+    seed_lines(project_ctx, "一登")
+    with project_ctx.Session() as db:
+        db.add(GlossaryEntry(source_term="一登", target_term="Ichito"))
+        db.commit()
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner())
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert [e.message for e in events] == ["Naming 1 speaker", "Named 1 speaker: 一登 → Ichito"]
 
 
 def test_runner_error_ends_done_with_errors_and_creates_nothing(project_ctx):

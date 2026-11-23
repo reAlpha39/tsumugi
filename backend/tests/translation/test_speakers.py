@@ -1,7 +1,7 @@
 import pytest
 
 from app.characters import FORBIDDEN_IN_NAME
-from app.db.models import Character, Line, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, ScriptFile
 from app.translation.speakers import (
     EXAMPLE_CUT,
     KNOWN_NAMES,
@@ -261,3 +261,84 @@ def test_the_retries_of_the_naming_call_reach_the_hook(db, project):
     runner = FakeRunner(retries=2, names={1: "Girl"})
     name_speakers(db, runner, project, SAMPLE_CONFIG, lines, lambda *args: calls.append(args))
     assert calls == [(1, 1, "429"), (2, 1, "429")]
+
+
+def glossary(db, **entries: str) -> None:
+    db.add_all(GlossaryEntry(source_term=k, target_term=v) for k, v in entries.items())
+    db.flush()
+
+
+class NoCall(FakeRunner):
+    def translate(self, req, on_retry=None):
+        raise AssertionError("the runner must not be called")
+
+
+def test_a_glossary_key_tag_takes_the_entry_english(db, project):
+    glossary(db, 一登="Ichito")
+    lines = add_lines(db, ("一登", "a"), ("少女", "b"))
+    runner = FakeRunner(names={1: "Girl"})  # a guess for 一登 would be number 1 only if it were asked
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"一登": "Ichito", "少女": "Girl"}
+    character = db.query(Character).filter_by(name_jp="一登").one()
+    assert (character.name_en, character.given_en, character.auto_named) == ("Ichito", "Ichito", True)
+    (request,) = runner.naming_requests
+    assert "1. 少女" in request.user and "一登" not in request.user.split("Labels to name")[1]
+    assert request.line_ids == (1,)
+
+
+def test_no_call_when_the_glossary_names_every_tag(db, project):
+    glossary(db, 一登="Ichito")
+    lines = add_lines(db, ("一登", "a"))
+
+    result = name_speakers(db, NoCall(), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"一登": "Ichito"} and result.skipped == 0
+    assert (result.tokens_in, result.tokens_out, result.latency_ms, result.cost) == (None, None, 0, None)
+    db.expire_all()
+    assert lines[0].character_id == db.query(Character).one().id
+
+
+def test_a_blank_glossary_english_does_not_name_a_tag(db, project):
+    glossary(db, 一登="")
+    lines = add_lines(db, ("一登", "a"))
+    runner = FakeRunner(names={1: "Kazuto"})
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    assert len(runner.naming_requests) == 1 and result.named == {"一登": "Kazuto"}
+
+
+def test_reply_numbers_follow_the_asked_tags_only(db, project):
+    glossary(db, 一登="Ichito")
+    lines = add_lines(db, ("一登", "a"), ("創眞", "b"))
+
+    result = name_speakers(db, FakeRunner(names={1: "Souma"}), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"一登": "Ichito", "創眞": "Souma"}
+
+
+def test_the_request_lists_related_glossary_names(db, project):
+    glossary(db, 創眞さん="Souma-san", 魔具="magic tool")
+    lines = add_lines(db, ("創眞", "a"))
+    runner = FakeRunner(names={1: "Souma"})
+
+    name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    (request,) = runner.naming_requests
+    assert "Glossary (Japanese = English):" in request.user
+    assert "創眞さん = Souma-san" in request.user and "魔具" not in request.user
+
+
+def test_a_conflicting_guess_is_not_created(db, project):
+    # the check fires on a glossary entry too: the shorter side is the guess (a name reading), the longer any reading
+    glossary(db, 創眞さん="Souma-san")
+    lines = add_lines(db, ("創眞", "a"), ("少女", "b"))
+
+    result = name_speakers(db, FakeRunner(names={1: "Soma", 2: "Girl"}), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"少女": "Girl"} and result.skipped == 1
+    assert [c.name_jp for c in db.query(Character)] == ["少女"]
+    assert result.conflicts["創眞"].startswith("name reading conflicts with 創眞さん = Souma-san")
+    assert list(result.conflicts) == ["創眞"]
