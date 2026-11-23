@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { DEFAULTS_SENTENCE, EXTRACTION_KEYS, PARSER_GROUPS, PARSER_KEYS } from './parserKeys'
-import { emptyProblems, formProblem, keyFromSaveError, numberProblems, savedConfig } from './parserForm'
+import { configFromForm, emptyProblems, formProblem, keyFromSaveError, macroProblems, numberProblems, savedConfig } from './parserForm'
 
 const daunyasan = {
   blank_line_ends_message: true,
@@ -44,7 +44,7 @@ describe('parser form rules', () => {
   })
 
   test('the English row limit is a whole number from 32 to 255; empty is off and drops the key', () => {
-    const macros = { semantic_macros: { '[一人称]': 'I' } }
+    const macros = { semantic_macros: { 一人称: 'first_person' } }
     const set = { ...macros, hibiki_row_cap: 61 }
     expect(formProblem(set)).toBeNull()
     expect(numberProblems(set)).toEqual({})
@@ -56,6 +56,32 @@ describe('parser form rules', () => {
     }
     expect(formProblem({ hibiki_row_cap: '61' })).toBe('hibiki_row_cap must be a number')
     expect(savedConfig(macros)).toEqual(macros)
+  })
+
+  test('meaningful macro rows save as a mapping; no rows or an empty mapping drops the key', () => {
+    const rows = { semantic_macros: [['一人称', 'first_person'], ['自分', 'first_person']], hibiki_row_cap: 61 }
+    expect(macroProblems(rows)).toEqual({})
+    expect(savedConfig(rows)).toEqual({ semantic_macros: { 一人称: 'first_person', 自分: 'first_person' }, hibiki_row_cap: 61 })
+    expect(savedConfig({ semantic_macros: { 一人称: 'first_person' }, hibiki_row_cap: 61 })).toEqual({ semantic_macros: { 一人称: 'first_person' }, hibiki_row_cap: 61 })
+    expect(savedConfig({ semantic_macros: [], speaker_tag_export: false })).toEqual({ speaker_tag_export: false })
+    expect(savedConfig({ semantic_macros: {}, speaker_tag_export: false })).toEqual({ speaker_tag_export: false })
+    expect(configFromForm({ semantic_macros: [] })).toEqual({ semantic_macros: {} })
+    expect(configFromForm(rows)).toEqual({ semantic_macros: { 一人称: 'first_person', 自分: 'first_person' }, hibiki_row_cap: 61 })
+  })
+
+  test('refuses an empty, spaced, bracketed, name-variable or repeated macro tag', () => {
+    const problem = (tags: string[]) => macroProblems({ semantic_macros: tags.map((tag) => [tag, 'first_person']) }).semantic_macros
+    expect(problem([''])).toBe('Fill in or remove the empty tag.')
+    for (const bad of ['一 人称', '一人称\u3000', '[一人称]', '一人称]']) expect(problem([bad])).toBe('Write the tag name alone, with no spaces or brackets.')
+    expect(problem(['名前'])).toBe('名前 and 苗字 are name variables; they stay protected.')
+    expect(problem(['一人称', '一人称'])).toBe('Each tag can be listed once.')
+    expect(problem(['一人称', 'self-name_2'])).toBeUndefined()
+  })
+
+  test('a meaningful macro mapping opens in the form only with known meanings', () => {
+    expect(formProblem({ semantic_macros: { 一人称: 'first_person' } })).toBeNull()
+    expect(formProblem({ semantic_macros: { 一人称: 'I' } })).toBe('semantic_macros meanings must be "first_person"')
+    expect(formProblem({ semantic_macros: [['一人称', 'first_person']] })).toBe('semantic_macros must be an object')
   })
 
   test('marks empty chips and incomplete pairs, attributes and patterns', () => {
@@ -71,6 +97,7 @@ describe('parser form rules', () => {
   test('extracts the parser key from save errors', () => {
     expect(keyFromSaveError('invalid value for parser_config key: speaker_pattern')).toBe('speaker_pattern')
     expect(keyFromSaveError('unknown parser_config key: bogus')).toBe('bogus')
+    expect(keyFromSaveError('semantic_macros conflicts with a tag class or structural tag')).toBe('semantic_macros')
     expect(keyFromSaveError('Could not save.')).toBeNull()
     expect(keyFromSaveError(null)).toBeNull()
   })

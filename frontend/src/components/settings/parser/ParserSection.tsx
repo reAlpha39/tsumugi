@@ -8,7 +8,7 @@ import { useBaseline, useReportDirty } from '../useDirty'
 import { detectSpeakers, getProject, updateProject } from '../../../services/api'
 import type { ProjectOut, SpeakerDetection } from '../../../types'
 import { AddSettingMenu } from './AddSettingMenu'
-import { emptyProblems, formProblem, keyFromSaveError, numberProblems, savedConfig } from './parserForm'
+import { configFromForm, emptyProblems, formProblem, keyFromSaveError, macroProblems, numberProblems, savedConfig } from './parserForm'
 import { EXTRACTION_KEYS, PARSER_KEYS, DEFAULTS_SENTENCE, specFor } from './parserKeys'
 import { ParserBlocks } from './ParserBlocks'
 
@@ -53,8 +53,8 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
     let next: Record<string,unknown>
     if (mode === 'json') { const parsed = parse(); if (typeof parsed === 'string') { state.fail(parsed); return } next = savedConfig({...parsed,...apply}) }
     else {
-      const merged = {...draft,...apply}; const numbers = numberProblems(merged); const marked = {...emptyProblems(merged),...numbers}; setProblems(marked)
-      if (Object.keys(marked).length) { state.fail(Object.keys(numbers).length ? 'Fix the values marked below first.' : 'Fill in or remove the empty values first.'); return }
+      const merged = {...draft,...apply}; const fixes = {...numberProblems(merged),...macroProblems(merged)}; const marked = {...emptyProblems(merged),...fixes}; setProblems(marked)
+      if (Object.keys(marked).length) { state.fail(Object.keys(fixes).length ? 'Fix the values marked below first.' : 'Fill in or remove the empty values first.'); return }
       next = savedConfig(merged)
     }
     const saved = await state.save(async () => {
@@ -70,7 +70,7 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
     }); if (saved) finish(saved)
   }
   const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { state.fail(detailMessage(err,'Could not detect speakers.')) } }
-  const toJson = () => { const next = JSON.stringify(draft,null,2); setText(next); markSaved(JSON.stringify(current,null,2)); setMode('json') }
+  const toJson = () => { const next = JSON.stringify(configFromForm(draft),null,2); setText(next); markSaved(JSON.stringify(current,null,2)); setMode('json') }
   const toForm = () => { const value = parse(); if (typeof value === 'string') { setTextProblem(value); return } const issue = formProblem(value); if (issue) { setTextProblem(issue); return } setTextProblem(null); setDraft(value); markSaved(JSON.stringify(current)); setMode('form') }
   const add = (key: string) => {
     const next = {...draft,[key]: structuredClone(specFor(key)?.defaultValue)}

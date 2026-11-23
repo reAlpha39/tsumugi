@@ -112,12 +112,14 @@ test('uses monospace for pair tags but not names', () => {
   expect(screen.getByText('iscript … endscript').className).toContain('font-mono')
 })
 
-test('meaningful macros apply when saved and open JSON editing', async () => {
-  const { onEditJson } = renderBlocks({ config: { semantic_macros: { 一人称: 'first_person' } } })
+test('meaningful macros show one row per tag and apply when saved', async () => {
+  const { onChange } = renderBlocks({ config: { semantic_macros: { 一人称: 'first_person' } } })
   const block = screen.getByTestId('parser-block-semantic_macros')
   expect(within(block).getByRole('heading', { name: 'Meaningful macros' })).toBeTruthy()
   expect(within(block).getByText('On save')).toBeTruthy()
   expect(within(block).queryByText('After a re-import')).toBeNull()
-  await userEvent.click(within(block).getByRole('button', { name: 'Edit as JSON' }))
-  expect(onEditJson).toHaveBeenCalledOnce()
+  expect(within(block).queryByRole('button', { name: 'Edit as JSON' })).toBeNull()
+  expect(within(block).getByRole('textbox', { name: 'Tag 1' })).toHaveValue('一人称')
+  await userEvent.type(within(block).getByRole('textbox', { name: 'Tag 1' }), 'x')
+  expect(onChange).toHaveBeenLastCalledWith({ semantic_macros: [['一人称x', 'first_person']] })
 })

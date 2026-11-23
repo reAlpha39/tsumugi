@@ -213,13 +213,13 @@ test('meaningful macros survive JSON and blocks, other edits, removal and re-add
   const user = userEvent.setup()
   const mapping = { 一人称: 'first_person' }
   const config = { semantic_macros: mapping, speaker_tag_export: false }
-  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...project(), ...body }))
-  renderSection(config)
-  await user.click(screen.getAllByRole('button', { name: 'Edit as JSON' })[0])
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...project(), engine: 'hibiki', ...body }))
+  renderEngine('hibiki', config)
+  await user.click(screen.getByRole('button', { name: 'Edit as JSON' }))
   expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual(config)
   await user.click(screen.getByRole('button', { name: 'Edit as form' }))
   await user.click(screen.getByRole('checkbox', { name: 'Write English into the speaker tag' }))
-  await user.click(screen.getAllByRole('button', { name: 'Edit as JSON' })[0])
+  await user.click(screen.getByRole('button', { name: 'Edit as JSON' }))
   expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual({ ...config, speaker_tag_export: true })
   await user.click(screen.getByRole('button', { name: 'Edit as form' }))
   await user.click(screen.getByRole('button', { name: 'Save parser' }))
@@ -229,7 +229,7 @@ test('meaningful macros survive JSON and blocks, other edits, removal and re-add
   await user.click(within(block).getByRole('button', { name: 'Remove, back to the default' }))
   await user.click(screen.getByRole('button', { name: '+ Add setting' }))
   await user.click(screen.getByRole('menuitem', { name: /Meaningful macros/ }))
-  await user.click(within(screen.getByTestId('parser-block-semantic_macros')).getByRole('button', { name: 'Edit as JSON' }))
+  await user.click(screen.getByRole('button', { name: 'Edit as JSON' }))
   expect(JSON.parse((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value)).toEqual({ semantic_macros: {}, speaker_tag_export: true })
 })
 
@@ -237,6 +237,15 @@ test('meaningful macro validation error identifies its block', async () => {
   const message = 'invalid value for parser_config key: semantic_macros (collision in a.ks, line 1: [一人称])'
   vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: message }))
   renderSection({ semantic_macros: { 一人称: 'first_person' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(screen.getByTestId('parser-block-semantic_macros')).findByText(message)).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(message)
+})
+
+test('a structural tag refused by the server shows on the macros block', async () => {
+  const message = 'semantic_macros conflicts with a tag class or structural tag'
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: message }))
+  renderEngine('hibiki', { semantic_macros: { r: 'first_person' } })
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await within(screen.getByTestId('parser-block-semantic_macros')).findByText(message)).toBeInTheDocument()
 })
@@ -260,7 +269,7 @@ test('offers the English row limit only on a Hibiki project', async () => {
 })
 
 test('the English row limit saves a number, and an empty field saves it off', async () => {
-  const config = { semantic_macros: { '[一人称]': 'I' } }
+  const config = { semantic_macros: { 一人称: 'first_person' } }
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), engine: 'hibiki', parser_config: { ...config, hibiki_row_cap: 61 } })
   renderEngine('hibiki', config)
   await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
@@ -283,5 +292,53 @@ test('an English row limit out of range shows on its block and is not saved', as
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await within(screen.getByTestId('parser-block-hibiki_row_cap')).findByText('A whole number from 32 to 255.')).toBeInTheDocument()
   expect(await screen.findByRole('alert')).toHaveTextContent('Fix the values marked below first.')
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('offers meaningful macros only on a Hibiki project', async () => {
+  const { unmount } = renderEngine('kirikiri', {})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  expect(screen.queryByRole('menuitem', { name: /Meaningful macros/ })).not.toBeInTheDocument()
+  unmount()
+  renderEngine('hibiki', {})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  expect(screen.getByRole('menuitem', { name: /Meaningful macros/ })).toHaveTextContent('I, me or my')
+})
+
+test('adding a macro tag starts with 一人称 and saves it as first person', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...project(), engine: 'hibiki', ...body }))
+  renderEngine('hibiki', {})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /Meaningful macros/ }))
+  const block = screen.getByTestId('parser-block-semantic_macros')
+  await userEvent.click(within(block).getByRole('button', { name: '+ Add tag' }))
+  expect(within(block).getByRole('textbox', { name: 'Tag 1' })).toHaveValue('一人称')
+  expect(within(block).getByRole('combobox', { name: 'Meaning of tag 1' })).toHaveDisplayValue('First person')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { semantic_macros: { 一人称: 'first_person' } } }))
+})
+
+test('removing the last macro tag saves the setting off', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...project(), engine: 'hibiki', ...body }))
+  renderEngine('hibiki', { semantic_macros: { 一人称: 'first_person' }, hibiki_row_cap: 61 })
+  await userEvent.click(screen.getByRole('button', { name: 'Remove tag 一人称' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { hibiki_row_cap: 61 } }))
+})
+
+test('a spaced or repeated macro tag shows on its block and is not saved', async () => {
+  const update = vi.spyOn(api, 'updateProject')
+  renderEngine('hibiki', { semantic_macros: { 一人称: 'first_person' } })
+  const block = screen.getByTestId('parser-block-semantic_macros')
+  await userEvent.click(within(block).getByRole('button', { name: '+ Add tag' }))
+  expect(within(block).getByRole('textbox', { name: 'Tag 2' })).toHaveValue('')
+  await userEvent.type(within(block).getByRole('textbox', { name: 'Tag 2' }), '一人称')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(block).findByText('Each tag can be listed once.')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Fix the values marked below first.')
+  await userEvent.clear(within(block).getByRole('textbox', { name: 'Tag 2' }))
+  await userEvent.type(within(block).getByRole('textbox', { name: 'Tag 2' }), '自 分')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(block).findByText('Write the tag name alone, with no spaces or brackets.')).toBeInTheDocument()
   expect(update).not.toHaveBeenCalled()
 })
