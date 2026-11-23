@@ -1,4 +1,4 @@
-export type ParserControl = 'toggle' | 'tags' | 'names' | 'pairs' | 'pattern' | 'tagAttr' | 'object' | 'number'
+export type ParserControl = 'toggle' | 'tags' | 'names' | 'pairs' | 'pattern' | 'tagAttr' | 'object' | 'number' | 'macros'
 export type ParserGroupId = 'messages' | 'speakers' | 'writing' | 'choices' | 'exe'
 
 export interface ParserGroup {
@@ -76,8 +76,9 @@ export const PARSER_KEYS: readonly ParserKeySpec[] = [
     group: 'choices', control: 'tags', defaultValue: [], defaultWords: 'none', addLabel: '+ Attribute',
   },
   {
-    key: 'semantic_macros', label: 'Meaningful macros', help: 'Use meanings verified in the game; required variables stay protected. Saving rechecks QC.',
-    group: 'choices', control: 'object', defaultValue: {}, defaultWords: 'none',
+    key: 'semantic_macros', label: 'Meaningful macros',
+    help: 'Use meanings verified in the game; required variables stay protected. A first-person tag is written in English as I, me or my. Saving rechecks QC.',
+    group: 'choices', control: 'macros', defaultValue: {}, defaultWords: 'none', addLabel: '+ Add tag', engines: ['hibiki'],
   },
   {
     key: 'tag_classes', label: 'Ruby tag class', help: 'Opens the JSON editor; it is an object.',

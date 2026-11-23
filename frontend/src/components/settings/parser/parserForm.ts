@@ -25,7 +25,8 @@ export function formProblem(config: Record<string, unknown>): string | null {
     if (control === 'tagAttr' && value !== null && (typeof value !== 'string' || (value.match(/\./g) ?? []).length !== 1)) {
       return `${key} must be "tag.attribute"`
     }
-    if (control === 'object' && !isPlainObject(value)) return `${key} must be an object`
+    if ((control === 'object' || control === 'macros') && !isPlainObject(value)) return `${key} must be an object`
+    if (control === 'macros' && !Object.values(value as object).every((meaning) => MEANINGS.has(meaning))) return `${key} meanings must be "first_person"`
     if (control === 'number' && value !== null && typeof value !== 'number') return `${key} must be a number`
   }
   return null
@@ -51,7 +52,7 @@ export function emptyProblems(config: Record<string, unknown>): Record<string, s
 
 export function keyFromSaveError(message: string | null): string | null {
   if (!message) return null
-  return message.match(/(?:unknown|invalid value for) parser_config key: ([^\s]+)/)?.[1] ?? null
+  return message.match(/(?:unknown|invalid value for) parser_config key: ([^\s]+)|^(semantic_macros) conflicts/)?.slice(1).find(Boolean) ?? null
 }
 
 // A number outside its range or not whole; the form shows it on the block and refuses to save.
@@ -67,8 +68,48 @@ export function numberProblems(config: Record<string, unknown>): Record<string, 
   return problems
 }
 
-// An empty number field means off: the key is left out of the saved config, never saved as null.
+const MEANINGS = new Set(['first_person'])
+const NAME_VARIABLES = new Set(['名前', '苗字'])
+type MacroRow = [string, string]
+
+// The macros control edits rows, so a repeated or empty tag stays visible until it is fixed; the config holds a mapping.
+export function macroRows(value: unknown): MacroRow[] {
+  if (Array.isArray(value)) return value as MacroRow[]
+  return isPlainObject(value) ? Object.entries(value) as MacroRow[] : []
+}
+
+// The backend's simple tag rules; structural tags and collisions with the game's source are left to the server.
+export function macroRowProblem(rows: MacroRow[], index: number): string | null {
+  const tag = rows[index][0]
+  if (tag === '') return 'Fill in or remove the empty tag.'
+  if (/[\s[\]]/.test(tag)) return 'Write the tag name alone, with no spaces or brackets.'
+  if (NAME_VARIABLES.has(tag)) return '名前 and 苗字 are name variables; they stay protected.'
+  if (rows.findIndex(([other]) => other === tag) !== index) return 'Each tag can be listed once.'
+  return null
+}
+
+export function macroProblems(config: Record<string, unknown>): Record<string, string> {
+  const problems: Record<string, string> = {}
+  for (const { key, control } of PARSER_KEYS) {
+    if (control !== 'macros' || !Array.isArray(config[key])) continue
+    const rows = macroRows(config[key])
+    const problem = rows.map((_, index) => macroRowProblem(rows, index)).find(Boolean)
+    if (problem) problems[key] = problem
+  }
+  return problems
+}
+
+// Macro rows back to the mapping the config holds; an empty mapping stays, so Edit as JSON shows the added key.
+export function configFromForm(config: Record<string, unknown>): Record<string, unknown> {
+  const macros = PARSER_KEYS.filter(({ key, control }) => control === 'macros' && Array.isArray(config[key]))
+  return { ...config, ...Object.fromEntries(macros.map(({ key }) => [key, Object.fromEntries(macroRows(config[key]))])) }
+}
+
+// An empty number field or an empty macro mapping means off: the key is left out of the saved config.
 export function savedConfig(config: Record<string, unknown>): Record<string, unknown> {
-  const empty = new Set(PARSER_KEYS.filter(({ key, control }) => control === 'number' && config[key] === null).map(({ key }) => key))
-  return Object.fromEntries(Object.entries(config).filter(([key]) => !empty.has(key)))
+  const mapped = configFromForm(config)
+  const off = (key: string, control: string) => (control === 'number' && mapped[key] === null)
+    || (control === 'macros' && isPlainObject(mapped[key]) && Object.keys(mapped[key]).length === 0)
+  const empty = new Set(PARSER_KEYS.filter(({ key, control }) => off(key, control)).map(({ key }) => key))
+  return Object.fromEntries(Object.entries(mapped).filter(([key]) => !empty.has(key)))
 }

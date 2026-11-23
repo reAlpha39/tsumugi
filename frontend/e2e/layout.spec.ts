@@ -825,6 +825,13 @@ test.describe('layout sweep', () => {
     expect(original.ok()).toBeTruthy()
     const oldConfig = (await original.json()).parser_config
     const config = { speaker_tag: 'Talk.name', speaker_tag_export: false, speaker_tag_shown_after_slash: true, speaker_tag_keep: ['心の声', '女子生徒Ａ・Ｂ'], hibiki_row_cap: 61 }
+    // The layout project is Kirikiri, which refuses a macro mapping; the page sees it as Hibiki with two tags (page.request is not routed).
+    await page.route('**/api/projects/layout', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      const body = await response.json()
+      await route.fulfill({ response, json: { ...body, engine: 'hibiki', parser_config: { ...body.parser_config, semantic_macros: { 一人称: 'first_person', 自分の呼び方: 'first_person' } } } })
+    })
     try {
       const saved = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: config } })
       expect(saved.ok(), await saved.text()).toBeTruthy()
@@ -833,7 +840,8 @@ test.describe('layout sweep', () => {
           await page.setViewportSize({ width, height: 900 })
           await page.goto('/p/layout/settings/text-box')
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(5)
+          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(6)
+          await expect(page.getByTestId('parser-block-semantic_macros').getByRole('textbox', { name: 'Tag 2' })).toHaveValue('自分の呼び方')
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
           await page.getByRole('button', { name: '+ Add setting' }).click()
           const menu = page.getByRole('menu', { name: 'Add a parser setting' })
@@ -850,6 +858,7 @@ test.describe('layout sweep', () => {
         }
       }
     } finally {
+      await page.unroute('**/api/projects/layout')
       const restored = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: oldConfig } })
       expect(restored.ok(), await restored.text()).toBeTruthy()
     }
