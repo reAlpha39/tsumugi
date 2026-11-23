@@ -21,7 +21,7 @@ interface FlaggedItemsProps {
 }
 
 /** What the judge would use: its stored suggestion, else (older flags) the English a code check turned into this flag. */
-export function judgeSuggestion(item: GlossaryProposal): ProposalEdit | null {
+function judgeSuggestion(item: GlossaryProposal): ProposalEdit | null {
   const { suggest, english } = item.payload.judged ?? {}
   if (suggest && Object.keys(suggest).length > 0) return suggest
   return english && english !== item.payload.english ? { english } : null
