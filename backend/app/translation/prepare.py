@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, TypeVar
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
+from app.characters import name_part_english
 from app.core import proc as procs
 from app.core.config import Settings
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
@@ -374,16 +375,22 @@ def _glossary_proposal(
 ) -> Proposal:
     if parsed.english is None:
         return Proposal(kind="glossary", key=cand.term, payload={}, status="declined", note=parsed.note, job_id=job_id)
+    english, note = parsed.english, parsed.note
+    for c in characters:  # a key that names a character takes that character's English, not the model's guess
+        if (known := name_part_english(c, cand.term)) is not None:
+            source = f"English from character {c.name_jp}"
+            english, note = known, f"{note} ({source})" if note else source
+            break
     payload = {
-        "english": parsed.english,
+        "english": english,
         "category": parsed.category,
         "entry_note": parsed.entry_note,
         "marker": parsed.marker,
-        "evidence": form_evidence(cand, parsed.english, by_id),
+        "evidence": form_evidence(cand, english, by_id),
         "sample_line_ids": sample_line_ids,
         "kind": KIND_FIXED if any(cand.term == c.name_jp or cand.term in (c.aliases or []) for c in characters) else parsed.kind,
     }
-    return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
+    return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=note, job_id=job_id)
 
 
 def _character_proposal(
