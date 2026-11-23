@@ -573,7 +573,15 @@ export interface GlossaryPayload {
   }
   sample_line_ids: number[]
   /** Set when the judge looked at the proposal; a flagged one carries its doubt here. */
-  judged?: { verdict: string; reason: string; runner?: string; gate?: string; english?: string }
+  judged?: {
+    verdict: string
+    reason: string
+    runner?: string
+    gate?: string
+    english?: string
+    /** What the judge would use, when it flagged the proposal; only the fields it names. */
+    suggest?: { english?: string; kind?: GlossaryKind; category?: GlossaryCategory; entry_note?: string }
+  }
   /** Only on accepted proposals. */
   live?: LiveGlossary
 }

@@ -44,18 +44,66 @@ describe('FlaggedItems', () => {
     expect(screen.queryByText('Nothing flagged.')).not.toBeInTheDocument()
   })
 
-  it('shows the check that flagged an edit, the English the judge proposed and its own reason', async () => {
+  it('shows the check that flagged an edit, the English the judge proposed as a suggestion and its own reason', async () => {
     const base = flaggedProposal(2)
     const gated = { ...base, payload: { ...base.payload, judged: { verdict: 'flag', reason: 'Should be lowercase', runner: 'judge-runner', gate: 'edited English appears in no translated sample', english: 'sports festival faction' } } }
     mount([gated])
     const card = await screen.findByRole('article', { name: /秤事2 flagged proposal/ })
     expect(within(card).getByText('Why it was flagged')).toBeInTheDocument()
     expect(within(card).getByText('edited English appears in no translated sample')).toBeInTheDocument()
-    expect(within(card).getByText('The judge proposed')).toBeInTheDocument()
+    expect(within(card).getByText('The judge suggests')).toBeInTheDocument()
     expect(within(card).getByText('sports festival faction')).toBeInTheDocument()
+    expect(within(card).queryByText('The judge proposed')).not.toBeInTheDocument()
     expect(within(card).getByText("The judge's reason")).toBeInTheDocument()
     expect(within(card).getByText('Should be lowercase')).toBeInTheDocument()
     expect(within(card).queryByText('Why the judge flagged it')).not.toBeInTheDocument()
+  })
+
+  const withJudged = (id: number, extra: Record<string, unknown>): GlossaryProposal => {
+    const base = flaggedProposal(id)
+    return { ...base, payload: { ...base.payload, judged: { ...judged('Drop the honorific'), ...extra } } } as GlossaryProposal
+  }
+
+  it('shows the judge suggestion and accepts with exactly those fields', async () => {
+    const suggest = { english: 'Mr. Boyfriend', kind: 'flexible', category: 'other' }
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...flaggedProposal(3), status: 'accepted' })
+    mount([withJudged(3, { suggest })])
+    const card = await screen.findByRole('article', { name: /秤事3/ })
+    expect(within(card).getByText('The judge suggests')).toBeInTheDocument()
+    expect(within(card).getByText('Mr. Boyfriend · Flexible · other')).toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Accept suggestion' }))
+    expect(accept).toHaveBeenCalledWith('dc5', 3, suggest)
+  })
+
+  it('shows a kind-only suggestion as the kind alone', async () => {
+    mount([withJudged(4, { suggest: { kind: 'flexible' } })])
+    const card = await screen.findByRole('article', { name: /秤事4/ })
+    const row = within(card).getByText('The judge suggests').parentElement as HTMLElement
+    expect(within(row).getByText('Flexible')).toBeInTheDocument()
+  })
+
+  it('shows an entry note suggestion as Note: text', async () => {
+    mount([withJudged(5, { suggest: { entry_note: 'Used as a nickname' } })])
+    const card = await screen.findByRole('article', { name: /秤事5/ })
+    expect(within(card).getByText('Note: Used as a nickname')).toBeInTheDocument()
+  })
+
+  it('reads an older flag with only judged.english as the suggestion', async () => {
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...flaggedProposal(6), status: 'accepted' })
+    mount([withJudged(6, { gate: 'edited English appears in no translated sample', english: 'Boyfriend' })])
+    const card = await screen.findByRole('article', { name: /秤事6/ })
+    expect(within(card).getByText('edited English appears in no translated sample')).toBeInTheDocument()
+    expect(within(card).getByText('Boyfriend')).toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Accept suggestion' }))
+    expect(accept).toHaveBeenCalledWith('dc5', 6, { english: 'Boyfriend' })
+  })
+
+  it('shows no suggestion row or button when the judge gave none', async () => {
+    mount([flaggedProposal(7)])
+    const card = await screen.findByRole('article', { name: /秤事7/ })
+    expect(within(card).queryByText('The judge suggests')).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Accept suggestion' })).not.toBeInTheDocument()
+    for (const name of ['Accept', 'Edit', 'Reject']) expect(within(card).getByRole('button', { name })).toBeInTheDocument()
   })
 
   it('accepts a flagged proposal as it stands and tells the page to re-read', async () => {
