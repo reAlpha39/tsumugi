@@ -1,4 +1,7 @@
 from app.db.models import Character
+from tests.fakes import PrepareRunner
+from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
+from tests.translation.test_prepare_judge import judge_of
 from app.translation.candidates import Candidate
 from app.translation.prepare import _glossary_proposal, parse_glossary_reply
 from app.translation.runners import Reply
@@ -39,3 +42,34 @@ def test_a_character_without_english_keeps_the_model_english():
 
 def test_a_term_that_is_no_character_key_keeps_the_model_english():
     assert proposal_for("別人", **FULL).payload["english"] == "Mizuka"
+
+
+def seed_older_proposal(status="pending", english="Mizuka"):
+    def setup(db):
+        add_character(db, NAME, family_en="Sakuragi", given_en="Mizuha", name_en="Sakuragi Mizuha")
+        add_lines(db, [("file1.ks", "瑞花の話", "Mizuha's story")])
+        glossary_proposal(db, "瑞花", english=english, sample_line_ids=[1]).status = status
+
+    return setup
+
+
+def rescan(ctx, status="pending", **kw):
+    run_prepare_job(ctx, [], PrepareRunner(by_kind()), setup=seed_older_proposal(status), **kw)
+    return proposals(ctx)["瑞花"]
+
+
+def test_an_older_pending_proposal_takes_the_character_english(project_ctx):
+    p = rescan(project_ctx)
+    assert p.payload["english"] == "Mizuha" and p.payload["kind"] == "fixed"
+    assert p.payload["evidence"] == {"term_lines": 1, "form_lines": 1}
+    assert p.note == f"Agent note (English from character {NAME})"
+
+
+def test_an_accepted_proposal_is_never_realigned(project_ctx):
+    p = rescan(project_ctx, status="accepted")
+    assert p.payload["english"] == "Mizuka" and p.note == "Agent note"
+
+
+def test_realigned_proposal_is_judged_with_the_character_english(project_ctx):
+    p = rescan(project_ctx, judge=judge_of())
+    assert p.status == "accepted" and p.payload["english"] == "Mizuha"
