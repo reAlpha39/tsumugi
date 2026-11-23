@@ -161,7 +161,9 @@ def test_the_judge_is_not_asked_about_a_name_flagged_proposal(project_ctx):
     props = scan(project_ctx, lambda db: seed_conflict(db, with_other=True), judge=judge)
     assert props["常坂一登"].status == "flagged"
     assert proposals(project_ctx, "character")["一登"].status == "flagged"
-    assert judge.requests and all("常坂一登" not in r.user for r in judge.requests)
+    assert judge.requests and "常坂一登" not in judge.requests[0].user  # the glossary judge reads pending ones only
+    judged = props["常坂一登"].payload["judged"]  # the later suggestion pass may add advice, never change the flag
+    assert judged["suggest_asked"] is True and judged["runner"] == "name check" and judged["verdict"] == "flag"
 
 
 def test_a_second_scan_does_not_flag_again(project_ctx):
