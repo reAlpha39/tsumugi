@@ -1,0 +1,230 @@
+{
+ "protocol": ".superpowers/checkpoint-2026-11-23/protocol.md (private)",
+ "code": "e737413c",
+ "runner": "vertex-gemini-3.8-flash",
+ "scenes": {
+  "file3": {
+   "rows": 299
+  },
+  "file184": {
+   "rows": 202
+  }
+ },
+ "assessments": {
+  "file3-a": {
+   "labels": {
+    "current": {
+     "faithful": 297,
+     "uncertain": 1,
+     "minor": 1
+    },
+    "community": {
+     "faithful": 298,
+     "uncertain": 1
+    }
+   },
+   "preferences": {
+    "fidelity": {
+     "tie": 9,
+     "community": 1
+    },
+    "flow": {
+     "current": 9,
+     "tie": 1
+    },
+    "voice": {
+     "tie": 5,
+     "current": 5
+    }
+   },
+   "mean_scores": {
+    "flow": {
+     "current": 4.9,
+     "community": 4.0
+    },
+    "voice": {
+     "current": 4.5,
+     "community": 4.0
+    }
+   },
+   "non_faithful": [
+    {
+     "id": 395,
+     "version": "current",
+     "severity": "minor"
+    },
+    {
+     "id": 312,
+     "version": "community",
+     "severity": "uncertain"
+    },
+    {
+     "id": 312,
+     "version": "current",
+     "severity": "uncertain"
+    }
+   ]
+  },
+  "file3-b": {
+   "labels": {
+    "current": {
+     "faithful": 298,
+     "minor": 1
+    },
+    "community": {
+     "faithful": 299
+    }
+   },
+   "preferences": {
+    "fidelity": {
+     "tie": 9,
+     "community": 1
+    },
+    "flow": {
+     "current": 7,
+     "tie": 3
+    },
+    "voice": {
+     "tie": 9,
+     "current": 1
+    }
+   },
+   "mean_scores": {
+    "flow": {
+     "current": 4.5,
+     "community": 4.0
+    },
+    "voice": {
+     "current": 4.1,
+     "community": 4.0
+    }
+   },
+   "non_faithful": [
+    {
+     "id": 504,
+     "version": "current",
+     "severity": "minor"
+    }
+   ]
+  },
+  "file184-a": {
+   "labels": {
+    "current": {
+     "faithful": 201,
+     "minor": 1
+    },
+    "community": {
+     "faithful": 201,
+     "minor": 1
+    }
+   },
+   "preferences": {
+    "fidelity": {
+     "current": 1,
+     "tie": 5,
+     "community": 1
+    },
+    "flow": {
+     "tie": 5,
+     "current": 2
+    },
+    "voice": {
+     "current": 3,
+     "tie": 4
+    }
+   },
+   "mean_scores": {
+    "flow": {
+     "current": 4.0,
+     "community": 4.0
+    },
+    "voice": {
+     "current": 4.14,
+     "community": 4.0
+    }
+   },
+   "non_faithful": [
+    {
+     "id": 21715,
+     "version": "community",
+     "severity": "minor"
+    },
+    {
+     "id": 21890,
+     "version": "current",
+     "severity": "minor"
+    }
+   ]
+  },
+  "file184-b": {
+   "labels": {
+    "current": {
+     "faithful": 201,
+     "minor": 1
+    },
+    "community": {
+     "faithful": 198,
+     "uncertain": 1,
+     "minor": 3
+    }
+   },
+   "preferences": {
+    "fidelity": {
+     "current": 2,
+     "tie": 4,
+     "community": 1
+    },
+    "flow": {
+     "tie": 6,
+     "current": 1
+    },
+    "voice": {
+     "tie": 6,
+     "current": 1
+    }
+   },
+   "mean_scores": {
+    "flow": {
+     "current": 4.0,
+     "community": 4.0
+    },
+    "voice": {
+     "current": 4.14,
+     "community": 4.0
+    }
+   },
+   "non_faithful": [
+    {
+     "id": 21709,
+     "version": "community",
+     "severity": "uncertain"
+    },
+    {
+     "id": 21714,
+     "version": "community",
+     "severity": "minor"
+    },
+    {
+     "id": 21715,
+     "version": "community",
+     "severity": "minor"
+    },
+    {
+     "id": 21867,
+     "version": "community",
+     "severity": "minor"
+    },
+    {
+     "id": 21890,
+     "version": "current",
+     "severity": "minor"
+    }
+   ]
+  }
+ },
+ "current_run_minor_origin": {
+  "395": "fluency rewrite kept by re-review",
+  "504": "draft kept by review and fluency",
+  "21890": "draft kept by review and fluency"
+ }
+}
