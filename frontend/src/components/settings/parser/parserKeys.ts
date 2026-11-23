@@ -1,5 +1,5 @@
-export type ParserControl = 'toggle' | 'tags' | 'names' | 'pairs' | 'pattern' | 'tagAttr' | 'object'
-export type ParserGroupId = 'messages' | 'speakers' | 'writing' | 'choices'
+export type ParserControl = 'toggle' | 'tags' | 'names' | 'pairs' | 'pattern' | 'tagAttr' | 'object' | 'number'
+export type ParserGroupId = 'messages' | 'speakers' | 'writing' | 'choices' | 'exe'
 
 export interface ParserGroup {
   id: ParserGroupId
@@ -16,6 +16,9 @@ export interface ParserKeySpec {
   defaultValue: unknown
   defaultWords: string
   addLabel?: string
+  min?: number
+  max?: number
+  engines?: readonly string[] // offered only on these engines; absent means every engine
 }
 
 export const PARSER_GROUPS: readonly ParserGroup[] = [
@@ -23,6 +26,7 @@ export const PARSER_GROUPS: readonly ParserGroup[] = [
   { id: 'speakers', label: 'Speakers', when: 'reimport' },
   { id: 'writing', label: 'Writing speakers back', when: 'build' },
   { id: 'choices', label: 'Choices and text', when: 'reimport' },
+  { id: 'exe', label: 'Game exe', when: 'build' },
 ]
 
 export const PARSER_KEYS: readonly ParserKeySpec[] = [
@@ -81,6 +85,11 @@ export const PARSER_KEYS: readonly ParserKeySpec[] = [
     defaultValue: { keep: ['voice', 'wait', 'playse', 'font', 'resetfont', 'l', 'p'], reflow: ['r'], ruby: ['ruby'] },
     defaultWords: 'ruby',
   },
+  {
+    key: 'hibiki_row_cap', label: 'English row limit',
+    help: 'Patches the game exe at Build so English rows can run to the box edge; Uninstall restores it. Set Text box width to match (50 for 61).',
+    group: 'exe', control: 'number', defaultValue: null, defaultWords: 'off', min: 32, max: 255, engines: ['hibiki'],
+  },
 ]
 
 export const EXTRACTION_KEYS: readonly string[] = [
@@ -88,10 +97,13 @@ export const EXTRACTION_KEYS: readonly string[] = [
   'siglus_font',
   'siglus_game_font',
   'advhd_reader',
-  'hibiki_row_cap',
 ]
 
 export const DEFAULTS_SENTENCE = 'Messages end at p, cm or er; a speaker is read from 【name】 at the start of a line; choices are link … endlink.'
+
+export function offeredOn(spec: ParserKeySpec, engine: string): boolean {
+  return !spec.engines || spec.engines.includes(engine)
+}
 
 export function specFor(key: string): ParserKeySpec | undefined {
   return PARSER_KEYS.find((spec) => spec.key === key)

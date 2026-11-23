@@ -824,7 +824,7 @@ test.describe('layout sweep', () => {
     const original = await page.request.get('/api/projects/layout')
     expect(original.ok()).toBeTruthy()
     const oldConfig = (await original.json()).parser_config
-    const config = { speaker_tag: 'Talk.name', speaker_tag_export: false, speaker_tag_shown_after_slash: true, speaker_tag_keep: ['心の声', '女子生徒Ａ・Ｂ'] }
+    const config = { speaker_tag: 'Talk.name', speaker_tag_export: false, speaker_tag_shown_after_slash: true, speaker_tag_keep: ['心の声', '女子生徒Ａ・Ｂ'], hibiki_row_cap: 61 }
     try {
       const saved = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: config } })
       expect(saved.ok(), await saved.text()).toBeTruthy()
@@ -833,7 +833,7 @@ test.describe('layout sweep', () => {
           await page.setViewportSize({ width, height: 900 })
           await page.goto('/p/layout/settings/text-box')
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(4)
+          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(5)
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
           await page.getByRole('button', { name: '+ Add setting' }).click()
           const menu = page.getByRole('menu', { name: 'Add a parser setting' })

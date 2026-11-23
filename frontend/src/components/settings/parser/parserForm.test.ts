@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { DEFAULTS_SENTENCE, EXTRACTION_KEYS, PARSER_GROUPS, PARSER_KEYS } from './parserKeys'
-import { emptyProblems, formProblem, keyFromSaveError } from './parserForm'
+import { emptyProblems, formProblem, keyFromSaveError, numberProblems, savedConfig } from './parserForm'
 
 const daunyasan = {
   blank_line_ends_message: true,
@@ -40,6 +40,22 @@ describe('parser form rules', () => {
     expect(formProblem({ speaker_pattern: null, speaker_tag_pattern: null, speaker_tag: null,
       siglus_const_profile: 2, siglus_game_font: null, advhd_reader: 'cp932-3', hibiki_row_cap: 61 })).toBeNull()
     expect(EXTRACTION_KEYS).toContain('siglus_font')
+    expect(EXTRACTION_KEYS).not.toContain('hibiki_row_cap')
+  })
+
+  test('the English row limit is a whole number from 32 to 255; empty is off and drops the key', () => {
+    const macros = { semantic_macros: { '[一人称]': 'I' } }
+    const set = { ...macros, hibiki_row_cap: 61 }
+    expect(formProblem(set)).toBeNull()
+    expect(numberProblems(set)).toEqual({})
+    expect(savedConfig(set)).toEqual(set)
+    expect(formProblem({ ...macros, hibiki_row_cap: null })).toBeNull()
+    expect(savedConfig({ ...macros, hibiki_row_cap: null })).toEqual(macros)
+    for (const bad of [31, 256, 61.5]) {
+      expect(numberProblems({ hibiki_row_cap: bad })).toEqual({ hibiki_row_cap: 'A whole number from 32 to 255.' })
+    }
+    expect(formProblem({ hibiki_row_cap: '61' })).toBe('hibiki_row_cap must be a number')
+    expect(savedConfig(macros)).toEqual(macros)
   })
 
   test('marks empty chips and incomplete pairs, attributes and patterns', () => {
