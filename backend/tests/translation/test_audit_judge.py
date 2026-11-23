@@ -246,3 +246,12 @@ def test_the_scan_judge_request_is_unchanged(project_ctx):
     run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), j)
     assert j.requests[0].system == JUDGE_SCAN_SYSTEM
     assert "Proposals to judge, each with sample lines:\n1. " in j.requests[0].user
+
+
+def test_an_audit_flag_log_line_never_names_a_suggestion(project_ctx):
+    from tests.translation.test_prepare_judge import judge_events
+
+    run_judged(project_ctx, text="Unclear.", verdict="flag", english="Mount Hane", kind="flexible")
+    ((message, _),) = judge_events(project_ctx)
+    assert message.startswith("Judge flagged") and "(suggests" not in message
+    assert "suggest" not in hane(project_ctx).payload["judged"]

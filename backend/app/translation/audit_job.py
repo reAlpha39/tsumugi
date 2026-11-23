@@ -148,7 +148,7 @@ def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
         if (settled := settle(prop, res.replies.get(number), characters, spellings)) is None:
             tally["failed"] += 1
             continue
-        settled = _spelling_backed(settled, spellings)
+        settled = replace(_spelling_backed(settled, spellings), suggested={})  # the audit shows no suggestion
         judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
                   **({"english": settled.proposed} if settled.proposed else {}),
                   **({"gate": settled.gate} if settled.gate else {})}
