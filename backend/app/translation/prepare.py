@@ -34,6 +34,7 @@ from app.translation.candidates import (
     sample_limit,
 )
 from app.translation.events import record
+from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
     _fails_job_on_error,
@@ -421,6 +422,13 @@ def _align_proposals(env: _Env) -> None:
                 db, env.job_id, PREPARE_STAGE, "judged",
                 f'"{prop.key}": {old} -> {prop.payload["english"]} (English from character {name})',
             )
+        db.commit()
+
+
+def _flag_name_conflicts(env: _Env) -> None:
+    with env.ctx.Session() as db:
+        for prop, reason in flag_conflicts(db):
+            record(db, env.job_id, PREPARE_STAGE, "judged", f'Flagged "{prop.key}": {reason}')
         db.commit()
 
 
@@ -963,13 +971,14 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
     tally: Counter[str] = Counter(asked=len(ids))
     props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending")}
     characters = db.query(Character).all()
+    readings = project_readings(db)
     samples = _judge_samples(db, list(props.values()), env.config)
     accepted_keys: list[str] = []
     for number, pid in enumerate(ids, start=1):
         if (prop := props.get(pid)) is None:
             continue
         translations = [s.translation or "" for s in samples[pid]]
-        if (settled := settle(prop, res.replies.get(number), characters, translations)) is None:
+        if (settled := settle(prop, res.replies.get(number), characters, translations, readings=readings)) is None:
             tally["failed"] += 1
             continue
         before = prop.payload
@@ -1151,6 +1160,7 @@ def run_prepare(
         hit_failed_limit = _run_batches(env, batches)
         if not hit_failed_limit and not _is_stopped(env):
             _align_proposals(env)
+            _flag_name_conflicts(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             _judge_proposals(_with_judge_fallback(env, judge, fallback), judge)
         _finish(ctx, job_id, hit_failed_limit)

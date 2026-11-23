@@ -1,0 +1,84 @@
+"""Name readings that contradict each other: a Japanese name sitting inside a longer one (`一登` in `常坂一登`) must
+have its English at the start of a word in the longer name's English. Pure, apart from the project read."""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from app.characters import character_keys, name_part_english
+from app.db.models import Character, GlossaryEntry, Proposal
+from app.proposals import flag
+
+CONFLICT = "name reading conflicts with"
+CHECKER = "the name check"
+_PROPOSAL_STATUSES = ("pending", "flagged", "accepted")
+
+
+@dataclass(frozen=True)
+class Reading:
+    key: str
+    english: str
+    proposal_id: int | None  # None for owner data
+
+
+def conflict_reason(other: Reading) -> str:
+    return f"{CONFLICT} {other.key} = {other.english}"
+
+
+def _conflicts(a: Reading, b: Reading) -> bool:
+    """`a`'s key sits inside `b`'s and `a`'s English, a capitalised name, starts no word of `b`'s English."""
+    return (
+        len(a.key) >= 2
+        and a.key != b.key
+        and a.key in b.key
+        and a.english[:1].isupper()
+        and re.search(rf"(?<!\w){re.escape(a.english.casefold())}", b.english.casefold()) is None
+    )
+
+
+def find_conflicts(readings: Sequence[Reading]) -> list[tuple[Reading, Reading]]:
+    """Each (shorter, longer) pair that conflicts."""
+    return [(a, b) for a in readings for b in readings if _conflicts(a, b)]
+
+
+def first_conflict(reading: Reading, readings: Sequence[Reading]) -> Reading | None:
+    return next((o for o in readings if _conflicts(reading, o) or _conflicts(o, reading)), None)
+
+
+def project_readings(db: Session) -> list[Reading]:
+    """Every name reading the project holds: the owner's characters and glossary entries, accepted proposals, and the
+    pending proposals, which are the only ones that carry their id (the only ones a check may flag)."""
+    readings: list[Reading] = []
+    for c in db.query(Character):
+        keys = [*character_keys(c), "".join(c.name_jp.split())]
+        for key in dict.fromkeys(keys):
+            if english := name_part_english(c, key):
+                readings.append(Reading(key, english, None))
+    readings += [Reading(e.source_term, e.target_term, None) for e in db.query(GlossaryEntry) if e.target_term]
+    for p in db.query(Proposal).filter(Proposal.status.in_(_PROPOSAL_STATUSES)).order_by(Proposal.id):
+        if p.kind == "glossary":
+            english = p.payload.get("english")
+        elif p.kind == "character" and p.status == "pending" and p.payload.get("is_new"):
+            english = p.payload.get("name")
+        else:
+            continue
+        if english:
+            readings.append(Reading(p.key, english, p.id if p.status == "pending" else None))
+    return readings
+
+
+def flag_conflicts(db: Session) -> list[tuple[Proposal, str]]:
+    """Flags each pending proposal on either side of a conflict, so the owner decides and the judge skips it."""
+    flagged: list[tuple[Proposal, str]] = []
+    for a, b in find_conflicts(project_readings(db)):
+        for mine, other in ((a, b), (b, a)):
+            prop = db.get(Proposal, mine.proposal_id) if mine.proposal_id is not None else None
+            if prop is None or prop.status != "pending":
+                continue
+            reason = conflict_reason(other)
+            flag(db, prop, reason, by=CHECKER)
+            prop.payload = {**prop.payload, "judged": {"verdict": "flag", "gate": reason, "runner": "name check"}}
+            flagged.append((prop, reason))
+    return flagged

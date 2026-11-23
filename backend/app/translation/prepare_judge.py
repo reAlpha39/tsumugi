@@ -11,6 +11,7 @@ from app.db.models import Character, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KINDS, NOTE_CUT
 from app.translation.candidates import Sample, _word_pattern
 from app.translation.escalate import over_budget
+from app.translation.name_conflicts import Reading, conflict_reason, first_conflict
 from app.translation.names import _flat
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply
@@ -130,10 +131,17 @@ def _words(text: str) -> list[str]:
     return text.casefold().split()
 
 
-def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Character], translations: Sequence[str]) -> Settled | None:
+def settle(
+    proposal: Proposal,
+    reply: Reply | None,
+    characters: Sequence[Character],
+    translations: Sequence[str],
+    readings: Sequence[Reading] = (),
+) -> Settled | None:
     """The verdict on `proposal` after the code gate, or None when the answer is missing or unusable (the proposal
-    then stays as it was). A known character's name stays fixed, its English must be the character's, and an edited
-    English must be found in a translated sample: otherwise the verdict becomes a flag with the gate's reason."""
+    then stays as it was). A known character's name stays fixed, its English must be the character's, an edited
+    English must be found in a translated sample, and no other name reading in `readings` may contradict it:
+    otherwise the verdict becomes a flag with the gate's reason."""
     if reply is None:
         return None
     extra = reply.extra if isinstance(reply.extra, dict) else {}
@@ -163,4 +171,7 @@ def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Charact
         pattern = re.compile(_word_pattern(english).pattern, re.IGNORECASE)  # a change of case alone is backed
         if not any(pattern.search(_flat(t)) for t in translations):
             return Settled("flag", reason, {}, UNBACKED_EDIT, english)
+    mine = Reading(proposal.key, english, proposal.id)
+    if (other := first_conflict(mine, [r for r in readings if r.proposal_id != proposal.id])) is not None:
+        return Settled("flag", reason, {}, conflict_reason(other), edits.get("english", ""))
     return Settled("edit" if edits else "accept", reason, edits)

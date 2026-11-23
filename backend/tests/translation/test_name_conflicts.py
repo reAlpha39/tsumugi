@@ -1,0 +1,41 @@
+from app.translation.name_conflicts import Reading, conflict_reason, find_conflicts, first_conflict
+
+
+def R(key, english, pid=None):
+    return Reading(key, english, pid)
+
+
+def test_a_short_name_missing_from_the_longer_english_conflicts():
+    short, long = R("一登", "Kazuto", 1), R("常坂一登", "Ichito Tokisaka", 2)
+    assert find_conflicts([short, long]) == [(short, long)]
+
+
+def test_a_name_inside_a_word_is_not_a_word_start():
+    assert len(find_conflicts([R("愛乃亜", "Anoa", 1), R("愛乃亜さん", "Menoa-san", 2)])) == 1
+
+
+def test_a_name_with_an_honorific_does_not_conflict():
+    assert find_conflicts([R("二乃", "Nino"), R("二乃ちゃん", "Nino-chan", 2)]) == []
+
+
+def test_a_lowercase_english_is_not_compared():
+    assert find_conflicts([R("魔法使", "mage", 1), R("大魔法使", "archmage", 2)]) == []
+
+
+def test_a_one_character_key_is_not_compared():
+    assert find_conflicts([R("元", "Gen"), R("地元", "hometown", 2)]) == []
+
+
+def test_equal_keys_are_not_compared():
+    assert find_conflicts([R("一登", "Kazuto", 1), R("一登", "Ichito")]) == []
+
+
+def test_the_reason_names_the_other_reading():
+    assert conflict_reason(R("常坂一登", "Ichito Tokisaka")) == "name reading conflicts with 常坂一登 = Ichito Tokisaka"
+
+
+def test_first_conflict_looks_both_ways():
+    short, long = R("一登", "Kazuto", 1), R("常坂一登", "Ichito Tokisaka", 2)
+    assert first_conflict(short, [short, long]) == long
+    assert first_conflict(long, [short, long]) == short
+    assert first_conflict(R("別人", "Betsu"), [short, long]) is None
