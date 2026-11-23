@@ -177,7 +177,11 @@ def name_speakers(
         return None
     asked = dict(islice(tags.items(), MAX_SPEAKERS))
     glossary = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
-    owned = {e.source_term: e.target_term.strip() for e in glossary if e.target_term.strip()}
+    owned = {  # a forbidden character would break the name box, as in the other character paths: ask the model instead
+        e.source_term: e.target_term.strip()
+        for e in glossary
+        if e.target_term.strip() and not any(ch in FORBIDDEN_IN_NAME for ch in e.target_term)
+    }
     named: dict[str, str] = {}
     for tag in asked:  # a glossary key is the owner's decision: no guess, no check
         if tag in owned and _create(db, tag, owned[tag]):
