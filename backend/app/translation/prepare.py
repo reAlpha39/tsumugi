@@ -74,6 +74,7 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
+from app.translation.speaker_merge import MERGED, merge_held_speakers
 from app.translation.speakers import KNOWN_NAMES, usable_english
 
 if TYPE_CHECKING:
@@ -422,6 +423,14 @@ def _align_proposals(env: _Env) -> None:
                 db, env.job_id, PREPARE_STAGE, "judged",
                 f'"{prop.key}": {old} -> {prop.payload["english"]} (English from character {name})',
             )
+        db.commit()
+
+
+def _merge_held_speakers(env: _Env) -> None:
+    with env.ctx.Session() as db:
+        for prop, action, name in merge_held_speakers(db):
+            what = f"merged into {name}" if action == MERGED else f"now the speaking style for {name}"
+            record(db, env.job_id, PREPARE_STAGE, "judged", f'"{prop.key}": {what}')
         db.commit()
 
 
@@ -1159,6 +1168,7 @@ def run_prepare(
                 env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
         if not hit_failed_limit and not _is_stopped(env):
+            _merge_held_speakers(env)
             _align_proposals(env)
             _flag_name_conflicts(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
