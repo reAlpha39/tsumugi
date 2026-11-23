@@ -240,3 +240,48 @@ test('meaningful macro validation error identifies its block', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await within(screen.getByTestId('parser-block-semantic_macros')).findByText(message)).toBeInTheDocument()
 })
+
+function renderEngine(engine: string, config: Record<string, unknown>) {
+  const p = { ...project(), engine, parser_config: config }
+  vi.spyOn(api, 'getProject').mockResolvedValue(p)
+  return render(<MemoryRouter><ParserSection project={p} onSaved={() => {}} /></MemoryRouter>)
+}
+
+test('offers the English row limit only on a Hibiki project', async () => {
+  const { unmount } = renderEngine('kirikiri', {})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  expect(screen.queryByRole('menuitem', { name: /English row limit/ })).not.toBeInTheDocument()
+  expect(screen.queryByText('Game exe')).not.toBeInTheDocument()
+  unmount()
+  renderEngine('hibiki', {})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /English row limit/ }))
+  expect(screen.getByRole('spinbutton', { name: 'English row limit' })).toHaveValue(null)
+})
+
+test('the English row limit saves a number, and an empty field saves it off', async () => {
+  const config = { semantic_macros: { '[一人称]': 'I' } }
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), engine: 'hibiki', parser_config: { ...config, hibiki_row_cap: 61 } })
+  renderEngine('hibiki', config)
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /English row limit/ }))
+  await userEvent.type(screen.getByRole('spinbutton', { name: 'English row limit' }), '61')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...config, hibiki_row_cap: 61 } }))
+  update.mockClear()
+  await userEvent.clear(screen.getByRole('spinbutton', { name: 'English row limit' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: config }))
+})
+
+test('an English row limit out of range shows on its block and is not saved', async () => {
+  const update = vi.spyOn(api, 'updateProject')
+  renderEngine('hibiki', { hibiki_row_cap: 61 })
+  const input = screen.getByRole('spinbutton', { name: 'English row limit' })
+  await userEvent.clear(input)
+  await userEvent.type(input, '300')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(screen.getByTestId('parser-block-hibiki_row_cap')).findByText('A whole number from 32 to 255.')).toBeInTheDocument()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Fix the values marked below first.')
+  expect(update).not.toHaveBeenCalled()
+})

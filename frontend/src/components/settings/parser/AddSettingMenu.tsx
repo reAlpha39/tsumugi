@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { PARSER_GROUPS, PARSER_KEYS } from './parserKeys'
+import { PARSER_GROUPS, PARSER_KEYS, offeredOn } from './parserKeys'
 
-export function AddSettingMenu({ config, onAdd }: { config: Record<string, unknown>; onAdd: (key: string) => void }) {
+export function AddSettingMenu({ config, engine, onAdd }: { config: Record<string, unknown>; engine: string; onAdd: (key: string) => void }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const options = PARSER_KEYS.filter(({ key }) => !Object.hasOwn(config, key))
+  const offered = PARSER_KEYS.filter((spec) => offeredOn(spec, engine))
+  const options = offered.filter(({ key }) => !Object.hasOwn(config, key))
+  const groups = PARSER_GROUPS.filter((group) => offered.some((spec) => spec.group === group.id))
   useEffect(() => {
     if (!open) return
     const resize = () => { if (menu.current) menu.current.style.maxHeight = `${Math.max(0, Math.min(window.innerHeight * 0.7, window.innerHeight - menu.current.getBoundingClientRect().top - 8))}px` }
@@ -30,7 +32,7 @@ export function AddSettingMenu({ config, onAdd }: { config: Record<string, unkno
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false); button.current?.focus() }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const next = (active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % Math.max(1, options.length); setActive(next); root.current?.querySelectorAll<HTMLElement>('[role=menuitem]')[next]?.focus() }
     }}>
-      {PARSER_GROUPS.map((group) => {
+      {groups.map((group) => {
         const keys = options.filter((spec) => spec.group === group.id)
         return <div key={group.id} className="mb-2">
           <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted"><span>{group.label}</span><span className="rounded-full border border-rule px-2">{group.when === 'reimport' ? 'After a re-import' : 'On the next Build'}</span></div>

@@ -58,6 +58,7 @@ export function BlockControl({ spec, value, invalid, onChange, onEditJson }: {
     case 'pairs': return <Pairs invalid={invalid} value={Array.isArray(value) ? value as string[][] : []} addLabel={spec.addLabel ?? '+ Pair'} onChange={onChange} />
     case 'pattern': return <input aria-label={spec.label} className={`w-full rounded-md border ${invalid ? "border-crimson" : "border-rule"} bg-paper px-2 py-1 text-sm font-mono`} value={typeof value === 'string' ? value : ''} onChange={(event) => onChange(event.target.value === '' && spec.key === 'speaker_tag_pattern' ? null : event.target.value)} />
     case 'tagAttr': return <TagAttr invalid={invalid} value={typeof value === 'string' ? value : null} onChange={onChange} />
+    case 'number': return <input type="number" inputMode="numeric" min={spec.min} max={spec.max} step={1} aria-label={spec.label} className={`w-24 rounded-md border ${invalid ? "border-crimson" : "border-rule"} bg-paper px-2 py-1 text-sm`} value={typeof value === 'number' ? value : ''} onChange={(event) => onChange(event.target.value === '' ? null : Number(event.target.value))} />
     case 'object': {
       const ruby = value && typeof value === 'object' ? (value as Record<string, unknown>).ruby : null
       const summary = Array.isArray(ruby) ? `ruby: ${ruby.join(', ')}` : 'custom'

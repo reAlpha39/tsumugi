@@ -26,6 +26,7 @@ export function formProblem(config: Record<string, unknown>): string | null {
       return `${key} must be "tag.attribute"`
     }
     if (control === 'object' && !isPlainObject(value)) return `${key} must be an object`
+    if (control === 'number' && value !== null && typeof value !== 'number') return `${key} must be a number`
   }
   return null
 }
@@ -51,4 +52,23 @@ export function emptyProblems(config: Record<string, unknown>): Record<string, s
 export function keyFromSaveError(message: string | null): string | null {
   if (!message) return null
   return message.match(/(?:unknown|invalid value for) parser_config key: ([^\s]+)/)?.[1] ?? null
+}
+
+// A number outside its range or not whole; the form shows it on the block and refuses to save.
+export function numberProblems(config: Record<string, unknown>): Record<string, string> {
+  const problems: Record<string, string> = {}
+  for (const { key, control, min, max } of PARSER_KEYS) {
+    const value = config[key]
+    if (control !== 'number' || typeof value !== 'number') continue
+    if (!Number.isInteger(value) || (min !== undefined && value < min) || (max !== undefined && value > max)) {
+      problems[key] = `A whole number from ${min} to ${max}.`
+    }
+  }
+  return problems
+}
+
+// An empty number field means off: the key is left out of the saved config, never saved as null.
+export function savedConfig(config: Record<string, unknown>): Record<string, unknown> {
+  const empty = new Set(PARSER_KEYS.filter(({ key, control }) => control === 'number' && config[key] === null).map(({ key }) => key))
+  return Object.fromEntries(Object.entries(config).filter(([key]) => !empty.has(key)))
 }

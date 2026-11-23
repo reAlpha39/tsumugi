@@ -8,7 +8,7 @@ import { useBaseline, useReportDirty } from '../useDirty'
 import { detectSpeakers, getProject, updateProject } from '../../../services/api'
 import type { ProjectOut, SpeakerDetection } from '../../../types'
 import { AddSettingMenu } from './AddSettingMenu'
-import { emptyProblems, formProblem, keyFromSaveError } from './parserForm'
+import { emptyProblems, formProblem, keyFromSaveError, numberProblems, savedConfig } from './parserForm'
 import { EXTRACTION_KEYS, PARSER_KEYS, DEFAULTS_SENTENCE, specFor } from './parserKeys'
 import { ParserBlocks } from './ParserBlocks'
 
@@ -51,8 +51,12 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
   }
   const save = async (apply?: Record<string,unknown>) => {
     let next: Record<string,unknown>
-    if (mode === 'json') { const parsed = parse(); if (typeof parsed === 'string') { state.fail(parsed); return } next = {...parsed,...apply} }
-    else { next = {...draft,...apply}; const empty = emptyProblems(next); setProblems(empty); if (Object.keys(empty).length) { state.fail('Fill in or remove the empty values first.'); return } }
+    if (mode === 'json') { const parsed = parse(); if (typeof parsed === 'string') { state.fail(parsed); return } next = savedConfig({...parsed,...apply}) }
+    else {
+      const merged = {...draft,...apply}; const numbers = numberProblems(merged); const marked = {...emptyProblems(merged),...numbers}; setProblems(marked)
+      if (Object.keys(marked).length) { state.fail(Object.keys(numbers).length ? 'Fix the values marked below first.' : 'Fill in or remove the empty values first.'); return }
+      next = savedConfig(merged)
+    }
     const saved = await state.save(async () => {
       // An extraction job may have rewritten these keys since the page loaded; keep the stored value unless this page changed it.
       const latest = (await getProject(project.id)).parser_config
@@ -78,7 +82,7 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
   const visibleDraft = Object.fromEntries(Object.entries(draft).filter(([key]) => !extracted.has(key)))
   const hasBlocks = PARSER_KEYS.some(({key}) => Object.hasOwn(draft,key))
   const apiErrorKey = keyFromSaveError(state.error)
-  return <PartCard title="Parser"><div className="mb-3 flex items-center justify-end gap-2">{mode === 'form' ? <><AddSettingMenu config={draft} onAdd={add}/><button type="button" className="text-indigo underline" onClick={toJson}>Edit as JSON</button></> : <button type="button" className="text-indigo underline" onClick={toForm}>Edit as form</button>}</div>
+  return <PartCard title="Parser"><div className="mb-3 flex items-center justify-end gap-2">{mode === 'form' ? <><AddSettingMenu config={draft} engine={project.engine} onAdd={add}/><button type="button" className="text-indigo underline" onClick={toJson}>Edit as JSON</button></> : <button type="button" className="text-indigo underline" onClick={toForm}>Edit as form</button>}</div>
     {mode === 'form' ? <>{hasBlocks ? <ParserBlocks config={visibleDraft} problems={{...problems,...(apiErrorKey ? {[apiErrorKey]: state.error!} : {})}} onChange={(next) => setDraft({...next,...Object.fromEntries(Object.entries(draft).filter(([key]) => extracted.has(key)))})} onEditJson={toJson}/> : <div className="py-2"><p className="font-semibold">Every setting uses its default.</p><p className="mt-1 text-muted">{DEFAULTS_SENTENCE} Add a setting to change one.</p></div>}</> : <><textarea aria-label="Parser settings" rows={12} spellCheck={false} className={textarea} value={text} onChange={(e) => { setText(e.target.value); setTextProblem(null) }}/>{textProblem && <p className="mt-1 text-crimson">{textProblem}</p>}</>}
     {project.reads_ks && <DetectSpeakers found={found} onDetect={() => void detect()} onApply={(keys) => void save(keys)}/>}<SaveRow label="Save parser" state={state} onSave={() => void save()} note={reimport} disabled={!hasBlocks && !dirty}/></PartCard>
 }
