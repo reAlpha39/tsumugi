@@ -77,7 +77,7 @@ from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.style_judge import settle_style, style_judge_request
 from app.translation.speaker_merge import MERGED, merge_held_speakers
-from app.translation.speakers import KNOWN_NAMES, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags, usable_english
+from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
     from app.translation.audit import AuditTerm
@@ -972,7 +972,8 @@ def _scan_flag_line(key: str, before: Mapping, settled: Settled) -> str:
 def _judge_failed(env: _Env, count: int, reason: str, detail: str | None = None, key: str = "judge") -> None:
     """`count` proposals stay pending: the judge's call failed or could not be made. One verdict, no second round."""
     with env.shared.lock, env.ctx.Session() as db:
-        record(db, env.job_id, PREPARE_STAGE, "warning", f"Judge left {count} proposals pending: {reason}",
+        name = "Style judge" if key == "style_judge" else "Judge"
+        record(db, env.job_id, PREPARE_STAGE, "warning", f"{name} left {count} proposals pending: {reason}",
                data={"detail": detail} if detail else None)  # the runner's whole answer, for a later look
         _add_judge_tally(db, env, Counter(asked=count, failed=count), key=key)
         db.commit()
@@ -1140,11 +1141,11 @@ def _judge_all(
 def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
     """The style judge's requests for these proposals, split to the prompt budget."""
     samples = _judge_samples(db, props, env.config)
-    project, characters = db.get(Project, env.ctx.slug), db.query(Character).all()
+    project, characters, entries = db.get(Project, env.ctx.slug), db.query(Character).all(), db.query(GlossaryEntry).all()
     return [
         ([p.id for p in chunk], request)
         for chunk, request in split_to_fit(
-            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples), props
+            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples, entries), props
         )
     ]
 
@@ -1207,9 +1208,6 @@ def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _
     judge_fallback = _fallback_for(judge, fallback)
     gate = env.fallback_gate or (threading.Semaphore(judge_fallback.max_concurrency) if judge_fallback else None)
     return replace(env, fallback=judge_fallback, fallback_gate=gate)
-
-
-ERROR_CUT = 200
 
 
 def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:

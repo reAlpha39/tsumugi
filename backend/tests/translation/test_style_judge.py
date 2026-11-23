@@ -1,8 +1,9 @@
 import re
 
-from app.db.models import Character, GlossaryEntry, Proposal
+from app.db.models import Character, GlossaryEntry, JobEvent, Proposal
+from app.translation.runners import RunnerError
 from app.translation.runners import Reply
-from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME
+from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME, settle_style, unknown_name
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 
@@ -160,12 +161,85 @@ def test_style_judge_counts_apart_from_the_glossary_judge(project_ctx):
 
 
 def test_the_gate_reads_honorific_names_only():
-    from app.translation.style_judge import unknown_name
-
     known = [Character(name_jp="一登", name_en="Ichito Tokisaka", family_en="Tokisaka", given_en="Ichito")]
     entries = [GlossaryEntry(source_term="あ", target_term="Atashi-chan-sama")]
     assert unknown_name("Calls him ICHITO-kun, never Tokisaka-senpai's.", known, entries) is None
     assert unknown_name("Says Atashi-chan-sama.", known, entries) is None
-    assert unknown_name("Says Atashi-chan-sama.", known, []) == "Atashi-chan-sama"
+    assert unknown_name("Says Atashi-chan-sama.", known, []) is None  # a self-reference is generic
     assert unknown_name("Teases Kazuto-kun.", known, entries) == "Kazuto-kun"
     assert unknown_name("Calls him Kazuto without a suffix.", known, entries) is None
+
+
+def test_generic_address_forms_pass_the_gate():
+    for form in ("Onii-chan", "Onee-san", "Nii-san", "Oji-san", "Okaa-san", "Otou-san", "Ojou-sama", "Ojō-sama",
+                 "Ore-sama", "Senpai-kun", "Atashi-chan", "Sensei-san"):
+        assert unknown_name(f"Calls her {form}.", [], []) is None, form
+    assert unknown_name("Calls her Kazuto-kun.", [], []) == "Kazuto-kun"
+
+
+def test_a_known_name_split_on_hyphens_and_a_truncated_nickname_pass_the_gate():
+    known = [Character(name_jp="一登", name_en="Ichito Tokisaka"), Character(name_jp="美", name_en="Mi-chan")]
+    assert unknown_name("Says Mi-chan-san.", known, []) is None
+    assert unknown_name("Says Ichi-chan.", known, []) is None  # three letters or more, a prefix of Ichito
+    assert unknown_name("Says Kazu-chan.", known, []) == "Kazu-chan"
+    assert unknown_name("Says Ic-chan.", known, []) == "Ic-chan"
+
+
+def test_the_style_request_lists_the_glossary_english(project_ctx):
+    def setup(db):
+        db.add(GlossaryEntry(source_term="あたしちゃん様", target_term="Atashi-chan-sama"))
+        seed()(db)
+
+    judge = judge_of()
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=setup)
+    (req,) = style_requests(judge)
+    assert "あたしちゃん様 = Atashi-chan-sama" in req.user
+
+
+def test_a_character_a_style_names_is_listed_even_past_the_cap(project_ctx):
+    def setup(db):
+        for i in range(45):
+            add_character(db, f"甲{i}", name_en=f"Filler{i}")
+        add_character(db, "常坂 一登", **TOKISAKA)
+        seed(style="Calls him Tokisaka-senpai.")(db)
+
+    judge = judge_of()
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=setup)
+    (req,) = style_requests(judge)
+    assert "常坂 一登 = Ichito Tokisaka" in req.user
+    assert proposals(project_ctx, "character")[ARISU].status == "accepted"
+
+
+def test_a_new_speaker_proposal_is_not_settled_even_with_a_holder():
+    holder = Character(name_jp=ARISU, personality_prompt="")
+    prop = Proposal(kind="character", key=ARISU, status="pending", payload={"is_new": True, "style": "Brisk."})
+    assert settle_style(prop, Reply("fine", None, {"verdict": "accept"}), [holder], []) is None
+    prop.payload = {"is_new": False, "style": "Brisk."}
+    assert settle_style(prop, Reply("fine", None, {"verdict": "accept"}), [holder], []).verdict == "accept"
+
+
+def test_a_pending_proposal_the_judge_already_judged_is_not_asked(project_ctx):
+    def setup(db):
+        seed()(db)
+        prop = db.query(Proposal).one()
+        prop.payload = {**prop.payload, "judged": {"verdict": "flag", "reason": "unsure", "runner": "judge"}}  # restored
+
+    judge = judge_of()
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=setup)
+    assert not style_requests(judge) and proposals(project_ctx, "character")[ARISU].status == "pending"
+
+
+def test_a_failed_style_call_names_the_style_judge(project_ctx):
+    judge = PrepareRunner(lambda req: RunnerError("boom", reason="failed"))
+    judge.name = "judge"
+    job = run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=seed())
+    with project_ctx.Session() as db:
+        warnings = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id, kind="warning")]
+    assert any(m.startswith("Style judge left 1 proposals pending") for m in warnings)
+    assert job.summary["style_judge"]["failed"] == 1
+
+
+def test_the_error_cut_is_defined_once():
+    from app.translation import name_job, prepare, speakers
+
+    assert name_job.ERROR_CUT is speakers.ERROR_CUT is prepare.ERROR_CUT

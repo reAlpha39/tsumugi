@@ -23,6 +23,7 @@ MAX_SPEAKERS = 40  # tags per call; the rest are left for the owner
 EXAMPLES = 2  # example lines per tag
 EXAMPLE_CUT = 60
 TAG_CUT = 80  # a tag in the request; the character keeps the whole tag
+ERROR_CUT = 200  # characters of a runner error a log line keeps
 KNOWN_NAMES = 40  # characters listed so `放送の杉並` can follow `杉並`; the ones a label mentions come first
 NAME_CUT = 40
 PLACEHOLDERS = frozenset({"n/a", "none", "null", "tbd"})

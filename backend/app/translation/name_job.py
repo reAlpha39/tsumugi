@@ -16,10 +16,9 @@ from app.translation.pipeline import (
 )
 from app.translation.prepare import _claim
 from app.translation.runners import Runner, RunnerError
-from app.translation.speakers import MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags
+from app.translation.speakers import ERROR_CUT, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags
 
 NAMES_STAGE = "names"
-ERROR_CUT = 200
 
 
 def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
