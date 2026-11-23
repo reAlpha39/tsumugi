@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
-from app.characters import character_keys
+from app.characters import character_keys, name_part_english
 from app.db.models import Character, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KINDS, NOTE_CUT
 from app.translation.candidates import Sample, _word_pattern
@@ -126,6 +126,10 @@ def _edits(payload: Mapping[str, object], extra: Mapping[str, object]) -> Mappin
     return edits
 
 
+def _words(text: str) -> list[str]:
+    return text.casefold().split()
+
+
 def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Character], translations: Sequence[str]) -> Settled | None:
     """The verdict on `proposal` after the code gate, or None when the answer is missing or unusable (the proposal
     then stays as it was). A known character's name stays fixed, its English must be the character's, and an edited
@@ -151,10 +155,11 @@ def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Charact
         if payload.get("kind", KIND_FIXED) != KIND_FIXED:
             edits["kind"] = KIND_FIXED
     english = edits.get("english", payload.get("english", ""))
-    if holder is not None and (name := (holder.name_en or "").strip()):
-        if english.casefold() != name.casefold():
+    expected = name_part_english(holder, proposal.key) if holder is not None else None
+    if expected is not None:
+        if _words(english) not in (_words(expected), _words(expected)[::-1]):  # either order of a full name
             return Settled("flag", reason, {}, NAME_MISMATCH, edits.get("english", ""))
-    elif "english" in edits:
+    elif "english" in edits and sorted(_words(english)) != sorted(_words(str(payload.get("english", "")))):
         pattern = re.compile(_word_pattern(english).pattern, re.IGNORECASE)  # a change of case alone is backed
         if not any(pattern.search(_flat(t)) for t in translations):
             return Settled("flag", reason, {}, UNBACKED_EDIT, english)

@@ -73,3 +73,16 @@ def test_an_accepted_proposal_is_never_realigned(project_ctx):
 def test_realigned_proposal_is_judged_with_the_character_english(project_ctx):
     p = rescan(project_ctx, judge=judge_of())
     assert p.status == "accepted" and p.payload["english"] == "Mizuha"
+
+
+def test_a_realigned_given_name_proposal_is_accepted_by_the_judge(project_ctx):
+    def setup(db):
+        add_character(
+            db, NAME, family_en="Sakuragi", given_en="Mizuha", name_en="Sakuragi Mizuha", aliases=["瑞花"],
+        )
+        add_lines(db, [("file1.ks", "瑞花の話", "Mizuha's story")])
+        glossary_proposal(db, "瑞花", english="Mizuka", sample_line_ids=[1])
+
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge_of(), setup=setup)
+    p = proposals(project_ctx)["瑞花"]
+    assert p.status == "accepted" and p.payload["english"] == "Mizuha"

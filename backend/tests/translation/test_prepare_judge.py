@@ -119,6 +119,54 @@ def test_a_name_reading_that_matches_the_character_is_accepted(project_ctx):
     assert proposals(project_ctx)["愛乃亜"].status == "accepted"
 
 
+SAGISAWA = {"family_en": "Sagisawa", "given_en": "Arisa", "name_en": "Sagisawa Arisa", "aliases": ["有里咲", "鷺澤", "鷺澤有里咲", "ありさっち"]}
+
+
+def seed_part(key, english, **character):
+    def setup(db):
+        add_character(db, "鷺澤 有里咲", **{**SAGISAWA, **character})
+        glossary_proposal(db, key, english=english)
+
+    return setup
+
+
+def judged_part(ctx, key, english, verdict=None):
+    verdicts = {key: verdict} if verdict else None
+    run(ctx, [], PrepareRunner(by_kind()), judge_of(verdicts), setup=seed_part(key, english))
+    return proposals(ctx)[key]
+
+
+@pytest.mark.parametrize("key, english", [("有里咲", "Arisa"), ("鷺澤", "Sagisawa")])
+def test_a_name_part_key_matching_its_part_is_accepted(project_ctx, key, english):
+    assert judged_part(project_ctx, key, english).status == "accepted"
+
+
+def test_a_full_name_in_either_order_is_accepted(project_ctx):
+    verdict = {"text": "fine", "verdict": "edit", "english": "Arisa Sagisawa"}
+    p = judged_part(project_ctx, "鷺澤有里咲", "Sagisawa Arisa", verdict)
+    assert p.status == "accepted" and p.payload["english"] == "Arisa Sagisawa"
+
+
+def test_a_given_name_key_with_another_reading_is_still_flagged(project_ctx):
+    verdict = {"text": "fine", "verdict": "edit", "english": "Arisu"}
+    p = judged_part(project_ctx, "有里咲", "Arisa", verdict)
+    assert p.status == "flagged" and p.payload["judged"]["gate"] == prepare_judge.NAME_MISMATCH
+
+
+def test_a_nickname_alias_edit_takes_the_sample_check(project_ctx):
+    verdict = {"text": "fine", "verdict": "edit", "english": "Arisacchi"}
+    p = judged_part(project_ctx, "ありさっち", "Arisa", verdict)
+    assert p.status == "flagged" and p.payload["judged"]["gate"] == prepare_judge.UNBACKED_EDIT
+
+
+def test_an_edit_that_only_reorders_the_words_is_backed(project_ctx):
+    verdict = {"text": "fine", "verdict": "edit", "english": "Tokisaka Ichito"}
+    run(project_ctx, [], PrepareRunner(by_kind()), judge_of({"常坂一登": verdict}),
+        setup=lambda db: glossary_proposal(db, "常坂一登", english="Ichito Tokisaka"))
+    p = proposals(project_ctx)["常坂一登"]
+    assert p.status == "accepted" and p.payload["english"] == "Tokisaka Ichito"
+
+
 def test_an_edited_english_found_in_no_sample_is_flagged(project_ctx):
     verdict = {"text": "better", "verdict": "edit", "english": "Hakarigoto"}
     job = run(
