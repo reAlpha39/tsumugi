@@ -20,19 +20,41 @@ interface FlaggedItemsProps {
   onProposalsChange: () => Promise<void> | void
 }
 
-/** The judge's reason; when the code check turned the judge's edit into a flag, the check's reason first. */
-function JudgedReasons({ judged, note }: { judged: GlossaryProposal['payload']['judged']; note: string | null }) {
+/** What the judge would use: its stored suggestion, else (older flags) the English a code check turned into this flag. */
+export function judgeSuggestion(item: GlossaryProposal): ProposalEdit | null {
+  const { suggest, english } = item.payload.judged ?? {}
+  if (suggest && Object.keys(suggest).length > 0) return suggest
+  return english && english !== item.payload.english ? { english } : null
+}
+
+function suggestionText(edit: ProposalEdit): string {
+  const parts = [edit.english, edit.kind && (edit.kind === 'flexible' ? 'Flexible' : 'Fixed'), edit.category, edit.entry_note && `Note: ${edit.entry_note}`]
+  return parts.filter(Boolean).join(' · ')
+}
+
+/** The judge's reason; the check's reason first when the code turned the judge's edit into a flag, then what the judge suggests. */
+function JudgedReasons({ item }: { item: GlossaryProposal }) {
+  const { judged } = item.payload
+  const suggestion = judgeSuggestion(item)
   const row = (label: string, text: string) => (
     <div key={label} className="mt-2 first:mt-0">
       <dt className="text-meta text-muted">{label}</dt>
       <dd className={WRAP}>{text}</dd>
     </div>
   )
-  if (!judged?.gate) return <dl className="mt-3 text-body">{row('Why the judge flagged it', judged?.reason ?? note ?? '')}</dl>
+  const suggestionRow = suggestion ? row('The judge suggests', suggestionText(suggestion)) : null
+  if (!judged?.gate) {
+    return (
+      <dl className="mt-3 text-body">
+        {suggestionRow}
+        {row('Why the judge flagged it', judged?.reason ?? item.note ?? '')}
+      </dl>
+    )
+  }
   return (
     <dl className="mt-3 text-body">
       {row('Why it was flagged', judged.gate)}
-      {judged.english ? row('The judge proposed', judged.english) : null}
+      {suggestionRow}
       {judged.reason ? row("The judge's reason", judged.reason) : null}
     </dl>
   )
@@ -115,7 +137,7 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
             <Pill tone="neutral">{item.payload.kind === 'flexible' ? 'Flexible' : 'Fixed'}</Pill>
           </div>
           <p className={`mt-1 text-body ${WRAP}`}>{item.payload.english}</p>
-          <JudgedReasons judged={item.payload.judged} note={item.note} />
+          <JudgedReasons item={item} />
           {editingId === item.id ? (
             <div className="mt-3 flex min-w-0 flex-col gap-2">
               <ProposalDetail slug={slug} item={item} busy={busy} error={null} onAccept={accept} onReject={reject} onRestore={() => undefined} onRollback={() => undefined} />
@@ -123,6 +145,9 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
             </div>
           ) : (
             <div className="mt-3 flex flex-wrap gap-2">
+              {judgeSuggestion(item) && (
+                <BusyButton className={secondaryButton} disabled={busy} onClick={() => accept(item.id, judgeSuggestion(item) ?? undefined)}>Accept suggestion</BusyButton>
+              )}
               <BusyButton className={primaryButton} disabled={busy} onClick={() => accept(item.id)}>Accept</BusyButton>
               <button type="button" className={secondaryButton} disabled={busy} onClick={() => setEditingId(item.id)}>Edit</button>
               <BusyButton className={secondaryButton} disabled={busy} onClick={() => reject(item.id)}>Reject</BusyButton>
