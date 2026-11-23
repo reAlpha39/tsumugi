@@ -181,3 +181,29 @@ def test_a_judge_edit_that_conflicts_is_flagged(project_ctx):
     p = scan(project_ctx, setup, judge=judge)["二乃ちゃん"]
     assert p.status == "flagged"
     assert p.payload["judged"]["gate"] == "name reading conflicts with 二乃 = Nino"
+
+
+def test_a_pending_glossary_key_of_a_pending_new_speaker_is_a_name_reading(project_ctx):
+    def setup(db):
+        seed_conflict(db)
+        (line,) = add_lines(db, [("file1.ks", "一登の話", "Kazuto's story")])
+        glossary_proposal(db, "一登", english="Kazuto", sample_line_ids=[line.id])
+
+    judge = judge_of()
+    scan(project_ctx, setup, judge=judge)
+    p = proposals(project_ctx, "glossary")["一登"]
+    assert p.status == "flagged" and "常坂一登 = Ichito Tokisaka" in p.note
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).filter_by(source_term="一登").count() == 0
+
+
+def test_an_accepted_proposal_payload_is_not_a_reading(project_ctx):
+    def setup(db):
+        add_lines(db, [("file1.ks", "一登さんの話", "Ichito-san's story")])
+        add_character(db, "一登", name_en="Ichito")
+        db.add(GlossaryEntry(source_term="一登", target_term="Ichito"))
+        glossary_proposal(db, "一登", english="Kazuto").status = "accepted"
+        glossary_proposal(db, "一登さん", english="Ichito-san")
+
+    p = scan(project_ctx, setup)["一登さん"]
+    assert p.status == "pending"
