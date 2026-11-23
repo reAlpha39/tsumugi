@@ -135,7 +135,9 @@ def _accept_audit(db: Session, proposal: Proposal, edits: Mapping[str, Any] | No
     return {**merged, "forms": forms}
 
 
-def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
+def _accept_character(
+    db: Session, proposal: Proposal, edits: Mapping[str, str] | None, mark_owner: bool = True
+) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     edits_map = dict(edits or {})
 
@@ -152,7 +154,8 @@ def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] 
         if (c.personality_prompt or "").strip():
             raise ProposalConflict(f'"{proposal.key}" already has a speaking style')
         c.personality_prompt = style
-        mark_edited(c, ["personality_prompt"])
+        if mark_owner:  # the judge's style is not the owner's edit: a later Scan may refresh it
+            mark_edited(c, ["personality_prompt"])
         return {"style": style}
 
     raw_name = edits_map["name"] if "name" in edits_map else payload.get("name")
@@ -205,7 +208,7 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, str
     return {"text": text}
 
 
-def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None) -> None:
+def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None, mark_owner: bool = True) -> None:
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
 
@@ -215,7 +218,7 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = No
     elif proposal.kind == AUDIT_KIND:
         merged = _accept_audit(db, proposal, edits)
     elif proposal.kind == "character":
-        merged = _accept_character(db, proposal, edits)
+        merged = _accept_character(db, proposal, edits, mark_owner)
     elif proposal.kind == "style_guide":
         merged = _accept_style_guide(db, proposal, edits)
     else:
