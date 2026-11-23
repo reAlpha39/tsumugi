@@ -950,13 +950,18 @@ def _scan_verdict_line(key: str, before: Mapping, settled: Settled) -> str:
     edits = settled.edits
     if settled.verdict == "accept":
         return f'Judge accepted "{key}" as "{before.get("english", "")}": {settled.reason}'
-    kind = f"made it {edits['kind']}" if "kind" in edits else ""
+    parts = []
     if "english" in edits:
-        change = f'changed "{key}" to "{edits["english"]}", {kind}, and' if kind else f'changed "{key}" to "{edits["english"]}" and'
-    elif kind:
-        change = f'made "{key}" {edits["kind"]} and'
-    else:
+        parts.append(f'changed "{key}" to "{edits["english"]}"')
+    if "kind" in edits:
+        subject = "it" if "english" in edits else f'"{key}"'
+        parts.append(f'made {subject} {edits["kind"]}')
+    if "category" in edits:
+        parts.append(f'set category {edits["category"]}' if parts else f'set category {edits["category"]} on "{key}"')
+    if not parts:
         change = f'rewrote the note on "{key}" and'
+    else:
+        change = parts[0] + " and" if len(parts) == 1 else ", ".join(parts) + ", and"
     return f"Judge {change} accepted it: {settled.reason}"
 
 
@@ -964,9 +969,21 @@ def _scan_flag_line(key: str, before: Mapping, settled: Settled) -> str:
     """The live log's line for a flagged proposal: the judge's reason, or the gate's with the judge's beside it."""
     head = f'Judge flagged "{key}" ("{before.get("english", "")}") for you: '
     if not settled.gate:
-        return head + settled.reason
+        return head + settled.reason + _suggestion_tail(settled)
     proposed = f'it proposed "{settled.proposed}", but ' if settled.proposed else ""
-    return f"{head}{proposed}{settled.gate} (judge: {settled.reason})"
+    return f"{head}{proposed}{settled.gate} (judge: {settled.reason})"  # the proposed English is the suggestion
+
+
+def _suggestion_tail(settled: Settled) -> str:
+    """` (suggests ...)` naming the fields a flag suggests, or nothing."""
+    s = settled.suggested
+    parts = [
+        *([f'"{s["english"]}"'] if "english" in s else []),
+        *([s["kind"]] if "kind" in s else []),
+        *([f'category {s["category"]}'] if "category" in s else []),
+        *(["note"] if "entry_note" in s else []),
+    ]
+    return f" (suggests {', '.join(parts)})" if parts else ""
 
 
 def _judge_failed(env: _Env, count: int, reason: str, detail: str | None = None, key: str = "judge") -> None:
@@ -997,7 +1014,8 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
             continue
         before = prop.payload
         judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
-                  **({"english": settled.proposed} if settled.proposed else {})}
+                  **({"english": settled.proposed} if settled.proposed else {}),
+                  **({"suggest": dict(settled.suggested)} if settled.suggested else {})}
         prop.payload = {**before, "judged": {**judged, **({"gate": settled.gate} if settled.gate else {})}}
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
