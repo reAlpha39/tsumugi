@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* At xl, unless inside a collapsed nav rail (the nav itself carries the attribute). */
+@custom-variant wide {
+  @media (width >= 80rem) {
+    &:not([data-rail-collapsed], [data-rail-collapsed] *) {
+      @slot;
+    }
+  }
+}
+
 /* "Paper Soft" design system. No shadows except popovers, no gradients, sentence case.
    Monospace only in [[Tn]] chips and the message window. */
 :root {
