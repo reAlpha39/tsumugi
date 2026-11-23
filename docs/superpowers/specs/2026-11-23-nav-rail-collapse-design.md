@@ -28,7 +28,7 @@ How the collapsed state reaches the classes (my call; the builder may pick anoth
 
 ## Details (my calls)
 
-- Icon: lucide `PanelLeftClose` when expanded and `PanelLeftOpen` when collapsed. The accessible name and tooltip are "Collapse navigation" and "Expand navigation". It sits in the bottom group with Settings, All projects and the theme switch, styled like the other rail items.
+- Icon: lucide `PanelLeftClose` when expanded and `PanelLeftOpen` when collapsed. The accessible name and tooltip are "Collapse sidebar" and "Expand sidebar". It sits in the bottom group with Settings, All projects and the theme switch, styled like the other rail items.
 - Storage key in the style of the existing keys, for example `gt-nav-collapsed`.
 - Owner's UI rules apply: no animation on the width change (no gradients, shadows or motion added).
 

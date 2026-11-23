@@ -70,7 +70,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     setCollapsed(!collapsed)
     writeCollapsed(!collapsed)
   }
-  const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation'
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
 
   const items: Item[] = [
