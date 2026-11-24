@@ -620,3 +620,7 @@ Completed on a daunyasan copy at Windows `2d15b45`; no product/default change. [
 ### Pipeline page on a phone (2026-11-24)
 
 Merged to `main` `350ef2e4` from `feat/pipeline-phone`, pushed and deployed; browser check on `dc5fl` passed, phone check during a real run outstanding (see AGENTS.md). Spec `specs/2026-11-24-pipeline-phone-design.md`, plan `plans/2026-11-24-pipeline-phone.md`.
+
+### Structured output on API runners (2026-11-24)
+
+Merged to local `main` `556fde1c` from `feat/structured-output`; not pushed or deployed. An optional per-runner setting sends each pipeline request's reply schema as `response_format: json_schema`. It builds the AI Studio Part B schema core and its B2a and B2b builder schemas. Reference, Scan judge and term-audit schemas are part 2 (B3a, B3b). Field check outstanding (see AGENTS.md): Draft, Review and Fluency on the OpenRouter and Vertex API runners at real chunk sizes, a runner with `reasoning` set, and one OpenRouter batch Draft. Spec `specs/2026-11-24-api-structured-output-design.md`, plan `plans/2026-11-24-api-structured-output.md`.
