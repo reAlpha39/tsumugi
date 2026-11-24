@@ -61,3 +61,30 @@ export const batchFigure = (wait: BatchWait): string =>
 
 /** The wait as words: "waiting for batch, 412 of 980". */
 export const batchWaitText = (wait: BatchWait): string => `waiting for batch, ${batchFigure(wait)}`
+
+/** The count a stage shows beside its label: "4 of 10", "3,152 checked", "3,152 lines", or null when it has none yet. */
+export function stageCount(s: JobStage, wait: BatchWait | null = null): string | null {
+  const count = (n: number) => n.toLocaleString('en-US')
+  if (wait && s.key === 'draft' && s.state === 'current') return batchWaitText(wait)
+  if (s.key === 'qc') return `${count(s.done ?? 0)} checked`
+  // A null total means the stage does not know its count yet: no count, not a count of 0.
+  if (s.total === null) return null
+  if (s.key === 'rereview') return `${count(s.total)} lines`
+  return `${count(s.done ?? 0)} of ${count(s.total)}`
+}
+
+/** A stage's label and count on one line: "Review 4 of 10", or "Draft · waiting for batch, 412 of 980". */
+export function stageText(s: JobStage, wait: BatchWait | null = null): string {
+  const count = stageCount(s, wait)
+  if (count === null) return s.label
+  return wait && s.key === 'draft' && s.state === 'current' ? `${s.label} · ${count}` : `${s.label} ${count}`
+}
+
+/** Narrow `summary.fallback` (typed loosely) to its counts; null when the run never used the fallback runner. */
+export function fallbackCounts(job: JobOut | null): { answered: number; blocked: number; failed: number } | null {
+  const f = job?.summary?.fallback
+  if (typeof f !== 'object' || f === null) return null
+  const { answered, blocked, failed } = f as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+  return { answered: n(answered), blocked: n(blocked), failed: n(failed) }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { batchWait, currentStage, STAGES, stageOf } from './stages'
+import { batchWait, currentStage, STAGES, stageCount, stageOf, stageText } from './stages'
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
@@ -140,5 +140,32 @@ describe('batchWait', () => {
 
   test('has no count when an unfinished batch reports none', () => {
     expect(batchWait(waiting([row(), row({ done: null, total: null })]))).toEqual({ done: null, total: null })
+  })
+})
+
+describe('stageCount and stageText', () => {
+  const stage = (over: Record<string, unknown>) => ({ key: 'review', label: 'Review', state: 'current', done: 4, total: 10, ...over }) as never
+
+  test('stageCount reads "done of total", with QC and Re-review worded their own way', () => {
+    expect(stageCount(stage({}))).toBe('4 of 10')
+    expect(stageCount(stage({ key: 'qc', label: 'QC', done: 3152, total: 5000 }))).toBe('3,152 checked')
+    expect(stageCount(stage({ key: 'rereview', label: 'Re-review', total: 3152 }))).toBe('3,152 lines')
+  })
+
+  test('stageCount is null when the stage does not know its total', () => {
+    expect(stageCount(stage({ key: 'fluency', label: 'Fluency', total: null }))).toBeNull()
+  })
+
+  test('stageCount gives the batch wait for a current Draft with one', () => {
+    const draft = stage({ key: 'draft', label: 'Draft' })
+    expect(stageCount(draft, { done: 412, total: 980 })).toBe('waiting for batch, 412 of 980')
+    expect(stageCount(stage({ key: 'draft', label: 'Draft', state: 'done' }), { done: 1, total: 2 })).toBe('4 of 10')
+  })
+
+  test('stageText joins the label and the count', () => {
+    expect(stageText(stage({}))).toBe('Review 4 of 10')
+    expect(stageText(stage({ key: 'qc', label: 'QC', done: 3152 }))).toBe('QC 3,152 checked')
+    expect(stageText(stage({ key: 'fluency', label: 'Fluency', total: null }))).toBe('Fluency')
+    expect(stageText(stage({ key: 'draft', label: 'Draft' }), { done: 412, total: 980 })).toBe('Draft · waiting for batch, 412 of 980')
   })
 })
