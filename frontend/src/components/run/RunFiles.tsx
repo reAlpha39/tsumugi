@@ -34,7 +34,7 @@ export function RunFiles({ job }: { job: JobOut | null }): JSX.Element {
   }, [job])
 
   return (
-    <Card as="section" aria-labelledby="run-files" className="flex min-h-0 flex-1 flex-col">
+    <Card as="section" aria-labelledby="run-files" className="flex min-h-0 flex-1 flex-col max-[720px]:flex-none">
       <div className="flex shrink-0 items-center justify-between border-b border-rule px-4 py-3">
         <h2 id="run-files" className="font-semibold text-pane">
           Files
@@ -45,7 +45,7 @@ export function RunFiles({ job }: { job: JobOut | null }): JSX.Element {
           </span>
         )}
       </div>
-      <ScrollRegion label="File list" innerRef={listRef} className="relative px-4 pt-1">
+      <ScrollRegion label="File list" innerRef={listRef} className="relative px-4 pt-1 max-[720px]:overflow-visible">
         {files.length === 0 ? (
           <p className="py-2 text-muted">No files yet.</p>
         ) : (
