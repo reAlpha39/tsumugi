@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 export type RunView = 'log' | 'run'
 
 const segment = (on: boolean) =>
-  `rounded px-2.5 transition-colors ${on ? 'bg-surface font-medium text-ink' : 'text-muted hover:text-ink'}`
+  `inline-flex h-8 items-center justify-center rounded px-2.5 transition-colors ${on ? 'bg-surface font-medium text-ink' : 'text-muted hover:text-ink'}`
 
 /** The phone's switch between the Live log and the This run column (Stages, This run, Files). */
 export function RunViewSwitch({
