@@ -234,6 +234,7 @@ def parse_reply(
 
 
 STRUCTURED_HINT = " (structured output is on for this runner; turn it off if the provider refuses the schema)"
+SCHEMA_REFUSALS = (400, 404)  # 404: OpenRouter found no provider that honours every parameter (require_parameters)
 
 
 def _sends_schema(body: dict) -> bool:
@@ -477,7 +478,7 @@ class ApiRunner:
             on_retry=on_retry,
             sleep=self._sleep,
             clock=self._clock,
-            make_error=lambda message, status: RunnerError(message + hint if status == 400 else message),
+            make_error=lambda message, status: RunnerError(message + hint if status in SCHEMA_REFUSALS else message),
             stream=stream,
         )
 

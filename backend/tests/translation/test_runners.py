@@ -483,12 +483,13 @@ def test_schema_keys_must_match_line_ids():
 STRUCTURED_HINT = " (structured output is on for this runner; turn it off if the provider refuses the schema)"
 
 
+@pytest.mark.parametrize("status", [400, 404])  # 404: OpenRouter finds no provider honouring every parameter
 @pytest.mark.parametrize("structured", [True, False])
-def test_400_names_the_setting_only_when_a_schema_was_sent(structured):
+def test_a_refusal_names_the_setting_only_when_a_schema_was_sent(structured, status):
     from app.translation.response_schemas import typed
 
     cfg = RunnerConfig(name="x", base_url="http://l/v1", model="m", structured_output=structured)
-    runner = ApiRunner(cfg, None, httpx.MockTransport(lambda r: httpx.Response(400, text="bad schema")))
+    runner = ApiRunner(cfg, None, httpx.MockTransport(lambda r: httpx.Response(status, text="bad schema")))
     with pytest.raises(RunnerError) as caught:
         runner.translate(typed(ChunkRequest("s", "u", (1,)), {"type": "string"}))
     assert str(caught.value).endswith(STRUCTURED_HINT) is structured

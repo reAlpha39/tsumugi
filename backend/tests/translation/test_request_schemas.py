@@ -143,7 +143,7 @@ def test_review_schema_allows_restore_and_ask_only_with_judge(ctx_with_lines, ju
         request = _reviewing(build_review_request, judge_on)(db, lines)
     for item in _items(request):
         assert _action_enum(item) == ["keep", "rewrite", "flag", "restore"]
-        assert item["required"] == ["action", "note"]
+        assert item["required"] == ["action", "text", "note"]
         assert ("ask" in item["properties"]) is judge_on and "new_form" not in item["properties"]
     _parses(request, {"action": "restore", "note": "The earlier English kept the hedge."})
 
