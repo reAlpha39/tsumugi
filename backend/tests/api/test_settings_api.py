@@ -26,7 +26,7 @@ def test_get_settings_shape(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"] == [
-        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
+        {**RUNNER, "type": "api", "json_mode": True, "structured_output": False, "max_concurrency": 2, "timeout_s": 120,
          "reasoning": "default", "batch": False, "chunk_size": 30, "has_key": False}
     ]
     assert set(body["host"]) == {
@@ -660,3 +660,16 @@ def test_base_style_guide_text_resolver():
 
     assert base_style_guide_text(Settings()) == BASE_STYLE_GUIDE
     assert base_style_guide_text(Settings(base_style_guide="Mine.")) == "Mine."
+
+
+@pytest.mark.parametrize("runner", [{**AGY, "structured_output": True}, {**RUNNER, "json_mode": False, "structured_output": True}])
+def test_structured_output_needs_api_and_json_mode(client, runner):
+    response = client.put("/api/settings/runners", json=[runner])
+    assert response.status_code == 422
+    assert response.json()["detail"] == "structured output needs an API runner with JSON mode on"
+    assert load_settings().runners == []
+
+
+def test_structured_output_saves_on_an_api_runner(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "structured_output": True}]).status_code == 200
+    assert load_settings().runners[0].structured_output is True

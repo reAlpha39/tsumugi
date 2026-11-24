@@ -420,3 +420,75 @@ def test_an_unterminated_stray_string_does_not_hide_the_reply():
 def test_a_stray_fragment_with_a_bare_word_value_does_not_hide_the_reply():
     text = 'Draft {"a": "b", "c": nope, "d": 1} then:\n{"1": {"text": "a"}}'
     assert set(parse_reply(text, [1])) == {1}
+
+
+def _structured_body(base_url="http://l/v1", req=None, **cfg_kw):
+    from app.translation.response_schemas import typed
+
+    seen = {}
+
+    def handler(r):
+        seen["body"] = json.loads(r.content)
+        return _ok('{"1": {"text": "A", "note": ""}, "2": {"text": "B", "note": ""}}')
+
+    cfg = RunnerConfig(name="x", base_url=base_url, model="m", **cfg_kw)
+    req = req or typed(ChunkRequest("s", "u", (1, 2)), {"type": "object", "properties": {"text": {"type": "string"}}})
+    ApiRunner(cfg, None, httpx.MockTransport(handler)).translate(req)
+    return seen["body"], req
+
+
+def test_structured_output_sends_the_schema():
+    body, req = _structured_body(structured_output=True)
+    assert body["response_format"] == {
+        "type": "json_schema", "json_schema": {"name": "reply", "schema": json.loads(req.response_schema)},
+    }
+    assert "provider" not in body
+
+
+def test_structured_output_on_openrouter_requires_parameters():
+    body, _ = _structured_body("https://openrouter.ai/api/v1", structured_output=True)
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["provider"] == {"require_parameters": True}
+
+
+def test_setting_off_ignores_the_schema():
+    from dataclasses import replace
+
+    body, req = _structured_body("https://openrouter.ai/api/v1")
+    plain, _ = _structured_body("https://openrouter.ai/api/v1", req=replace(req, response_schema=None))
+    assert body == plain and body["response_format"] == {"type": "json_object"} and "provider" not in body
+
+
+def test_setting_on_without_schema_sends_json_object():
+    body, _ = _structured_body("https://openrouter.ai/api/v1", req=ChunkRequest("s", "u", (1, 2)), structured_output=True)
+    assert body["response_format"] == {"type": "json_object"} and "provider" not in body
+
+
+def test_schema_keys_must_match_line_ids():
+    from app.translation.response_schemas import numbered_schema, schema_text
+
+    calls = []
+
+    def handler(r):
+        calls.append(r)
+        return _ok('{"1": "A"}')
+
+    cfg = RunnerConfig(name="x", base_url="http://l/v1", model="m", structured_output=True)
+    req = ChunkRequest("s", "u", (1, 2), response_schema=schema_text(numbered_schema([1], {"type": "string"})))
+    with pytest.raises(RunnerError):
+        ApiRunner(cfg, None, httpx.MockTransport(handler)).translate(req)
+    assert calls == []
+
+
+STRUCTURED_HINT = " (structured output is on for this runner; turn it off if the provider refuses the schema)"
+
+
+@pytest.mark.parametrize("structured", [True, False])
+def test_400_names_the_setting_only_when_a_schema_was_sent(structured):
+    from app.translation.response_schemas import typed
+
+    cfg = RunnerConfig(name="x", base_url="http://l/v1", model="m", structured_output=structured)
+    runner = ApiRunner(cfg, None, httpx.MockTransport(lambda r: httpx.Response(400, text="bad schema")))
+    with pytest.raises(RunnerError) as caught:
+        runner.translate(typed(ChunkRequest("s", "u", (1,)), {"type": "string"}))
+    assert str(caught.value).endswith(STRUCTURED_HINT) is structured

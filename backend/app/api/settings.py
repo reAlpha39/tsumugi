@@ -164,6 +164,8 @@ def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
             raise HTTPException(status_code=422, detail="batch needs an OpenRouter API runner")
         if any(r.batch and r.model.startswith("@preset/") for r in runners):  # OpenRouter /batches refuses presets
             raise HTTPException(status_code=422, detail="batch needs a model id, not a preset")
+        if any(r.structured_output and not (r.type == "api" and r.json_mode) for r in runners):
+            raise HTTPException(status_code=422, detail="structured output needs an API runner with JSON mode on")
         names = [r.name for r in runners]
         if any(n.strip(".") == "" for n in names):  # /runners/../key is normalised away, so its key could never be stored
             raise HTTPException(status_code=422, detail="runner name cannot be only dots")
