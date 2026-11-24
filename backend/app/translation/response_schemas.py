@@ -7,7 +7,7 @@ Structured output setting is on; agy ignores it.
 
 import json
 from dataclasses import replace
-from typing import Iterable
+from typing import Iterable, Sequence
 
 from app.translation.runners import ChunkRequest
 
@@ -29,6 +29,23 @@ def map_schema(keys: Iterable[int], value: dict) -> dict:
 
 def schema_text(schema: dict) -> str:
     return json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+
+
+_STRING = {"type": "string"}
+
+
+def translation_item(term_entry_ids: Sequence[int] = ()) -> dict:
+    """Draft and Auto-fix: text and note (empty when straightforward), plus Draft's optional term notes keyed by the
+    chunk's glossary entries, left out when it has none."""
+    properties: dict = {"text": _STRING, "note": _STRING}
+    if term_entry_ids:
+        properties["term_notes"] = map_schema(term_entry_ids, _STRING)
+    return {"type": "object", "properties": properties, "required": ["text", "note"]}
+
+
+def speaker_item() -> dict:
+    """Speaker naming: the English name of one numbered label."""
+    return _STRING
 
 
 def typed(req: ChunkRequest, item: dict) -> ChunkRequest:

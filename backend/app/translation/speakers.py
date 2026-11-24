@@ -17,6 +17,7 @@ from app.translation.chunker import _parses
 from app.translation.name_conflicts import Reading, conflict_reason, first_conflict, project_readings
 from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 from app.translation.prompt import LANG_NAMES
+from app.translation.response_schemas import speaker_item, typed
 from app.translation.runners import ChunkRequest, RetryHook, Runner
 
 MAX_SPEAKERS = 40  # tags per call; the rest are left for the owner
@@ -121,7 +122,7 @@ def naming_request(
         for number, (tag, examples) in enumerate(labels, start=1)
     ]
     parts.append("Labels to name, each with example lines:\n" + "\n".join(numbered))
-    return ChunkRequest(system=SYSTEM, user="\n\n".join(parts), line_ids=tuple(range(1, len(tags) + 1)))
+    return typed(ChunkRequest(system=SYSTEM, user="\n\n".join(parts), line_ids=tuple(range(1, len(tags) + 1))), speaker_item())
 
 
 def clean_speaker_name(text: str) -> str:

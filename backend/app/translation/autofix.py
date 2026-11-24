@@ -19,6 +19,7 @@ from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.earlier import restore_block, restores
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.response_schemas import translation_item, typed
 from app.translation.runners import ChunkRequest, Reply, with_answered
 from app.wrap import visible_len
 
@@ -153,11 +154,12 @@ def build_autofix_request(
             "glossary term and style rule. Do not add manual line breaks. Use the same reply format requested above.\n"
             + json.dumps(rejected, ensure_ascii=False)
         )
-    return ChunkRequest(
+    request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=user,
         line_ids=tuple(line.id for line in chunk),
     )
+    return typed(request, translation_item())
 
 
 @dataclass(frozen=True)
