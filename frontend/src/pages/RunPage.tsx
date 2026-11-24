@@ -4,6 +4,8 @@ import { ActivityLog, type LogView } from '../components/run/ActivityLog'
 import { PipelineStrip } from '../components/run/PipelineStrip'
 import { RunHeader } from '../components/run/RunHeader'
 import { RunSidebar } from '../components/run/RunSidebar'
+import { RunStatus } from '../components/run/RunStatus'
+import { RunViewSwitch, type RunView } from '../components/run/RunViewSwitch'
 import { SetupNote } from '../components/run/SetupNote'
 import { useRunStream } from '../components/run/useRunStream'
 import { RUN_POLL_MS, useShellRefresh } from '../context'
@@ -20,6 +22,7 @@ function hasRunner(project: ProjectOut, stage: string): boolean {
 export function RunPage({ slug }: { slug: string }) {
   const run = useRunStream(slug)
   const [view, setView] = useState<LogView>('decisions')
+  const [runView, setRunView] = useState<RunView>('log') // the phone's Live log / This run switch; not remembered
   const [progress, setProgress] = useState<Progress | null>(null)
   const [pendingProposals, setPendingProposals] = useState(0)
   const [reviewReady, setReviewReady] = useState(false)
@@ -74,10 +77,12 @@ export function RunPage({ slug }: { slug: string }) {
     wasActive.current = active
   }, [active, refreshShell])
 
+  const failed = run.events.filter((e) => e.kind === 'failed').length
+
   if (run.failed) return <p className="p-6 text-crimson">Could not load the run.</p>
   if (!run.loaded) return null
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:gap-3 max-[720px]:p-4">
       <RunHeader
         job={run.job}
         reviewReady={reviewReady}
@@ -88,16 +93,24 @@ export function RunPage({ slug }: { slug: string }) {
         onStop={run.stop}
       />
       <SetupNote slug={slug} pending={pendingProposals} />
-      <PipelineStrip job={run.job} />
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3">
+      <PipelineStrip job={run.job} className="max-[720px]:hidden" />
+      <RunStatus job={run.job} className="hidden max-[720px]:flex" />
+      <RunViewSwitch view={runView} onChange={setRunView} failed={failed} className="hidden max-[720px]:grid" />
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3 max-[720px]:flex max-[720px]:flex-col">
         <ActivityLog
           events={run.events}
           view={view}
           onViewChange={setView}
           running={run.job?.status === 'running'}
           slug={slug}
+          shown={runView === 'log'}
+          className={runView === 'run' ? 'max-[720px]:hidden' : undefined}
         />
-        <RunSidebar job={run.job} progress={progress} />
+        <RunSidebar
+          job={run.job}
+          progress={progress}
+          className={runView === 'log' ? 'max-[720px]:hidden max-[720px]:flex-1' : 'max-[720px]:flex-1'}
+        />
       </div>
     </div>
   )

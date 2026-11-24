@@ -603,3 +603,46 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 })
+
+describe('on a phone', () => {
+  const phoneJob = () => {
+    vi.spyOn(api, 'getProject').mockResolvedValue(project())
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1, kind: 'failed', decision: true, message: 'boom' })])
+    vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+    render(
+      <MemoryRouter>
+        <RunPage slug="dc5" />
+      </MemoryRouter>,
+    )
+  }
+  const logCard = () => screen.getByRole('region', { name: 'Live log' })
+  const aside = () => screen.getByRole('region', { name: 'This run' }).closest('aside')!
+
+  test('the switch shows one view at a time', async () => {
+    phoneJob()
+    const logButton = await screen.findByRole('button', { name: 'Live log 1 failed' })
+    expect(logButton).toHaveAttribute('aria-pressed', 'true')
+    expect(logCard()).not.toHaveClass('max-[720px]:hidden')
+    expect(aside()).toHaveClass('max-[720px]:hidden')
+    await userEvent.click(screen.getByRole('button', { name: 'This run' }))
+    expect(logCard()).toHaveClass('max-[720px]:hidden')
+    expect(aside()).not.toHaveClass('max-[720px]:hidden')
+  })
+
+  test('the phone hides are phone-only', async () => {
+    phoneJob()
+    await screen.findByRole('button', { name: 'Live log 1 failed' })
+    for (const view of ['Live log 1 failed', 'This run']) {
+      await userEvent.click(screen.getByRole('button', { name: view }))
+      expect(logCard()).not.toHaveClass('hidden')
+      expect(aside()).not.toHaveClass('hidden')
+    }
+  })
+
+  test('the strip is hidden on a phone and the status card shown', async () => {
+    phoneJob()
+    const status = await screen.findByRole('region', { name: 'Run status' })
+    expect(status).toHaveClass('hidden', 'max-[720px]:flex')
+  })
+})
