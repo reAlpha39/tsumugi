@@ -24,6 +24,8 @@ test('no failed events shows no count', () => {
 test('failed events show a formatted count', () => {
   render(<RunViewSwitch view="log" onChange={() => {}} failed={1234} />)
   expect(screen.getByRole('button', { name: 'Live log 1,234 failed' })).toBeInTheDocument()
+  // The button is inline-flex, which drops the space before the count; the margin keeps the two apart.
+  expect(screen.getByText('1,234', { exact: false })).toHaveClass('ml-1.5')
 })
 
 test('both buttons are 32 px tall for touch', () => {
