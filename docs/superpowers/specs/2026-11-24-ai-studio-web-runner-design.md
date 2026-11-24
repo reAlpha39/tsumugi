@@ -6,6 +6,8 @@
 
 **Builder check:** Completed 2026-11-24 with a fresh native Sol reviewer. Shared prompt budgets and outage fallback lifetime were clarified; no important planning questions remain.
 
+**Review amendments (2026-11-24, owner "go"):** a real-site schema gate before any consumer schema (section 8.1); an optional map with no possible keys is omitted, not sent as an empty object; a queue timeout fails only its own request (sections 5.2 and 11); the plans now name `api/assistant.py` and the extraction start check. Second round: the response schema travels as JSON text and Web checks its top-level keys against the request's line IDs (section 8.1); Overview usage labels Web as not reported (section 8.2); one automatic deletion retry before latching (sections 5.3 and 10); an Autosave probe for the owner (sections 2 and 10).
+
 **Extends:** the runner, pipeline, Reference, Assistant and agent-extraction designs. Existing translation decisions, QC, approval rules and engine restrictions continue to apply.
 
 ## 1. Intent
@@ -54,7 +56,7 @@ All browser measurements below used **Node Playwright 1.64.1 on the development 
 
 These were Draft transport and mechanical-QC checks, not a blind quality comparison or a full pipeline run. No production project translations or settings were written. The complete private requests/replies are development evidence, not public fixtures; this spec intentionally includes no game passages, credentials or browser identifiers.
 
-Not yet measured: Windows attachment, Python runtime behaviour, other reply families, model switching, sustained runs, quota exhaustion, cancellation, browser restart and recovery from cleanup failure. These are acceptance requirements below.
+Not yet measured: Windows attachment, Python runtime behaviour, other reply families, model switching, sustained runs, quota exhaustion, cancellation, browser restart, recovery from cleanup failure, and whether AI Studio's Autosave setting (if it still exists) keeps a chat out of History and Google Drive. These are acceptance requirements below.
 
 ## 3. Approaches and owner decisions
 
@@ -101,7 +103,7 @@ One service belongs to the FastAPI application lifecycle. It owns one worker thr
 
 The service schedules requests FIFO across runner names, projects, jobs, Studio and Assistant/extraction turns. At most one request may configure a page, generate or clean up at a time. The queue is not reserved for a whole job or a whole Assistant turn. Tool execution and owner approval waits release the browser slot.
 
-Queue waiting is cancellable and has a maximum wait of the request's `timeout_s`. On admission, a separate active deadline of `timeout_s` covers page creation, configuration and generation. Cleanup has up to 10 additional seconds. Queue timeout submits nothing and does not walk a source-line splitting ladder. Status exposes that a browser is busy and how many calls are waiting, without exposing other projects' prompts.
+Queue waiting is cancellable and has a maximum wait of the request's `timeout_s`. On admission, a separate active deadline of `timeout_s` covers page creation, configuration and generation. Cleanup has up to 10 additional seconds. Queue timeout submits nothing and does not walk a source-line splitting ladder. It is a request-scope fault, not a browser outage: it follows the queue-timeout rule in section 11 and never latches browser health. Status exposes that a browser is busy and how many calls are waiting, without exposing other projects' prompts.
 
 The service creates its own tab in Chrome's existing signed-in context. It never adopts an existing user chat, changes another tab, closes the default context or kills Chrome. Every model request/step gets a fresh chat. A clean owned tab may be reused between calls only after deletion is confirmed and the page is verified empty.
 
@@ -113,7 +115,7 @@ Provide a safe, authenticated status read with states: `off`, `disconnected`, `n
 
 Host Check connects/reconnects, opens only an owned AI Studio page, detects signed-in readiness and attempts any known pending cleanup. It does not send a test prompt, accept Google terms or sign in automatically. Host Disconnect/Disable cancels browser work as above and never closes Chrome.
 
-Check and cleanup are serialized with browser requests; Check does not edit an actively generating page. Browser-wide unavailable states stay latched until a successful host Check/reconnect or disable/re-enable. Callers may read that cached state without attempting another browser connection. Repair affects future requests, not an already-submitted request or an answer already provided by a fallback.
+Check and cleanup are serialized with browser requests; Check does not edit an actively generating page. Browser-wide unavailable states stay latched until a successful host Check/reconnect or disable/re-enable. The one exception is the single automatic deletion retry in section 10, which may clear `cleanup_required`. Callers may read that cached state without attempting another browser connection. Repair affects future requests, not an already-submitted request or an answer already provided by a fallback.
 
 ## 6. Runner configuration and selection
 
@@ -161,7 +163,7 @@ An owner editing, navigating, closing or changing settings in an owned tab inval
 
 ### 8.1 Explicit schemas on requests
 
-Add optional response-schema metadata to `ChunkRequest`. Every builder listed below supplies the schema matching its existing reply protocol. API and agy ignore this metadata, so their wire prompts and behaviour remain unchanged. Web refuses an untyped request before submission; it must not infer a reply shape by reading prompt prose or use Draft's schema for everything.
+Add optional response-schema metadata to `ChunkRequest`, carried as JSON text so the frozen request stays hashable and immutable. Every builder listed below supplies the schema matching its existing reply protocol. Before submission Web checks that the schema's top-level keys are exactly the request's line IDs, so any builder or split drift fails without a browser call. API and agy ignore this metadata, so their wire prompts and behaviour remain unchanged. Web refuses an untyped request before submission; it must not infer a reply shape by reading prompt prose or use Draft's schema for everything.
 
 The schema enumerates this request's numeric string keys, not the whole project's IDs. Numbered Reference candidates and judge asks keep their existing local numbering. All requested top-level keys are required in the normal complete response. Schema requirements for fields mirror current parsers, including optional notes, empty notes, optional edits, `note_optional` and Review's restore permission; they must not force invented edits, reasons or tool calls.
 
@@ -181,7 +183,9 @@ The schema enumerates this request's numeric string keys, not the whole project'
 | Term audit | `is_term`, `text`, `renderings`, `category`, `note`. |
 | Term-audit judge | `text`, `verdict`, optional `english` and `kind`. |
 
-Enumerate known nested map keys from builder inputs: glossary entry IDs for `term_notes`, and sample line IDs for audit `renderings`. Optional fields remain optional. A map with no possible keys is an explicit empty-object shape supported by the pinned website; proving that editor case is part of the schema gate. If the website cannot represent a required existing protocol without loss, do not drop the field or disable structured output: amend the design with the measured incompatibility.
+Enumerate known nested map keys from builder inputs: glossary entry IDs for `term_notes`, and sample line IDs for audit `renderings`. Optional fields remain optional. An optional map with no possible keys (no matched glossary entries, no samples) is left out of the schema rather than sent as an empty object, which Gemini schemas have refused before; its parser already treats the field as absent. If the website cannot represent a required existing protocol without loss, do not drop the field or disable structured output: amend the design with the measured incompatibility.
+
+**Schema gate.** Before any consumer schema is built, prove on the real site, with synthetic prompts on the Windows browser, that the editor saves, reads back and Runs with: numbered required string keys up to 100; optional properties left unanswered; string enums; nested numbered maps (`term_notes`, audit `renderings`); arrays of objects (Judge ask options); the section 9 app-action envelope as one flat object (`kind` enum, tool-name enum, optional `tool`/`args`/`text`, no `anyOf`); and AI Studio's added `propertyOrdering`. Record each case's outcome. A shape the site rejects comes back to the owner under section 14; it is not worked around silently.
 
 Keep schema construction beside the corresponding protocol or in a small shared module of schema helpers. Builder/context data supplies nested IDs; the browser worker does not query a database. Splitting, fallback, context reduction and `dataclasses.replace` must retain or rebuild schemas for the actual requested IDs. Include the older-flag suggestion variant, not just the glossary judge's primary prompt.
 
@@ -191,7 +195,7 @@ For a normal complete reply, verify the expected IDs, types and required protoco
 
 If generation is terminal but cut off or malformed, only then may the existing tolerant parser recover complete entries. Return those with bounded diagnostics; missing/unusable entries take the existing caller's missing-answer/retry path. Never accept an unfinished entry, accept text while still streaming, or discard valid completed entries solely because a later entry was cut off. Chat/tool replies have the stricter rule in section 9: no tool execution from a partial envelope.
 
-Web authorship is supplied by the runner's `author = web:<model>` as existing callers expect; it is not a new field on `RunnerResult`. Populate model and measured latency, with queue waiting excluded. Return token counts and cost as `None` unless a separately verified per-response usage signal is implemented. The page's aggregate token label is not API input/output usage; never write zero or an estimated price as measured usage.
+Web authorship is supplied by the runner's `author = web:<model>` as existing callers expect; it is not a new field on `RunnerResult`. Populate model and measured latency, with queue waiting excluded. Return token counts and cost as `None` unless a separately verified per-response usage signal is implemented. The page's aggregate token label is not API input/output usage; never write zero or an estimated price as measured usage. Overview usage records Web as its own kind and labels its cost not reported, never subscription.
 
 All writes still go through normal stage save functions, unmasking, dialogue-quote handling, QC, guards, revisions and `AiResponse`. The browser worker never writes translations or proposals itself.
 
@@ -233,6 +237,8 @@ Deletion is mandatory for every owned chat that received prompt material, includ
 
 Use the owned chat's three-dot menu, Delete, and its Delete confirmation. Confirm the deletion notification or an equivalent verified transition for that exact chat. A visible History list alone is not proof of deletion, and a disappearing response block alone is not proof either. Then reuse/close only the owned tab. Do not empty Google Drive Trash; AI Studio's measured behaviour retains a trashed item for up to 30 days.
 
+Deletion stays mandatory in this design. The Part A Autosave probe records whether turning Autosave off keeps chats out of History and Drive; if it does, simplifying cleanup is an owner decision and a design amendment, not a builder choice.
+
 ### Ownership journal
 
 Before entering prompt material, record a random request ID and creation phase in a small application-owned cleanup journal under the configuration directory. Give the owned chat a non-content title identifying that request when the UI supports naming. As soon as its canonical saved prompt path is known, record that path and title. No prompt, response, credential, account name or debugger URL is recorded there. Writes are atomic and occur on the browser worker.
@@ -243,7 +249,7 @@ If a crash/connection loss occurs before the canonical saved prompt can be recor
 
 ### Cleanup failure after a valid reply
 
-Keep the already-captured result valid. Add an optional `cleanup_warning` string, default `None`, to `RunnerResult` and `ChatResult`, and surface it through the consuming operation's existing log/note/error presentation. Mark the browser service `cleanup_required`; queued and subsequent Web calls fail as unavailable until cleanup succeeds. API/agy work can continue.
+Keep the already-captured result valid. Add an optional `cleanup_warning` string, default `None`, to `RunnerResult` and `ChatResult`, and surface it through the consuming operation's existing log/note/error presentation. Mark the browser service `cleanup_required`. When the next Web request is admitted, the worker first retries that deletion once, automatically: only the exact recorded saved-prompt path, only after the same ownership-title check, inside the 10-second cleanup budget. If it succeeds the latch clears and the request proceeds. If it fails, or no path was recorded, the latch stays and queued and subsequent Web calls fail as unavailable until host Check or acknowledgement resolves it. API/agy work can continue.
 
 Returning this warning must not cause the caller to repeat the generation, repeat a successful app tool action, or discard saved translations. An already-validated tool request still passes through the normal app policy; the next model step cannot run until the browser is repaired. A concurrent Stop continues to suppress the result/action through the caller's existing stop checks.
 
@@ -254,6 +260,7 @@ Bound cleanup at 10 seconds after success/failure/cancellation. If it cannot fin
 The caller registers cancellation before enqueueing using the existing `proc.on_cancelled`/owner mechanism, with a callback that safely signals the browser event loop. The worker captures cancellation independently of the caller thread's context variables. Cancelling one request cannot cancel another job or disconnect a browser while another owned request is active.
 
 - **Queued Stop:** remove/skip the request; no page input or model call.
+- **Queue timeout:** the browser stayed busy with other callers' requests for the whole `timeout_s`. Only that request fails: no source-line ladder, no fallback, no browser-health latch and no job halt by itself. Its lines/proposals stay untouched for a later run, the consumer logs it once for that request, and it counts as an ordinary failure toward any existing failure-streak limit, so a browser that stays busy still ends a long job through today's rule.
 - **Active Stop/timeout:** request Stop in the owned page if generation is active, wait boundedly for terminal state, then attempt deletion. A reply arriving after Stop is not returned for a write or tool action.
 - **Pause:** preserve current operation semantics at the caller's boundary. A runner call already made before Pause, including one waiting in the browser queue, may complete as today's in-flight call does. The caller does not make its next request while paused. Pause does not require the browser worker to query project databases or cancel the current call; Stop does cancel a queued call before submission.
 - **Browser close/disconnect:** do not reconnect and replay a submitted request automatically. Record pending cleanup and return an unavailable/uncertain-submission error. A later application-level retry is a new request only after cleanup/readiness is resolved.
@@ -262,7 +269,7 @@ The caller registers cancellation before enqueueing using the existing `proc.on_
 - **Visible content refusal:** `reason=blocked`, with safe bounded detail, using the existing blocked/fallback policy. A login, missing model or changed UI is not a content refusal.
 - **Confirmed model/context/schema size limit:** `reason=too_long` when reducing the request can help. The Web transport has no extra agy command-line-length check. Preserve the existing shared request-builder budgets, including `ESCALATE_PROMPT_BUDGET` and the `over_budget`/`split_to_fit` uses in Escalate, Judge, Reference and audit, even where their current numeric value originated with agy's cap. Their context reductions and batch boundaries remain byte-identical for equivalent inputs. Removing those shared budgets or making them runner-dependent is separate work, not an implicit Web optimization. Browser rejection of a request/schema remains a distinct size signal.
 
-Add an explicit unavailable error classification for disabled/missing browser, sign-in/connection consent needed, unsupported configuration, UI changes and pending cleanup. Consumers must not run their source-line reduction/retry ladders for that condition. A configured independent fallback can be tried once with the full request wherever the consumer already supports fallback; otherwise end the operation with one actionable explanation and leave unprocessed lines/proposals untouched. Repeated chunks do not create a flood of browser setup attempts.
+Add an explicit unavailable error classification for disabled/missing browser, sign-in/connection consent needed, unsupported configuration, UI changes and pending cleanup. A queue timeout is not in this class; it follows its own rule above. Consumers must not run their source-line reduction/retry ladders for that condition. A configured independent fallback can be tried once with the full request wherever the consumer already supports fallback; otherwise end the operation with one actionable explanation and leave unprocessed lines/proposals untouched. Repeated chunks do not create a flood of browser setup attempts.
 
 A Web fallback sharing the same unavailable browser is not independent: skip it on a browser-wide availability failure. For an already-configured independent fallback, "once" means once per original chunk/request, not once for the entire stage/job. If it answers successfully, the job may continue: each later request reads the cached Web-unavailable state without reconnecting, then goes once to that configured fallback with its full existing request. Do not change saved runner assignments, retry earlier successful chunks or add a new fallback. Recovery through host Check lets subsequent requests use Web again; a request already handed to fallback completes there. Log the outage once and identify subsequent fallback calls through the normal fallback events. The configured fallback can therefore consume its normal paid allowance during the outage; this is the existing explicit fallback assignment, not a newly enabled paid service. Without an independent fallback, halt the affected job/operation with one setup explanation rather than iterating over all its remaining batches. A fallback's own failure follows that consumer's existing fallback-failure policy, never another Web retry for that same request.
 
@@ -274,7 +281,7 @@ Browser status and the active consumer's ordinary logs identify waiting, setup f
 
 This is one feature delivered in these reviewable parts, not an implementation task list:
 
-1. **Windows/Python connection gate and browser lifecycle:** pinned dependency, host opt-in/status, owned tab, queue, complete capture, cancellation and deletion/recovery. Demonstrate Python attachment to the real Windows browser before building broad integration.
+1. **Windows/Python connection gate and browser lifecycle:** pinned dependency, host opt-in/status, owned tab, queue, complete capture, cancellation and deletion/recovery. Demonstrate Python attachment to the real Windows browser before building broad integration, and pass the section 8.1 schema gate before part 2 builds any consumer schema.
 2. **All structured non-chat consumers:** configuration/factories/pickers, response-schema metadata and complete catalog, Pipeline, Reference, naming, audit, Fallback and Prompt Studio. Test reply-shape parity before enabling each consumer.
 3. **Assistant and extraction:** app-action protocol, shared chat factory, existing action/approval integration and field checks. Full scope is finished only when this part passes.
 
@@ -299,14 +306,14 @@ No database migration or new model provider business logic is needed merely to s
 Use a local fake AI Studio page and fake transport/clock where appropriate. No paid or signed-in Google calls in the normal test suite. Tests must prove behaviour rather than freeze Google's whole DOM.
 
 - Older settings still load; Web-only defaults/validation, rename/key handling, runner groups and every supported picker are correct. Disabled capability and missing dependency are clear errors.
-- Every reply family in section 8 round-trips its meaningful optional/nested fields through schema generation and existing parsers. API/agy request strings are unchanged. Test multiple IDs, single IDs, empty optional maps, judge asks and restore/flag variants.
+- Every reply family in section 8 round-trips its meaningful optional/nested fields through schema generation and existing parsers. API/agy request strings are unchanged. Test multiple IDs, single IDs, optional maps with no possible keys (property omitted), judge asks and restore/flag variants.
 - FIFO cross-project/cross-runner admission; cancellation while queued; active timeout; no Playwright object crosses its owning thread. Assistant approval waits do not hold the browser slot.
 - Current-owner cancellation races before admission, before Run, during generation, after capture and before a tool/write do not submit/save/act late.
 - No result from a thought block, user text, stale chat, incomplete JSON or Stop-disappearance race. Test stable completion, terminal truncation, missing IDs, extra IDs and partial-entry recovery.
 - Model/reasoning/output/schema settings are read back; unknown schema keys, wrong model and owner edits cannot be silently accepted. A saved `propertyOrdering` addition is not a false mismatch.
 - Deletion uses the exact owned chat menu and confirmation. Test a success toast, ambiguous transition, failure, browser loss, journal recovery and a foreign/mismatched title. No unrelated tab/chat/Chrome deletion or closure.
-- A cleanup warning preserves the valid result, blocks subsequent Web calls and never repeats generation or an app action. Cancelling another owner cannot release or corrupt the active slot.
-- Unavailable errors skip source-line retry ladders; independent fallback is called at most once; a same-browser fallback is skipped appropriately. Quota/refusal/context-limit classifications remain distinct.
+- A cleanup warning preserves the valid result and never repeats generation or an app action. The next admission retries the exact recorded deletion once; success lets that call run, failure or no recorded path blocks subsequent Web calls. Cancelling another owner cannot release or corrupt the active slot.
+- Unavailable errors skip source-line retry ladders; independent fallback is called at most once; a same-browser fallback is skipped appropriately. A queue timeout fails only its own request: no ladder, fallback, latch or job halt, and it counts toward existing failure streaks. Quota/refusal/context-limit classifications remain distinct.
 - Assistant/extraction tool envelopes preserve schemas, arguments, reasons and results, enforce allowed tool names and existing limits, refuse partial actions, and retain approval/denial/Stop behaviour.
 - Browser shutdown leaves the real Chrome process alive and reaps only application-owned driver resources.
 
@@ -316,7 +323,7 @@ Run the focused backend/frontend suites for affected contracts, then the require
 
 Perform real-model checks on disposable project/database copies. The owner handles direct Google login and any Chrome consent. Do not alter live runner assignments or translations to demonstrate the feature.
 
-1. Python connection/check/disconnect in the owner's desktop session, including a browser restart and another user tab kept open. Prove that attachment does not change other tabs' context defaults.
+1. Python connection/check/disconnect in the owner's desktop session, including a browser restart and another user tab kept open. Prove that attachment does not change other tabs' context defaults. Then the section 8.1 schema gate, with synthetic prompts only, and the section 10 Autosave probe with the owner switching the setting and restoring it afterwards.
 2. One 30-line Draft chunk from `daunyasan` using actual project inputs: exact input read-back, all IDs/notes parsed, normal QC, correct Web attribution and verified remote-chat deletion. A QC overflow is a line to repair, not a failed transport proof.
 3. A small enabled pipeline covering Review/Fluency/Auto-fix/re-review/Escalate/Judge with controlled fixtures that exercise optional ask/restore fields; verify ordinary acceptance/History and reviewed-line protection.
 4. A small Reference scan covering proposals and judges, old-flag suggestion, speaker naming and term audit with multi-line renderings. Existing owner-edited reference entries remain protected. Verify deletion after each call.
@@ -331,7 +338,7 @@ Full completion requires the Windows/Python gate and all consumer parts. Until t
 
 ## 14. Assistant calls and remaining builder choices
 
-**Assistant's proposed calls for owner review:** type ID `web`, one shared FIFO browser service, host opt-in off by default, Chrome channel discovery, `no_defaults=True`, High reasoning/30 lines/600 seconds/65,536 output tokens as new-Web defaults, one Web request at a time, an 800 ms final-text stability check, a 10-second cleanup budget, explicit schema metadata, app-mediated tool envelopes, and cleanup failure returning the valid result while blocking new Web work. Keep shared builder budgets unchanged. During a latched outage, continue through an already-configured independent fallback once per original request, until a host Check restores Web; do not introduce new fallback assignments. These are design proposals, not independently stated owner requirements.
+**Assistant's proposed calls for owner review:** type ID `web`, one shared FIFO browser service, host opt-in off by default, Chrome channel discovery, `no_defaults=True`, High reasoning/30 lines/600 seconds/65,536 output tokens as new-Web defaults, one Web request at a time, an 800 ms final-text stability check, a 10-second cleanup budget, explicit schema metadata, app-mediated tool envelopes, and cleanup failure returning the valid result while blocking new Web work after one automatic exact-path deletion retry. Keep shared builder budgets unchanged. During a latched outage, continue through an already-configured independent fallback once per original request, until a host Check restores Web; do not introduce new fallback assignments. These are design proposals, not independently stated owner requirements.
 
 **Left to the builder:** exact module boundaries and route names, small schema helper composition, the future/queue implementation and fake-page harness, DOM selector details, and the compatible Python Playwright version selected and pinned after the Windows connection gate. These choices must satisfy the specified ownership, cancellation, privacy and compatibility behaviour. A measured platform limitation that would change the chosen normal-Chrome workflow or omit a supported consumer comes back to the owner; it is not a silent scope cut.
 
