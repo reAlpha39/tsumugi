@@ -16,18 +16,19 @@ interface ActivityLogProps {
   onViewChange: (view: LogView) => void
   running?: boolean // adds the "Waiting for reply" row
   slug?: string // lets the line ids in a message link to Scripts
+  shown?: boolean // false while the phone's switch hides the log; showing it again follows the newest row
   className?: string
 }
 
 /** "Live log": the run's events, Decisions or Verbose, filtered by stage. */
-export function ActivityLog({ events, view, onViewChange, running = false, slug, className }: ActivityLogProps) {
+export function ActivityLog({ events, view, onViewChange, running = false, slug, shown = true, className }: ActivityLogProps) {
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
   const region = useRef<HTMLDivElement>(null)
   const lastTop = useRef(0)
 
   const stages = [...new Set(events.map((event) => event.stage))]
-  const shown = events.filter(
+  const rows = events.filter(
     (event) => (view === 'verbose' || (view === 'errors' ? event.kind === 'failed' : event.decision)) && (stage === 'all' || event.stage === stage),
   )
 
@@ -36,6 +37,12 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
     const el = region.current
     if (follow && el) el.scrollTop = el.scrollHeight
   }, [events, follow])
+
+  useEffect(() => {
+    // A hidden log has no height to scroll, so it follows the newest row again once it is shown.
+    const el = region.current
+    if (shown && follow && el) el.scrollTop = el.scrollHeight
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps -- runs only when the log is shown or hidden
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     // Only scrolling up unfollows: a burst of new rows also fires a scroll event far from the new bottom.
@@ -127,12 +134,12 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
         // Past EVENT_STEP rows the list drops rows at the top; a scroll anchor would then move the view up and unfollow.
         style={follow ? { overflowAnchor: 'none' } : undefined}
       >
-        {shown.length === 0 && (
+        {rows.length === 0 && (
           <p className="text-muted">
             {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : view === 'errors' ? 'No errors yet.' : 'No activity yet.'}
           </p>
         )}
-        <EventList events={shown} view={view} slug={slug}>
+        <EventList events={rows} view={view} slug={slug}>
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">
               <span className="flex w-16 shrink-0 justify-end pr-1">

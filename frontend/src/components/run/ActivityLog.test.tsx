@@ -283,3 +283,14 @@ test("the Live log title stays as the section's label but is visually hidden on 
   expect(screen.getByRole('region', { name: 'Live log' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Live log' })).toHaveClass('max-[720px]:sr-only')
 })
+
+test('showing the log again scrolls it to the newest row while Auto-scroll is on', () => {
+  const events = [ev({ id: 1 })]
+  const { rerender } = render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 500 })
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown={false} />)
+  region.scrollTop = 0
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown />)
+  expect(region.scrollTop).toBe(500)
+})
