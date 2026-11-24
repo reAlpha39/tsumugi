@@ -76,10 +76,10 @@ _TAG = r"\[(?!\[)[^\]\r\n]*\]"  # an engine code; `[[` is an escaped bracket, wh
 _EDGES = re.compile(rf"^((?:{_TAG})*)(.*?)((?:{_TAG})*)$", re.S)
 
 
-def with_dialogue_quotes(source_raw: str, text: str) -> str:
+def with_dialogue_quotes(source_raw: str, text: str, speaker: str | None = None) -> str:
     """Make the English's quote marks follow the Japanese. When the Japanese is one line wrapped in 「」 or 『』, a
     translation that lost its opening or closing `"` (or both) gets it back, inside any engine codes at its edges.
-    When the Japanese has no brackets at all (plain narration), one pair of straight quotes that wraps the whole
+    When a line with no speaker has no brackets at all in its Japanese (plain narration), one pair of straight quotes that wraps the whole
     English line is taken off. A speech that runs on into the next line, an inner thought in parentheses, narration
     that quotes someone inline, and English with typographic quotes or several quoted parts are left as they are."""
     visible = visible_text(source_raw)
@@ -87,7 +87,7 @@ def with_dialogue_quotes(source_raw: str, text: str) -> str:
     if not text.strip():
         return text
     is_speech = source[:1] in _SPEECH_OPEN and source[-1:] in _SPEECH_CLOSE
-    is_narration = not any(ch in visible for ch in _BRACKETS)
+    is_narration = not (speaker or "").strip() and not any(ch in visible for ch in _BRACKETS)
     if not (is_speech or is_narration):
         return text
     lead, core, trail = _EDGES.match(text).groups()

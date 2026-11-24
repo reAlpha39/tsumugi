@@ -271,7 +271,7 @@ def apply_fluency(
     if action == "rewrite":
         masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
         masked_selected = mask_translation(selected, masked)
-        text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
+        text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
 
         if text == selected or reply.text == masked_selected:
             ai_resp = AiResponse(
