@@ -1,6 +1,6 @@
 # Pipeline page on a phone
 
-Date: 2026-11-24. Status: design, not planned yet. Mockups: `assets/2026-11-24-pipeline-phone-mockup.html` (three phone frames at 390 px) and `assets/2026-11-24-pipeline-desktop-mockup.html` (the desktop page with a Before / Show removed / After switch); both have a Light and Dark switch and invented sample data.
+Date: 2026-11-24. Status: built on branch `feat/pipeline-phone`, field check outstanding. Mockups: `assets/2026-11-24-pipeline-phone-mockup.html` (three phone frames at 390 px) and `assets/2026-11-24-pipeline-desktop-mockup.html` (the desktop page with a Before / Show removed / After switch); both have a Light and Dark switch and invented sample data.
 
 ## Why
 
