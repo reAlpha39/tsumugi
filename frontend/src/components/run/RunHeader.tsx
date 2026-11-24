@@ -105,7 +105,7 @@ export function RunHeader({
   const button = (className: string, Icon: LucideIcon, label: string, action: () => Promise<void> | void) => (
     <button
       type="button"
-      className={`${className} inline-flex items-center gap-1.5`}
+      className={`${className} inline-flex items-center justify-center gap-1.5 max-[720px]:h-10 max-[720px]:flex-1`}
       disabled={pending !== null}
       aria-busy={pending === label}
       onClick={() => void act(label, action)}
@@ -140,7 +140,7 @@ export function RunHeader({
         {button(stopClass, Square, 'Stop', onStop)}
       </>
     )
-  else if (job.status === 'cancelled') buttons = <p className="text-muted">Stopping after the current chunk</p>
+  else if (job.status === 'cancelled') buttons = <p className="text-muted max-[720px]:w-full">Stopping after the current chunk</p>
 
   return (
     <header>
@@ -159,14 +159,14 @@ export function RunHeader({
         </Pill>
         {batchWait(job) && <Pill tone="ochre">Waiting for batch</Pill>}
         {begun && (
-          <span className="text-muted">
+          <span className="text-muted max-[720px]:basis-full">
             {formatElapsed(elapsed)}, started {formatClock(begun)}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2">{buttons}</div>
+        <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full">{buttons}</div>
       </div>
       {!live && (reviewReady || fluencyReady) && (
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 max-[720px]:flex-col max-[720px]:items-start">
           {reviewReady && (
             <label className="flex items-center gap-2 text-meta text-muted">
               <input
