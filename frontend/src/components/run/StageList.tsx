@@ -2,9 +2,7 @@ import { Check } from 'lucide-react'
 import type { JSX } from 'react'
 import type { JobOut } from '../../types'
 import { Card } from '../common/Card'
-import { batchWait, fallbackCounts, stageCount } from './stages'
-
-const fmt = (n: number) => n.toLocaleString('en-US')
+import { batchWait, fallbackCounts, fallbackText, stageCount } from './stages'
 
 /** The phone's vertical stage list: every stage with its state and count, and the fallback line under it. */
 export function StageList({ job, className = '' }: { job: JobOut | null; className?: string }): JSX.Element | null {
@@ -45,7 +43,7 @@ export function StageList({ job, className = '' }: { job: JobOut | null; classNa
         })}
       </ol>
       {fb && (
-        <p className="mt-1 text-indigo text-meta">{`${fmt(fb.answered)} answered by fallback (${fmt(fb.blocked)} blocked, ${fmt(fb.failed)} failed)`}</p>
+        <p className="mt-1 text-indigo text-meta">{fallbackText(fb)}</p>
       )}
     </Card>
   )

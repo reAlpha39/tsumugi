@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 import type { JobOut } from '../../types'
 import { Card } from '../common/Card'
 import { pipelineJudgeCounts } from '../common/judgeCounts'
-import { batchWait, currentStage, fallbackCounts, stageCount } from './stages'
+import { batchWait, currentStage, fallbackCounts, fallbackText, stageCount } from './stages'
 
 const fmt = (n: number) => n.toLocaleString('en-US')
 
@@ -49,9 +49,12 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
     bar = <Bar label="All stages" done={1} total={1} fill="bg-moss" />
   } else {
     const label = stage?.label ?? 'Draft'
-    const done = stage ? (stage.done ?? 0) : job.stats.lines_processed
-    const total = stage ? stage.total : job.files.reduce((sum, file) => sum + file.total, 0)
-    const count = stage ? stageCount(stage, batchWait(job)) : `${fmt(done)} of ${fmt(total ?? 0)}`
+    const wait = batchWait(job)
+    // While Draft waits for a batch the bar follows the batch count (none known: an empty bar), like the nav card.
+    const onWait = wait !== null && stage?.key === 'draft' && stage.state === 'current'
+    const done = onWait ? (wait.done ?? 0) : stage ? (stage.done ?? 0) : job.stats.lines_processed
+    const total = onWait ? wait.total : stage ? stage.total : job.files.reduce((sum, file) => sum + file.total, 0)
+    const count = stage ? stageCount(stage, wait) : `${fmt(done)} of ${fmt(total ?? 0)}`
     head = (
       <>
         <span className="flex items-baseline gap-2">
@@ -72,7 +75,7 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
       <div className="flex items-baseline justify-between gap-2 text-sm">{head}</div>
       {bar}
       {fb && (
-        <span className="text-indigo text-meta">{`${fmt(fb.answered)} answered by fallback (${fb.blocked} blocked, ${fb.failed} failed)`}</span>
+        <span className="text-indigo text-meta">{fallbackText(fb)}</span>
       )}
       {judge && <span className="text-indigo text-meta">{judge}</span>}
     </Card>

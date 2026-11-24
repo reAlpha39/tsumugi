@@ -965,9 +965,11 @@ test.describe('layout sweep', () => {
             await expect(page.getByRole('region', { name: 'Run status' })).toBeVisible()
             const shown = view === 'log' ? page.getByRole('region', { name: 'Live log', exact: true }) : page.getByRole('region', { name: 'Stages', exact: true })
             await expect(shown).toBeVisible()
+            await expect(view === 'log' ? page.getByRole('region', { name: 'Stages', exact: true }) : page.getByRole('region', { name: 'Live log', exact: true })).toBeHidden()
             expect((await shown.boundingBox())!.width, 'the card spans the page').toBeGreaterThanOrEqual(width - 2 * 16 - 1)
             expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page overflow').toBeLessThanOrEqual(2)
             if (view === 'log') {
+              expect((await shown.boundingBox())!.height, 'the log card is tall enough to read').toBeGreaterThanOrEqual(200)
               const [card, bar] = [await shown.boundingBox(), await switcher.boundingBox()]
               expect(card!.y, 'the log sits below the switch').toBeGreaterThanOrEqual(bar!.y + bar!.height)
               expect(card!.y + card!.height, 'the log ends inside the viewport').toBeLessThanOrEqual(844)

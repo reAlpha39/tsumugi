@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { batchWait, currentStage, STAGES, stageCount, stageOf, stageText } from './stages'
+import { batchWait, currentStage, fallbackText, STAGES, stageCount, stageOf, stageText } from './stages'
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
@@ -168,4 +168,8 @@ describe('stageCount and stageText', () => {
     expect(stageText(stage({ key: 'fluency', label: 'Fluency', total: null }))).toBe('Fluency')
     expect(stageText(stage({ key: 'draft', label: 'Draft' }), { done: 412, total: 980 })).toBe('Draft · waiting for batch, 412 of 980')
   })
+})
+
+test('fallbackText formats all three counts', () => {
+  expect(fallbackText({ answered: 1234, blocked: 1000, failed: 2000 })).toBe('1,234 answered by fallback (1,000 blocked, 2,000 failed)')
 })
