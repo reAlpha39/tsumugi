@@ -30,3 +30,17 @@ def test_typed_keys_follow_line_ids():
 
 def test_schema_text_keeps_japanese_and_is_compact():
     assert schema_text({"description": "名前"}) == '{"description":"名前"}'
+
+
+def test_typed_leaves_a_request_with_no_lines_untyped():
+    assert typed(ChunkRequest("s", "u", ()), {"type": "string"}).response_schema is None
+
+
+def test_fields_a_parser_needs_for_some_actions_are_required():
+    """A constrained decoder may leave out optional properties: a rewrite with no text is dropped, an `add` verdict
+    with no when-note is unusable. These are required but may be empty, as `note` is."""
+    from app.translation.response_schemas import judge_item, review_item
+
+    assert review_item(restore=True, judge_on=True)["required"] == ["action", "text", "note"]
+    verdict = judge_item()["properties"]["verdict"]
+    assert verdict["required"] == ["pick", "action", "when_note", "suggestion"]

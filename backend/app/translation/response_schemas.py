@@ -70,15 +70,16 @@ def new_form_item() -> dict:
 
 
 def review_item(*, restore: bool, judge_on: bool, new_form: bool = False) -> dict:
-    """Review, Fluency and Escalate (`runners._review_reply`): an action, text for a rewrite, a note (it may be empty
-    on a keep), and the stage's optional judge question or new form."""
+    """Review, Fluency and Escalate (`runners._review_reply`): an action, text (needed by a rewrite, empty otherwise),
+    a note (empty on a plain keep), and the stage's optional judge question or new form. Text is required because a
+    constrained decoder may leave an optional property out, and a rewrite without it is dropped."""
     actions = [*REVIEW_ACTIONS, *(["restore"] if restore else [])]
     properties: dict = {"action": {"type": "string", "enum": actions}, "text": _STRING, "note": _STRING}
     if judge_on:
         properties["ask"] = ask_item()
     if new_form:
         properties["new_form"] = new_form_item()
-    return {"type": "object", "properties": properties, "required": ["action", "note"]}
+    return {"type": "object", "properties": properties, "required": ["action", "text", "note"]}
 
 
 def judge_item() -> dict:
@@ -92,7 +93,7 @@ def judge_item() -> dict:
             "when_note": _STRING,
             "suggestion": _STRING,
         },
-        "required": ["pick", "action"],
+        "required": ["pick", "action", "when_note", "suggestion"],  # may be empty; an add needs its when-note
     }
     return {"type": "object", "properties": {"text": _STRING, "verdict": verdict}, "required": ["text", "verdict"]}
 
@@ -103,5 +104,8 @@ def speaker_item() -> dict:
 
 
 def typed(req: ChunkRequest, item: dict) -> ChunkRequest:
-    """The request with a schema keyed by its own line ids, so the keys always match what it asks for."""
+    """The request with a schema keyed by its own line ids, so the keys always match what it asks for. A request with
+    no lines stays untyped: an empty object schema has been refused by Gemini."""
+    if not req.line_ids:
+        return req
     return replace(req, response_schema=schema_text(numbered_schema(req.line_ids, item)))
