@@ -6,6 +6,7 @@ import app.translation.prepare_judge as prepare_judge
 from app.db.models import GlossaryEntry, Job, JobEvent, Proposal
 from app.proposals import reject, restore, rollback
 from app.translation.prepare import JUDGE_SCAN_SYSTEM
+from app.translation.prepare_judge import JUDGE_SUGGEST_SYSTEM
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import (
@@ -664,3 +665,34 @@ def test_a_flag_the_owner_settled_is_not_asked(project_ctx):
     judge = suggesting(verdict="flag", kind="flexible")
     rescan(project_ctx, judge)
     assert judge.requests == []
+
+
+def test_the_suggestion_pass_has_its_own_prompt(project_ctx):
+    old_flag(project_ctx)
+    judge = suggesting(verdict="flag", kind="flexible")
+    rescan(project_ctx, judge)
+    assert [r.system for r in judge.requests] == [JUDGE_SUGGEST_SYSTEM]
+    assert JUDGE_SUGGEST_SYSTEM != JUDGE_SCAN_SYSTEM and "Reason:" in judge.requests[0].user
+
+
+def test_the_suggestion_prompt_asks_for_fields_and_is_not_about_settling():
+    assert "flagged for the owner" in JUDGE_SUGGEST_SYSTEM and '"entry_note"' in JUDGE_SUGGEST_SYSTEM
+    assert "Prefer accept" not in JUDGE_SUGGEST_SYSTEM
+
+
+@pytest.mark.parametrize("verdict", [{"verdict": "accept"}, {"verdict": "flag", "english": "Hyouji"}], ids=["accept", "same"])
+def test_a_usable_answer_with_no_suggestion_is_logged(project_ctx, verdict):
+    old_flag(project_ctx)
+    rescan(project_ctx, suggesting(**verdict))
+    said = [m for m, _ in judge_events(project_ctx) if m.startswith("Judge has no suggestion")]
+    assert said == [f'Judge has no suggestion for flagged "{term(0)}": because']
+
+
+def test_a_flag_with_no_judged_key_at_all_is_asked(project_ctx):
+    old_flag(project_ctx)
+    with project_ctx.Session() as db:
+        p = db.query(Proposal).filter_by(kind="glossary").one()
+        p.payload = {k: v for k, v in p.payload.items() if k != "judged"}
+        db.commit()
+    rescan(project_ctx, suggesting(verdict="flag", kind="flexible"))
+    assert proposals(project_ctx)[term(0)].payload["judged"] == {"suggest": {"kind": "flexible"}, "suggest_asked": True}
