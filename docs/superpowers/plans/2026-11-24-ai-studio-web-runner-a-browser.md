@@ -30,6 +30,8 @@
 - Stop arriving just before Run must prevent submission; Stop after capture must prevent a later application action (A3/A4; consumer proof in Parts B/C).
 - A user changing the owned page must not cause another page's result to be returned or chat to be deleted (A3).
 - A stale host acknowledgement must not clear a newer cleanup entry, and a LAN caller must not acknowledge anything (A5).
+- A queue timeout is request-scope: it must not latch browser health or look like an outage to consumers (A4).
+- The automatic cleanup retry deletes only the exact recorded chat after its ownership check, once, at the next admission (A4).
 
 ---
 
@@ -39,7 +41,7 @@ Create `backend/app/web_browser/` with focused `types.py`, `connection.py`, `pro
 
 The following names are the contract for Parts B/C:
 
-- `types.WebCall`: frozen dataclass with `request_id: str`, `system: str`, `user: str`, `response_schema: dict`, `model: str`, `reasoning: Literal['low','medium','high']`, `max_output_tokens: int`, `timeout_s: float`, `expected_ids: tuple[str, ...]`, `allow_partial: bool`. Copy nested JSON on service admission.
+- `types.WebCall`: frozen dataclass with `request_id: str`, `system: str`, `user: str`, `response_schema: str` (the JSON text typed into the editor), `model: str`, `reasoning: Literal['low','medium','high']`, `max_output_tokens: int`, `timeout_s: float`, `allow_partial: bool`. Every field is an immutable value, so a queued call needs no copy. The browser layer does not validate reply IDs or fields; it returns settled text, and `WebRunner` (Parts B/C) validates it (spec §8.2).
 - `types.WebCapture`: frozen dataclass with `text: str`, `latency_ms: int`, `truncated: bool = False`, `cleanup_warning: str | None = None`.
 - `types.WebBrowserStatus`: safe serializable dataclass with `state` from spec §5.3, `enabled: bool`, `reason: str | None`, `queued: int`, `pending_request_id: str | None`. No prompt path, title, account, content or debugger URL in the status response.
 - `types.RunnerUnavailable(RunnerError)`: `reason='unavailable'`, `scope: Literal['browser','configuration','request']`, safe message. Extend `translation.runners.Reason` with `unavailable`; API/agy never emit it. `browser` faults latch globally; configuration faults are cached by the complete model/reasoning/output fingerprint; request faults such as queue timeout do not latch global health.
@@ -106,7 +108,7 @@ def test_missing_playwright_is_an_unavailable_error_with_lazy_import(monkeypatch
 
 **Files:** Create `service.py`, `backend/tests/web_browser/test_service.py`; extend `fakes.py` only with adapter barriers/clock controls.
 
-**Interfaces:** Consumes A3 adapter, A1 types and A2 journal; produces all `WebBrowserService` methods above. `complete` is synchronous and safe for concurrent job threads; all adapter methods run on the sole worker loop. Copy nested call configuration before enqueueing. Check/enable/disconnect/reset run through the same worker; a status GET only reads a snapshot. An enabled new service may make one initial attachment attempt on Check/first call; a failed attempt stays latched until host recovery. Configuration-cache keys include model/reasoning/output settings, and reset on successful Check or changed configuration.
+**Interfaces:** Consumes A3 adapter, A1 types and A2 journal; produces all `WebBrowserService` methods above. `complete` is synchronous and safe for concurrent job threads; all adapter methods run on the sole worker loop. `WebCall` is immutable, so enqueueing needs no copy. After a cleanup failure, the next admission first retries the journaled deletion once (exact recorded path, same ownership-title check, inside the 10-second cleanup bound): success clears `cleanup_required` and the request proceeds; failure keeps the latch and fails that request as browser-unavailable. An entry with no recorded path is never retried automatically. Check/enable/disconnect/reset run through the same worker; a status GET only reads a snapshot. An enabled new service may make one initial attachment attempt on Check/first call; a failed attempt stays latched until host recovery. Configuration-cache keys include model/reasoning/output settings, and reset on successful Check or changed configuration.
 
 - [ ] **Step 1:** Write the following contract tests (thread barriers, no wall-clock sleeps):
 
@@ -132,10 +134,10 @@ def test_queued_stop_and_active_stop_are_independent(service_harness):
     assert h.adapter.chrome_closed is False
 ```
 
-Also pin independent queue/active deadlines, 10-second cleanup bound, latched disconnect recovery without resubmission, corrupt journal quarantine and shutdown during generation. Define `service_harness` in `fakes.py` with the methods used above; it drives the real service with `ScriptedStudio`, not a replacement scheduler.
+Also pin independent queue/active deadlines (`test_queue_timeout_is_request_scope`: the waiting call raises `RunnerUnavailable(scope='request')`, submits nothing, and the next `snapshot()` is not latched), 10-second cleanup bound, `test_one_automatic_cleanup_retry_before_next_request` (a retried deletion that succeeds lets the next call run; one that fails latches and makes no second retry until host Check), `test_unrecorded_path_is_not_retried`, latched disconnect recovery without resubmission, corrupt journal quarantine and shutdown during generation. Define `service_harness` in `fakes.py` with the methods used above; it drives the real service with `ScriptedStudio`, not a replacement scheduler.
 
 - [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/web_browser/test_service.py -q`; confirm RED.
-- [ ] **Step 3:** Implement the service using standard-library thread/queue/future primitives and one async worker loop. Register cancellation before admission; wake both queued and active waiters. Catch cancellation without cancelling cleanup itself. A cleanup warning latches browser health before releasing the slot. Check does not interrupt an active generation; disable/disconnect cancels admitted/queued work. Store no Chrome PID in process tracking.
+- [ ] **Step 3:** Implement the service using standard-library thread/queue/future primitives and one async worker loop. Register cancellation before admission; wake both queued and active waiters. Catch cancellation without cancelling cleanup itself. A cleanup warning latches browser health before releasing the slot; the one automatic retry happens at the next admission, never by itself in the background. Check does not interrupt an active generation; disable/disconnect cancels admitted/queued work. Store no Chrome PID in process tracking.
 - [ ] **Step 4:** Run `tests/web_browser` and the existing process-owner/cancellation tests. Assert no queued call starts after its owner Stop, caller settings mutation cannot affect queued input, configuration-only failures do not poison other models, and closing the service reaps its driver while unrelated Chrome stays open.
 - [ ] **Step 5:** Commit: `git commit -m "feat: serialize and cancel Web browser requests"`.
 
@@ -167,12 +169,14 @@ Also pin independent queue/active deadlines, 10-second cleanup bound, latched di
 
 **Files:** Update `docs/2026-11-24-ai-studio-web-runner-verification.md`, `docs/known-limits.md`, and the relevant part status in `AGENTS.md` only when this part finishes.
 
-**Interfaces:** Produces a usable host browser service and the exact A1–A6 contracts consumed by Part B; no selectable Web translation runner yet.
+**Interfaces:** Produces a usable host browser service, the exact A1–A6 contracts consumed by Part B, and the recorded schema-gate results that Part B's schema helpers follow; no selectable Web translation runner yet.
 
 - [ ] Run `cd backend && .venv/bin/python -m pytest tests/web_browser tests/api/test_web_browser_api.py tests/api/test_settings_api.py tests/core/test_config.py -q` and the affected frontend tests/build/lint. Then run required full backend/frontend/layout checks per `AGENTS.md`; identify baseline failures with evidence rather than rewriting them.
 - [ ] On Windows, exercise host enable/check/disconnect, missing login, Chrome restart, owned tab versus unrelated tab, cancellation and pending-cleanup recovery. Use a synthetic structured prompt through the service only after the connection gate passes; delete it through the real menu. Prove the foreign tab and Chrome remain alive. No live project assignments or text changes.
+- [ ] **Schema gate (spec §8.1; blocks Part B).** Through the service, with synthetic prompts only, Run one schema per case and record saved/read-back/Run outcome: 100 numbered required string keys; optional properties the model leaves out; string enums; a nested numbered map like `term_notes` and per-term `renderings`; an array of objects like Judge ask options; the flat app-action envelope (`kind` enum, tool-name enum, optional `tool`/`args`/`text`, no `anyOf`); `propertyOrdering` added on save. Every chat is deleted through the real menu. If any case is refused, stop and bring the measured shape to the owner before Part B; do not work around it.
+- [ ] **Autosave probe (spec §10; owner decision).** Record whether AI Studio still has an Autosave setting and, with the owner switching it, whether a Run chat with Autosave off appears in History or Google Drive. Restore the owner's setting afterwards. Deletion stays mandatory in this design whatever the result; bring the finding to the owner, who decides whether to amend cleanup.
 - [ ] Record exact results, unresolved limitations and baseline failures; do not claim Python/Windows success from the Mac spike. Finish the normal task/whole-part review before integration. Commit evidence/status updates without pushing.
 
 **Next:** `2026-11-24-ai-studio-web-runner-b-consumers.md`.
 
-**Planning self-review:** Spec §§5/7/10/11 are assigned to A1–A5; settings presentation to A6; Windows proof and evidence to A1/A7. The five Review Focus cases have tests in their named tasks, and shared type definitions precede their consumers. This is a plan, not an execution record.
+**Planning self-review:** Spec §§5/7/10/11 are assigned to A1–A5; settings presentation to A6; Windows proof, the §8.1 schema gate and evidence to A1/A7. The seven Review Focus cases have tests in their named tasks, and shared type definitions precede their consumers. This is a plan, not an execution record.
