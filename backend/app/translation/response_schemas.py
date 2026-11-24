@@ -9,7 +9,8 @@ import json
 from dataclasses import replace
 from typing import Iterable, Sequence
 
-from app.translation.runners import ChunkRequest
+from app.glossary_forms import ENTRY_ACTIONS
+from app.translation.runners import REVIEW_ACTIONS, ChunkRequest
 
 
 def numbered_schema(ids: Iterable[int], item: dict) -> dict:
@@ -32,6 +33,8 @@ def schema_text(schema: dict) -> str:
 
 
 _STRING = {"type": "string"}
+_INTEGER = {"type": "integer"}
+_BOOLEAN = {"type": "boolean"}
 
 
 def translation_item(term_entry_ids: Sequence[int] = ()) -> dict:
@@ -41,6 +44,57 @@ def translation_item(term_entry_ids: Sequence[int] = ()) -> dict:
     if term_entry_ids:
         properties["term_notes"] = map_schema(term_entry_ids, _STRING)
     return {"type": "object", "properties": properties, "required": ["text", "note"]}
+
+
+def ask_item() -> dict:
+    """A stage's optional question to the judge (`judge.parse_ask`): an entry and up to two full-sentence options."""
+    option = {
+        "type": "object",
+        "properties": {"text": _STRING, "form": _STRING, "reason": _STRING, "make_flexible": _BOOLEAN},
+        "required": ["text", "form", "reason"],
+    }
+    return {
+        "type": "object",
+        "properties": {"entry": _INTEGER, "options": {"type": "array", "items": option}},
+        "required": ["entry", "options"],
+    }
+
+
+def new_form_item() -> dict:
+    """Fluency's and Escalate's optional new glossary form with the Judge off (`glossary_forms.parse_new_form`)."""
+    return {
+        "type": "object",
+        "properties": {"entry": _INTEGER, "form": _STRING, "reason": _STRING},
+        "required": ["entry", "form", "reason"],
+    }
+
+
+def review_item(*, restore: bool, judge_on: bool, new_form: bool = False) -> dict:
+    """Review, Fluency and Escalate (`runners._review_reply`): an action, text for a rewrite, a note (it may be empty
+    on a keep), and the stage's optional judge question or new form."""
+    actions = [*REVIEW_ACTIONS, *(["restore"] if restore else [])]
+    properties: dict = {"action": {"type": "string", "enum": actions}, "text": _STRING, "note": _STRING}
+    if judge_on:
+        properties["ask"] = ask_item()
+    if new_form:
+        properties["new_form"] = new_form_item()
+    return {"type": "object", "properties": properties, "required": ["action", "note"]}
+
+
+def judge_item() -> dict:
+    """The pipeline Judge (`judge.parse_verdict`): a reason in "text" and the verdict on the asked entry."""
+    verdict = {
+        "type": "object",
+        "properties": {
+            "entry": _INTEGER,
+            "pick": _INTEGER,
+            "action": {"type": "string", "enum": list(ENTRY_ACTIONS)},
+            "when_note": _STRING,
+            "suggestion": _STRING,
+        },
+        "required": ["pick", "action"],
+    }
+    return {"type": "object", "properties": {"text": _STRING, "verdict": verdict}, "required": ["text", "verdict"]}
 
 
 def speaker_item() -> dict:

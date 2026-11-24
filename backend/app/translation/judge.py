@@ -17,6 +17,7 @@ from app.translation.escalate import over_budget
 from app.translation.judge_evidence import judge_evidence
 from app.translation.names import EMPTY, _glossary_line, characters_block, plain_source
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.response_schemas import judge_item, typed
 from app.translation.runners import ChunkRequest, Reply, RunnerResult
 
 JUDGE_HISTORY, JUDGE_PREVIEW = 3, 2
@@ -201,7 +202,7 @@ def build_judge_request(
         return ChunkRequest(with_semantic_rules(render(template.system, values), config), render(template.user, values), tuple(by_id))
 
     request = render_request(judge_evidence(db, entries, asked))
-    return render_request(EVIDENCE_CUT) if over_budget(request) else request
+    return typed(render_request(EVIDENCE_CUT) if over_budget(request) else request, judge_item())
 
 
 @dataclass(frozen=True)
