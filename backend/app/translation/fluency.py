@@ -38,6 +38,7 @@ from app.translation.names import (
     _speakers,
 )
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
+from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
@@ -205,12 +206,13 @@ def build_fluency_request(
         "term_rule": term_rule_text("fluency", judge_on),
     }
 
-    return ChunkRequest(
+    request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
     )
+    return typed(request, review_item(restore=False, judge_on=judge_on, new_form=not judge_on))
 
 
 @dataclass(frozen=True)
