@@ -77,8 +77,9 @@ from app.translation.events import (
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdicts, build_judge_request, collect_asks
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
-from app.translation.names import EMPTY, characters_block, glossary_block
+from app.translation.names import EMPTY, characters_block, glossary_block, glossary_entries
 from app.translation.quota import Hit, QuotaGate
+from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
@@ -126,11 +127,12 @@ def _request(
         "preview": format_context(context.preview, with_translation=False),
         "lines": lines_json(context.lines),
     }
-    return ChunkRequest(
+    request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
     )
+    return typed(request, translation_item([entry.id for entry in glossary_entries(db, context)]))
 
 
 def build_request(
