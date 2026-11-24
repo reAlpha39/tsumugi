@@ -58,6 +58,17 @@ from app.qc.punctuation import with_dialogue_quotes
     ("ね？", "See?", "See?"),  # narration
     ("「ね？」", "[l]See?[r]", '[l]"See?"[r]'),  # quotes go inside the engine codes
     ("「ね？」", "", ""),
+    # a model wrapping narration in quotes: take the pair off
+    ("ちなみに、今やっているのはババ抜きだ。", '"By the way, we\'re playing babanuki."', "By the way, we're playing babanuki."),
+    ("ちなみに、今やっているのはババ抜きだ。", '[l]"By the way, we\'re playing babanuki."[r]', "[l]By the way, we're playing babanuki.[r]"),
+    # the quote does not wrap the whole line
+    ("　ホウレン草を食べるところ、存分に見せつけてやる日[r]なのよ……って。",
+     '"Today\'s the day I show everyone how I can eat spinach!" she\'d said.',
+     '"Today\'s the day I show everyone how I can eat spinach!" she\'d said.'),
+    ("彼は「行く」と言った。", '"He said he would go."', '"He said he would go."'),  # inline quote in the Japanese
+    ("そうなんだよ」", '"That\'s how it is."', '"That\'s how it is."'),  # speech continued from a line before
+    ("（どうしよう……）", '"What do I do..."', '"What do I do..."'),  # inner thought
+    ("ちなみに、今やっているのはババ抜きだ。", '"A," he said, "B."', '"A," he said, "B."'),  # four quotes
 ])
 def test_with_dialogue_quotes(source, text, expected):
     assert with_dialogue_quotes(source, text) == expected
