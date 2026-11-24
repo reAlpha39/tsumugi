@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-24
 
-**Status:** Draft for owner approval; implementation has not begun.
+**Status:** Approved by the owner in chat ("lgtm", 2026-11-24); implementation has not begun.
 
 **Builder check:** Completed 2026-11-24 with a fresh native Sol reviewer. Shared prompt budgets and outage fallback lifetime were clarified; no important planning questions remain.
 
@@ -277,6 +277,8 @@ This is one feature delivered in these reviewable parts, not an implementation t
 1. **Windows/Python connection gate and browser lifecycle:** pinned dependency, host opt-in/status, owned tab, queue, complete capture, cancellation and deletion/recovery. Demonstrate Python attachment to the real Windows browser before building broad integration.
 2. **All structured non-chat consumers:** configuration/factories/pickers, response-schema metadata and complete catalog, Pipeline, Reference, naming, audit, Fallback and Prompt Studio. Test reply-shape parity before enabling each consumer.
 3. **Assistant and extraction:** app-action protocol, shared chat factory, existing action/approval integration and field checks. Full scope is finished only when this part passes.
+
+Implementation plans: [Part A: browser lifecycle](../plans/2026-11-24-ai-studio-web-runner-a-browser.md), [Part B: Pipeline and Reference](../plans/2026-11-24-ai-studio-web-runner-b-consumers.md), [Part C: Assistant and extraction](../plans/2026-11-24-ai-studio-web-runner-c-tools.md). The owner requested planning only; execution is stopped until a later instruction.
 
 Python Playwright is a lazy runtime dependency of the enabled Web service. Absence/incompatibility must not prevent API/agy startup. It includes its own protocol driver; this does not require a separately installed Node service. Pin a Windows-compatible version in the backend dependency setup without running `playwright install` for a browser.
 
