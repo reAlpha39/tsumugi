@@ -71,22 +71,33 @@ def to_ascii(text: str) -> tuple[str, list[str]]:
 
 
 _SPEECH_OPEN, _SPEECH_CLOSE = "「『", "」』"
+_BRACKETS = "「」『』（）()"  # any of these in the Japanese means it is not plain narration
 _TAG = r"\[(?!\[)[^\]\r\n]*\]"  # an engine code; `[[` is an escaped bracket, which is text
 _EDGES = re.compile(rf"^((?:{_TAG})*)(.*?)((?:{_TAG})*)$", re.S)
 
 
 def with_dialogue_quotes(source_raw: str, text: str) -> str:
-    """English for a line of speech keeps its quote marks: when the Japanese is one line wrapped in 「」 or 『』, a
+    """Make the English's quote marks follow the Japanese. When the Japanese is one line wrapped in 「」 or 『』, a
     translation that lost its opening or closing `"` (or both) gets it back, inside any engine codes at its edges.
-    A speech that runs on into the next line, or English with typographic quotes or several quoted parts, is left
-    as it is."""
-    source = visible_text(source_raw).strip(" 　\t")
-    if not (source[:1] in _SPEECH_OPEN and source[-1:] in _SPEECH_CLOSE) or not text.strip():
+    When the Japanese has no brackets at all (plain narration), one pair of straight quotes that wraps the whole
+    English line is taken off. A speech that runs on into the next line, an inner thought in parentheses, narration
+    that quotes someone inline, and English with typographic quotes or several quoted parts are left as they are."""
+    visible = visible_text(source_raw)
+    source = visible.strip(" 　\t")
+    if not text.strip():
+        return text
+    is_speech = source[:1] in _SPEECH_OPEN and source[-1:] in _SPEECH_CLOSE
+    is_narration = not any(ch in visible for ch in _BRACKETS)
+    if not (is_speech or is_narration):
         return text
     lead, core, trail = _EDGES.match(text).groups()
     if not core.strip() or "“" in core or "”" in core:
         return text
     count = core.count('"')
+    if is_narration:
+        if count == 2 and core.startswith('"') and core.endswith('"'):
+            core = core[1:-1]
+        return f"{lead}{core}{trail}"
     if count == 0:
         core = f'"{core}"'
     elif count % 2 and core.startswith('"'):
