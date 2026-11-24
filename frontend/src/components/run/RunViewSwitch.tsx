@@ -28,7 +28,7 @@ export function RunViewSwitch({
         {failed > 0 && (
           <>
             {' '}
-            <span className="font-semibold text-crimson">
+            <span className="ml-1.5 font-semibold text-crimson">
               {failed.toLocaleString('en-US')}{' '}
               <span className="sr-only">failed</span>
             </span>

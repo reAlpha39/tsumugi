@@ -951,6 +951,36 @@ test.describe('layout sweep', () => {
       }
     }
 
+    for (const width of [360, 390]) {
+      for (const theme of ['light', 'dark']) {
+        for (const view of ['log', 'run'] as const) {
+          test(`Pipeline ${view} view fits at ${width}px in ${theme}`, async ({ page }) => {
+            await session(page)
+            await page.setViewportSize({ width, height: 844 })
+            await page.goto('/p/layout/pipeline')
+            await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+            const switcher = page.getByRole('group', { name: 'Show' })
+            if (view === 'run') await switcher.getByRole('button', { name: 'This run' }).click()
+            await page.waitForLoadState('networkidle')
+            await expect(page.getByRole('region', { name: 'Run status' })).toBeVisible()
+            const shown = view === 'log' ? page.getByRole('region', { name: 'Live log', exact: true }) : page.getByRole('region', { name: 'Stages', exact: true })
+            await expect(shown).toBeVisible()
+            expect((await shown.boundingBox())!.width, 'the card spans the page').toBeGreaterThanOrEqual(width - 2 * 16 - 1)
+            expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page overflow').toBeLessThanOrEqual(2)
+            if (view === 'log') {
+              const [card, bar] = [await shown.boundingBox(), await switcher.boundingBox()]
+              expect(card!.y, 'the log sits below the switch').toBeGreaterThanOrEqual(bar!.y + bar!.height)
+              expect(card!.y + card!.height, 'the log ends inside the viewport').toBeLessThanOrEqual(844)
+            } else {
+              const files = page.getByRole('region', { name: 'File list' })
+              expect(await files.evaluate(el => el.scrollHeight - el.clientHeight), 'the file list does not scroll inside').toBeLessThanOrEqual(1)
+            }
+            expect(await sweep(page)).toEqual([])
+          })
+        }
+      }
+    }
+
     test('a phone in landscape still shows rows in the lines card', async ({ page }) => {
       await page.setViewportSize({ width: 844, height: 390 })
       await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
