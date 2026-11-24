@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline desktop mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper:#eef1f4; --surface:#fff; --ink:#1d2433; --muted:#5e6878; --rule:#d6dce4;
+  --indigo:#2f4a86; --indigo-solid:#2f4a86; --indigo-tint:#e6ebf5; --indigo-line:#aab8d6;
+  --moss:#4f7a43; --moss-ink:#47703c; --moss-tint:#e8f0e4;
+  --ochre:#b7862b; --ochre-ink:#85600f; --ochre-tint:#f7efdc;
+  --crimson:#b23a3a; --crimson-tint:#f8e9e9; --step:#b0b8c5;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper:#11151c; --surface:#181e29; --ink:#e7eaf0; --muted:#98a3b6; --rule:#2a3344;
+  --indigo:#9db4ec; --indigo-solid:#3f5ea6; --indigo-tint:#202b47; --indigo-line:#3b4d79;
+  --moss:#8cc27a; --moss-ink:#8cc27a; --moss-tint:#1e2d1d;
+  --ochre:#d9a840; --ochre-ink:#e2b65c; --ochre-tint:#322910;
+  --crimson:#e57f7f; --crimson-tint:#3b2123; --step:#4a5468;
+}
+* { box-sizing:border-box; }
+html, body { height:100%; }
+body { margin:0; background:var(--paper); color:var(--ink); font:13px/20px "IBM Plex Sans","IBM Plex Sans JP",sans-serif; font-variant-numeric:tabular-nums; }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+svg { width:16px; height:16px; flex-shrink:0; }
+.meta { font-size:12px; line-height:16px; color:var(--muted); }
+
+/* mockup chrome, not part of the design */
+.mock { position:fixed; right:16px; bottom:16px; z-index:9; display:flex; gap:8px; }
+.mock .grp { display:inline-flex; border:1px solid var(--rule); border-radius:6px; padding:2px; background:var(--surface); font-size:12px; }
+.mock button { border:0; background:none; padding:2px 10px; border-radius:4px; color:var(--muted); }
+.mock button[aria-pressed=true] { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+
+.app { display:flex; height:100vh; }
+.rail { width:208px; flex-shrink:0; background:var(--surface); border-right:1px solid var(--rule); padding:16px 8px; display:flex; flex-direction:column; gap:2px; }
+.rail h1 { font-size:14px; line-height:20px; font-weight:600; margin:0 8px 14px; white-space:nowrap; overflow:hidden; }
+.rail a { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:6px; color:var(--muted); text-decoration:none; white-space:nowrap; }
+.rail a.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.rail a .n { margin-left:auto; background:var(--ochre-tint); color:var(--ochre-ink); border-radius:999px; padding:0 6px; font-size:12px; font-weight:600; }
+.rail .runmark { margin-left:auto; width:8px; height:8px; border-radius:50%; background:var(--indigo-solid); }
+.rail .foot { margin-top:auto; border-top:1px solid var(--rule); padding-top:8px; }
+@media (width < 80rem) {
+  .rail { width:56px; padding:16px 8px; }
+  .rail h1, .rail a span.l, .rail a .n, .rail .runmark { display:none; }
+  .rail a { justify-content:center; padding:8px; }
+}
+
+.page { flex:1; min-width:0; display:flex; flex-direction:column; gap:14px; padding:20px; min-height:0; }
+.head { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.head h2 { margin:0; font-size:22px; line-height:28px; font-weight:600; white-space:nowrap; }
+.pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 10px; border-radius:999px; font-size:12px; font-weight:500; white-space:nowrap; background:var(--indigo-tint); color:var(--indigo); }
+.pill i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.head .btns { margin-left:auto; display:flex; gap:8px; }
+.btn { height:32px; display:inline-flex; align-items:center; gap:6px; padding:0 12px; border-radius:6px; border:1px solid var(--rule); background:var(--surface); }
+.btn.stop { border-color:var(--crimson); color:var(--crimson); font-weight:500; padding:0 16px; }
+.card { background:var(--surface); border:1px solid var(--rule); border-radius:10px; min-width:0; }
+
+.strip { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 16px; }
+.strip .s { display:inline-flex; align-items:center; gap:4px; padding:2px 10px; border-radius:6px; color:var(--muted); }
+.strip .s.cur { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.strip .s svg { width:14px; height:14px; color:var(--moss); }
+.strip .gt { color:var(--muted); }
+.strip .ind { color:var(--indigo); }
+.strip .totals { margin-left:auto; display:flex; gap:16px; font-weight:500; position:relative; }
+.strip .totals .a { color:var(--moss); } .strip .totals .t { color:var(--ochre-ink); }
+.strip .totals.removed span { text-decoration:line-through; opacity:.75; }
+.strip .totals.removed::after { content:"removed"; position:absolute; top:-20px; right:0; font-size:11px; font-weight:500; color:var(--crimson); }
+.strip .totals[hidden] { display:none; }
+
+.body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:12px; }
+.log { display:flex; flex-direction:column; min-height:0; }
+.tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; border-bottom:1px solid var(--rule); padding:12px 16px; }
+.tools h3 { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+.seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; padding:2px; background:var(--paper); font-size:12px; line-height:16px; }
+.seg button { border:0; background:none; padding:2px 10px; border-radius:4px; color:var(--muted); }
+.seg button[aria-pressed=true] { background:var(--surface); color:var(--ink); font-weight:500; }
+.chips { display:flex; flex-wrap:wrap; gap:4px; }
+.chips button { border:0; border-radius:999px; padding:2px 10px; background:none; color:var(--muted); font-size:12px; line-height:16px; }
+.chips button[aria-pressed=true] { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.follow { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+.follow input { accent-color:var(--indigo-solid); margin:0; }
+.rows { flex:1; min-height:0; overflow-y:auto; padding:8px 16px; }
+.rows ol { list-style:none; margin:0; padding:0; }
+.rows li { padding:4px 0; }
+.rows .r { display:flex; gap:12px; }
+.rows .t { width:64px; flex-shrink:0; color:var(--muted); }
+.rows .g { width:56px; flex-shrink:0; color:var(--indigo); font-weight:500; }
+.rows .g.qc { color:var(--moss); }
+.rows .m.warn { color:var(--ochre-ink); } .rows .m.fail { color:var(--crimson); } .rows .m.fb { color:var(--indigo); }
+.rows a { color:var(--indigo); text-decoration:none; font-weight:500; }
+.rows .why { margin:4px 0 0 144px; border-left:2px solid var(--indigo); padding-left:12px; }
+.rows .why.qc { border-color:var(--moss); }
+.rows .wait { display:flex; gap:12px; color:var(--muted); align-items:center; }
+.rows .wait span { width:64px; display:flex; justify-content:flex-end; padding-right:4px; }
+.rows .wait i { width:8px; height:8px; border-radius:50%; background:var(--indigo-solid); }
+
+.side { display:flex; flex-direction:column; gap:12px; min-height:0; }
+.side .card h3 { margin:0; padding-bottom:8px; border-bottom:1px solid var(--rule); font-size:14px; line-height:20px; font-weight:600; }
+.thisrun { padding:16px; }
+dl { margin:8px 0 0; }
+dl div { display:flex; justify-content:space-between; padding:4px 0; }
+dt { color:var(--muted); } dd { margin:0; }
+.files { flex:1; min-height:0; display:flex; flex-direction:column; }
+.files .hd { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--rule); padding:12px 16px; }
+.files .hd h3 { border:0; padding:0; }
+.files ul { list-style:none; margin:0; padding:8px 16px; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
+.files li { display:flex; flex-direction:column; gap:6px; }
+.files .row { display:flex; justify-content:space-between; gap:8px; }
+.files .row span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.c-done { color:var(--moss); } .c-run { color:var(--indigo); font-weight:500; } .c-wait { color:var(--muted); }
+.bar { height:6px; border-radius:999px; background:var(--paper); overflow:hidden; }
+.bar span { display:block; height:100%; border-radius:999px; background:var(--indigo-solid); }
+.bar span.d { background:var(--moss); }
+</style>
+</head>
+<body>
+<div class="mock">
+  <div class="grp" role="group" aria-label="Strip"><button aria-pressed="false" data-strip="before">Before</button><button aria-pressed="false" data-strip="diff">Show removed</button><button aria-pressed="true" data-strip="after">After</button></div>
+  <div class="grp" role="group" aria-label="Theme"><button aria-pressed="true" data-theme-set="light">Light</button><button aria-pressed="false" data-theme-set="dark">Dark</button></div>
+</div>
+<div class="app">
+  <nav class="rail">
+    <h1>D.C.5 FL</h1>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg><span class="l">Overview</span></a>
+    <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5l12 7-12 7z"/></svg><span class="l">Pipeline</span><span class="runmark"></span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4h12l-2 4 2 4H4"/></svg><span class="l">Triage</span><span class="n">12</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 13l2 2 4-4"/></svg><span class="l">Spot-check</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/></svg><span class="l">Reference</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg><span class="l">Scripts</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/></svg><span class="l">Patch</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="l">Logs</span></a>
+    <div class="foot"><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="l">Settings</span></a></div>
+  </nav>
+
+  <main class="page">
+    <header class="head">
+      <h2>Pipeline</h2>
+      <span class="pill"><i></i>Running</span>
+      <span class="meta" style="font-size:13px">1:12:05, started 09:14</span>
+      <div class="btns">
+        <button class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+        <button class="btn stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop</button>
+      </div>
+    </header>
+
+    <section class="card strip" aria-label="Stages">
+      <span class="s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg>Draft 3,152 of 3,152</span><span class="gt">›</span>
+      <span class="s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg>QC 3,152 checked</span><span class="gt">›</span>
+      <span class="s cur">Review 1,240 of 3,152</span><span class="gt">›</span>
+      <span class="s">Fluency</span><span class="gt">›</span>
+      <span class="s">Auto-fix</span><span class="gt">›</span>
+      <span class="s">Re-review</span><span class="gt">›</span>
+      <span class="s">Escalate</span>
+      <span class="ind">8 answered by fallback (0 blocked, 1 failed)</span>
+      <span class="ind">Judge: 8 answered, 1 flagged</span>
+      <div class="totals" hidden><span class="a">3,553 accepted</span><span class="t">12 in triage</span></div>
+    </section>
+
+    <div class="body">
+      <section class="card log">
+        <div class="tools">
+          <h3>Live log</h3>
+          <div class="seg"><button aria-pressed="true">Decisions</button><button aria-pressed="false">Errors</button><button aria-pressed="false">Verbose</button></div>
+          <div class="chips"><button aria-pressed="true">All</button><button>Draft</button><button>QC</button><button>Auto-fix</button><button>Review</button></div>
+          <label class="follow"><input type="checkbox" role="switch" checked>Auto-scroll</label>
+        </div>
+        <div class="rows"><ol>
+          <li><div class="r"><span class="t">10:24:51</span><span class="g">Draft</span><span class="m">Drafted 20 lines of c_tokisaka_01.ks (chunk 6 of 14)</span></div></li>
+          <li><div class="r"><span class="t">10:25:02</span><span class="g qc">QC</span><span class="m">Accepted 18 lines; sent <a href="#">#9355</a> and <a href="#">#9361</a> to Auto-fix</span></div><div class="why qc">Too long for box: 144 characters, the box holds 138.</div></li>
+          <li><div class="r"><span class="t">10:25:40</span><span class="g">Auto-fix</span><span class="m">Repaired <a href="#">#9355</a></span></div><div class="why">Cleared Too long for box: 144 to 125 characters.</div></li>
+          <li><div class="r"><span class="t">10:26:13</span><span class="g">Review</span><span class="m warn">Retrying chunk 7: the reply left out 2 lines</span></div></li>
+          <li><div class="r"><span class="t">10:26:58</span><span class="g">Review</span><span class="m">Restored <a href="#">#9369</a></span></div><div class="why">Current English says "your mother"; the Japanese お母様 is Aika's mother, named earlier in the scene.</div></li>
+          <li><div class="r"><span class="t">10:27:20</span><span class="g">Review</span><span class="m fail">Chunk 8 failed: agy timed out after 240 s</span></div></li>
+          <li><div class="r"><span class="t">10:27:21</span><span class="g">Review</span><span class="m fb">Sent chunk 8 to the fallback runner</span></div></li>
+          <li><div class="r"><span class="t">10:28:05</span><span class="g">Review</span><span class="m">Kept 19 of 20 lines in c_tokisaka_02.ks; flagged <a href="#">#9402</a> for Triage</span></div><div class="why">The English drops the speaker's hedge (かもしれない).</div></li>
+          <li class="wait"><span><i></i></span>Waiting for reply</li>
+        </ol></div>
+      </section>
+
+      <aside class="side">
+        <section class="card thisrun">
+          <h3>This run</h3>
+          <dl>
+            <div><dt>Lines processed</dt><dd>4,392</dd></div>
+            <div><dt>Accepted so far</dt><dd style="color:var(--moss)">1,318</dd></div>
+            <div><dt>In triage</dt><dd style="color:var(--ochre-ink)">12</dd></div>
+            <div><dt>Retries</dt><dd>3</dd></div>
+            <div><dt>Tokens</dt><dd>4.1M in, 612k out</dd></div>
+            <div><dt>Cost</dt><dd>$1.84</dd></div>
+            <div><dt>Average reply</dt><dd>38.2 s</dd></div>
+          </dl>
+        </section>
+        <section class="card files">
+          <div class="hd"><h3>Files</h3><span class="meta">9 of 24 done</span></div>
+          <ul>
+            <li><div class="row"><span>c_tokisaka_01.ks</span><span class="c-done">212 of 212</span></div><div class="bar"><span class="d" style="width:100%"></span></div></li>
+            <li><div class="row"><span>c_tokisaka_02.ks</span><span class="c-run">120 of 186</span></div><div class="bar"><span style="width:64%"></span></div></li>
+            <li><div class="row"><span>c_yasaka_01.ks</span><span class="c-wait">0 of 240</span></div><div class="bar"><span style="width:0"></span></div></li>
+            <li><div class="row"><span>c_yasaka_02.ks</span><span class="c-wait">0 of 198</span></div><div class="bar"><span style="width:0"></span></div></li>
+            <li><div class="row"><span>c_mikagami_01.ks</span><span class="c-wait">0 of 175</span></div><div class="bar"><span style="width:0"></span></div></li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+<script>
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeSet
+  document.querySelectorAll('[data-theme-set]').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+}))
+const totals = document.querySelector('.totals')
+document.querySelectorAll('[data-strip]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-strip]').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+  totals.hidden = b.dataset.strip === 'after'
+  totals.classList.toggle('removed', b.dataset.strip === 'diff')
+}))
+</script>
+</body>
+</html>
