@@ -509,3 +509,45 @@ test('accepted-line options sit below the title and button row', () => {
   expect(titleRow).toContainElement(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(options).toHaveClass('flex-wrap')
 })
+
+const phoneNoop = { onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
+
+test('on a phone Pause and Stop share a full-width row of tall buttons', () => {
+  render(<RunHeader job={job({ status: 'running' })} reviewReady={false} fluencyReady={false} {...phoneNoop} />)
+  const pause = screen.getByRole('button', { name: 'Pause' })
+  const stop = screen.getByRole('button', { name: 'Stop' })
+  for (const b of [pause, stop]) expect(b).toHaveClass('max-[720px]:h-10', 'max-[720px]:flex-1', 'justify-center')
+  expect(pause.parentElement).toBe(stop.parentElement)
+  expect(pause.parentElement).toHaveClass('max-[720px]:ml-0', 'max-[720px]:w-full')
+})
+
+test("on a phone a paused run's Resume and Stop share the row", () => {
+  render(<RunHeader job={job({ status: 'paused' })} reviewReady={false} fluencyReady={false} {...phoneNoop} />)
+  const resume = screen.getByRole('button', { name: 'Resume' })
+  const stop = screen.getByRole('button', { name: 'Stop' })
+  for (const b of [resume, stop]) expect(b).toHaveClass('max-[720px]:h-10', 'max-[720px]:flex-1')
+  expect(resume.parentElement).toBe(stop.parentElement)
+})
+
+test('on a phone the stopping text spans the row', () => {
+  render(<RunHeader job={job({ status: 'cancelled', finished_at: null })} reviewReady={false} fluencyReady={false} {...phoneNoop} />)
+  expect(screen.getByText('Stopping after the current chunk')).toHaveClass('max-[720px]:w-full')
+})
+
+test('on a phone the elapsed time takes its own line', () => {
+  render(
+    <RunHeader
+      job={job({ status: 'done', started_at: '2026-10-22T00:00:00Z', finished_at: '2026-10-22T00:04:12Z' })}
+      reviewReady={false}
+      fluencyReady={false}
+      {...phoneNoop}
+    />,
+  )
+  expect(screen.getByText(/^4 min 12 s, started/)).toHaveClass('max-[720px]:basis-full')
+})
+
+test('on a phone the accepted-lines boxes stack', () => {
+  render(<RunHeader job={null} reviewReady fluencyReady {...phoneNoop} />)
+  const options = screen.getByText('Also review lines already accepted').parentElement
+  expect(options).toHaveClass('max-[720px]:flex-col', 'max-[720px]:items-start')
+})

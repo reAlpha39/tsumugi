@@ -265,3 +265,21 @@ test('stage chips and Auto-scroll are separate wrapping items', () => {
   expect(follow).toHaveClass('ml-auto')
   expect(screen.getByRole('region', { name: 'Live log entries' })).toHaveClass('@container')
 })
+
+test('on a phone the stage chips scroll sideways on their own row', () => {
+  render(<ActivityLog events={[ev({ id: 1, stage: 'draft', message: 'a' })]} view="verbose" onViewChange={() => {}} />)
+  const all = screen.getByRole('button', { name: 'All' })
+  expect(all.parentElement).toHaveClass(
+    'max-[720px]:order-last',
+    'max-[720px]:w-full',
+    'max-[720px]:flex-nowrap',
+    'max-[720px]:overflow-x-auto',
+  )
+  for (const chip of [all, screen.getByRole('button', { name: 'Draft' })]) expect(chip).toHaveClass('shrink-0')
+})
+
+test("the Live log title stays as the section's label but is visually hidden on a phone", () => {
+  render(<ActivityLog events={[]} view="verbose" onViewChange={() => {}} />)
+  expect(screen.getByRole('region', { name: 'Live log' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Live log' })).toHaveClass('max-[720px]:sr-only')
+})

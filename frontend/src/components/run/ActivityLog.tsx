@@ -54,7 +54,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
       className={['flex min-h-0 min-w-0 flex-1 flex-col', className].filter(Boolean).join(' ')}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
-        <h2 id="live-log" className="font-semibold text-pane">
+        <h2 id="live-log" className="font-semibold text-pane max-[720px]:sr-only">
           Live log
         </h2>
         <div className="inline-flex rounded-control border border-rule bg-paper p-0.5 text-meta">
@@ -91,13 +91,13 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             Verbose
           </button>
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 max-[720px]:order-last max-[720px]:w-full max-[720px]:flex-nowrap max-[720px]:overflow-x-auto">
           {['all', ...stages].map((key) => (
             <button
               key={key}
               type="button"
               aria-pressed={stage === key}
-              className={`rounded-full px-2.5 py-0.5 text-meta transition-colors ${
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-meta transition-colors ${
                 stage === key
                   ? 'bg-indigo-tint font-medium text-indigo'
                   : 'text-muted hover:text-ink'

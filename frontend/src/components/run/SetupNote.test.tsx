@@ -58,3 +58,15 @@ describe('SetupNote', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 })
+
+describe('SetupNote on a phone', () => {
+  it('on a phone the Reference note stacks its link under the text', () => {
+    render(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={2} />
+      </MemoryRouter>,
+    )
+    const note = screen.getByText(/Reference not reviewed yet/).parentElement
+    expect(note).toHaveClass('max-[720px]:flex-col', 'max-[720px]:items-start', 'gap-1')
+  })
+})
