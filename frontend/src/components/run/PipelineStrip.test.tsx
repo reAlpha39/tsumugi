@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { PipelineStrip } from './PipelineStrip'
-import { job, project } from '../../test/factories'
+import { job } from '../../test/factories'
 import type { JobOut, JobStage } from '../../types'
 
 const stats = (n: number) => ({
@@ -19,7 +19,7 @@ test('running job highlights draft stage with indigo tint', () => {
     stats: stats(1420),
     files,
   })
-  render(<PipelineStrip job={runningJob} progress={null} />)
+  render(<PipelineStrip job={runningJob} />)
   const draft = screen.getByText('Draft 1,420 of 3,580')
   expect(draft).toHaveClass('bg-indigo-tint', 'text-indigo')
   const qc = screen.getByText('QC 1,420 checked')
@@ -27,7 +27,7 @@ test('running job highlights draft stage with indigo tint', () => {
 })
 
 test('null job shows Draft 0 of 0 without tint', () => {
-  render(<PipelineStrip job={null} progress={null} />)
+  render(<PipelineStrip job={null} />)
   const draft = screen.getByText('Draft 0 of 0')
   expect(draft).not.toHaveClass('bg-indigo-tint')
 })
@@ -38,19 +38,16 @@ test('done job shows Draft text without tint and has done label', () => {
     stats: stats(1420),
     files,
   })
-  render(<PipelineStrip job={doneJob} progress={null} />)
+  render(<PipelineStrip job={doneJob} />)
   const draft = screen.getByText('Draft 1,420 of 3,580')
   expect(draft).not.toHaveClass('bg-indigo-tint')
   expect(screen.getByLabelText('done')).toBeInTheDocument()
 })
 
-test('progress shows formatted accepted and in-triage totals', () => {
-  const prog = project({ accepted: 1376, needs_you: 24 }).progress
-  render(<PipelineStrip job={null} progress={prog} />)
-  const accepted = screen.getByText('1,376 accepted')
-  expect(accepted).toHaveClass('text-moss')
-  const needsYou = screen.getByText('24 in triage')
-  expect(needsYou).toHaveClass('text-ochre-ink')
+test('the strip shows no accepted or in-triage totals', () => {
+  render(<PipelineStrip job={null} />)
+  expect(screen.queryByText(/accepted$/)).toBeNull()
+  expect(screen.queryByText(/in triage$/)).toBeNull()
 })
 
 test('strip renders Draft, Review, QC, Auto-fix, Re-review items from a stages fixture with the right text, one highlighted', () => {
@@ -62,7 +59,7 @@ test('strip renders Draft, Review, QC, Auto-fix, Re-review items from a stages f
     { key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 2 },
   ]
   const runningJob = job({ status: 'running', stages })
-  render(<PipelineStrip job={runningJob} progress={null} />)
+  render(<PipelineStrip job={runningJob} />)
 
   const draft = screen.getByText('Draft 10 of 10')
   expect(draft).not.toHaveClass('bg-indigo-tint')
@@ -88,7 +85,7 @@ test('Fluency sits between Review and QC with its own count, highlighted while c
     { key: 'fluency', label: 'Fluency', state: 'current', done: 3, total: 10 },
     { key: 'qc', label: 'QC', state: 'waiting', done: 0, total: null },
   ]
-  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'running', stages })} />)
 
   const fluency = screen.getByText('Fluency 3 of 10')
   expect(fluency).toHaveClass('bg-indigo-tint', 'text-indigo')
@@ -104,7 +101,7 @@ test('Escalate comes last, after Re-review, with its own count, highlighted whil
     { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
     { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
   ]
-  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'running', stages })} />)
 
   const escalate = screen.getByText('Escalate 3 of 5')
   expect(escalate).toHaveClass('bg-indigo-tint', 'text-indigo')
@@ -120,7 +117,7 @@ test('a done job with an Escalate stage ticks it and highlights nothing', () => 
     { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
     { key: 'escalate', label: 'Escalate', state: 'done', done: 5, total: 5 },
   ]
-  render(<PipelineStrip job={job({ status: 'done', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', stages })} />)
 
   const escalate = screen.getByText('Escalate 5 of 5')
   expect(escalate.querySelector('svg[aria-label="done"]')).toBeInTheDocument()
@@ -132,7 +129,7 @@ test('a stopped job keeps its Escalate stage unticked and unhighlighted', () => 
     { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
     { key: 'escalate', label: 'Escalate', state: 'current', done: 1, total: 5 },
   ]
-  render(<PipelineStrip job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z', stages })} />)
 
   const escalate = screen.getByText('Escalate 1 of 5')
   expect(escalate.querySelector('svg[aria-label="done"]')).toBeNull()
@@ -144,7 +141,7 @@ test('a done job with a Fluency stage ticks it and highlights nothing', () => {
     { key: 'fluency', label: 'Fluency', state: 'done', done: 10, total: 10 },
     { key: 'qc', label: 'QC', state: 'done', done: 10, total: null },
   ]
-  render(<PipelineStrip job={job({ status: 'done', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', stages })} />)
 
   const fluency = screen.getByText('Fluency 10 of 10')
   expect(fluency.querySelector('svg[aria-label="done"]')).toBeInTheDocument()
@@ -160,7 +157,7 @@ test('a done job shows checks and no highlight', () => {
     { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 2 },
   ]
   const doneJob = job({ status: 'done', stages })
-  render(<PipelineStrip job={doneJob} progress={null} />)
+  render(<PipelineStrip job={doneJob} />)
 
   const checks = screen.getAllByLabelText('done')
   expect(checks).toHaveLength(5)
@@ -177,7 +174,7 @@ test('no Review item when stages lacks it (Review Focus 2)', () => {
     { key: 'autofix', label: 'Auto-fix', state: 'current', done: 1, total: 2 },
   ]
   const runningJob = job({ status: 'running', stages })
-  render(<PipelineStrip job={runningJob} progress={null} />)
+  render(<PipelineStrip job={runningJob} />)
 
   expect(screen.getByText('Draft 10 of 10')).toBeInTheDocument()
   expect(screen.getByText('QC 0 checked')).toBeInTheDocument()
@@ -192,7 +189,7 @@ test('stages: [] keeps the old "Draft n of m" and QC text', () => {
     files,
     stages: [],
   })
-  render(<PipelineStrip job={oldJob} progress={null} />)
+  render(<PipelineStrip job={oldJob} />)
   expect(screen.getByText('Draft 1,420 of 3,580')).toHaveClass('bg-indigo-tint')
   expect(screen.getByText('QC 1,420 checked')).toBeInTheDocument()
 })
@@ -218,7 +215,7 @@ describe('ticks and highlight follow the stage state and the job status', () => 
   const marks = () => TEXTS.map((text) => ({ ticked: ticked(text), lit: lit(text) }))
 
   test.each(['running', 'queued'] as const)('%s: the current stage is highlighted, earlier ones ticked, later ones plain', (status) => {
-    render(<PipelineStrip job={job({ status, stages: stoppedAt(1) })} progress={null} />)
+    render(<PipelineStrip job={job({ status, stages: stoppedAt(1) })} />)
     expect(marks()).toEqual([
       { ticked: true, lit: false },
       { ticked: false, lit: true },
@@ -234,7 +231,7 @@ describe('ticks and highlight follow the stage state and the job status', () => 
     ['cancelled', '2026-10-22T00:01:00Z'],
     ['failed', '2026-10-22T00:01:00Z'],
   ] as const)('%s (finished_at %s): earlier stages ticked, the stopped stage neither ticked nor highlighted', (status, finished_at) => {
-    render(<PipelineStrip job={job({ status, finished_at, stages: stoppedAt(2) })} progress={null} />)
+    render(<PipelineStrip job={job({ status, finished_at, stages: stoppedAt(2) })} />)
     expect(marks()).toEqual([
       { ticked: true, lit: false },
       { ticked: true, lit: false },
@@ -245,14 +242,14 @@ describe('ticks and highlight follow the stage state and the job status', () => 
   })
 
   test.each(['done', 'done_with_errors'] as const)('%s: every stage ticked, nothing highlighted', (status) => {
-    render(<PipelineStrip job={job({ status, finished_at: '2026-10-22T00:05:00Z', stages: allDone() })} progress={null} />)
+    render(<PipelineStrip job={job({ status, finished_at: '2026-10-22T00:05:00Z', stages: allDone() })} />)
     expect(marks()).toEqual(TEXTS.map(() => ({ ticked: true, lit: false })))
   })
 })
 
 describe('an item with no count yet', () => {
   const textOf = (stage: JobStage) => {
-    render(<PipelineStrip job={job({ status: 'running', stages: [stage] })} progress={null} />)
+    render(<PipelineStrip job={job({ status: 'running', stages: [stage] })} />)
     return screen.getByText(/\S/).textContent
   }
 
@@ -309,7 +306,7 @@ test('counts of a thousand or more get a thousands separator in every item', () 
     { key: 'autofix', label: 'Auto-fix', state: 'waiting', done: 1234, total: 9999 },
     { key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 1234 },
   ]
-  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'running', stages })} />)
   for (const text of [
     'Draft 1,234 of 9,999',
     'Review 1,234 of 9,999',
@@ -334,71 +331,71 @@ const batchJob = (batch: unknown, over: Partial<JobOut> = {}) =>
 const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980, ...over })
 
 test('strip reads "Draft · waiting for batch, 412 of 980" while a batch is out', () => {
-  render(<PipelineStrip job={batchJob([row()])} progress={null} />)
+  render(<PipelineStrip job={batchJob([row()])} />)
   expect(screen.getByText('Draft · waiting for batch, 412 of 980')).toHaveClass('bg-indigo-tint')
   expect(screen.getByText('QC 0 checked')).toBeInTheDocument()
 })
 
 test('strip says "in progress" when a batch reports no count', () => {
-  render(<PipelineStrip job={batchJob([row({ done: null, total: null })])} progress={null} />)
+  render(<PipelineStrip job={batchJob([row({ done: null, total: null })])} />)
   expect(screen.getByText('Draft · waiting for batch, in progress')).toBeInTheDocument()
 })
 
 test('strip ignores a missing or malformed batch summary', () => {
-  const { rerender } = render(<PipelineStrip job={batchJob(undefined)} progress={null} />)
+  const { rerender } = render(<PipelineStrip job={batchJob(undefined)} />)
   expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
-  rerender(<PipelineStrip job={batchJob({ id: 'b' })} progress={null} />)
+  rerender(<PipelineStrip job={batchJob({ id: 'b' })} />)
   expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
-  rerender(<PipelineStrip job={batchJob([row({ status: 'completed' })])} progress={null} />)
+  rerender(<PipelineStrip job={batchJob([row({ status: 'completed' })])} />)
   expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
 })
 
 test('a job with summary.fallback shows the answered count and the blocked and failed split, with or without stages', () => {
   const summary = { fallback: { answered: 2, blocked: 1, failed: 1 } }
   const stages: JobStage[] = [{ key: 'draft', label: 'Draft', state: 'done', done: 3, total: 3 }]
-  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary, stages })} progress={null} />)
+  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary, stages })} />)
   expect(screen.getByText('2 answered by fallback')).toHaveClass('text-indigo')
   expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
   unmount()
-  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary })} />)
   expect(screen.getByText('2 answered by fallback')).toBeInTheDocument()
   expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
 })
 
 test('a job with no summary.fallback shows no fallback count', () => {
-  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} />)
   expect(screen.queryByText(/answered by fallback/)).toBeNull()
   expect(screen.queryByText(/blocked,/)).toBeNull()
 })
 
 test('a job with summary.judge shows its counts, leaving out zero parts but asked', () => {
   const summary = { judge: { asked: 12, picked: 6, added: 5, made_flexible: 1, suggested: 2, flagged: 0, baseline: 4, failed: 0 } }
-  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary })} />)
   expect(screen.getByText('Judge: 12 asked, 5 added, 1 made flexible, 4 baseline, 2 suggested')).toBeInTheDocument()
 })
 
 test('the judge line keeps asked at zero and lists flagged and failed last', () => {
   const summary = { judge: { asked: 0, picked: 0, added: 0, made_flexible: 0, suggested: 0, flagged: 0, baseline: 0, failed: 0 } }
-  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary })} />)
   expect(screen.getByText('Judge: 0 asked')).toBeInTheDocument()
   unmount()
   const busy = { judge: { asked: 3, picked: 0, added: 0, made_flexible: 0, suggested: 0, flagged: 2, baseline: 0, failed: 1 } }
-  render(<PipelineStrip job={job({ status: 'done', summary: busy })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary: busy })} />)
   expect(screen.getByText('Judge: 3 asked, 2 flagged, 1 failed')).toBeInTheDocument()
 })
 
 test('a pick of a form the entry already lists shows as used a listed form', () => {
   const summary = { judge: { asked: 5, picked: 3, added: 1, made_flexible: 0, suggested: 0, flagged: 0, baseline: 2, failed: 0 } }
-  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary })} />)
   expect(screen.getByText('Judge: 5 asked, 1 added, 2 used a listed form, 2 baseline')).toBeInTheDocument()
 })
 
 test('a run without a judge shows no judge line', () => {
-  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} />)
   expect(screen.queryByText(/Judge/)).not.toBeInTheDocument()
 })
 
 test('a malformed summary.judge shows no judge line', () => {
-  render(<PipelineStrip job={job({ status: 'done', summary: { judge: 'nope' } })} progress={null} />)
+  render(<PipelineStrip job={job({ status: 'done', summary: { judge: 'nope' } })} />)
   expect(screen.queryByText(/Judge/)).not.toBeInTheDocument()
 })

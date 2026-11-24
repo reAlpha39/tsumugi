@@ -6,6 +6,9 @@ import { ev, job, project } from '../test/factories'
 import type { JobOut } from '../types'
 import { RunPage } from './RunPage'
 
+/** The In triage figure on the This run card (the strip no longer shows project totals). */
+const inTriage = () => screen.getByText('In triage').nextElementSibling?.textContent
+
 test('renders live log, files, and independent scroll regions for a running job', async () => {
   vi.spyOn(api, 'getProject').mockResolvedValue(project())
   vi.spyOn(api, 'getLatestJob').mockResolvedValue(
@@ -146,7 +149,7 @@ describe('live counters while a run is active', () => {
       const refresh = vi.fn()
       renderInShell(refresh)
       await advance(0)
-      expect(screen.getByText('2 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('2')
       const readsAtStart = read.mock.calls.length
 
       await advance(4_900)
@@ -157,7 +160,7 @@ describe('live counters while a run is active', () => {
       await advance(200)
       expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
       expect(refresh).toHaveBeenCalledTimes(1)
-      expect(screen.getByText('5 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('5')
     },
   )
 
@@ -198,12 +201,11 @@ describe('live counters while a run is active', () => {
     read.mockRejectedValue(new api.ApiError(500, null))
     await advance(5_000)
     expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
-    expect(screen.getByText('2 in triage')).toBeInTheDocument()
-    expect(screen.getByText('10 accepted')).toBeInTheDocument()
+    expect(inTriage()).toBe('2')
 
     read.mockResolvedValue(totals(7))
     await advance(5_000)
-    expect(screen.getByText('7 in triage')).toBeInTheDocument()
+    expect(inTriage()).toBe('7')
   })
 
   test('when the run ends the final totals are read and the nav rail is refreshed at once', async () => {
@@ -217,7 +219,7 @@ describe('live counters while a run is active', () => {
     read.mockResolvedValue(totals(9))
     act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
     await advance(0)
-    expect(screen.getByText('9 in triage')).toBeInTheDocument()
+    expect(inTriage()).toBe('9')
     expect(refresh).toHaveBeenCalledTimes(1)
 
     await advance(20_000)
@@ -249,12 +251,12 @@ describe('live counters while a run is active', () => {
         .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(totals(5)), 6_000)))
       renderInShell(vi.fn())
       await advance(0)
-      expect(screen.getByText('2 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('2')
 
       await pass(5_900)
-      expect(screen.getByText('2 in triage')).toBeInTheDocument() // the poll started a newer read at 5 s; the first slow one is not back yet
+      expect(inTriage()).toBe('2') // the poll started a newer read at 5 s; the first slow one is not back yet
       await pass(200)
-      expect(screen.getByText('5 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('5')
     })
 
     test('keeps being applied read after read while every read takes longer than the interval', async () => {
@@ -270,9 +272,9 @@ describe('live counters while a run is active', () => {
       renderInShell(vi.fn())
       await advance(0)
       await pass(6_100)
-      const first = Number(screen.getByText(/^\d+ in triage$/).textContent?.split(' ')[0])
+      const first = Number(inTriage())
       await pass(15_000)
-      expect(Number(screen.getByText(/^\d+ in triage$/).textContent?.split(' ')[0])).toBeGreaterThan(first)
+      expect(Number(inTriage())).toBeGreaterThan(first)
     })
 
     test('of two overlapping reads the later request wins, even when the earlier one answers last', async () => {
@@ -286,9 +288,9 @@ describe('live counters while a run is active', () => {
       const earlier = calls.slice(0, -1)
 
       await act(async () => later.answer(totals(8)))
-      expect(screen.getByText('8 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('8')
       await act(async () => earlier.forEach((call) => call.answer(totals(3))))
-      expect(screen.getByText('8 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('8')
     })
 
     test('of two overlapping reads the earlier one is shown when it answers first, then the later one replaces it', async () => {
@@ -300,9 +302,9 @@ describe('live counters while a run is active', () => {
       const later = calls.at(-1)!
 
       await act(async () => calls[0].answer(totals(3)))
-      expect(screen.getByText('3 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('3')
       await act(async () => later.answer(totals(8)))
-      expect(screen.getByText('8 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('8')
     })
 
     test('after a change of project, reads slower than the interval are still applied', async () => {
@@ -328,9 +330,9 @@ describe('live counters while a run is active', () => {
       )
       await advance(0)
       await pass(7_100)
-      const first = Number(screen.getByText(/^\d+ in triage$/).textContent?.split(' ')[0])
+      const first = Number(inTriage())
       await pass(15_000)
-      expect(Number(screen.getByText(/^\d+ in triage$/).textContent?.split(' ')[0])).toBeGreaterThan(first)
+      expect(Number(inTriage())).toBeGreaterThan(first)
     })
 
     test('after a change of project, an answer for the old project is never shown', async () => {
@@ -356,11 +358,11 @@ describe('live counters while a run is active', () => {
 
       // An answer for the old project that comes first is not shown, and one that comes after the new one does not replace it.
       await act(async () => oldProject[0].answer(totals(99)))
-      expect(screen.queryByText('99 in triage')).toBeNull()
+      expect(inTriage()).not.toBe('99')
       await act(async () => other.at(-1)!.answer(totals(4)))
-      expect(screen.getByText('4 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('4')
       await act(async () => oldProject.slice(1).forEach((call) => call.answer(totals(77))))
-      expect(screen.getByText('4 in triage')).toBeInTheDocument()
+      expect(inTriage()).toBe('4')
     })
   })
 })

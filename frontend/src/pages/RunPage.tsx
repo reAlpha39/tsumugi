@@ -88,7 +88,7 @@ export function RunPage({ slug }: { slug: string }) {
         onStop={run.stop}
       />
       <SetupNote slug={slug} pending={pendingProposals} />
-      <PipelineStrip job={run.job} progress={progress} />
+      <PipelineStrip job={run.job} />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3">
         <ActivityLog
           events={run.events}
