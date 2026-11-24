@@ -54,7 +54,7 @@ export function TryCard({
         </button>
         <label className="flex flex-col gap-1">
           <span className={fieldLabel}>Runner</span>
-          <div className="relative">
+          <span className="relative block">
             <select
               aria-label="Runner"
               aria-describedby={type ? tagId : undefined}
@@ -65,7 +65,7 @@ export function TryCard({
               <RunnerOptions runners={runners} />
             </select>
             {type && <RunnerTypeTag id={tagId} type={type} />}
-          </div>
+          </span>
         </label>
         {running ? (
           <button type="button" className={secondaryButton} disabled={stopping} onClick={onStop}>
