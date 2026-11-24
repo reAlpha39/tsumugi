@@ -36,6 +36,7 @@ interface Row {
   base_url: string
   model: string
   json_mode: boolean
+  structured_output: boolean
   max_concurrency: string
   chunk_size: string
   timeout_s: string
@@ -55,6 +56,7 @@ interface RowSnapshot {
   base_url: string
   model: string
   json_mode: boolean
+  structured_output: boolean
   max_concurrency: string
   chunk_size: string
   timeout_s: string
@@ -71,6 +73,7 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     base_url: r.base_url,
     model: r.model,
     json_mode: r.json_mode,
+    structured_output: r.structured_output,
     max_concurrency: r.max_concurrency,
     chunk_size: r.chunk_size,
     timeout_s: r.timeout_s,
@@ -88,6 +91,7 @@ function toRow(id: number, runner: RunnerView): Row {
     base_url: runner.base_url ?? '',
     model: runner.model,
     json_mode: runner.json_mode,
+    structured_output: runner.structured_output,
     max_concurrency: String(runner.max_concurrency),
     chunk_size: String(runner.chunk_size),
     timeout_s: String(runner.timeout_s),
@@ -117,8 +121,8 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
     // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
     configs.push(
       row.type === 'agy'
-        ? { ...common, type: 'agy', base_url: null, json_mode: true, reasoning: 'default', batch: false }
-        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, reasoning: row.reasoning, batch: row.batch },
+        ? { ...common, type: 'agy', base_url: null, json_mode: true, structured_output: false, reasoning: 'default', batch: false }
+        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, structured_output: row.json_mode && row.structured_output, reasoning: row.reasoning, batch: row.batch },
     )
   }
   return configs
@@ -176,7 +180,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     const id = nextId.current++
     setRows((prev) => [
       ...prev,
-      { id, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
+      { id, name: '', type: 'api', base_url: '', model: '', json_mode: true, structured_output: false, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
     setOpenId(id)
   }
@@ -425,6 +429,22 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       <span>JSON mode</span>
                     </label>
                     <p className="pl-6 text-meta text-muted">Asks for a JSON reply. Turn it off if replies fail or come back short.</p>
+                  </div>
+                )}
+
+                {isApi && (
+                  <div>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Runner ${n} Structured output`}
+                        checked={row.json_mode && row.structured_output}
+                        disabled={!row.json_mode}
+                        onChange={(e) => edit(row.id, { structured_output: e.target.checked })}
+                      />
+                      <span>Structured output</span>
+                    </label>
+                    <p className="pl-6 text-meta text-muted">Sends each reply's shape as a schema. Turn it off if the provider refuses it.</p>
                   </div>
                 )}
 
