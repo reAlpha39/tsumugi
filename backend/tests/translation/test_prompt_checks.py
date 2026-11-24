@@ -46,3 +46,15 @@ def test_active_template_raises_when_no_active_row(db):
     db.query(PromptTemplate).filter_by(stage='review').update({'is_active': False})
     with pytest.raises(LookupError):
         active_template(db, 'review')
+
+
+def test_certainty_rule_is_review_only():
+    from app.translation.prompt import REVIEW_SYSTEM, REVIEW_USER
+    check_template("review", REVIEW_SYSTEM, REVIEW_USER)
+    with pytest.raises(TemplateError):
+        check_template("draft", "x {{certainty_rule}}", "{{lines}}")
+
+
+def test_review_chip_lists_certainty_rule():
+    assert "certainty_rule" in CHIP_VARIABLES["review"]
+    assert "certainty_rule" not in CHIP_VARIABLES["draft"]

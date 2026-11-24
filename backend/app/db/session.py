@@ -25,7 +25,7 @@ from app.translation.prompt import (
     ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
     AUTOFIX_SYSTEM_PRE_NOTES, AUTOFIX_SYSTEM_PRE_HONORIFICS, AUTOFIX_USER,
     JUDGE_SYSTEM_PRE_HONORIFICS, JUDGE_USER_PRE_HONORIFICS,
-    REVIEW_SYSTEM_PRE_NOTES, REVIEW_SYSTEM, REVIEW_USER_PRE_RESTORE_NOTE,
+    REVIEW_SYSTEM_PRE_NOTES, REVIEW_SYSTEM_PRE_CERTAINTY, REVIEW_USER, REVIEW_USER_PRE_RESTORE_NOTE,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -71,6 +71,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _upgrade_source_fluency_template(maker)
     _upgrade_honorific_templates(maker)
     _upgrade_restore_note_template(maker)
+    _upgrade_certainty_template(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -241,7 +242,12 @@ def _upgrade_honorific_templates(maker: sessionmaker[Session]) -> None:
 
 
 def _upgrade_restore_note_template(maker: sessionmaker[Session]) -> None:
-    _upgrade_defaults(maker, {"review": (REVIEW_SYSTEM, REVIEW_USER_PRE_RESTORE_NOTE)})
+    _upgrade_defaults(maker, {"review": (REVIEW_SYSTEM_PRE_CERTAINTY, REVIEW_USER_PRE_RESTORE_NOTE)})
+
+
+def _upgrade_certainty_template(maker: sessionmaker[Session]) -> None:
+    """The default review template before `{{certainty_rule}}` takes it; an edited one stays."""
+    _upgrade_defaults(maker, {"review": (REVIEW_SYSTEM_PRE_CERTAINTY, REVIEW_USER)})
 
 
 def _upgrade_judge_templates(maker: sessionmaker[Session]) -> None:
@@ -258,9 +264,10 @@ def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
     whose system prompt is exactly that old default changes; an edited one is the owner's and stays."""
     with maker() as db:
         # A pre-emphasis default becomes the pre-notes default first; _upgrade_notes_templates then takes it on.
-        pre_notes = {"draft": DRAFT_SYSTEM_PRE_NOTES, "escalate": ESCALATE_SYSTEM_PRE_NOTES,
-                     "autofix": AUTOFIX_SYSTEM_PRE_NOTES, "review": REVIEW_SYSTEM_PRE_NOTES}
-        for stage, system in pre_notes.items():
+        pre_notes = (("draft", DRAFT_SYSTEM_PRE_NOTES), ("escalate", ESCALATE_SYSTEM_PRE_NOTES),
+                     ("autofix", AUTOFIX_SYSTEM_PRE_NOTES), ("review", REVIEW_SYSTEM_PRE_NOTES),
+                     ("review", REVIEW_SYSTEM_PRE_CERTAINTY))  # the default before {{certainty_rule}}, not the current one
+        for stage, system in pre_notes:
             db.execute(update(PromptTemplate).where(
                 PromptTemplate.stage == stage, PromptTemplate.is_active,
                 PromptTemplate.system_prompt == system.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS),
