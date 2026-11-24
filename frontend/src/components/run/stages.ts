@@ -88,3 +88,9 @@ export function fallbackCounts(job: JobOut | null): { answered: number; blocked:
   const n = (v: unknown) => (typeof v === 'number' ? v : 0)
   return { answered: n(answered), blocked: n(blocked), failed: n(failed) }
 }
+
+/** The fallback line: "1,234 answered by fallback (1,000 blocked, 2,000 failed)". */
+export const fallbackText = (fb: { answered: number; blocked: number; failed: number }): string => {
+  const n = (v: number) => v.toLocaleString('en-US')
+  return `${n(fb.answered)} answered by fallback (${n(fb.blocked)} blocked, ${n(fb.failed)} failed)`
+}

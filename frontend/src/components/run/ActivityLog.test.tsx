@@ -294,3 +294,20 @@ test('showing the log again scrolls it to the newest row while Auto-scroll is on
   rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown />)
   expect(region.scrollTop).toBe(500)
 })
+
+test('showing the log again restores where it was scrolled while Auto-scroll is off', () => {
+  const events = [ev({ id: 1 })]
+  const { rerender } = render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  Object.defineProperty(region, 'clientHeight', { configurable: true, value: 400 })
+  region.scrollTop = 600
+  fireEvent.scroll(region)
+  region.scrollTop = 120 // up from the bottom: Auto-scroll turns off
+  fireEvent.scroll(region)
+  expect(screen.getByRole('switch', { name: 'Auto-scroll' })).not.toBeChecked()
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown={false} />)
+  region.scrollTop = 0 // display:none drops the offset
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} shown />)
+  expect(region.scrollTop).toBe(120)
+})

@@ -75,3 +75,18 @@ test('fallback and judge counts show under the bar', () => {
   expect(screen.getByText('8 answered by fallback (0 blocked, 1 failed)')).toHaveClass('text-indigo', 'text-meta')
   expect(screen.getByText(pipelineJudgeCounts(summary)!)).toHaveClass('text-indigo', 'text-meta')
 })
+
+test('during a Draft batch wait the bar follows the batch count', () => {
+  const draft = [stage('draft', 'Draft', 'current', 0, 100), stage('qc', 'QC', 'waiting', null, null)]
+  const summary = { stage: 'draft', batch: [{ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980 }] }
+  render(<RunStatus job={job({ status: 'running', stages: draft, summary })} />)
+  expect(screen.getByText('waiting for batch, 412 of 980')).toBeInTheDocument()
+  const bar = screen.getByRole('progressbar', { name: 'Draft' })
+  expect(bar).toHaveAttribute('aria-valuenow', '412')
+  expect(bar).toHaveAttribute('aria-valuemax', '980')
+})
+
+test('the fallback line formats every count', () => {
+  render(<RunStatus job={job({ status: 'running', stages: stages(), summary: { fallback: { answered: 1234, blocked: 1000, failed: 2000 } } })} />)
+  expect(screen.getByText('1,234 answered by fallback (1,000 blocked, 2,000 failed)')).toBeInTheDocument()
+})

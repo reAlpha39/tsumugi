@@ -26,6 +26,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
   const [follow, setFollow] = useState(true)
   const region = useRef<HTMLDivElement>(null)
   const lastTop = useRef(0)
+  const savedTop = useRef(0) // display:none drops a region's scroll offset, so a hidden log's is kept here
 
   const stages = [...new Set(events.map((event) => event.stage))]
   const rows = events.filter(
@@ -39,14 +40,18 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
   }, [events, follow])
 
   useEffect(() => {
-    // A hidden log has no height to scroll, so it follows the newest row again once it is shown.
+    // A hidden log has no height to scroll: showing it follows the newest row, or puts a reader who scrolled up back.
     const el = region.current
-    if (shown && follow && el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (!shown) savedTop.current = lastTop.current
+    else if (follow) el.scrollTop = el.scrollHeight
+    else el.scrollTop = savedTop.current
   }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps -- runs only when the log is shown or hidden
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     // Only scrolling up unfollows: a burst of new rows also fires a scroll event far from the new bottom.
     const el = e.currentTarget
+    if (!shown) return // a hidden log reports a zero offset
     const up = el.scrollTop < lastTop.current
     lastTop.current = el.scrollTop
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= UNFOLLOW_PX
