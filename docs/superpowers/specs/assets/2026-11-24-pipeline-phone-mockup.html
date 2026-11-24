@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline phone mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper:#eef1f4; --surface:#fff; --input:#fff; --ink:#1d2433; --muted:#5e6878; --rule:#d6dce4;
+  --indigo:#2f4a86; --indigo-solid:#2f4a86; --indigo-tint:#e6ebf5; --indigo-line:#aab8d6;
+  --moss:#4f7a43; --moss-ink:#47703c; --moss-tint:#e8f0e4;
+  --ochre:#b7862b; --ochre-ink:#85600f; --ochre-tint:#f7efdc;
+  --crimson:#b23a3a; --crimson-tint:#f8e9e9; --step:#b0b8c5;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper:#11151c; --surface:#181e29; --input:#121821; --ink:#e7eaf0; --muted:#98a3b6; --rule:#2a3344;
+  --indigo:#9db4ec; --indigo-solid:#3f5ea6; --indigo-tint:#202b47; --indigo-line:#3b4d79;
+  --moss:#8cc27a; --moss-ink:#8cc27a; --moss-tint:#1e2d1d;
+  --ochre:#d9a840; --ochre-ink:#e2b65c; --ochre-tint:#322910;
+  --crimson:#e57f7f; --crimson-tint:#3b2123; --step:#4a5468;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:13px/20px "IBM Plex Sans","IBM Plex Sans JP",sans-serif; font-variant-numeric:tabular-nums; }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+svg { width:16px; height:16px; flex-shrink:0; }
+.meta { font-size:12px; line-height:16px; color:var(--muted); }
+
+/* mockup chrome: not part of the design */
+.bench { padding:20px 24px 32px; }
+.bench-head { display:flex; align-items:center; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
+.bench-head h1 { margin:0; font-size:16px; font-weight:600; }
+.bench-head .meta { max-width:720px; }
+.bench-head .theme { margin-left:auto; display:inline-flex; border:1px solid var(--rule); border-radius:6px; padding:2px; background:var(--surface); }
+.bench-head .theme button { border:0; background:none; padding:2px 10px; border-radius:4px; color:var(--muted); }
+.bench-head .theme button[aria-pressed=true] { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.frames { display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
+.frame-label { margin:0 0 8px; font-weight:500; }
+.phone { width:390px; height:800px; border:1px solid var(--rule); border-radius:20px; overflow:hidden; display:flex; flex-direction:column; background:var(--paper); }
+
+/* app: shell top bar (exists today) */
+.topbar { height:48px; flex-shrink:0; display:flex; align-items:center; justify-content:space-between; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--rule); }
+.topbar b { font-size:14px; font-weight:600; }
+.topbar svg { width:20px; height:20px; color:var(--muted); }
+
+/* page */
+.page { flex:1; min-height:0; display:flex; flex-direction:column; gap:12px; padding:16px; }
+.head-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.head-row h2 { margin:0; font-size:22px; line-height:28px; font-weight:600; }
+.pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 10px; border-radius:999px; font-size:12px; font-weight:500; white-space:nowrap; }
+.pill i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.pill.indigo { background:var(--indigo-tint); color:var(--indigo); }
+.pill.moss { background:var(--moss-tint); color:var(--moss-ink); }
+.pill.ochre { background:var(--ochre-tint); color:var(--ochre-ink); }
+.head-meta { margin-top:2px; }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+.actions.one { grid-template-columns:1fr; }
+.btn { height:40px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:6px; border:1px solid var(--rule); background:var(--surface); font-weight:500; }
+.btn.primary { background:var(--indigo-solid); border-color:var(--indigo-solid); color:#fff; }
+.btn.stop { border-color:var(--crimson); color:var(--crimson); }
+.checks { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+.checks label { display:flex; align-items:center; gap:8px; font-size:12px; line-height:16px; color:var(--muted); }
+.checks input { accent-color:var(--indigo-solid); width:16px; height:16px; margin:0; }
+
+.card { background:var(--surface); border:1px solid var(--rule); border-radius:10px; min-width:0; }
+.note { display:flex; flex-direction:column; gap:2px; padding:10px 16px; }
+.note a { color:var(--indigo); font-weight:500; text-decoration:none; }
+
+/* compact status: current stage and totals */
+.status { padding:10px 16px 12px; display:flex; flex-direction:column; gap:6px; }
+.status .now { display:flex; justify-content:space-between; gap:8px; }
+.status .now b { color:var(--indigo); font-weight:500; }
+.status .now .done { color:var(--moss-ink); font-weight:500; display:inline-flex; align-items:center; gap:4px; }
+.bar { height:4px; border-radius:999px; background:var(--paper); overflow:hidden; }
+.bar span { display:block; height:100%; background:var(--indigo-solid); border-radius:999px; }
+.bar.full span { background:var(--moss); }
+.totals { display:flex; gap:16px; font-weight:500; }
+.totals .a { color:var(--moss); } .totals .t { color:var(--ochre-ink); }
+.extra { color:var(--indigo); font-size:12px; line-height:16px; }
+
+/* Log | Run switch */
+.switch { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--rule); border-radius:6px; padding:2px; background:var(--paper); }
+.switch button { height:32px; border:0; border-radius:4px; background:none; color:var(--muted); }
+.switch button[aria-pressed=true] { background:var(--surface); color:var(--ink); font-weight:500; }
+.switch .count { margin-left:6px; font-size:12px; color:var(--crimson); font-weight:600; }
+
+/* the selected view fills the rest; only it scrolls */
+.view { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+.view[hidden] { display:none; }
+.log-tools { border-bottom:1px solid var(--rule); padding:10px 16px; display:flex; flex-direction:column; gap:8px; }
+.tool-row { display:flex; align-items:center; gap:8px; }
+.seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; padding:2px; background:var(--paper); font-size:12px; line-height:16px; }
+.seg button { border:0; background:none; padding:3px 10px; border-radius:4px; color:var(--muted); }
+.seg button[aria-pressed=true] { background:var(--surface); color:var(--ink); font-weight:500; }
+.follow { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+.follow input { accent-color:var(--indigo-solid); margin:0; }
+.chips { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:0 16px; }
+.chips button { flex-shrink:0; border:0; border-radius:999px; padding:2px 10px; background:none; color:var(--muted); font-size:12px; line-height:16px; }
+.chips button[aria-pressed=true] { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.scroll { flex:1; min-height:0; overflow-y:auto; padding:6px 16px 12px; }
+.log { list-style:none; margin:0; padding:0; }
+.log li { padding:6px 0; }
+.log .when { display:flex; gap:10px; font-size:12px; line-height:16px; }
+.log .when span:first-child { color:var(--muted); }
+.log .when .stg { color:var(--indigo); font-weight:500; }
+.log .when .stg.qc { color:var(--moss); }
+.log .msg { margin-top:1px; }
+.log .msg.warn { color:var(--ochre-ink); } .log .msg.fail { color:var(--crimson); } .log .msg.fb { color:var(--indigo); }
+.log a { color:var(--indigo); text-decoration:none; font-weight:500; }
+.log .why { margin-top:4px; border-left:2px solid var(--indigo); padding-left:12px; }
+.log .why.qc { border-color:var(--moss); }
+.log .wait { display:flex; align-items:center; gap:8px; color:var(--muted); }
+.log .wait i { width:8px; height:8px; border-radius:50%; background:var(--indigo-solid); animation:pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity:.3; } }
+
+/* Run view */
+.run-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
+.run-body .card { padding:12px 16px; }
+.run-body h3 { margin:0 0 6px; padding-bottom:8px; border-bottom:1px solid var(--rule); font-size:14px; line-height:20px; font-weight:600; display:flex; justify-content:space-between; align-items:baseline; }
+.run-body h3 .meta { font-weight:400; }
+.stages { list-style:none; margin:0; padding:0; }
+.stages li { display:grid; grid-template-columns:20px 1fr auto; gap:8px; padding:5px 0; align-items:center; color:var(--muted); }
+.stages li.cur { color:var(--indigo); font-weight:500; }
+.stages li.done { color:var(--ink); }
+.stages .ic { display:flex; justify-content:center; }
+.stages .ic .dot { width:8px; height:8px; border-radius:50%; border:1px solid var(--step); }
+.stages li.cur .ic .dot { background:var(--indigo-solid); border-color:var(--indigo-solid); }
+.stages li.done svg { color:var(--moss); }
+dl { margin:0; }
+dl div { display:flex; justify-content:space-between; padding:4px 0; }
+dt { color:var(--muted); }
+dd { margin:0; }
+.files { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }
+.files li { display:flex; flex-direction:column; gap:6px; }
+.files .row { display:flex; justify-content:space-between; gap:8px; }
+.files .row span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.files .c-done { color:var(--moss); } .files .c-run { color:var(--indigo); font-weight:500; } .files .c-wait { color:var(--muted); }
+.files .bar span.d { background:var(--moss); }
+</style>
+</head>
+<body>
+<div class="bench">
+  <div class="bench-head">
+    <h1>Pipeline on a phone (390 px), option B</h1>
+    <span class="meta">Mockup only, sample data. The top bar and drawer exist today. Tap Live log / This run in each frame; the switch and the log filters work.</span>
+    <div class="theme" role="group" aria-label="Theme">
+      <button type="button" aria-pressed="true" data-theme-set="light">Light</button>
+      <button type="button" aria-pressed="false" data-theme-set="dark">Dark</button>
+    </div>
+  </div>
+
+  <div class="frames">
+    <!-- 1. running, log view -->
+    <div>
+      <p class="frame-label">Running, Live log</p>
+      <div class="phone" data-frame>
+        <div class="topbar"><b>D.C.5 FL</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></div>
+        <div class="page">
+          <header>
+            <div class="head-row"><h2>Pipeline</h2><span class="pill indigo"><i></i>Running</span></div>
+            <div class="head-meta meta">1:12:05, started 09:14</div>
+            <div class="actions">
+              <button class="btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+              <button class="btn stop" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop</button>
+            </div>
+          </header>
+          <section class="card status" aria-label="Run status">
+            <div class="now"><span><b>Review</b> <span class="meta">stage 3 of 7</span></span><span>1,240 of 3,152</span></div>
+            <div class="bar"><span style="width:39%"></span></div>
+            <div class="extra">Judge: 8 answered, 1 flagged</div>
+          </section>
+          <div class="switch" role="group" aria-label="Show">
+            <button type="button" aria-pressed="true" data-show="log">Live log<span class="count">2</span></button>
+            <button type="button" aria-pressed="false" data-show="run">This run</button>
+          </div>
+          <section class="card view" data-view="log" aria-label="Live log">
+            <div class="log-tools">
+              <div class="tool-row">
+                <div class="seg" role="group"><button aria-pressed="true">Decisions</button><button aria-pressed="false">Errors</button><button aria-pressed="false">Verbose</button></div>
+                <label class="follow"><input type="checkbox" role="switch" checked>Auto-scroll</label>
+              </div>
+              <div class="chips"><button aria-pressed="true">All</button><button aria-pressed="false">Draft</button><button aria-pressed="false">Review</button><button aria-pressed="false">Fluency</button><button aria-pressed="false">QC</button><button aria-pressed="false">Auto-fix</button><button aria-pressed="false">Re-review</button><button aria-pressed="false">Escalate</button></div>
+            </div>
+            <div class="scroll">
+              <ol class="log">
+                <li><div class="when"><span>10:24:51</span><span class="stg">Draft</span></div><div class="msg">Drafted 20 lines of c_tokisaka_01.ks (chunk 6 of 14)</div></li>
+                <li><div class="when"><span>10:25:02</span><span class="stg qc">QC</span></div><div class="msg">Accepted 18 lines; sent <a href="#">#9355</a> and <a href="#">#9361</a> to Auto-fix</div><div class="why qc">Too long for box: 144 characters, the box holds 138.</div></li>
+                <li><div class="when"><span>10:25:40</span><span class="stg">Auto-fix</span></div><div class="msg">Repaired <a href="#">#9355</a></div><div class="why">Cleared Too long for box: 144 to 125 characters.</div></li>
+                <li><div class="when"><span>10:26:13</span><span class="stg">Review</span></div><div class="msg warn">Retrying chunk 7: the reply left out 2 lines</div></li>
+                <li><div class="when"><span>10:26:58</span><span class="stg">Review</span></div><div class="msg">Restored <a href="#">#9369</a></div><div class="why">Current English says "your mother"; the Japanese お母様 is Aika's mother, named earlier in the scene.</div></li>
+                <li><div class="when"><span>10:27:20</span><span class="stg">Review</span></div><div class="msg fail">Chunk 8 failed: agy timed out after 240 s</div></li>
+                <li><div class="when"><span>10:27:21</span><span class="stg">Review</span></div><div class="msg fb">Sent chunk 8 to the fallback runner</div></li>
+                <li><div class="when"><span>10:28:05</span><span class="stg">Review</span></div><div class="msg">Kept 19 of 20 lines in c_tokisaka_02.ks; flagged <a href="#">#9402</a> for Triage</div><div class="why">The English drops the speaker's hedge (かもしれない).</div></li>
+                <li class="wait"><i></i>Waiting for reply</li>
+              </ol>
+            </div>
+          </section>
+          <section class="view" data-view="run" hidden></section>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. running, run view -->
+    <div>
+      <p class="frame-label">Running, This run</p>
+      <div class="phone" data-frame data-start="run">
+        <div class="topbar"><b>D.C.5 FL</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></div>
+        <div class="page">
+          <header>
+            <div class="head-row"><h2>Pipeline</h2><span class="pill indigo"><i></i>Running</span></div>
+            <div class="head-meta meta">1:12:05, started 09:14</div>
+            <div class="actions">
+              <button class="btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+              <button class="btn stop" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop</button>
+            </div>
+          </header>
+          <section class="card status" aria-label="Run status">
+            <div class="now"><span><b>Review</b> <span class="meta">stage 3 of 7</span></span><span>1,240 of 3,152</span></div>
+            <div class="bar"><span style="width:39%"></span></div>
+            <div class="extra">Judge: 8 answered, 1 flagged</div>
+          </section>
+          <div class="switch" role="group" aria-label="Show">
+            <button type="button" aria-pressed="false" data-show="log">Live log<span class="count">2</span></button>
+            <button type="button" aria-pressed="true" data-show="run">This run</button>
+          </div>
+          <section class="view" data-view="log" hidden></section>
+          <div class="view run-body" data-view="run">
+            <section class="card">
+              <h3>Stages</h3>
+              <ol class="stages">
+                <li class="done"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg></span><span>Draft</span><span>3,152 of 3,152</span></li>
+                <li class="done"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg></span><span>QC</span><span>3,152 checked</span></li>
+                <li class="cur"><span class="ic"><span class="dot"></span></span><span>Review</span><span>1,240 of 3,152</span></li>
+                <li><span class="ic"><span class="dot"></span></span><span>Fluency</span><span></span></li>
+                <li><span class="ic"><span class="dot"></span></span><span>Auto-fix</span><span></span></li>
+                <li><span class="ic"><span class="dot"></span></span><span>Re-review</span><span></span></li>
+                <li><span class="ic"><span class="dot"></span></span><span>Escalate</span><span></span></li>
+              </ol>
+              <p class="extra" style="margin:6px 0 0">8 answered by fallback (0 blocked, 1 failed)</p>
+            </section>
+            <section class="card">
+              <h3>This run</h3>
+              <dl>
+                <div><dt>Lines processed</dt><dd>4,392</dd></div>
+                <div><dt>Accepted so far</dt><dd style="color:var(--moss)">3,553</dd></div>
+                <div><dt>In triage</dt><dd style="color:var(--ochre-ink)">12</dd></div>
+                <div><dt>Retries</dt><dd>3</dd></div>
+                <div><dt>Tokens</dt><dd>4.1M in, 612k out</dd></div>
+                <div><dt>Cost</dt><dd>$1.84</dd></div>
+                <div><dt>Average reply</dt><dd>38.2 s</dd></div>
+              </dl>
+            </section>
+            <section class="card">
+              <h3>Files <span class="meta">9 of 24 done</span></h3>
+              <ul class="files">
+                <li><div class="row"><span>c_tokisaka_01.ks</span><span class="c-done">212 of 212</span></div><div class="bar"><span class="d" style="width:100%"></span></div></li>
+                <li><div class="row"><span>c_tokisaka_02.ks</span><span class="c-run">120 of 186</span></div><div class="bar"><span style="width:64%"></span></div></li>
+                <li><div class="row"><span>c_yasaka_01.ks</span><span class="c-wait">0 of 240</span></div><div class="bar"><span style="width:0"></span></div></li>
+                <li><div class="row"><span>c_yasaka_02.ks</span><span class="c-wait">0 of 198</span></div><div class="bar"><span style="width:0"></span></div></li>
+                <li><div class="row"><span>c_mikagami_01_after_school_long_name.ks</span><span class="c-wait">0 of 175</span></div><div class="bar"><span style="width:0"></span></div></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. not running: start a run -->
+    <div>
+      <p class="frame-label">Not running (last run finished)</p>
+      <div class="phone" data-frame>
+        <div class="topbar"><b>D.C.5 FL</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></div>
+        <div class="page">
+          <header>
+            <div class="head-row"><h2>Pipeline</h2><span class="pill moss"><i></i>Finished</span></div>
+            <div class="head-meta meta">2:41:30, started 09:14</div>
+            <div class="actions one">
+              <button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>Run pipeline</button>
+            </div>
+            <div class="checks">
+              <label><input type="checkbox">Also review lines already accepted</label>
+              <label><input type="checkbox">Also polish lines already accepted</label>
+            </div>
+          </header>
+          <div class="card note"><span>Reference not reviewed yet: 4 proposals waiting</span><a href="#">Review in Reference</a></div>
+          <section class="card status" aria-label="Run status">
+            <div class="now"><span class="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg>All 7 stages done</span><span>3,152 lines</span></div>
+            <div class="bar full"><span style="width:100%"></span></div>
+          </section>
+          <div class="switch" role="group" aria-label="Show">
+            <button type="button" aria-pressed="true" data-show="log">Live log</button>
+            <button type="button" aria-pressed="false" data-show="run">This run</button>
+          </div>
+          <section class="card view" data-view="log" aria-label="Live log">
+            <div class="log-tools">
+              <div class="tool-row">
+                <div class="seg" role="group"><button aria-pressed="true">Decisions</button><button aria-pressed="false">Errors</button><button aria-pressed="false">Verbose</button></div>
+                <label class="follow"><input type="checkbox" role="switch" checked>Auto-scroll</label>
+              </div>
+              <div class="chips"><button aria-pressed="true">All</button><button aria-pressed="false">Draft</button><button aria-pressed="false">Review</button><button aria-pressed="false">Fluency</button><button aria-pressed="false">QC</button><button aria-pressed="false">Auto-fix</button><button aria-pressed="false">Re-review</button><button aria-pressed="false">Escalate</button></div>
+            </div>
+            <div class="scroll">
+              <ol class="log">
+                <li><div class="when"><span>11:52:10</span><span class="stg">Escalate</span></div><div class="msg">Rewrote <a href="#">#9512</a></div><div class="why">Two Auto-fix tries could not fit the box; split the aside into its own sentence.</div></li>
+                <li><div class="when"><span>11:55:44</span><span class="stg">Escalate</span></div><div class="msg">Escalate done: 4 of 6 rewritten, 2 left for Triage</div></li>
+              </ol>
+            </div>
+          </section>
+          <section class="view" data-view="run" hidden></section>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeSet
+  document.querySelectorAll('[data-theme-set]').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+}))
+// Frames 1 and 3 borrow frame 2's run view; frame 2 borrows frame 1's log view, so every switch works.
+const runView = document.querySelector('[data-start=run] .run-body')
+const logView = document.querySelector('[data-frame]:not([data-start]) .card.view[data-view=log]')
+document.querySelectorAll('[data-frame]').forEach(frame => {
+  const empty = frame.querySelector('.view:empty')
+  if (empty) {
+    const copy = (empty.dataset.view === 'run' ? runView : logView).cloneNode(true)
+    copy.hidden = true
+    empty.replaceWith(copy)
+  }
+  frame.querySelectorAll('[data-show]').forEach(b => b.addEventListener('click', () => {
+    frame.querySelectorAll('[data-show]').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+    frame.querySelectorAll('.view[data-view]').forEach(v => { v.hidden = v.dataset.view !== b.dataset.show })
+  }))
+  frame.querySelectorAll('.seg, .chips').forEach(group => group.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    group.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+  })))
+})
+</script>
+</body>
+</html>
