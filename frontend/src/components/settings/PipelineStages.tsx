@@ -3,7 +3,8 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
-import { RunnerOptions, RunnerTypeTag, TAGGED_SELECT, runnerTypeOf } from '../common/RunnerChoices'
+import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
+import { TAGGED_SELECT, runnerTypeOf } from '../common/runnerType'
 import { PartCard } from './PartCard'
 
 interface PipelineStagesProps {

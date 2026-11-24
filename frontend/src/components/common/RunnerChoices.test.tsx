@@ -1,10 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
-import {
-  RunnerOptions,
-  RunnerTypeTag,
-  runnerTypeOf,
-  type RunnerChoice,
-} from './RunnerChoices'
+import { RunnerOptions, RunnerTypeTag } from './RunnerChoices'
+import { runnerTypeOf, type RunnerChoice } from './runnerType'
 
 function renderSelect(runners: RunnerChoice[]): HTMLElement {
   render(
