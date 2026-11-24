@@ -896,3 +896,12 @@ def test_batch_retry_cannot_save_after_policy_changes_during_retry(ctx_with_line
         assert db.query(Revision).filter_by(job_id=job_id).count() == 0
         assert all(db.get(Line, lid).translation is None for lid in chunks[0])
         assert any('settings changed' in entry['error'].lower() for entry in db.get(Job, job_id).log)
+
+
+def test_batch_body_carries_schema_without_provider():
+    from app.translation.response_schemas import typed
+    from app.translation.runners import ApiRunner, ChunkRequest
+
+    runner = ApiRunner(_config(structured_output=True), "key")
+    body = runner._payload(typed(ChunkRequest("s", "u", (4,)), {"type": "string"}))
+    assert body["response_format"]["type"] == "json_schema" and "provider" not in body

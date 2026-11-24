@@ -370,6 +370,7 @@ export interface RunnerConfig {
   base_url: string | null // null for an agy runner
   model: string
   json_mode: boolean
+  structured_output: boolean // send each request's reply schema; an API runner with JSON mode only
   max_concurrency: number
   chunk_size: number
   timeout_s: number

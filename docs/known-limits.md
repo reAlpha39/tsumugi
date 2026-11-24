@@ -253,3 +253,11 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Chrome ignores `text-overflow` on a native `<select>`.
 - The full name shows in the open list.
 - A custom dropdown would fix it but gives up the native select.
+
+## Structured output on API runners
+
+- Only requests a pipeline run makes carry a schema (Draft, Auto-fix, Review, Fluency, Escalate, the pipeline Judge, speaker naming). Reference proposals, the Scan judges, the term audit and its judge, the Assistant and agent extraction still send `json_object` with the setting on (part 2, the AI Studio plan's B3a and B3b).
+- An OpenRouter batch body carries the schema but not `provider.require_parameters`, because `/batches` has not been seen to accept it; a batch can still land on a provider that ignores the schema.
+- `require_parameters` applies to every parameter in the body, so a runner with `reasoning` set may find no provider that honours both; the call then fails with OpenRouter's no-endpoints error, and the setting has to be turned off for that runner.
+- Draft's schema lists `term_notes` keys for every glossary entry the chunk mentions, fixed entries included, whose ids the prompt shows only for flexible entries.
+- Not measured: whether large schemas (30 or more required keys with nested maps) are refused by Gemini or slow a reply; the field check uses each runner's real `chunk_size`.

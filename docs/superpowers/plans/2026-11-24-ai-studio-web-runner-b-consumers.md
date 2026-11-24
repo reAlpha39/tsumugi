@@ -45,6 +45,8 @@
 - Create `backend/tests/translation/test_response_schemas.py`, `test_web_runner.py`, `test_web_request_schemas.py`, `test_web_reference_schemas.py`, `test_web_consumers.py`, `test_web_unavailable.py`; reuse existing real-consumer fixtures and fake browser service.
 - For successful no-Job actions, add optional `cleanup_warning` to their response bodies/types, not to stored line text. Existing fields/shape remain compatible (`retranslate`: line object plus optional field; `autofix`: existing envelope plus optional field). Studio Try cells gain the same optional warning.
 
+> **Amended 2026-11-24 (structured output on API runners, `plans/2026-11-24-api-structured-output.md`):** the schema core and the B2a and B2b builder schemas are built. `ChunkRequest.response_schema`, `response_schemas.py` (`numbered_schema`, `map_schema`, `schema_text`, `typed`, `translation_item`, `speaker_item`, `ask_item`, `new_form_item`, `review_item`, `judge_item`) and the schema-key check (`ApiRunner._schema`) exist, with tests in `tests/translation/test_request_schemas.py`. The names differ from those planned below: `review_item(*, restore, judge_on, new_form=False)`, and `ask_item()` takes no entry ids (`entry` is an integer). Web reuses them; if the A7 gate refuses a shape they use, adjust the shared helper for all runners. B1's Web runner work, B3a, B3b and everything after remain.
+
 ### Task B1: Configure Web and adapt captured replies
 
 **Files:** Modify `backend/app/core/config.py`, `translation/runners.py`, `api/settings.py`; create `response_schemas.py`, `web_runner.py`; test `tests/core/test_config.py`, `tests/api/test_settings_api.py`, `test_response_schemas.py`, `test_web_runner.py`.
