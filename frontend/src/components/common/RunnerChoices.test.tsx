@@ -63,6 +63,7 @@ describe('RunnerTypeTag', () => {
   test('shows the type with its id', () => {
     render(<RunnerTypeTag id="t" type="api" />)
     expect(screen.getByText('API')).toHaveAttribute('id', 't')
+    expect(screen.getByText('API')).toHaveAttribute('aria-hidden', 'true')
   })
 
   test('dims with a disabled select', () => {

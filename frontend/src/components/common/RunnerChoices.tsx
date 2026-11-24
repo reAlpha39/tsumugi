@@ -43,6 +43,7 @@ export function RunnerTypeTag({
   return (
     <span
       id={id}
+      aria-hidden="true"
       className={[
         'pointer-events-none absolute right-6 top-1/2 inline-flex h-[18px] -translate-y-1/2 items-center rounded-full bg-paper px-1.5 text-meta font-medium text-muted',
         disabled ? 'opacity-50' : '',

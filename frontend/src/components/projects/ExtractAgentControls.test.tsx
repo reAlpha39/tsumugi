@@ -34,6 +34,16 @@ test('tags the chosen runner', () => {
   rerender(<HostActionsContext.Provider value><ExtractAgentControls {...props} runner={null} /></HostActionsContext.Provider>)
   expect(screen.getByRole('combobox')).not.toHaveAccessibleDescription()
 })
+test('no tag for a missing runner', () => {
+  show({ runner: 'gone' })
+  expect(screen.queryByText('AGY')).toBeNull()
+  expect(screen.queryByText('API')).toBeNull()
+  expect(screen.getByRole('combobox')).not.toHaveAccessibleDescription()
+})
+test('the tag dims while saving', () => {
+  show({ runner: 'a-api', disabled: true })
+  expect(screen.getByText('API', { selector: 'span' })).toHaveClass('opacity-50')
+})
 test('choosing a runner calls putExtractRunner and reports it', async () => {
   const save = vi.spyOn(api, 'putExtractRunner').mockResolvedValue({ runner: 'a-api' })
   show()

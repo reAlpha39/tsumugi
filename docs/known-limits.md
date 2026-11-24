@@ -246,3 +246,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - Name reading checks (2026-11-23): **the check catches a reading another source in the project contradicts, not one every source shares.** If the character, its proposals and the glossary all misread a name the same way, nothing is flagged. A proposal on two conflicts shows only the first reason.
 - Speaker auto-naming (2026-11-23): **a generic character blocks longer tags that contain it.** With a character `先生` = Teacher, a guess for `保健の先生` that does not start a word with `Teacher` is refused, so the tag stays unnamed and the Pipeline or Name speakers log says why; name it in Settings.
+
+## Runner type tag
+
+- A runner dropdown's closed field reserves room for its AGY or API tag, so a long runner name is cut at the field's edge without an ellipsis. Example: `index-translate-35b-a3b` in the 216 px Pipeline column.
+- Chrome ignores `text-overflow` on a native `<select>`.
+- The full name shows in the open list.
+- A custom dropdown would fix it but gives up the native select.
