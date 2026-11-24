@@ -22,17 +22,19 @@ def test_the_draft_default_asks_for_term_notes():
     check_template("draft", system, user)
 
 
-def _old_draft_template(db_path):
+def _draft_row(db_path, system, user):
+    """open_db seeds no Draft row (create_project does), so a test adds one."""
     maker = open_db(db_path)
     with maker() as db:
-        row = PromptTemplate(
-            stage="draft", name="Default draft", is_active=True,
-            system_prompt=prompt.DRAFT_SYSTEM_PRE_NOTES,
-            user_prompt_template=prompt.DRAFT_USER_PRE_NOTES,
-        )
+        row = PromptTemplate(stage="draft", name="Default draft", is_active=True,
+                             system_prompt=system, user_prompt_template=user)
         db.add(row)
         db.commit()
         return row.id
+
+
+def _old_draft_template(db_path):
+    return _draft_row(db_path, prompt.DRAFT_SYSTEM_PRE_NOTES, prompt.DRAFT_USER_PRE_NOTES)
 
 
 def test_an_old_default_draft_template_is_upgraded(tmp_path):
@@ -433,3 +435,45 @@ def test_an_edited_review_system_prompt_stays_without_the_certainty_rule(tmp_pat
     with open_db(path)() as db:
         row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "review", PromptTemplate.is_active))
         assert (row.system_prompt, row.user_prompt_template) == (edited, prompt.REVIEW_USER)
+
+
+QUOTE_RULE = r'Inside the JSON strings, write every double quote as \" (a spoken line reads "text": "\"Huh?\""). Never leave "text" empty.'
+
+
+def test_the_draft_default_ends_with_the_quote_rule():
+    _, system, user = DEFAULT_TEMPLATES["draft"]
+    assert prompt.DRAFT_QUOTE_RULE == QUOTE_RULE
+    assert user == prompt.DRAFT_USER_PRE_QUOTES + "\n\n" + QUOTE_RULE
+    assert user.count(QUOTE_RULE) == 1 and QUOTE_RULE not in system
+    check_template("draft", system, user)
+
+
+def test_the_pre_quotes_constant_is_todays_draft_default():
+    assert [prompt.DRAFT_SYSTEM, prompt.DRAFT_USER_PRE_QUOTES] == _frozen()["draft_pre_quotes"]
+
+
+def test_open_db_upgrades_the_pre_quotes_draft_default(tmp_path):
+    path = tmp_path / "pre-quotes.sqlite"
+    system, user = _frozen()["draft_pre_quotes"]
+    row_id = _draft_row(path, system, user)
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            row = db.get(PromptTemplate, row_id)
+            assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["draft"][1:]
+        open_db.cache_clear()
+
+
+@pytest.mark.parametrize("edit", ["system", "user"])
+def test_an_edited_pre_quotes_draft_stays_without_the_quote_rule(tmp_path, edit):
+    path = tmp_path / f"edited-{edit}.sqlite"
+    system, user = _frozen()["draft_pre_quotes"]
+    if edit == "system":
+        system += "\nBe brief."
+    else:
+        user += "\nBe brief."
+    row_id = _draft_row(path, system, user)
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == (system, user)

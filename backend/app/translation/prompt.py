@@ -109,11 +109,14 @@ DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NOTES.replace(
     "Follow fixed glossary entries exactly. The glossary may list several English forms for a flexible entry, each with a note on when it fits. "
     "Use the listed form whose note fits this line; never use a form that is not listed. Follow the style guide exactly.",
 )
-DRAFT_USER = DRAFT_USER_PRE_NOTES.replace(
+DRAFT_USER_PRE_QUOTES = DRAFT_USER_PRE_NOTES.replace(
     'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}.',
     'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>", "term_notes": {"<entry id>": "<one short sentence>"}}. '
     'term_notes is optional; include it only for a flexible entry whose listed forms read stiff or wrong in this line, or a fixed entry that seems to need more than one English. Otherwise omit it.',
 )
+# Models such as hy-mt3 wrap a 「」 line's English in unescaped quotes; this sentence fixed it when measured on 2026-11-24.
+DRAFT_QUOTE_RULE = r'Inside the JSON strings, write every double quote as \" (a spoken line reads "text": "\"Huh?\""). Never leave "text" empty.'
+DRAFT_USER = DRAFT_USER_PRE_QUOTES + "\n\n" + DRAFT_QUOTE_RULE
 
 AUTOFIX_SYSTEM_PRE_NOTES = """You are an expert visual novel translator repairing localized dialogue.
 Make the smallest change that clears the listed issues.
