@@ -25,3 +25,9 @@ test('failed events show a formatted count', () => {
   render(<RunViewSwitch view="log" onChange={() => {}} failed={1234} />)
   expect(screen.getByRole('button', { name: 'Live log 1,234 failed' })).toBeInTheDocument()
 })
+
+test('both buttons are 32 px tall for touch', () => {
+  render(<RunViewSwitch view="log" onChange={() => {}} failed={0} />)
+  expect(screen.getByRole('button', { name: 'Live log' })).toHaveClass('h-8')
+  expect(screen.getByRole('button', { name: 'This run' })).toHaveClass('h-8')
+})
