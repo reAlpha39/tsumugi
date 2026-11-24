@@ -21,6 +21,7 @@ from app.translation.chunker import _parses, build_context, format_context, with
 from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, certainty_rule_text, render, term_rule_text
+from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
@@ -119,13 +120,14 @@ def build_review_request(
         "term_rule": term_rule_text("review", judge_on),
         "certainty_rule": certainty_rule_text(lines_data),
     }
-    return ChunkRequest(
+    request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
         restore=True,
     )
+    return typed(request, review_item(restore=request.restore, judge_on=judge_on))
 
 
 @dataclass(frozen=True)

@@ -18,6 +18,7 @@ from app.translation.earlier import restore_block
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
+from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest
 
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
@@ -172,4 +173,4 @@ def build_escalate_request(
     while total > room and len(preview) > keep_after:
         total -= _cost(preview[-1])
         preview = preview[:-1]
-    return render_request(history, preview)
+    return typed(render_request(history, preview), review_item(restore=False, judge_on=judge_on, new_form=not judge_on))

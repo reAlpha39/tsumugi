@@ -103,16 +103,21 @@ def _glossary_line(
     return line + (f" ({notes})" if notes else "") + hint_suffix(hints) + (f" [entry {entry.id}, fixed]" if show_ids else "")
 
 
-def glossary_block(db: Session, context: ChunkContext, *, show_ids: bool = False) -> str:
-    """show_ids puts the id on a fixed entry too, so a stage can name it in a question to the judge."""
+def glossary_entries(db: Session, context: ChunkContext) -> list[GlossaryEntry]:
+    """The entries the chunk's text mentions, in the order `glossary_block` lists them."""
     text = _chunk_text(context)
     all_entries = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
     entries = [e for e in all_entries if source_mentioned(
         text, e.source_term, e.source_exclusions, (other.source_term for other in all_entries)
     )]
     entries.sort(key=lambda e: text.find(e.source_term))  # stable: a tie stays in id order
+    return entries
+
+
+def glossary_block(db: Session, context: ChunkContext, *, show_ids: bool = False) -> str:
+    """show_ids puts the id on a fixed entry too, so a stage can name it in a question to the judge."""
     lines = []
-    for entry in entries:
+    for entry in glossary_entries(db, context):
         forms = (
             db.query(GlossaryForm).filter_by(entry_id=entry.id).filter(GlossaryForm.status.in_(("listed", "pending")))
             .order_by(GlossaryForm.id).all()
