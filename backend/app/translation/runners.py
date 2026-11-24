@@ -35,6 +35,7 @@ class ChunkRequest:
     note_optional: bool = False  # a flag with no note is let through to the stage's save step, not dropped
     window: tuple[int, int] | None = None  # context lines sent (before, after) a one-line chunk
     restore: bool = False
+    response_schema: str | None = None  # the reply shape as JSON text; sent by an API runner with Structured output on
 
     @property
     def prompt_chars(self) -> int:
@@ -230,6 +231,13 @@ def parse_reply(
             if line_id in wanted and line_id not in replies and (reply := parse(value)) is not None:
                 replies[line_id] = reply
     return replies
+
+
+STRUCTURED_HINT = " (structured output is on for this runner; turn it off if the provider refuses the schema)"
+
+
+def _sends_schema(body: dict) -> bool:
+    return (body.get("response_format") or {}).get("type") == "json_schema"
 
 
 def is_openrouter(base_url: str | None) -> bool:
@@ -428,13 +436,38 @@ class ApiRunner:
             "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.user}],
         }
         if self._config.json_mode:
-            body["response_format"] = {"type": "json_object"}
+            schema = self._schema(req)
+            body["response_format"] = (
+                {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+                if schema is not None
+                else {"type": "json_object"}
+            )
         body.update(reasoning_fields(self._config))
         return body
+
+    def _direct_payload(self, req: ChunkRequest) -> dict:
+        """The body of a direct call. With a schema, OpenRouter is told to route only to providers that honour every
+        parameter, so a provider that would ignore the schema is skipped. A batch body (`_payload`) leaves this out:
+        /batches has not been seen to accept it."""
+        body = self._payload(req)
+        if _sends_schema(body) and is_openrouter(self._config.base_url):
+            return {**body, "provider": {"require_parameters": True}}
+        return body
+
+    def _schema(self, req: ChunkRequest) -> dict | None:
+        """The request's reply schema when this runner sends one. A schema not keyed by exactly the request's line ids
+        is a builder bug: refused before any call, so it can never make a model answer lines it was not shown."""
+        if not (self._config.structured_output and req.response_schema):
+            return None
+        schema = json.loads(req.response_schema)
+        if list(schema.get("properties", {})) != [str(line_id) for line_id in req.line_ids]:
+            raise RunnerError("reply schema does not match the request's lines", reason="failed")
+        return schema
 
     def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None,
               stream: bool = False) -> tuple[httpx.Response, float, float]:
         """POST with retries; returns the successful response and the clock before/after it."""
+        hint = STRUCTURED_HINT if _sends_schema(body) else ""
         return send_with_retry(
             client,
             "POST",
@@ -444,7 +477,7 @@ class ApiRunner:
             on_retry=on_retry,
             sleep=self._sleep,
             clock=self._clock,
-            make_error=lambda message, status: RunnerError(message),
+            make_error=lambda message, status: RunnerError(message + hint if status == 400 else message),
             stream=stream,
         )
 
@@ -458,7 +491,7 @@ class ApiRunner:
             timeout=self._config.timeout_s,
             transport=self._transport,
         ) as client, proc.on_cancelled(client.close):
-            response, started, finished = self._post(client, self._payload(req), on_retry)
+            response, started, finished = self._post(client, self._direct_payload(req), on_retry)
         try:
             data = response.json()
         except ValueError:
