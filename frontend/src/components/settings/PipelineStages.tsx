@@ -3,6 +3,7 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
+import { RunnerOptions, RunnerTypeTag, TAGGED_SELECT, runnerTypeOf } from '../common/RunnerChoices'
 import { PartCard } from './PartCard'
 
 interface PipelineStagesProps {
@@ -40,35 +41,39 @@ function StageRunnerSelect({
   marked = false,
 }: StageRunnerSelectProps) {
   const missing = value !== '' && !runners.some((runner) => runner.name === value)
-  const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
   const missingId = useId()
+  const tagId = useId()
+  const type = runnerTypeOf(runners, value)
+  const describedBy = [missing ? missingId : null, type ? tagId : null].filter(Boolean).join(' ')
 
   return (
     <div className="flex items-center gap-2">
-      <select
-        ref={selectRef}
-        aria-label={label}
-        aria-describedby={missing ? missingId : undefined}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className={[
-          'h-8 w-full rounded-control border px-2 text-body disabled:opacity-50',
-          marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-surface',
-        ].join(' ')}
-      >
-        {defaultOption && (
-          <option value={defaultOption.value} disabled={defaultOption.disabled}>
-            {defaultOption.label}
-          </option>
-        )}
-        {missing && <option value={value}>{value}</option>}
-        {sorted.map((runner) => (
-          <option key={runner.name} value={runner.name}>
-            {runner.name}
-          </option>
-        ))}
-      </select>
+      <div className="relative w-full">
+        <select
+          ref={selectRef}
+          aria-label={label}
+          aria-describedby={describedBy || undefined}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          className={[
+            'h-8 w-full rounded-control border px-2 text-body disabled:opacity-50',
+            type ? TAGGED_SELECT : '',
+            marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-surface',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {defaultOption && (
+            <option value={defaultOption.value} disabled={defaultOption.disabled}>
+              {defaultOption.label}
+            </option>
+          )}
+          {missing && <option value={value}>{value}</option>}
+          <RunnerOptions runners={runners} />
+        </select>
+        {type && <RunnerTypeTag id={tagId} type={type} disabled={disabled} />}
+      </div>
       {missing && (
         <span id={missingId} className="flex items-center gap-1 text-crimson">
           <CircleAlert size={14} aria-hidden="true" />
