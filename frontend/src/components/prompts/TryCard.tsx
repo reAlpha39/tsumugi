@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Card } from '../common/Card'
+import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
+import { runnerTypeOf, TAGGED_SELECT, type RunnerChoice } from '../common/runnerType'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { control, fieldLabel } from '../settings/fieldStyles'
 import { isDirty, parseLineIds, type StageState } from './studioState'
@@ -19,7 +21,7 @@ export function TryCard({
   children,
 }: {
   state: StageState
-  runners: string[]
+  runners: RunnerChoice[]
   runner: string
   onRunner: (value: string) => void
   onIds: (value: string) => void
@@ -32,6 +34,8 @@ export function TryCard({
   children?: ReactNode
 }) {
   const parsed = parseLineIds(state.idsText)
+  const tagId = useId()
+  const type = runnerTypeOf(runners, runner)
   return (
     <Card as="section" className="p-5">
       <h2 className="text-pane font-semibold">Try it</h2>
@@ -50,18 +54,18 @@ export function TryCard({
         </button>
         <label className="flex flex-col gap-1">
           <span className={fieldLabel}>Runner</span>
-          <select
-            aria-label="Runner"
-            className={`${control} w-48`}
-            value={runner}
-            onChange={(e) => onRunner(e.target.value)}
-          >
-            {runners.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              aria-label="Runner"
+              aria-describedby={type ? tagId : undefined}
+              className={`${control} w-48${type ? ` ${TAGGED_SELECT}` : ''}`}
+              value={runner}
+              onChange={(e) => onRunner(e.target.value)}
+            >
+              <RunnerOptions runners={runners} />
+            </select>
+            {type && <RunnerTypeTag id={tagId} type={type} />}
+          </div>
         </label>
         {running ? (
           <button type="button" className={secondaryButton} disabled={stopping} onClick={onStop}>

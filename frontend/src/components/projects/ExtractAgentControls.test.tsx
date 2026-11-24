@@ -12,9 +12,27 @@ function show(overrides: Partial<Parameters<typeof ExtractAgentControls>[0]> = {
   return render(<HostActionsContext.Provider value={hostActions}><ExtractAgentControls {...props} {...overrides} /></HostActionsContext.Provider>)
 }
 beforeEach(() => vi.clearAllMocks())
+function groups(select: HTMLElement): [string, (string | null)[]][] {
+  return [...select.querySelectorAll('optgroup')].map((g) => [
+    g.label,
+    [...g.querySelectorAll('option')].map((o) => o.textContent),
+  ])
+}
 test('lists agy (default) first, then agy runners, then API runners, by name', () => {
   show()
   expect(within(screen.getByRole('combobox', { name: /runner/i })).getAllByRole('option').map(o => o.textContent)).toEqual(['agy (default)', 'a-agy', 'b-agy', 'a-api', 'z-api'])
+})
+test('groups runners by type', () => {
+  show()
+  const select = screen.getByRole('combobox', { name: /runner/i })
+  expect(groups(select)).toEqual([['AGY', ['a-agy', 'b-agy']], ['API', ['a-api', 'z-api']]])
+  expect(within(select).getByRole('option', { name: 'agy (default)' }).parentElement).toBe(select)
+})
+test('tags the chosen runner', () => {
+  const { rerender } = show({ runner: 'a-api' })
+  expect(screen.getByRole('combobox')).toHaveAccessibleDescription('API')
+  rerender(<HostActionsContext.Provider value><ExtractAgentControls {...props} runner={null} /></HostActionsContext.Provider>)
+  expect(screen.getByRole('combobox')).not.toHaveAccessibleDescription()
 })
 test('choosing a runner calls putExtractRunner and reports it', async () => {
   const save = vi.spyOn(api, 'putExtractRunner').mockResolvedValue({ runner: 'a-api' })

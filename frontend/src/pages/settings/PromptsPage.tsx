@@ -371,7 +371,7 @@ export function PromptsPage(): JSX.Element {
       {data && states && (
         <TryCard
           state={states[active]}
-          runners={data.settings.runners.map((r) => r.name).sort((a, b) => a.localeCompare(b))}
+          runners={data.settings.runners}
           runner={runnerFor(active)}
           onRunner={(value) => setRunners((prev) => ({ ...prev, [active]: value }))}
           onIds={(value) => update(active, (state) => ({ ...state, idsText: value }))}
