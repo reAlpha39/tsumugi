@@ -97,3 +97,57 @@ def test_the_review_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(ctx_
         on = build_review_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
         assert f"→ thing\n" in off.user and "fixed]" not in off.user
         assert f"→ thing [entry {entry.id}, fixed]" in on.user
+
+
+# --- the certainty rule: first Review only -----------------------------------------------------------------
+
+def _review_system(db, lines):
+    return build_review_request(db, db.query(Project).one(), lines, SAMPLE_CONFIG).system
+
+
+def _todays_system(db):
+    from app.semantic_macros import with_semantic_rules
+    from app.translation import prompt
+    return with_semantic_rules(prompt.render(prompt.REVIEW_SYSTEM_PRE_CERTAINTY, _no_rule_values()), SAMPLE_CONFIG)
+
+
+def _no_rule_values():
+    from collections import defaultdict
+    return defaultdict(str)  # the old default holds no variable; any lookup would be empty
+
+
+def test_first_review_renders_the_certainty_rule(ctx_with_lines):
+    from app.semantic_macros import with_semantic_rules
+    from app.translation import prompt
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        chunk = [db.get(Line, line.id) for line in lines[:2]]
+        system = _review_system(db, chunk)
+        assert system.count(prompt.CERTAINTY_RULE) == 1
+        assert system.index("For a line without earlier English:") < system.index(prompt.CERTAINTY_RULE) < system.index("For a line with earlier English")
+        marker = "or a glossary or style guide violation."
+        step6 = prompt.REVIEW_SYSTEM_PRE_CERTAINTY.replace(marker, marker + " " + prompt.CERTAINTY_RULE)
+        assert system == with_semantic_rules(prompt.render(step6, _no_rule_values()), SAMPLE_CONFIG)
+
+
+def test_a_review_with_earlier_english_renders_todays_prompt(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        chunk = [db.get(Line, line.id) for line in lines[:2]]
+        for line in chunk:
+            add_history(db, line)
+        assert _review_system(db, chunk) == _todays_system(db)
+
+
+def test_a_mixed_chunk_renders_no_certainty_rule(ctx_with_lines):
+    from app.translation import prompt
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first, second = [db.get(Line, line.id) for line in lines[:2]]
+        add_history(db, first)
+        second.translation = "C"
+        db.add(Revision(line_id=second.id, stage="draft", author="test", text="C", created_at=T0))
+        db.flush()
+        system = _review_system(db, [first, second])
+        assert prompt.CERTAINTY_RULE not in system
+        assert system == _todays_system(db)

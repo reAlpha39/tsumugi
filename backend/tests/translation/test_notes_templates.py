@@ -399,11 +399,11 @@ def test_review_restore_note_says_what_the_current_english_got_wrong():
 def test_pre_restore_note_review_upgrade_preserves_edits(tmp_path, edited):
     path = tmp_path / "pre-restore-note.sqlite"
     old_user = prompt.REVIEW_USER_PRE_RESTORE_NOTE + ("\nBe brief." if edited else "")
-    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM, old_user)])
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_CERTAINTY, old_user)])
     open_db.cache_clear()
     with open_db(path)() as db:
         row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "review", PromptTemplate.is_active))
-        expected = (prompt.REVIEW_SYSTEM, old_user) if edited else DEFAULT_TEMPLATES["review"][1:]
+        expected = (prompt.REVIEW_SYSTEM_PRE_CERTAINTY, old_user) if edited else DEFAULT_TEMPLATES["review"][1:]
         assert (row.system_prompt, row.user_prompt_template) == expected
 
 
@@ -412,3 +412,24 @@ def test_restore_note_changes_only_the_restore_line():
     new = DEFAULT_TEMPLATES["review"][2].splitlines()
     changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
     assert len(changed) == 1 and changed[0][0].startswith('- "restore"') and changed[0][1].startswith('- "restore"')
+
+
+def test_open_db_upgrades_the_old_review_default_to_the_certainty_rule(tmp_path):
+    path = tmp_path / "pre-certainty.sqlite"
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_CERTAINTY, prompt.REVIEW_USER)])
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "review", PromptTemplate.is_active))
+            assert (row.system_prompt, row.user_prompt_template) == (prompt.REVIEW_SYSTEM, prompt.REVIEW_USER)
+        open_db.cache_clear()
+
+
+def test_an_edited_review_system_prompt_stays_without_the_certainty_rule(tmp_path):
+    path = tmp_path / "edited-review.sqlite"
+    edited = prompt.REVIEW_SYSTEM_PRE_CERTAINTY + "\nBe brief."
+    _stage_rows(open_db(path), [("review", edited, prompt.REVIEW_USER)])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "review", PromptTemplate.is_active))
+        assert (row.system_prompt, row.user_prompt_template) == (edited, prompt.REVIEW_USER)

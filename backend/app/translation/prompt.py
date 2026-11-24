@@ -1,17 +1,18 @@
 """Prompt templates: plain `{{name}}` substitution (spec 5.5)."""
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule"}
 # Stable display order follows the builders' values dictionaries.
-_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule")
-_TRANSLATING = VARIABLES - {"evidence", "term_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule")
+_TRANSLATING = VARIABLES - {"evidence", "term_rule", "certainty_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only; certainty_rule is review only
 STAGE_VARIABLES = {
     "draft": frozenset(_TRANSLATING - {"box"}),
-    "review": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
+    "review": frozenset(_TRANSLATING - {"box"} | {"term_rule", "certainty_rule"}),
     "fluency": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
     "autofix": frozenset(_TRANSLATING),
     "escalate": frozenset(_TRANSLATING | {"term_rule"}),
@@ -215,7 +216,24 @@ REVIEW_SYSTEM_PRE_JUDGE = REVIEW_SYSTEM_PRE_NOTES.replace(
 )
 assert REVIEW_SYSTEM_PRE_JUDGE != REVIEW_SYSTEM_PRE_NOTES
 
-REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_JUDGE
+REVIEW_SYSTEM_PRE_CERTAINTY = REVIEW_SYSTEM_PRE_JUDGE
+
+# Measured on first Review only (a re-review with the sentence caught fewer Fluency regressions), so the default holds
+# `{{certainty_rule}}`, which `certainty_rule_text` fills only when no line of the request carries earlier English.
+CERTAINTY_RULE = (
+    "Keep the speaker's degree of certainty: when the Japanese presents something as a guess, supposition, hearsay, "
+    "appearance or impression (だろう, かもしれない, かも, らしい, みたい, ようだ, 気がする, んじゃないか), English that "
+    'states it as fact or more firmly (for example with "clearly" or "definitely") has dropped meaning; rewrite it with '
+    "a natural hedge. A set phrase or retort that expresses no doubt in context is not a hedge."
+)
+_CERTAINTY_AFTER = "or a glossary or style guide violation."
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_CERTAINTY.replace(_CERTAINTY_AFTER, _CERTAINTY_AFTER + "{{certainty_rule}}")
+assert REVIEW_SYSTEM != REVIEW_SYSTEM_PRE_CERTAINTY
+
+
+def certainty_rule_text(lines: Sequence[Mapping]) -> str:
+    """What `{{certainty_rule}}` renders to: the sentence for a first Review, nothing once any line has earlier English."""
+    return "" if any("earlier" in line for line in lines) else " " + CERTAINTY_RULE
 
 REVIEW_USER_PRE_JUDGE = """Style guide:
 {{style_guide}}
