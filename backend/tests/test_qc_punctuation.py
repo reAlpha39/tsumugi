@@ -72,3 +72,12 @@ from app.qc.punctuation import with_dialogue_quotes
 ])
 def test_with_dialogue_quotes(source, text, expected):
     assert with_dialogue_quotes(source, text) == expected
+
+
+def test_a_bracketless_line_with_a_speaker_keeps_its_quotes():
+    # engines such as daunyasan's write speech without 「」 and name the speaker in the box
+    assert with_dialogue_quotes("ね、大丈夫だよ", '"See, it\'s fine."', "穂花") == '"See, it\'s fine."'
+
+
+def test_a_blank_speaker_counts_as_narration():
+    assert with_dialogue_quotes("ちなみに、ババ抜きだ。", '"It\'s babanuki."', "  ") == "It's babanuki."

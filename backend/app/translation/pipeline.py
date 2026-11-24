@@ -221,7 +221,7 @@ def _build_escalate_request(
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask_for_line(line, config, engine=db.query(Project.engine).scalar())))  # raw LLM output
+    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask_for_line(line, config, engine=db.query(Project.engine).scalar())), line.speaker_raw)  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id

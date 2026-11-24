@@ -170,7 +170,7 @@ def apply_review(
             text = earlier.text
         else:
             masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
-            text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
+            text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
         if action == "rewrite" and text == selected:
             ai_resp = AiResponse(
                 line_id=line.id,
