@@ -6,7 +6,7 @@ import { SettingsPage } from '../SettingsPage'
 import { PromptsPage } from './PromptsPage'
 
 const fixture = vi.hoisted(() => ({ stageRunners: {} as Record<string, string> }))
-vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: fixture.stageRunners }, settings: { runners: [{ name: 'runner' }, { name: 'other' }] } }, failed: false }) }))
+vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: fixture.stageRunners }, settings: { runners: [{ name: 'runner', type: 'api' }, { name: 'other', type: 'api' }] } }, failed: false }) }))
 afterEach(() => { fixture.stageRunners = {}; vi.useRealTimers() })
 
 test('shows stage tabs, selects Review and marks changed templates', async () => {

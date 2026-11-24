@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ApiError, clearAllChats, putAssistantSettings } from '../../services/api'
 import type { AssistantGroups, AssistantMode, AssistantSettingsOut, RunnerView } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
 import { BusyButton } from '../common/BusyButton'
+import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
+import { runnerTypeOf, TAGGED_SELECT } from '../common/runnerType'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
@@ -25,11 +27,6 @@ const ROWS: Row[] = [
 
 const NEVER =
   'Launch, Dump by playing, install and uninstall, the token, API keys, the LAN switch, prompt template saves, text box and parser settings, new projects, game paths, extracting raw scripts, Spot-check verdicts.'
-
-function runnerOption(runner: RunnerView) {
-  if (runner.batch) return <option key={runner.name} value={runner.name} disabled>{runner.name} (batch)</option>
-  return <option key={runner.name} value={runner.name}>{runner.name}</option>
-}
 
 function ChatsBlock() {
   const { reload } = useAssistant()
@@ -130,19 +127,31 @@ export function AssistantSettingsForm({
   }
 
   const known = runner === null || runners.some((r) => r.name === runner)
-  const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
+  const choices = runners.map((r) => (r.batch ? { ...r, disabled: true, label: `${r.name} (batch)` } : r))
+  const tagId = useId()
+  const selectId = useId()
+  const type = runnerTypeOf(runners, runner)
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid max-w-xl grid-cols-1 gap-3">
-        <label className="flex flex-col gap-1">
-          <span className={fieldLabel}>Assistant runner</span>
-          <select className={input} value={runner ?? ''} onChange={(e) => setRunner(e.target.value || null)}>
-            <option value="">Off</option>
-            {sorted.map(runnerOption)}
-            {!known && <option value={runner ?? ''} disabled>{runner}</option>}
-          </select>
-        </label>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={selectId} className={fieldLabel}>Assistant runner</label>
+          <div className="relative">
+            <select
+              id={selectId}
+              className={type ? `${input} ${TAGGED_SELECT}` : input}
+              aria-describedby={type ? tagId : undefined}
+              value={runner ?? ''}
+              onChange={(e) => setRunner(e.target.value || null)}
+            >
+              <option value="">Off</option>
+              <RunnerOptions runners={choices} />
+              {!known && <option value={runner ?? ''} disabled>{runner}</option>}
+            </select>
+            {type && <RunnerTypeTag id={tagId} type={type} />}
+          </div>
+        </div>
         {runners.some((r) => r.name === runner && r.type === 'agy') && (
           <p className="mt-1 text-meta text-muted">With an agy runner: agy runs with its own tools off (no shell, no files). The check fails if agy tries to use one.</p>
         )}

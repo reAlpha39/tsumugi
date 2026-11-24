@@ -4,7 +4,24 @@ import { TryCard } from './TryCard'
 import { initialStage } from './studioState'
 
 const state = initialStage({ system: 'saved', user: '' })
-const props = { state, runners: ['runner'], runner: 'runner', onRunner: vi.fn(), onIds: vi.fn(), onRandom: vi.fn(), onRun: vi.fn(), onStop: vi.fn(), running: false, stopping: false, error: null }
+const props = { state, runners: [{ name: 'runner', type: 'api' as const }], runner: 'runner', onRunner: vi.fn(), onIds: vi.fn(), onRandom: vi.fn(), onRun: vi.fn(), onStop: vi.fn(), running: false, stopping: false, error: null }
+
+function groups(select: HTMLElement): [string, (string | null)[]][] {
+  return [...select.querySelectorAll('optgroup')].map((g) => [
+    g.label,
+    [...g.querySelectorAll('option')].map((o) => o.textContent),
+  ])
+}
+
+test('groups runners by type', () => {
+  render(<TryCard {...props} runners={[{ name: 'b', type: 'api' }, { name: 'a', type: 'agy' }]} runner="b" />)
+  expect(groups(screen.getByLabelText('Runner'))).toEqual([['AGY', ['a']], ['API', ['b']]])
+})
+
+test('tags the chosen runner', () => {
+  render(<TryCard {...props} runners={[{ name: 'b', type: 'api' }, { name: 'a', type: 'agy' }]} runner="b" />)
+  expect(screen.getByLabelText('Runner')).toHaveAccessibleDescription('API')
+})
 
 test('validates bad words and too many ids', () => {
   const { rerender } = render(<TryCard {...props} state={{ ...state, idsText: '#1 foo' }} />)

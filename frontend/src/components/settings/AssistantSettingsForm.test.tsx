@@ -27,6 +27,13 @@ function renderForm(props: Partial<React.ComponentProps<typeof AssistantSettings
 
 const runnerSelect = () => screen.getByLabelText('Assistant runner')
 
+function optionGroups(select: HTMLElement): [string, (string | null)[]][] {
+  return [...select.querySelectorAll('optgroup')].map((g) => [
+    g.label,
+    [...g.querySelectorAll('option')].map((o) => o.textContent),
+  ])
+}
+
 test('offers agy and still disables batch runners', () => {
   renderForm()
   const option = (name: string) => within(runnerSelect()).getByRole('option', { name }) as HTMLOptionElement
@@ -35,6 +42,19 @@ test('offers agy and still disables batch runners', () => {
   expect(option('bulk (batch)').disabled).toBe(true)
   expect(option('gemini').disabled).toBe(false)
   expect(runnerSelect()).toHaveValue('local')
+})
+
+test('groups runners by type and keeps batch runners disabled', () => {
+  renderForm()
+  expect(optionGroups(runnerSelect())).toEqual([['AGY', ['gemini']], ['API', ['bulk (batch)', 'local']]])
+  expect((within(runnerSelect()).getByRole('option', { name: 'bulk (batch)' }) as HTMLOptionElement).disabled).toBe(true)
+})
+
+test('tags the chosen runner', async () => {
+  renderForm({ value: { ...value, runner: 'gemini' } })
+  expect(runnerSelect()).toHaveAccessibleDescription('AGY')
+  await userEvent.selectOptions(runnerSelect(), '')
+  expect(runnerSelect()).not.toHaveAccessibleDescription()
 })
 
 test('shows the agy notice only for an agy runner', async () => {
