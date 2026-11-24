@@ -67,6 +67,7 @@ from app.translation.prepare_style import (
 from app.translation.prepare_evidence import ReferenceEvidence
 from app.translation.prepare_judge import (
     JUDGE_BATCH,
+    JUDGE_SUGGEST_SYSTEM,
     JUDGE_SCAN_SYSTEM,  # noqa: F401 (the Scan's judge prompt, beside SYSTEM for whoever reads either)
     Settled,
     judge_scan_request,
@@ -997,7 +998,8 @@ def _suggestion_tail(settled: Settled) -> str:
 
 
 def _judge_failed(env: _Env, count: int, reason: str, detail: str | None = None, key: str = "judge") -> None:
-    """`count` proposals stay pending: the judge's call failed or could not be made. One verdict, no second round."""
+    """`count` proposals stay as they were (pending, or flagged for the suggestion pass): the judge's call failed or
+    could not be made. One verdict, no second round."""
     with env.shared.lock, env.ctx.Session() as db:
         name = "Style judge" if key == "style_judge" else "Judge"
         left = "flagged proposals as they were" if key == "flag_suggest" else "proposals pending"
@@ -1179,7 +1181,8 @@ def _settle_suggest_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[i
     for number, pid in enumerate(ids, start=1):
         if (prop := props.get(pid)) is None:
             continue
-        if (suggested := suggestion(prop, res.replies.get(number))) is None:
+        reply = res.replies.get(number)
+        if (suggested := suggestion(prop, reply)) is None:
             tally["failed"] += 1
             continue
         judged = {**(prop.payload.get("judged") or {}), "suggest_asked": True, **({"suggest": dict(suggested)} if suggested else {})}
@@ -1188,7 +1191,16 @@ def _settle_suggest_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[i
             tally["suggested"] += 1
             record(db, env.job_id, PREPARE_STAGE, "judged",
                    f'Judge suggests for flagged "{prop.key}": {_suggestion_parts(suggested)}')
+        else:
+            record(db, env.job_id, PREPARE_STAGE, "judged",
+                   f'Judge has no suggestion for flagged "{prop.key}": {_flat(reply.text)[:NOTE_CUT]}')
     return tally
+
+
+def _suggest_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
+    """The scan judge's requests for these flags, with the suggestion pass's own system prompt."""
+    return [(ids, None if request is None else replace(request, system=JUDGE_SUGGEST_SYSTEM))
+            for ids, request in _scan_judge_parts(env, db, props)]
 
 
 def _suggest_for_flags(env: _Env, judge: Runner) -> None:
@@ -1198,7 +1210,10 @@ def _suggest_for_flags(env: _Env, judge: Runner) -> None:
         rows = db.query(Proposal.id, Proposal.payload).filter(Proposal.kind == "glossary", Proposal.status == "flagged").order_by(Proposal.id)
         ids = [pid for pid, payload in rows if not {"suggest", "suggest_asked"} & ((payload or {}).get("judged") or {}).keys()]
     if ids:
-        _judge_all(env, judge, ids, settle_with=_settle_suggest_batch, key="flag_suggest", status="flagged")
+        _judge_all(
+            env, judge, ids, parts_for=_suggest_judge_parts, settle_with=_settle_suggest_batch,
+            key="flag_suggest", status="flagged",
+        )
 
 
 def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
