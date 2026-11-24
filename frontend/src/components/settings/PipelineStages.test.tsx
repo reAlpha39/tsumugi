@@ -47,6 +47,53 @@ test('an agy runner is listed by name in the stage runner choices', () => {
   expect(within(screen.getByLabelText('Review runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
 })
 
+const gemini: RunnerView = { ...local, name: 'gemini', type: 'agy', base_url: null }
+
+function groups(select: HTMLElement): [string, (string | null)[]][] {
+  return [...select.querySelectorAll('optgroup')].map((g) => [
+    g.label,
+    [...g.querySelectorAll('option')].map((o) => o.textContent),
+  ])
+}
+
+test('stage runner choices are grouped by type', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, gemini]} />)
+  const select = screen.getByLabelText('Draft runner')
+  expect(groups(select)).toEqual([
+    ['AGY', ['gemini']],
+    ['API', ['local']],
+  ])
+  const placeholder = within(select).getByRole('option', { name: 'Choose a runner' })
+  expect(placeholder.closest('optgroup')).toBeNull()
+  expect(select.firstElementChild).toBe(placeholder)
+})
+
+test('the tag follows the chosen runner', async () => {
+  vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { review: 'gemini' } })
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ review: 'local' }} runners={[local, gemini]} />)
+  const review = screen.getByLabelText('Review runner')
+  expect(review).toHaveAccessibleDescription('API')
+  await userEvent.selectOptions(review, 'gemini')
+  expect(await screen.findByText('AGY')).toBeInTheDocument()
+  expect(screen.getByLabelText('Review runner')).toHaveAccessibleDescription('AGY')
+})
+
+test('no tag for an off stage', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, gemini]} />)
+  const row = screen.getByLabelText('Review runner').closest('[data-testid], div.grid') as HTMLElement
+  expect(within(row).queryByText('AGY')).toBeNull()
+  expect(within(row).queryByText('API')).toBeNull()
+  expect(screen.getByLabelText('Review runner')).not.toHaveAttribute('aria-describedby')
+})
+
+test('no tag for a missing runner', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'gone' }} runners={[local, gemini]} />)
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+  expect(screen.getByLabelText('Draft runner')).toHaveAccessibleDescription('Missing runner')
+  expect(screen.queryByText('API')).toBeNull()
+  expect(screen.queryByText('AGY')).toBeNull()
+})
+
 test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
   const onChanged = vi.fn()
@@ -180,13 +227,13 @@ test('the Missing runner mark is tied to its select by aria-describedby, only wh
   const markId = review.getAttribute('aria-describedby')
   expect(markId).toBeTruthy()
   expect(document.getElementById(markId as string)).toHaveTextContent('Missing runner')
-  expect(screen.getByLabelText('Draft runner')).not.toHaveAttribute('aria-describedby')
+  expect(screen.getByLabelText('Draft runner')).not.toHaveAccessibleDescription(/Missing runner/)
   expect(screen.getByLabelText('Auto-fix runner')).not.toHaveAttribute('aria-describedby')
 })
 
-test('a known Review runner has no aria-describedby', () => {
+test('a known Review runner is described by its type tag only, not by a Missing runner mark', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local', review: 'local' }} runners={[local]} />)
-  expect(screen.getByLabelText('Review runner')).not.toHaveAttribute('aria-describedby')
+  expect(screen.getByLabelText('Review runner')).toHaveAccessibleDescription('API')
 })
 
 test('a saved review runner missing from the runners list warns', () => {

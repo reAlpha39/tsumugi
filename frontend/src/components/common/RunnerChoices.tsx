@@ -49,6 +49,7 @@ export function runnerTypeOf(
   return runners.find((r) => r.name === name)?.type ?? null
 }
 
+/** Absolutely positioned: the caller must wrap the select in a `relative` container. */
 export function RunnerTypeTag({
   id,
   type,
