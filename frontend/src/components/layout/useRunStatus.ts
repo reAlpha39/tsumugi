@@ -62,37 +62,46 @@ export function useRunStatus(slug: string, key?: string, pollMs = 3000): RunStat
     setStatus({ state: 'unknown', stage: '', processed: 0, total: 0 })
   }
 
+  // Read again on a timer only while a run is live (or the last read failed): an idle project is read on a new key
+  // (the rail passes the route and the project's last run, which the shell reads on every navigation and refresh)
+  // and when the tab is shown again, so a run started on another device shows then. A hidden tab reads nothing.
   useEffect(() => {
     if (!slug) return
 
     let current = true
     let timer: ReturnType<typeof setTimeout> | null = null
+    let reading = false
 
     async function poll() {
+      timer = null
+      if (document.visibilityState === 'hidden') return
+      reading = true
+      let next: RunStatus
       try {
-        const job = await getLatestJob(slug)
-        if (!current) return
-        const next = runStatusOf(job)
-        setStatus(next)
+        next = runStatusOf(await getLatestJob(slug))
       } catch (err) {
-        if (!current) return
-        if (err instanceof ApiError && err.status === 404) {
-          setStatus({ state: 'idle', stage: '', processed: 0, total: 0 })
-        } else {
-          setStatus({ state: 'unknown', stage: '', processed: 0, total: 0 })
-        }
+        next = { state: err instanceof ApiError && err.status === 404 ? 'idle' : 'unknown', stage: '', processed: 0, total: 0 }
       } finally {
-        if (current) timer = setTimeout(poll, pollMs)
+        reading = false
       }
+      if (!current) return
+      setStatus(next)
+      if (next.state !== 'idle') timer = setTimeout(poll, pollMs)
+    }
+
+    function onVisibility() {
+      if (document.visibilityState !== 'visible' || reading) return
+      if (timer !== null) clearTimeout(timer)
+      void poll()
     }
 
     void poll()
+    document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
       current = false
-      if (timer !== null) {
-        clearTimeout(timer)
-      }
+      if (timer !== null) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [slug, key, pollMs])
 

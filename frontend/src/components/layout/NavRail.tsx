@@ -62,7 +62,9 @@ const itemClass =({ isActive }: { isActive: boolean }) =>
 
 export function NavRail({ slug, project }: { slug: string; project: ProjectOut }) {
   const { pathname } = useLocation()
-  const status = useRunStatus(slug, pathname)
+  // The shell reads the project on every navigation and refresh; a new last run (or a change of its status) asks the
+  // rail to read the run again, since an idle rail does not poll
+  const status = useRunStatus(slug, `${pathname} ${project.last_run?.id ?? ''} ${project.last_run?.status ?? ''}`)
   const { needs_you } = project.progress
   const { chat, open, setOpen } = useAssistant()
   const [collapsed, setCollapsed] = useState(readCollapsed)

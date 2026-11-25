@@ -275,17 +275,62 @@ describe('useRunStatus', () => {
     expect(spy).toHaveBeenCalledTimes(2)
   })
 
-  it.each(['done', 'missing'] as const)('finds a later run after %s', async (initial) => {
+  it.each(['done', 'missing'] as const)('stops reading after %s, and a new key finds a later run', async (initial) => {
     const spy = vi.spyOn(api, 'getLatestJob')
     if (initial === 'missing') spy.mockRejectedValueOnce(new ApiError(404, null))
     else spy.mockResolvedValueOnce(job({ status: 'done' }))
-    spy.mockResolvedValueOnce(job({ status: 'running', quota: { runner: 'r', resets_at: '2026-11-07T07:32:00Z', fallback: null, decided: null } }))
-    const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
+    spy.mockResolvedValue(job({ status: 'running', quota: { runner: 'r', resets_at: '2026-11-07T07:32:00Z', fallback: null, decided: null } }))
+    const { result, rerender } = renderHook(({ k }) => useRunStatus('s', k, 3000), { initialProps: { k: 'a' } })
     await act(async () => {})
     expect(result.current.state).toBe('idle')
-    await act(async () => { vi.advanceTimersByTime(3000) })
+    await act(async () => { vi.advanceTimersByTime(30_000) })
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+
+    rerender({ k: 'b' })
+    await act(async () => {})
     expect(result.current.state).toBe('running')
     expect(result.current.quota?.runner).toBe('r')
+    await act(async () => { vi.advanceTimersByTime(3000) })
+    expect(spy).toHaveBeenCalledTimes(3) // a live run is read on the timer again
+  })
+
+  describe('while the tab is hidden', () => {
+    let visibility: DocumentVisibilityState
+    beforeEach(() => {
+      visibility = 'visible'
+      vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    })
+    const show = (state: DocumentVisibilityState) => {
+      visibility = state
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    it('reads nothing, and reads at once when the tab is shown again', async () => {
+      const spy = vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'running' }))
+      renderHook(() => useRunStatus('s', undefined, 3000))
+      await act(async () => {})
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      await act(async () => { show('hidden') })
+      await act(async () => { vi.advanceTimersByTime(30_000) })
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      await act(async () => { show('visible') })
+      expect(spy).toHaveBeenCalledTimes(2)
+    })
+
+    it('an idle project is read once more when the tab is shown, so a run started elsewhere shows', async () => {
+      const spy = vi.spyOn(api, 'getLatestJob').mockResolvedValueOnce(job({ status: 'done' })).mockResolvedValue(job({ status: 'running' }))
+      const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
+      await act(async () => {})
+      expect(result.current.state).toBe('idle')
+
+      await act(async () => { show('hidden') })
+      await act(async () => { show('visible') })
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(result.current.state).toBe('running')
+    })
   })
 
   it('recovers from a transient read failure', async () => {

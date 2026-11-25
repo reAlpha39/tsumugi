@@ -52,6 +52,24 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
+  test('an idle project is read again when the shell shows a new last run, not on a timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const spy = vi.spyOn(api, 'getLatestJob').mockResolvedValueOnce(job({ status: 'done' })).mockResolvedValue(job({ status: 'running' }))
+      const done = project({}, { last_run: { id: 1, status: 'done', created_at: '2026-11-25T00:00:00Z', finished_at: '2026-11-25T00:10:00Z' } })
+      const { rerender } = await renderRail(<MemoryRouter><NavRail slug="s" project={done} /></MemoryRouter>)
+      await act(async () => { vi.advanceTimersByTime(30_000) })
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      const running = project({}, { last_run: { id: 2, status: 'running', created_at: '2026-11-25T01:00:00Z', finished_at: null } })
+      await act(async () => { rerender(<MemoryRouter><NavRail slug="s" project={running} /></MemoryRouter>) })
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('img', { name: /running/i })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('the nav lists Overview first and links it to /overview', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
     const first = screen.getAllByRole('link')[0]
