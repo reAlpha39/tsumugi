@@ -8,6 +8,8 @@
 
 **Review amendments (2026-11-24, owner "go"):** a real-site schema gate before any consumer schema (section 8.1); an optional map with no possible keys is omitted, not sent as an empty object; a queue timeout fails only its own request (sections 5.2 and 11); the plans now name `api/assistant.py` and the extraction start check. Second round: the response schema travels as JSON text and Web checks its top-level keys against the request's line IDs (section 8.1); Overview usage labels Web as not reported (section 8.2); one automatic deletion retry before latching (sections 5.3 and 10); an Autosave probe for the owner (sections 2 and 10).
 
+**Amended 2026-11-25 (owner: "just make it optional"):** structured output is the runner's Structured output setting, the same `RunnerConfig.structured_output` field API runners use, on for a new Web runner. Web sends a schema only when the setting is on and the request carries one; otherwise it sends none and reads the reply the way agy's is read (sections 1, 6, 7, 8 and 9). Web no longer refuses a request without a schema, so Reference proposals, Scan judges and the term audit run prompt-only on Web until API structured output part 2 types them for both runner kinds. The schema gate now decides whether the setting can stay on; a structured-off Draft run on the real site is added (sections 8.1 and 13).
+
 **Extends:** the runner, pipeline, Reference, Assistant and agent-extraction designs. Existing translation decisions, QC, approval rules and engine restrictions continue to apply.
 
 ## 1. Intent
@@ -16,7 +18,7 @@ Add a third runner kind, **Web**, which uses the owner's signed-in Google AI Stu
 
 The owner requested support everywhere a runner can be used, not just Draft. This includes the pipeline, Reference, term audit, speaker naming, Prompt Studio, Assistant and agent extraction. The work may be implemented in parts, but Draft alone does not complete this design.
 
-Each model request uses a fresh chat, Raw Mode and structured output. After capturing the reply, Tsumugi deletes that chat through **View more actions → Delete → Delete**. Closing a tab or clearing its contents is not deletion.
+Each model request uses a fresh chat and Raw Mode, plus structured output when the runner's Structured output setting is on. After capturing the reply, Tsumugi deletes that chat through **View more actions → Delete → Delete**. Closing a tab or clearing its contents is not deletion.
 
 ### Goals
 
@@ -65,7 +67,7 @@ Two approaches were presented after the spike:
 1. **Python Playwright in the backend.** Uses the existing Python deployment, with one persistent Chrome connection and a serialized queue. Adds a Python dependency and browser lifecycle handling.
 2. **A separate Node Playwright bridge.** Closest to the spike, but adds a separately managed service and Node deployment dependency on Windows.
 
-**Chosen by the owner:** Python Playwright in the backend ("go with python one"). The owner also chose normal Chrome after the DevTools login problem, requested Raw Mode, structured output, output-length configuration, and deletion through the three-dot menu after use. Scope is "all of it if possible".
+**Chosen by the owner:** Python Playwright in the backend ("go with python one"). The owner also chose normal Chrome after the DevTools login problem, requested Raw Mode, structured output, output-length configuration, and deletion through the three-dot menu after use. Scope is "all of it if possible". Structured output was made a runner setting on 2026-11-25 ("just make it optional").
 
 Assistant and extraction use app-mediated JSON actions, following the existing agy Assistant pattern. Google-native function calling is not needed to support Tsumugi tools and would introduce a second tool-execution path.
 
@@ -131,7 +133,8 @@ Extend `RunnerConfig.type` to `api | agy | web`. The sole Web provider in this d
 | Timeout | Default 600 seconds for a new Web runner; positive, finite, configurable. |
 | Maximum output tokens | New Web-only setting, integer 1–65,536; default 65,536. Set and read back on each call. A model's lower limit is reported, not silently substituted. Higher values requiring automatic continuation are outside the first version. |
 | Base URL / key | Not applicable. Web has no API key; key-write routes refuse it and key reads report `has_key=false`. |
-| JSON mode | Always structured output; no Off toggle for Web. |
+| JSON mode | Fixed on: the prompt asks for JSON, read through Raw Mode. No toggle for Web. |
+| Structured output | The existing checkbox (`structured_output`), allowed on Web. On for a new Web runner, since the one real-site run used it; the owner can turn it off. Saving still refuses it on agy. |
 | Batch | False; Web does not use OpenRouter batching. |
 
 Defaults above apply when creating/decoding a Web configuration with omitted fields. Existing API/agy settings retain their current defaults and meaning. An explicit `default`/`off` reasoning value is not a supported Web choice; the editor supplies High on a switch to Web and the backend rejects unsupported explicit values clearly. Switching runner kind clears incompatible draft key material as the editor does today.
@@ -148,11 +151,11 @@ The worker performs these steps under the shared browser slot:
 2. Create or verify an empty owned AI Studio playground chat. Record ownership as described in section 10 before sending model input.
 3. Select the configured model and reasoning; turn off Google Search grounding, code execution, function calling, URL context and any other native tools. Do not alter account-wide safety settings. Verify the effective selection instead of trusting an inherited page state.
 4. Enable Raw Mode through the three-dot menu if it is not checked. Toggle idempotently: clicking an already-checked item would disable it.
-5. Enable structured outputs; enter the exact schema for this request and save. Reopen/read it to verify its semantic shape, allowing AI Studio's added `propertyOrdering`. Reject unknown-key/schema errors before Run.
+5. With a schema to send (section 8.1): enable structured outputs, enter the exact schema for this request and save. Reopen/read it to verify its semantic shape, allowing AI Studio's added `propertyOrdering`. Reject unknown-key/schema errors before Run. Without one: make sure structured outputs is off and read it back. Treat it like Raw Mode: a new chat may inherit the last state, so never assume it.
 6. Set/read back the output cap. Fill separate system and user fields. For `ChunkRequest`, both input strings remain byte-identical to the existing builder's strings. Read back input values before submission; no command-line quoting, source rewriting or added Draft instruction.
 7. Record that submission is about to happen, then press Run once. Never retry a click or reconnect by pressing Run again when submission is uncertain.
 8. Observe only the owned final model-answer block. Exclude user input, thought blocks, tooltips, example output and earlier responses. Detect browser-visible quota, refusal, length-limit and other failure states while waiting.
-9. Wait for a terminal generation state **and** a settled final answer. Stop disappearing alone is insufficient. For normal success, require a complete JSON document and a final text value unchanged for at least 800 ms after generation is terminal. Validate shape/IDs as described below.
+9. Wait for a terminal generation state **and** a settled final answer. Stop disappearing alone is insufficient. For normal success, require a complete JSON document (without a schema, the first whole JSON object found by the scan `parse_reply` and `parse_agy_reply` use, with a code fence or prose around it allowed) and a final text value unchanged for at least 800 ms after generation is terminal. Validate shape/IDs as described below.
 10. Capture the final response and timing into the normal result object in memory; then delete the remote chat before allowing another request to use the slot. Return the result to the existing application save/tool loop. Cleanup failure follows section 10, rather than regenerating an answer.
 
 Use accessible roles/labels and observed DOM structures, with bounded waits. Keep provider-specific selectors together. No reads from hidden application stores, network-body scraping or private RPC calls. A layout change that prevents trustworthy reading is a browser-unavailable error, not permission to guess a selector or a response.
@@ -163,9 +166,11 @@ An owner editing, navigating, closing or changing settings in an owned tab inval
 
 ### 8.1 Explicit schemas on requests
 
-Add optional response-schema metadata to `ChunkRequest`, carried as JSON text so the frozen request stays hashable and immutable. Every builder listed below supplies the schema matching its existing reply protocol. Before submission Web checks that the schema's top-level keys are exactly the request's line IDs, so any builder or split drift fails without a browser call. agy ignores this metadata; an API runner sends it as `response_format: json_schema` only when its Structured output setting is on (2026-11-24, `specs/2026-11-24-api-structured-output-design.md`), and its wire prompts stay unchanged either way. Web refuses an untyped request before submission; it must not infer a reply shape by reading prompt prose or use Draft's schema for everything.
+Add optional response-schema metadata to `ChunkRequest`, carried as JSON text so the frozen request stays hashable and immutable. A builder supplies the schema matching its existing reply protocol. agy ignores this metadata; an API runner sends it as `response_format: json_schema` only when its Structured output setting is on (2026-11-24, `specs/2026-11-24-api-structured-output-design.md`), and its wire prompts stay unchanged either way. Web follows the same rule as `ApiRunner._schema`: it sends the schema only when its Structured output setting is on and the request carries one, and only then checks that the schema's top-level keys are exactly the request's line IDs, so any builder or split drift fails without a browser call. A request without a schema, or any request with the setting off, runs prompt-only. Web must not infer a reply shape by reading prompt prose or use Draft's schema for everything.
 
 The schema enumerates this request's numeric string keys, not the whole project's IDs. Numbered Reference candidates and judge asks keep their existing local numbering. All requested top-level keys are required in the normal complete response. Schema requirements for fields mirror current parsers, including optional notes, empty notes, optional edits, `note_optional` and Review's restore permission; they must not force invented edits, reasons or tool calls.
+
+The table is the full catalog. The pipeline families and speaker naming carry schemas today (built for API runners, 2026-11-24). Glossary, character and style proposals, the Scan judges and the term audit stay untyped until API structured output part 2 types them for both runner kinds; until then they run prompt-only on Web.
 
 | Request family | Fields/forms which must survive |
 |---|---|
@@ -183,15 +188,17 @@ The schema enumerates this request's numeric string keys, not the whole project'
 | Term audit | `is_term`, `text`, `renderings`, `category`, `note`. |
 | Term-audit judge | `text`, `verdict`, optional `english` and `kind`. |
 
-Enumerate known nested map keys from builder inputs: glossary entry IDs for `term_notes`, and sample line IDs for audit `renderings`. Optional fields remain optional. An optional map with no possible keys (no matched glossary entries, no samples) is left out of the schema rather than sent as an empty object, which Gemini schemas have refused before; its parser already treats the field as absent. If the website cannot represent a required existing protocol without loss, do not drop the field or disable structured output: amend the design with the measured incompatibility.
+Enumerate known nested map keys from builder inputs: glossary entry IDs for `term_notes`, and sample line IDs for audit `renderings`. Optional fields remain optional. An optional map with no possible keys (no matched glossary entries, no samples) is left out of the schema rather than sent as an empty object, which Gemini schemas have refused before; its parser already treats the field as absent. If the website cannot represent a required existing protocol without loss, do not drop the field: Web runners keep Structured output off and the measured incompatibility comes back to the owner.
 
-**Schema gate.** Before any consumer schema is built, prove on the real site, with synthetic prompts on the Windows browser, that the editor saves, reads back and Runs with: numbered required string keys up to 100; optional properties left unanswered; string enums; nested numbered maps (`term_notes`, audit `renderings`); arrays of objects (Judge ask options); the section 9 app-action envelope as one flat object (`kind` enum, tool-name enum, optional `tool`/`args`/`text`, no `anyOf`); and AI Studio's added `propertyOrdering`. Record each case's outcome. A shape the site rejects comes back to the owner under section 14; it is not worked around silently.
+**Schema gate.** Before the Structured output setting is used on a Web runner, prove on the real site, with synthetic prompts on the Windows browser, that the editor saves, reads back and Runs with: numbered required string keys up to 100; optional properties left unanswered; string enums; a nested numbered map (`term_notes`); arrays of objects (Judge ask options); the section 9 app-action envelope as one flat object (`kind` enum, tool-name enum, optional `tool`/`args`/`text`, no `anyOf`); and AI Studio's added `propertyOrdering`. Record each case's outcome. A shape the site rejects comes back to the owner under section 14; it is not worked around silently, and the owner keeps the setting off meanwhile. Shapes for the untyped families are gated when they are typed.
+
+**Structured-off check.** The only real-site run so far (#690) had structured output on. Repeat it with the setting off and confirm that `parse_reply` reads the Raw Mode reply with every ID present, and run one synthetic chat envelope the same way to confirm `parse_web_reply` reads it. This check must pass before part 2 relies on the prompt-only path.
 
 Keep schema construction beside the corresponding protocol or in a small shared module of schema helpers. Builder/context data supplies nested IDs; the browser worker does not query a database. Splitting, fallback, context reduction and `dataclasses.replace` must retain or rebuild schemas for the actual requested IDs. Include the older-flag suggestion variant, not just the glossary judge's primary prompt.
 
 ### 8.2 Parsing and partial results
 
-For a normal complete reply, verify the expected IDs, types and required protocol fields before feeding the response into the existing `parse_reply` and consumer-specific parsers. Unknown IDs never become project writes. Schema validity does not establish meaning, glossary correctness or permission to write a line.
+For a normal complete reply sent with a schema, verify the expected IDs, types and required protocol fields before feeding the response into the existing `parse_reply` and consumer-specific parsers. A reply sent without one goes straight to those parsers, as agy's does; missing IDs take the caller's existing path. Unknown IDs never become project writes. Schema validity does not establish meaning, glossary correctness or permission to write a line.
 
 If generation is terminal but cut off or malformed, only then may the existing tolerant parser recover complete entries. Return those with bounded diagnostics; missing/unusable entries take the existing caller's missing-answer/retry path. Never accept an unfinished entry, accept text while still streaming, or discard valid completed entries solely because a later entry was cut off. Chat/tool replies have the stricter rule in section 9: no tool execution from a partial envelope.
 
@@ -215,7 +222,7 @@ or:
 {"kind": "answer", "text": "The answer or extraction summary."}
 ```
 
-`args` is a JSON-encoded object in a string. It avoids free-form schema loss; this is already the reason the agy Assistant uses that representation. Restrict the tool-name schema to the tools present in the request, allow the answer branch, and validate branch-specific fields after decoding. One envelope requests at most one app action. Complete JSON, a valid branch and valid argument-object decoding are required before yielding an executable tool call.
+`args` is a JSON-encoded object in a string. It avoids free-form schema loss; this is already the reason the agy Assistant uses that representation. With the Structured output setting on, send the envelope as a schema whose tool-name enum is restricted to the tools present in the request, with the answer branch allowed; with it off, the protocol instruction alone asks for the envelope, as agy's does. Either way, validate the decoded envelope strictly: allowed tool name and branch-specific fields. One envelope requests at most one app action. Complete JSON, a valid branch and valid argument-object decoding are required before yielding an executable tool call.
 
 Share the existing envelope parsing logic where practical, with `web-` call IDs and Web-specific errors. Keep agy's default formatting, IDs, limits and error behaviour unchanged. Do not blindly reuse `render_prompt` with its agy command-line cap and 3,000-character tool-result truncation for the browser.
 
@@ -281,8 +288,8 @@ Browser status and the active consumer's ordinary logs identify waiting, setup f
 
 This is one feature delivered in these reviewable parts, not an implementation task list:
 
-1. **Windows/Python connection gate and browser lifecycle:** pinned dependency, host opt-in/status, owned tab, queue, complete capture, cancellation and deletion/recovery. Demonstrate Python attachment to the real Windows browser before building broad integration, and pass the section 8.1 schema gate before part 2 builds any consumer schema.
-2. **All structured non-chat consumers:** configuration/factories/pickers, response-schema metadata and complete catalog, Pipeline, Reference, naming, audit, Fallback and Prompt Studio. Test reply-shape parity before enabling each consumer.
+1. **Windows/Python connection gate and browser lifecycle:** pinned dependency, host opt-in/status, owned tab, queue, complete capture, cancellation and deletion/recovery. Demonstrate Python attachment to the real Windows browser before building broad integration. Run the section 8.1 structured-off check before part 2; the schema gate's results decide whether Web runners may keep Structured output on.
+2. **All non-chat consumers:** configuration/factories/pickers, the Structured output setting and the existing request schemas, Pipeline, Reference, naming, audit, Fallback and Prompt Studio. Test reply-shape parity before enabling each consumer.
 3. **Assistant and extraction:** app-action protocol, shared chat factory, existing action/approval integration and field checks. Full scope is finished only when this part passes.
 
 Implementation plans: [Part A: browser lifecycle](../plans/2026-11-24-ai-studio-web-runner-a-browser.md), [Part B: Pipeline and Reference](../plans/2026-11-24-ai-studio-web-runner-b-consumers.md), [Part C: Assistant and extraction](../plans/2026-11-24-ai-studio-web-runner-c-tools.md). The owner requested planning only; execution is stopped until a later instruction.
@@ -306,7 +313,8 @@ No database migration or new model provider business logic is needed merely to s
 Use a local fake AI Studio page and fake transport/clock where appropriate. No paid or signed-in Google calls in the normal test suite. Tests must prove behaviour rather than freeze Google's whole DOM.
 
 - Older settings still load; Web-only defaults/validation, rename/key handling, runner groups and every supported picker are correct. Disabled capability and missing dependency are clear errors.
-- Every reply family in section 8 round-trips its meaningful optional/nested fields through schema generation and existing parsers. API/agy request strings are unchanged. Test multiple IDs, single IDs, optional maps with no possible keys (property omitted), judge asks and restore/flag variants.
+- Every typed reply family in section 8 round-trips its meaningful optional/nested fields through schema generation and existing parsers. API/agy request strings are unchanged. Test multiple IDs, single IDs, optional maps with no possible keys (property omitted), judge asks and restore/flag variants.
+- With the setting off, or for a request without a schema, Web opens no schema editor, reads structured outputs back as off (switching off an inherited on state) and parses the reply as agy's is parsed. The key check runs only when a schema is sent.
 - FIFO cross-project/cross-runner admission; cancellation while queued; active timeout; no Playwright object crosses its owning thread. Assistant approval waits do not hold the browser slot.
 - Current-owner cancellation races before admission, before Run, during generation, after capture and before a tool/write do not submit/save/act late.
 - No result from a thought block, user text, stale chat, incomplete JSON or Stop-disappearance race. Test stable completion, terminal truncation, missing IDs, extra IDs and partial-entry recovery.
@@ -314,7 +322,7 @@ Use a local fake AI Studio page and fake transport/clock where appropriate. No p
 - Deletion uses the exact owned chat menu and confirmation. Test a success toast, ambiguous transition, failure, browser loss, journal recovery and a foreign/mismatched title. No unrelated tab/chat/Chrome deletion or closure.
 - A cleanup warning preserves the valid result and never repeats generation or an app action. The next admission retries the exact recorded deletion once; success lets that call run, failure or no recorded path blocks subsequent Web calls. Cancelling another owner cannot release or corrupt the active slot.
 - Unavailable errors skip source-line retry ladders; independent fallback is called at most once; a same-browser fallback is skipped appropriately. A queue timeout fails only its own request: no ladder, fallback, latch or job halt, and it counts toward existing failure streaks. Quota/refusal/context-limit classifications remain distinct.
-- Assistant/extraction tool envelopes preserve schemas, arguments, reasons and results, enforce allowed tool names and existing limits, refuse partial actions, and retain approval/denial/Stop behaviour.
+- Assistant/extraction tool envelopes, with the setting on or off, preserve tool schemas, arguments, reasons and results, enforce allowed tool names and existing limits, refuse partial actions, and retain approval/denial/Stop behaviour.
 - Browser shutdown leaves the real Chrome process alive and reaps only application-owned driver resources.
 
 Run the focused backend/frontend suites for affected contracts, then the required full backend/frontend/build/lint/layout checks before integration. Record known baseline failures separately. No unrelated cleanup or prompt-tuning work belongs in this feature.
@@ -323,8 +331,8 @@ Run the focused backend/frontend suites for affected contracts, then the require
 
 Perform real-model checks on disposable project/database copies. The owner handles direct Google login and any Chrome consent. Do not alter live runner assignments or translations to demonstrate the feature.
 
-1. Python connection/check/disconnect in the owner's desktop session, including a browser restart and another user tab kept open. Prove that attachment does not change other tabs' context defaults. Then the section 8.1 schema gate, with synthetic prompts only, and the section 10 Autosave probe with the owner switching the setting and restoring it afterwards.
-2. One 30-line Draft chunk from `daunyasan` using actual project inputs: exact input read-back, all IDs/notes parsed, normal QC, correct Web attribution and verified remote-chat deletion. A QC overflow is a line to repair, not a failed transport proof.
+1. Python connection/check/disconnect in the owner's desktop session, including a browser restart and another user tab kept open. Prove that attachment does not change other tabs' context defaults. Then the section 8.1 schema gate, with synthetic prompts only, the structured-off check (a Draft and a synthetic chat envelope), and the section 10 Autosave probe with the owner switching the setting and restoring it afterwards.
+2. One 30-line Draft chunk from `daunyasan` using actual project inputs, once with Structured output on and once off: exact input read-back, all IDs/notes parsed, normal QC, correct Web attribution and verified remote-chat deletion. A QC overflow is a line to repair, not a failed transport proof.
 3. A small enabled pipeline covering Review/Fluency/Auto-fix/re-review/Escalate/Judge with controlled fixtures that exercise optional ask/restore fields; verify ordinary acceptance/History and reviewed-line protection.
 4. A small Reference scan covering proposals and judges, old-flag suggestion, speaker naming and term audit with multi-line renderings. Existing owner-edited reference entries remain protected. Verify deletion after each call.
 5. Prompt Studio two-template Try it and Stop without project writes.
@@ -338,7 +346,7 @@ Full completion requires the Windows/Python gate and all consumer parts. Until t
 
 ## 14. Assistant calls and remaining builder choices
 
-**Assistant's proposed calls for owner review:** type ID `web`, one shared FIFO browser service, host opt-in off by default, Chrome channel discovery, `no_defaults=True`, High reasoning/30 lines/600 seconds/65,536 output tokens as new-Web defaults, one Web request at a time, an 800 ms final-text stability check, a 10-second cleanup budget, explicit schema metadata, app-mediated tool envelopes, and cleanup failure returning the valid result while blocking new Web work after one automatic exact-path deletion retry. Keep shared builder budgets unchanged. During a latched outage, continue through an already-configured independent fallback once per original request, until a host Check restores Web; do not introduce new fallback assignments. These are design proposals, not independently stated owner requirements.
+**Assistant's proposed calls for owner review:** type ID `web`, one shared FIFO browser service, host opt-in off by default, Chrome channel discovery, `no_defaults=True`, High reasoning/30 lines/600 seconds/65,536 output tokens as new-Web defaults, one Web request at a time, an 800 ms final-text stability check, a 10-second cleanup budget, schema metadata sent only with the Structured output setting on (on for a new Web runner), app-mediated tool envelopes, and cleanup failure returning the valid result while blocking new Web work after one automatic exact-path deletion retry. Keep shared builder budgets unchanged. During a latched outage, continue through an already-configured independent fallback once per original request, until a host Check restores Web; do not introduce new fallback assignments. These are design proposals, not independently stated owner requirements.
 
 **Left to the builder:** exact module boundaries and route names, small schema helper composition, the future/queue implementation and fake-page harness, DOM selector details, and the compatible Python Playwright version selected and pinned after the Windows connection gate. These choices must satisfy the specified ownership, cancellation, privacy and compatibility behaviour. A measured platform limitation that would change the chosen normal-Chrome workflow or omit a supported consumer comes back to the owner; it is not a silent scope cut.
 

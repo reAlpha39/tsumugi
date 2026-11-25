@@ -4,7 +4,7 @@
 
 **Goal:** Complete the approved full scope by supporting Assistant and app-managed agent extraction through Web without changing tool rights or approval policy.
 
-**Architecture:** Each model step returns one structured app-action envelope; Tsumugi executes the requested tool through its existing loop. A shared chat factory injects Part A's browser service. Every step captures and deletes its remote chat before returning to the app, so tools and owner approval never reserve the browser queue.
+**Architecture:** Each model step returns one app-action envelope (as a schema when the runner's Structured output setting is on, by the protocol instruction alone when it is off); Tsumugi executes the requested tool through its existing loop. A shared chat factory injects Part A's browser service. Every step captures and deletes its remote chat before returning to the app, so tools and owner approval never reserve the browser queue.
 
 **Tech Stack:** Python 3.12+, the existing `ChatRunner` protocol and tool loops, Python Playwright from Part A, pytest and existing React/Vitest/Playwright UI tests.
 
@@ -18,7 +18,7 @@
 - One model step requests at most one app action. Google-native tools remain off; all execution, permissions, file roots, network restrictions and approval cards remain in Tsumugi.
 - Envelope is `kind=tool` with allowed `tool` and JSON-object-encoded string `args`, or `kind=answer` with nonempty `text`. No executable tool call from partial JSON or invalid arguments.
 - The Web transcript carries complete tool definitions and existing messages. Apply only the consumer's current history/result trimming; do not inherit agy's command-line cap or 3,000-character result truncation.
-- Raw Mode/structured outputs, output cap, 800 ms terminal stability and capture-before-deletion remain as approved. `allow_partial=False` for chat/tool calls.
+- Raw Mode, output cap, 800 ms terminal stability and capture-before-deletion remain as approved. Structured output follows the runner's setting (amended 2026-11-25: optional, spec §9). `allow_partial=False` for chat/tool calls.
 - One Web connection is shared with Pipeline/Reference. Cleanup warning is not permission to repeat a tool action; a later step fails unavailable until cleanup is resolved.
 - Preserve API/agy chat behaviour and native agy extraction. Extraction remains limited to its current eligible engines and ordinary host/LAN rights.
 - Use isolated worktrees and native Sol task/whole-branch reviewers. No push without asking; no live project assignments or game writes for verification.
@@ -38,7 +38,7 @@
 - Create `backend/app/translation/app_protocol.py` for Web's app-action schema/render/strict decoder and the small argument-decoding helper shared with agy where safe. Do not move or rewrite agy's existing renderer/history logic.
 - Functions: `reply_schema(tool_names: Sequence[str]) -> dict`; `render_chat_request(req: ChatRequest) -> tuple[str, str]`; `parse_web_reply(text: str, tools: Sequence[dict]) -> tuple[str | None, ToolCall | None]`; `decode_tool_args(raw: object) -> tuple[dict | None, str]` (same behaviour as today's agy `_args`).
 - `render_chat_request` returns `req.system + app-action instructions` as system and `json.dumps({'messages': req.messages, 'tools': req.tools}, ensure_ascii=False)` as user. Full function argument schemas travel as data. No extra trimming occurs here.
-- Extend Part B `WebRunner` with `chat(req: ChatRequest, on_retry: RetryHook | None = None, on_text: Callable[[str], None] | None = None) -> ChatResult`. Append `cleanup_warning: str | None = None` to `ChatResult`. One call to Part A `complete` with `response_schema=schema_text(reply_schema(tool_names))`; `chat` validates the envelope itself with `parse_web_reply` (no numbered-ID map). Do not publish partial JSON/thoughts through `on_text`.
+- Extend Part B `WebRunner` with `chat(req: ChatRequest, on_retry: RetryHook | None = None, on_text: Callable[[str], None] | None = None) -> ChatResult`. Append `cleanup_warning: str | None = None` to `ChatResult`. One call to Part A `complete` with `response_schema=schema_text(reply_schema(tool_names))` when `config.structured_output` is on, else `None`; `chat` validates the envelope itself with `parse_web_reply` (no numbered-ID map). Do not publish partial JSON/thoughts through `on_text`.
 - Create `backend/app/translation/chat_factory.py`: `chat_runner_named(settings: Settings, name: str, *, web_browser: WebBrowserService | None = None) -> ChatRunner`. It selects API, agy-chat or Web explicitly; batch remains refused. API alone looks up a key. A missing Web service is an unavailable error.
 - Extend `assistant.engine.resolve_chat_runner(settings, *, web_browser=None)` to delegate to the factory while retaining its current missing-runner errors. The engine passes the service from `app.state`.
 - Extend `extracting.start_extract(ctx: ProjectContext, settings: Settings, *, web_browser: WebBrowserService | None = None) -> int`, `run_extract(ctx: ProjectContext, settings: Settings, job_id: int, *, web_browser: WebBrowserService | None = None) -> None`, and `_run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project, runner: RunnerConfig | None, mode: str, secrets: list, *, web_browser: WebBrowserService | None = None) -> str | None` to pass the app service separately from serializable job options. API/Web use the existing `run_api_agent` app-tool loop; native agy keeps its existing subprocess path.
@@ -73,7 +73,7 @@ def test_current_turn_results_and_complete_schemas_are_not_trimmed(chat_request)
     assert data['tools'] == chat_request.tools
 ```
 
-Use a current-turn result longer than 3,000 characters and a nested tool schema. Reject unknown tool, array/null/invalid-JSON args, partial envelope, multiple concatenated JSON objects and missing answer text; never execute any action for them. With no tools, the schema allows only an answer branch. Existing agy renderer/schema/default IDs/errors remain byte-identical.
+Use a current-turn result longer than 3,000 characters and a nested tool schema. Reject unknown tool, array/null/invalid-JSON args, partial envelope, multiple concatenated JSON objects and missing answer text; never execute any action for them. With no tools, the schema allows only an answer branch. `test_setting_off_sends_no_envelope_schema`: with Structured output off, `complete` receives `response_schema=None`, and a reply with a code fence or prose around its one envelope still decodes (first object, as agy's `parse_agy_reply` finds it), while a second envelope or a partial one is still refused. Existing agy renderer/schema/default IDs/errors remain byte-identical.
 
 - [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_app_protocol.py tests/assistant/test_agy_protocol.py -q`; confirm RED only for new behaviour.
 - [ ] **Step 3:** Implement the protocol functions. Validate conditionally after decoding rather than introducing schema constructs the web editor rejects. Share only the existing `_args` logic through `decode_tool_args` if useful; leave agy's nested reply recovery and rendered command-line limits unchanged.
@@ -140,18 +140,18 @@ Use a current-turn result longer than 3,000 characters and a nested tool schema.
 
 ## Plan self-review record
 
-Completed during plan authoring: checked cross-part types/signatures, a RED → GREEN → commit sequence for each code task, the Review Focus tests in each plan and this coverage map. Amended after review (2026-11-24): schema gate, queue-timeout rule, `api/assistant.py` and the extraction start/secrets/branch lines; then schema as JSON text, one key check in `WebRunner`, no `expected_ids`, one automatic cleanup retry, the Autosave probe, Overview usage and the B2/B3/B5 split. Keep the plans as one dependency chain, not parallel implementation against unstabilized interfaces.
+Completed during plan authoring: checked cross-part types/signatures, a RED → GREEN → commit sequence for each code task, the Review Focus tests in each plan and this coverage map. Amended after review (2026-11-24): schema gate, queue-timeout rule, `api/assistant.py` and the extraction start/secrets/branch lines; then schema as JSON text, one key check in `WebRunner`, no `expected_ids`, one automatic cleanup retry, the Autosave probe, Overview usage and the B2/B3/B5 split. Amended 2026-11-25 (owner: "just make it optional"): structured output is the runner's optional setting, the structured-off check is added to A7, and B3a/B3b moved out to API structured output part 2. Keep the plans as one dependency chain, not parallel implementation against unstabilized interfaces.
 
 | Approved spec requirement | Owning tasks |
 |---|---|
 | Windows/Python proof, dependency and Chrome preservation | A1, A4, A7 |
 | Host opt-in, safe status, check/disconnect/acknowledgement | A4–A6 |
 | Single FIFO, config snapshot, cancellation and lifecycle | A3–A5, C5 |
-| Raw/structured UI settings, exact input and stable final capture | A3, B1/B2a/B2b, B8 |
-| Real-site schema gate before consumer schemas | A7, B2a–B3b |
+| Raw Mode, optional structured output, exact input and stable final capture | A3, B1, B8, C1 |
+| Structured-off check before Part B; schema gate deciding the setting | A7 |
 | Owned deletion, journal recovery and cleanup warnings | A2–A5, B5a/B5b/B7, C2–C4 |
 | Runner defaults, API-key isolation, groups and capability guards | B1, B4/B6, C3/C5 |
-| Pipeline/Reference/naming/audit schemas and unchanged shared budgets | B2a–B3b |
+| Pipeline/naming schemas (built by API structured output; Reference/audit untyped until its part 2) and unchanged shared budgets | B1, B4, B7 |
 | All non-chat factories, saves, QC and Studio | B4/B5a/B5b/B7/B8 |
 | Unavailable, queue timeout, quota/refusal/size distinction and fallback lifetime | A3/A4, B5a/B5b |
 | App tool envelopes, strict decoding and unchanged agy | C1/C2 |
