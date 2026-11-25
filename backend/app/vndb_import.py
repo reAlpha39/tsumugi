@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import FORBIDDEN_IN_NAME, character_keys, derive_parts, join_name, resolve_speakers
 from app.db.models import Character
+from app.translation.speaker_merge import merge_held_speakers
 from app.vndb import VndbCharacter
 
 _JAPANESE = re.compile("[぀-ヿ㐀-䶿一-鿿]")  # hiragana, katakana, CJK ideographs
@@ -143,11 +144,13 @@ def import_characters(db: Session, characters: Sequence[VndbCharacter]) -> Impor
     refused = sum(_add_keys(entry, owners, shared) for entry in entries)
     db.flush()
     statuses = Counter(e.status for e in entries)
+    resolved = resolve_speakers(db)
+    merge_held_speakers(db)  # a Scan's open "new speaker" proposal for a tag a character now holds
     return ImportCounts(
         added=statuses["new"],
         updated=sum(1 for e in entries if e.status == "matched" and e.changed),
         linked=statuses["linked"],
         skipped=skipped,
         ambiguous_keys=len(shared) + refused,
-        lines_resolved=resolve_speakers(db),
+        lines_resolved=resolved,
     )

@@ -25,6 +25,7 @@ from app.characters import (
 )
 from app.db.models import Character, Line
 from app.projects import ProjectContext
+from app.translation.speaker_merge import merge_held_speakers
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -141,6 +142,7 @@ def create_character(body: CharacterBody, ctx: ProjectContext = Depends(project_
         apply_english_name(character, **names)
         db.add(character)
         resolve_speakers(db)
+        merge_held_speakers(db)  # a Scan's open "new speaker" proposal for a tag this character now holds
         db.commit()
         return _outs(db, [character])[0]
 
@@ -162,6 +164,7 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
             character.auto_named = False  # a name the owner changed is no longer a draft's
         mark_edited(character, changed)
         resolve_speakers(db)
+        merge_held_speakers(db)
         db.commit()
         return _outs(db, [character])[0]
 

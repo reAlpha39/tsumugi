@@ -364,3 +364,24 @@ def test_a_glossary_english_with_a_forbidden_character_is_asked_of_the_model(db,
 
     assert "1. 一登" in runner.naming_requests[0].user and result.named == {"一登": "Ichito"}
     assert db.query(GlossaryEntry).one().target_term == "[Ichito]"  # the owner's text is untouched
+
+
+def test_naming_a_tag_turns_its_open_new_speaker_proposal_into_that_character_s_style(db, project):
+    glossary(db, 一登="Ichito")
+    lines = add_lines(db, ("一登", "a"))
+    db.add(Proposal(
+        kind="character",
+        key="一登",
+        status="flagged",
+        note="Calm. (Flagged by the name check: name reading conflicts with 女の子 = Girl)",
+        payload={"is_new": True, "name": "Guess", "style": "Calm.", "held": {"name_en": "", "gender": "", "notes": ""},
+                 "line_count": 1, "sample_line_ids": [1]},
+    ))
+    db.flush()
+
+    result = name_speakers(db, NoCall(), project, SAMPLE_CONFIG, lines)
+
+    prop = db.query(Proposal).one()
+    assert (prop.key, prop.status, prop.payload["is_new"]) == ("一登", "pending", False)
+    assert "Flagged" not in prop.note
+    assert result.merged == [("一登", "rekeyed", "一登")]

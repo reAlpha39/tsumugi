@@ -2,7 +2,7 @@ import pytest
 
 from app.characters import clear_stale_speaker_names
 from app.core.config import load_settings
-from app.db.models import Character, Line, Project
+from app.db.models import Character, Line, Project, Proposal
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.patching import collect_exports
 
@@ -423,3 +423,29 @@ def test_the_routes_need_a_session(app, project_slug):
     anonymous = TestClient(app, base_url="http://127.0.0.1:8765", headers={"Origin": "http://127.0.0.1:8765"})
     assert anonymous.get(_url(project_slug)).status_code == 401
     assert anonymous.get(f"/api/projects/{project_slug}/glossary").status_code == 401
+
+
+@pytest.mark.parametrize("how", ["create", "alias"])
+def test_a_character_taking_a_tag_settles_its_open_new_speaker_proposal(client, project_slug, db_for, how):
+    with db_for(project_slug) as db:
+        db.add(Proposal(
+        kind="character",
+        key="リン",
+        status="flagged",
+        note="Calm. (Flagged by the name check: name reading conflicts with 女の子 = Girl)",
+        payload={"is_new": True, "name": "Guess", "style": "Calm.", "held": {"name_en": "", "gender": "", "notes": ""},
+                 "line_count": 1, "sample_line_ids": [1]},
+    ))
+        db.commit()
+
+    if how == "create":
+        assert client.post(_url(project_slug), json={"name_jp": "リン"}).status_code == 201
+        holder = "リン"
+    else:
+        rin = _rin(client, project_slug)
+        assert client.patch(_url(project_slug, f"/{rin['id']}"), json={"aliases": ["リン"]}).status_code == 200
+        holder = "凛"
+
+    with db_for(project_slug) as db:
+        prop = db.query(Proposal).one()
+        assert (prop.key, prop.status, prop.payload["is_new"]) == (holder, "pending", False)
