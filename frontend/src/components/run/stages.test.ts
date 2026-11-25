@@ -149,7 +149,8 @@ describe('stageCount and stageText', () => {
   test('stageCount reads "done of total", with QC and Re-review worded their own way', () => {
     expect(stageCount(stage({}))).toBe('4 of 10')
     expect(stageCount(stage({ key: 'qc', label: 'QC', done: 3152, total: 5000 }))).toBe('3,152 checked')
-    expect(stageCount(stage({ key: 'rereview', label: 'Re-review', total: 3152 }))).toBe('3,152 lines')
+    expect(stageCount(stage({ key: 'rereview', label: 'Re-review', done: null, total: 3152 }))).toBe('3,152 lines') // a run from before its count
+    expect(stageCount(stage({ key: 'rereview', label: 'Re-review', done: 12, total: 77 }))).toBe('12 of 77')
   })
 
   test('stageCount is null when the stage does not know its total', () => {

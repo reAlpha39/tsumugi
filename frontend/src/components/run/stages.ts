@@ -69,7 +69,7 @@ export function stageCount(s: JobStage, wait: BatchWait | null = null): string |
   if (s.key === 'qc') return `${count(s.done ?? 0)} checked`
   // A null total means the stage does not know its count yet: no count, not a count of 0.
   if (s.total === null) return null
-  if (s.key === 'rereview') return `${count(s.total)} lines`
+  if (s.key === 'rereview' && s.done === null) return `${count(s.total)} lines` // a run from before its count
   return `${count(s.done ?? 0)} of ${count(s.total)}`
 }
 
