@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { job } from '../../test/factories'
-import type { JobFile } from '../../types'
+import type { JobFile, JobStage } from '../../types'
 import { FILES_LEAD_PX, RunFiles } from './RunFiles'
 
 const f = (path: string, processed: number, total: number): JobFile => ({ path, processed, total })
@@ -70,12 +70,10 @@ describe('RunFiles', () => {
     expect(barC.firstElementChild).not.toHaveClass('bg-indigo-solid')
   })
 
-  test('a file with no lines, or more processed than total, is done and never overflows', () => {
-    render(<RunFiles job={job({ files: [f('z.ks', 0, 0), f('o.ks', 12, 10)] })} />)
+  test('a file with more processed than total is done and never overflows', () => {
+    render(<RunFiles job={job({ files: [f('o.ks', 12, 10)] })} />)
 
-    expect(screen.getByText('2 of 2 done')).toBeInTheDocument()
-    expect(bar('z.ks').firstElementChild).toHaveStyle({ width: '100%' })
-    expect(bar('z.ks').firstElementChild).toHaveClass('bg-moss')
+    expect(screen.getByText('1 of 1 done')).toBeInTheDocument()
     expect(bar('o.ks').firstElementChild).toHaveStyle({ width: '100%' })
     expect(bar('o.ks').firstElementChild).toHaveClass('bg-moss')
   })
@@ -120,5 +118,41 @@ describe('RunFiles', () => {
 
     rerender(<RunFiles job={run(2, tenFiles(8))} />)
     expect(list().scrollTop).toBe(8 * 40 - FILES_LEAD_PX)
+  })
+
+  test('names the stage the counts belong to while a stage is running', () => {
+    const stages: JobStage[] = [
+      { key: 'draft', label: 'Draft', state: 'done', done: 5, total: 5 },
+      { key: 'review', label: 'Review', state: 'current', done: 1, total: 5 },
+    ]
+    render(<RunFiles job={job({ files: [f('a.ks', 2, 2), f('b.ks', 1, 3)], stages })} />)
+
+    expect(screen.getByText('Review: 1 of 2 done')).toBeInTheDocument()
+  })
+
+  test('a file with no line in the stage says so, stays grey and is left out of the count', () => {
+    render(<RunFiles job={job({ files: [f('a.ks', 0, 0), f('b.ks', 1, 3)] })} />)
+
+    const none = screen.getByText('Nothing to do')
+    expect(none).toHaveClass('text-muted')
+    expect(none.closest('li')).toHaveAttribute('data-state', 'none')
+    expect(bar('a.ks').firstElementChild).toHaveStyle({ width: '0%' })
+    expect(bar('a.ks').firstElementChild).not.toHaveClass('bg-moss')
+    expect(screen.queryByText('0 of 0')).toBeNull()
+    expect(screen.getByText('0 of 1 done')).toBeInTheDocument()
+  })
+
+  test('a new stage places the list again at its first running file, past files with nothing to do', () => {
+    layoutRows()
+    const at = (key: 'draft' | 'review', state: 'current' | 'done'): JobStage => ({
+      key, label: key, state, done: null, total: null,
+    })
+    const drafting = job({ id: 1, files: tenFiles(9), stages: [at('draft', 'current')] })
+    const { rerender } = render(<RunFiles job={drafting} />)
+    expect(list().scrollTop).toBe(9 * 40 - FILES_LEAD_PX)
+
+    const reviewFiles = [f('file_0.ks', 0, 0), f('file_1.ks', 0, 0), f('file_2.ks', 0, 0), f('file_3.ks', 1, 4)]
+    rerender(<RunFiles job={job({ id: 1, files: reviewFiles, stages: [at('draft', 'done'), at('review', 'current')] })} />)
+    expect(list().scrollTop).toBe(3 * 40 - FILES_LEAD_PX)
   })
 })

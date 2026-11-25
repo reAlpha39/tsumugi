@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy import func
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
 from app.qc.rules import apply_qc
@@ -434,6 +435,27 @@ def test_distinct_line_counting_in_files_summary_across_stages(ctx_with_lines, m
         job = db.get(Job, job_id)
         # target_id already has an AiResponse from review, so autofix must not double-count it
         assert job.summary["files"][path] == 1
+
+
+def test_each_stage_records_its_lines_per_file_and_where_its_answers_start(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id])
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+        before = db.query(func.max(AiResponse.id)).scalar() or 0
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_job(ctx, job_id, FakeReviewRunner(actions={target_id: {"action": "keep"}}), finish=False, stage="review")
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary["stage_files"] == {"scenario/first.ks": 1}
+        assert job.summary["stage_after"] == before
+        assert db.query(AiResponse).filter(AiResponse.job_id == job_id, AiResponse.id > before).count() == 1
 
 
 @pytest.mark.parametrize(

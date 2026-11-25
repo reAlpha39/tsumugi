@@ -759,6 +759,35 @@ def test_progress_counts_distinct_lines_across_both_stages(client, project_slug,
 
 
 
+def test_files_follow_the_current_stage(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        first, second = db.query(Line).order_by(Line.id).limit(2).all()
+        job = Job(stage="draft", runner={"name": "fake"}, scope={}, options={"pipeline": True}, log=[], summary={})
+        db.add(job)
+        db.flush()
+        for line in (first, second):
+            db.add(AiResponse(line_id=line.id, job_id=job.id, stage="draft", author="fake", action="translated", note=""))
+        db.flush()
+        after = db.query(AiResponse.id).order_by(AiResponse.id.desc()).first()[0]
+        db.add(AiResponse(line_id=first.id, job_id=job.id, stage="judge", author="fake", action="kept", note=""))
+        db.add(AiResponse(line_id=second.id, job_id=job.id, stage="review", author="fake", action="kept", note=""))
+        job.summary = {
+            "files": {"scenario/first.ks": 2, "scenario/other.ks": 3},
+            "stage": "review",
+            "stage_files": {"scenario/first.ks": 2},
+            "stage_after": after,
+        }
+        db.commit()
+        jid = job.id
+    files = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["files"]
+    # Review has answered one of the file's two lines (the judge's answer is not the stage's); the other file has
+    # nothing in Review
+    assert files == [
+        {"path": "scenario/first.ks", "total": 2, "processed": 1},
+        {"path": "scenario/other.ks", "total": 0, "processed": 0},
+    ]
+
+
 def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, project_slug, monkeypatch):
     draft_runner, autofix_runner = FakeRunner(), FakeRunner()
     runners = {"draft": draft_runner, "autofix": autofix_runner}

@@ -5,33 +5,42 @@ import type { JobFile, JobOut } from '../../types'
 
 export const FILES_LEAD_PX = 80
 
-function fileState(file: JobFile): 'done' | 'running' | 'waiting' {
+// 'none': the file has no line in the stage that is running, so it is neither waiting nor done
+type FileState = 'done' | 'running' | 'waiting' | 'none'
+
+function fileState(file: JobFile): FileState {
+  if (file.total === 0) return 'none'
   if (file.processed >= file.total) return 'done'
   if (file.processed > 0) return 'running'
   return 'waiting'
 }
 
-function progressPercent(file: JobFile, state: 'done' | 'running' | 'waiting'): number {
+function progressPercent(file: JobFile, state: FileState): number {
   if (state === 'done') return 100
-  if (state === 'waiting' || file.total <= 0) return 0
+  if (state !== 'running') return 0
   return Math.min(100, Math.floor((file.processed / file.total) * 100))
 }
 
 export function RunFiles({ job }: { job: JobOut | null }): JSX.Element {
   const files = job?.files ?? []
-  const doneCount = files.filter((f) => f.processed >= f.total).length
+  const counted = files.filter((f) => fileState(f) !== 'none')
+  const doneCount = counted.filter((f) => fileState(f) === 'done').length
+  // While a run is on, each file counts its lines through the stage running now (the server resets them per stage)
+  const stage = job?.stages.find((s) => s.state === 'current')
   const listRef = useRef<HTMLDivElement>(null)
-  const placedJobIdRef = useRef<number | null>(null)
+  const placedRef = useRef<string | null>(null)
 
+  // Placed once per run and stage, so a progress update keeps where the owner scrolled
+  const placement = job ? `${job.id}:${stage?.key ?? ''}` : null
   useEffect(() => {
     if (!job || !job.files.length) return
-    if (placedJobIdRef.current === job.id) return
-    placedJobIdRef.current = job.id
-    const row = listRef.current?.querySelector<HTMLElement>('li:not([data-state="done"])')
+    if (placedRef.current === placement) return
+    placedRef.current = placement
+    const row = listRef.current?.querySelector<HTMLElement>('li[data-state="running"], li[data-state="waiting"]')
     if (row && listRef.current) {
       listRef.current.scrollTop = Math.max(0, row.offsetTop - FILES_LEAD_PX)
     }
-  }, [job])
+  }, [job, placement])
 
   return (
     <Card as="section" aria-labelledby="run-files" className="flex min-h-0 flex-1 flex-col max-[720px]:flex-none">
@@ -41,7 +50,8 @@ export function RunFiles({ job }: { job: JobOut | null }): JSX.Element {
         </h2>
         {files.length > 0 && (
           <span className="text-meta text-muted">
-            {doneCount} of {files.length} done
+            {stage ? `${stage.label}: ` : ''}
+            {doneCount} of {counted.length} done
           </span>
         )}
       </div>
@@ -73,7 +83,7 @@ export function RunFiles({ job }: { job: JobOut | null }): JSX.Element {
                       {file.path}
                     </span>
                     <span className={`shrink-0 ${countClass}`}>
-                      {file.processed} of {file.total}
+                      {file.total === 0 ? 'Nothing to do' : `${file.processed} of ${file.total}`}
                     </span>
                   </div>
                   <div

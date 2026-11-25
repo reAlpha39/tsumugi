@@ -1472,6 +1472,15 @@ def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
             raise
 
 
+def _stage_files(db: Session, lines: list[Line], paths: dict[int, str]) -> dict:
+    """The stage's lines per file, and the last answer before it, so the Pipeline page's Files list counts each
+    file's progress through the stage that is running (the stages run one after another)."""
+    return {
+        "stage_files": dict(Counter(paths[line.file_id] for line in lines)),
+        "stage_after": db.query(func.max(AiResponse.id)).scalar() or 0,
+    }
+
+
 def _prepare_pipeline_stage(
     db: Session,
     job: Job,
@@ -1505,6 +1514,7 @@ def _prepare_pipeline_stage(
         "files": files_summary,
         summary_key: {"selected": len(lines)},
         "stage": summary_key,
+        **_stage_files(db, lines, paths),
     }
 
     if skipped:
@@ -1720,6 +1730,7 @@ def _start(
                 "files": dict(Counter(paths[line.file_id] for line in lines)),
                 "draft": {"selected": len(lines)},
                 "stage": "draft",
+                **_stage_files(db, lines, paths),
             }
             if skipped:
                 job.summary = {**job.summary, "skipped": skipped}
