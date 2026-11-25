@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make Web usable for every existing non-chat runner consumer with complete reply schemas and normal save/QC/fallback behaviour.
+**Goal:** Make Web usable for every existing non-chat runner consumer, sending the existing request schemas when its Structured output setting is on, with normal save/QC/fallback behaviour.
 
-**Architecture:** Builders attach response-schema metadata while retaining their current prompt strings and shared budgets. A thin `WebRunner` uses Part A's single browser service and returns existing reply objects. Explicit factory injection makes every route share the same service; no module-global browser singleton or generic provider registry.
+**Architecture:** The builders that already attach response-schema metadata keep it; the rest run prompt-only, as on agy. A thin `WebRunner` uses Part A's single browser service and returns existing reply objects. Explicit factory injection makes every route share the same service; no module-global browser singleton or generic provider registry.
 
 **Tech Stack:** Python 3.12+, SQLAlchemy, pytest, React/TypeScript/Vitest and the browser service from Part A.
 
@@ -14,10 +14,10 @@
 
 ## Global Constraints
 
-- Part A and its real Windows/Python gate must pass first, including the A7 schema gate (spec §8.1). Schema helpers follow its recorded results; a shape it refused is an owner decision, not a workaround. Read its shared interfaces and the spec before implementing.
-- Web defaults: High reasoning, 30 lines per call, 600-second timeout, 65,536 output tokens, parallel fixed at 1. Output range 1–65,536; lines range 1–100. No key/base URL/batch; structured output always on.
+- Part A and its real Windows/Python gate must pass first, including the A7 structured-off check (spec §8.1). The A7 schema gate decides whether Web runners may keep Structured output on; a shape it refused is an owner decision, not a workaround. Read its shared interfaces and the spec before implementing.
+- Web defaults: High reasoning, 30 lines per call, 600-second timeout, 65,536 output tokens, parallel fixed at 1. Output range 1–65,536; lines range 1–100. No key/base URL/batch; JSON mode fixed on. Structured output (`structured_output`) is optional, on for a new Web runner (amended 2026-11-25, owner: "just make it optional").
 - Schema metadata must not change API/agy system or user bytes. Preserve existing Escalate/Judge/Reference/audit shared budgets and batching.
-- All numeric request IDs are explicit required schema keys. Preserve optional term notes, Judge asks, suggestions and audit renderings; do not force non-empty straightforward notes or fabricate edits.
+- When a schema is sent, all numeric request IDs are explicit required schema keys. Preserve optional term notes, Judge asks, suggestions and audit renderings; do not force non-empty straightforward notes or fabricate edits.
 - Only terminal partial replies may use the existing tolerant parser. Ordinary saves, guards, QC, owner locks and explicit single-line user-action semantics remain unchanged.
 - An unavailable browser never walks a source-line retry ladder. Existing independent fallback may answer each original request once until host recovery; same-browser fallback is not independent for a browser-wide outage.
 - A queue timeout (`RunnerUnavailable(scope='request')`) fails only its own request: no ladder, no fallback, no latch, no job halt by itself; its lines stay untouched, it is logged once and counts toward existing failure streaks (spec §11).
@@ -26,8 +26,7 @@
 
 ## Review Focus
 
-- Restores, Judge asks and flexible term notes have different nested protocols; no field may disappear under a Draft-only schema (B2a/B2b/B3b).
-- Reference uses locally numbered IDs and audit uses nested sample IDs; neither is the project line-ID set (B3a/B3b).
+- With the setting off, or for an untyped request (Reference proposals, Scan judges, the term audit), Web sends no schema and runs no key check; Reference's local numbering and audit's nested sample IDs must parse as they do on agy (B1/B7).
 - A latched outage during a long job may route later chunks to an existing paid fallback; do not reconnect, replay successes or change saved assignments (B5a/B5b).
 - Scripts/Triage single-line actions use the same factories but lack a Job log; report cleanup warnings without throwing away their successful result (B4/B5b/B7).
 - A stale custom prompt/schema or unsupported Web capability must fail clearly instead of being interpreted as API or native agy extraction (B1/B4/B6). Today `extracting.py:354` sends any non-API kind to the native agy branch, and `api/assistant.py:64` reports anything but API/agy as "no assistant runner set" (B4).
@@ -37,19 +36,19 @@
 
 ## File structure and shared interfaces
 
-- Create `backend/app/translation/response_schemas.py`: small schema constructors, no browser/database lookup or prompt inference. `numbered_schema(ids: Iterable[int], item: dict) -> dict` and `map_schema(keys: Iterable[int], value: dict) -> dict` enumerate string keys without `additionalProperties`. An optional map with no possible keys is left out of its item schema by the caller; `map_schema` refuses an empty key set rather than emitting an empty object (spec §8.1). `schema_text(schema: dict) -> str` returns `json.dumps(schema, ensure_ascii=False, separators=(',', ':'))` with key order kept (numbered keys stay in line order); builders attach only this text.
-- Extend `ChunkRequest` with `response_schema: str | None = None` (JSON text, so the frozen request stays hashable and truly immutable), appended to preserve positional callers. Extend `RunnerResult` with `cleanup_warning: str | None = None`.
-- Create `backend/app/translation/web_runner.py`: `WebRunner(config: RunnerConfig, browser: WebBrowserService)`, attributes matching `Runner`, and `translate(req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult`. It copies config on construction, assigns `author='web:'+config.model`, makes one `WebCall`, and never queries project data. Before `complete` it refuses, with a plain `RunnerError` and no browser call, a request whose schema is missing or whose top-level `properties` keys differ from `str(id)` for `req.line_ids`; this one check catches any builder or split drift. It alone validates reply IDs and fields after capture (spec §8.2); the browser layer only returns settled text.
-- Extend `RunnerConfig` with `type='web'` and `max_output_tokens: int | None = None`; Web omissions normalize to the exact defaults above before ordinary field defaults are applied. Non-Web defaults remain unchanged and ignore this Web-only setting.
+- `backend/app/translation/response_schemas.py` exists (amendment below): small schema constructors, no browser/database lookup or prompt inference. `numbered_schema(ids: Iterable[int], item: dict) -> dict` and `map_schema(keys: Iterable[int], value: dict) -> dict` enumerate string keys without `additionalProperties`. An optional map with no possible keys is left out of its item schema by the caller; `map_schema` refuses an empty key set rather than emitting an empty object (spec §8.1). `schema_text(schema: dict) -> str` returns `json.dumps(schema, ensure_ascii=False, separators=(',', ':'))` with key order kept (numbered keys stay in line order); builders attach only this text.
+- `ChunkRequest.response_schema: str | None = None` exists (JSON text, so the frozen request stays hashable and truly immutable). Extend `RunnerResult` with `cleanup_warning: str | None = None`.
+- Create `backend/app/translation/web_runner.py`: `WebRunner(config: RunnerConfig, browser: WebBrowserService)`, attributes matching `Runner`, and `translate(req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult`. It copies config on construction, assigns `author='web:'+config.model`, makes one `WebCall`, and never queries project data. It decides the call's schema by the `ApiRunner._schema` rule, shared rather than copied: the request's schema only when `config.structured_output` is on and the request carries one, else `None`. Only when a schema is sent does it refuse, with a plain `RunnerError` and no browser call, a schema whose top-level `properties` keys differ from `str(id)` for `req.line_ids`. It alone validates replies after capture (spec §8.2); a reply sent without a schema goes to `parse_reply` as agy's does. The browser layer only returns settled text.
+- Extend `RunnerConfig` with `type='web'` and `max_output_tokens: int | None = None`; Web omissions normalize to the exact defaults above (including `structured_output=True`) before ordinary field defaults are applied. Non-Web defaults remain unchanged and ignore this Web-only setting.
 - Factory signatures: `runner_named(settings: Settings, name: str, *, web_browser: WebBrowserService | None = None) -> Runner`; `runner_for(settings: Settings, project: Project, stage: str, *, web_browser: WebBrowserService | None = None) -> Runner`; `prepare_runner_for(settings: Settings, project: Project, *, web_browser: WebBrowserService | None = None) -> Runner`. Existing callers without Web remain source-compatible; a Web factory without its injected service raises `RunnerUnavailable`, never instantiates its own service.
-- Create `backend/tests/translation/test_response_schemas.py`, `test_web_runner.py`, `test_web_request_schemas.py`, `test_web_reference_schemas.py`, `test_web_consumers.py`, `test_web_unavailable.py`; reuse existing real-consumer fixtures and fake browser service.
+- Create `backend/tests/translation/test_web_runner.py`, `test_web_consumers.py`, `test_web_unavailable.py`; reuse existing real-consumer fixtures and fake browser service.
 - For successful no-Job actions, add optional `cleanup_warning` to their response bodies/types, not to stored line text. Existing fields/shape remain compatible (`retranslate`: line object plus optional field; `autofix`: existing envelope plus optional field). Studio Try cells gain the same optional warning.
 
-> **Amended 2026-11-24 (structured output on API runners, `plans/2026-11-24-api-structured-output.md`):** the schema core and the B2a and B2b builder schemas are built. `ChunkRequest.response_schema`, `response_schemas.py` (`numbered_schema`, `map_schema`, `schema_text`, `typed`, `translation_item`, `speaker_item`, `ask_item`, `new_form_item`, `review_item`, `judge_item`) and the schema-key check (`ApiRunner._schema`) exist, with tests in `tests/translation/test_request_schemas.py`. The names differ from those planned below: `review_item(*, restore, judge_on, new_form=False)`, and `ask_item()` takes no entry ids (`entry` is an integer). Web reuses them; if the A7 gate refuses a shape they use, adjust the shared helper for all runners. B1's Web runner work, B3a, B3b and everything after remain.
+> **Amended 2026-11-24 (structured output on API runners, `plans/2026-11-24-api-structured-output.md`):** the schema core and the B2a and B2b builder schemas are built. `ChunkRequest.response_schema`, `response_schemas.py` (`numbered_schema`, `map_schema`, `schema_text`, `typed`, `translation_item`, `speaker_item`, `ask_item`, `new_form_item`, `review_item`, `judge_item`) and the schema-key check (`ApiRunner._schema`) exist, with tests in `tests/translation/test_request_schemas.py`. The names differ from those planned below: `review_item(*, restore, judge_on, new_form=False)`, and `ask_item()` takes no entry ids (`entry` is an integer). Web reuses them; if the A7 gate refuses a shape they use, adjust the shared helper for all runners. B1's Web runner work and everything after remain. **Amended 2026-11-25:** structured output is optional on Web (spec §8.1), so B3a and B3b moved out (see below) and Part B has seven tasks.
 
 ### Task B1: Configure Web and adapt captured replies
 
-**Files:** Modify `backend/app/core/config.py`, `translation/runners.py`, `api/settings.py`; create `response_schemas.py`, `web_runner.py`; test `tests/core/test_config.py`, `tests/api/test_settings_api.py`, `test_response_schemas.py`, `test_web_runner.py`.
+**Files:** Modify `backend/app/core/config.py`, `translation/runners.py`, `api/settings.py`; create `web_runner.py`; test `tests/core/test_config.py`, `tests/api/test_settings_api.py`, `test_web_runner.py`.
 
 **Interfaces:** Produces the config, request/result, schema-core and `WebRunner` interfaces above; consumes Part A `complete(WebCall) -> WebCapture` and `RunnerUnavailable`.
 
@@ -59,14 +58,9 @@
 def test_web_defaults_and_old_runner_defaults():
     web = RunnerConfig(name='web', type='web', model='gemini-4-neon')
     assert (web.reasoning, web.chunk_size, web.timeout_s) == ('high', 30, 600)
-    assert (web.max_concurrency, web.max_output_tokens) == (1, 65536)
-    assert RunnerConfig(name='old', model='m', base_url='http://localhost').timeout_s == 120
-
-def test_schema_lists_only_requested_keys():
-    schema = numbered_schema([690, 702], {'type': 'string'})
-    assert set(schema['properties']) == {'690', '702'}
-    assert schema['required'] == ['690', '702']
-    assert 'additionalProperties' not in json.dumps(schema)
+    assert (web.max_concurrency, web.max_output_tokens, web.structured_output) == (1, 65536, True)
+    old = RunnerConfig(name='old', model='m', base_url='http://localhost')
+    assert (old.timeout_s, old.structured_output) == (120, False)
 
 def test_capture_warning_is_not_a_retry(fake_browser, typed_request, web_config):
     fake_browser.result = WebCapture('{"690":{"text":"Hello","note":""}}', 16000,
@@ -77,94 +71,31 @@ def test_capture_warning_is_not_a_retry(fake_browser, typed_request, web_config)
     assert len(fake_browser.calls) == 1
     assert result.tokens_in is result.tokens_out is result.cost is None
 
-def test_schema_keys_must_match_line_ids(fake_browser, web_config):
+def test_schema_keys_must_match_line_ids(fake_browser, web_config):  # web_config has structured_output on
     req = ChunkRequest('s', 'u', (690, 702), response_schema=schema_text(
         numbered_schema([690], {'type': 'string'})))
     with pytest.raises(RunnerError):
         WebRunner(web_config, fake_browser).translate(req)
     assert fake_browser.calls == []
+
+def test_no_schema_when_setting_off_or_request_untyped(fake_browser, typed_request, untyped_request, web_config):
+    fake_browser.result = WebCapture('{"690":{"text":"Hello","note":""}}', 16000)
+    off = web_config.model_copy(update={'structured_output': False})
+    assert WebRunner(off, fake_browser).translate(typed_request).replies[690].text == 'Hello'
+    WebRunner(web_config, fake_browser).translate(untyped_request)
+    assert [call.response_schema for call in fake_browser.calls] == [None, None]
 ```
 
-Explicit invalid values include parallel 2, output 0/65,537/noninteger, nonfinite/nonpositive timeout, reasoning default/off, nonempty URL, batch true and JSON mode false. Key PUT refuses Web, a Web view never looks up a key, API/agy omission decoding stays as before. Missing schema fails before `complete`; terminal partial content recovers only complete entries and records bounded diagnostics.
+Explicit invalid values include parallel 2, output 0/65,537/noninteger, nonfinite/nonpositive timeout, reasoning default/off, nonempty URL, batch true and JSON mode false. Key PUT refuses Web, a Web view never looks up a key, API/agy omission decoding stays as before. Saving `structured_output` stays refused on agy and on API with JSON mode off, and is allowed on Web. A request without a schema reaches `complete` with `response_schema=None`; terminal partial content recovers only complete entries and records bounded diagnostics.
 
 - [ ] **Step 2:** Run the named new tests and affected config/settings suites; confirm the new contracts fail before implementation.
-- [ ] **Step 3:** Implement the interfaces. Web always sends structured output; no request-text modification or internal retry. Preserve `review`, `restore` and `note_optional` parser flags. Capture latency/unknown usage faithfully; never mistake UI total tokens for API usage. Keep existing API/agy encoding/parsing tests unchanged.
-- [ ] **Step 4:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_response_schemas.py tests/translation/test_web_runner.py tests/core/test_config.py tests/api/test_settings_api.py tests/translation/test_runners.py tests/translation/test_agy_runner.py -q`; all new assertions pass.
+- [ ] **Step 3:** Implement the interfaces. Web sends a schema only by the `ApiRunner._schema` rule; allow `structured_output` on Web in `api/settings.py` `put_runners`. No request-text modification or internal retry. Preserve `review`, `restore` and `note_optional` parser flags. Capture latency/unknown usage faithfully; never mistake UI total tokens for API usage. Keep existing API/agy encoding/parsing tests unchanged.
+- [ ] **Step 4:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_request_schemas.py tests/translation/test_web_runner.py tests/core/test_config.py tests/api/test_settings_api.py tests/translation/test_runners.py tests/translation/test_agy_runner.py -q`; all new assertions pass.
 - [ ] **Step 5:** Commit: `git commit -m "feat: configure and parse Web runner calls"`.
 
-### Shared rules for B2a–B3b
+### Tasks B2a–B3b: built elsewhere or moved out (2026-11-25)
 
-Every schema task follows these rules. Attach `schema_text(...)` in the actual request builder without changing its render values, system/user text, masking, shared budgets, evidence trimming or context windows. Nested IDs come from the builder's selected context/entries, never from prompt-string inspection. A stage's allowed actions and required fields follow its existing parser/flags; a shared helper must not broaden them. An optional nested map with no possible keys is left out (spec §8.1). Each task's `request_case`/example tests freeze expected strings before editing, assert byte parity, parse example payloads through the real consumer and assert meaningful fields, not just schema JSON. Split/rebuilt requests enumerate only their actual IDs; `WebRunner`'s key check (B1) backs this up.
-
-```python
-def test_schema_metadata_keeps_rendered_bytes(request_case):
-    request, frozen_system, frozen_user = request_case.build()
-    assert (request.system, request.user) == (frozen_system, frozen_user)
-    assert list(json.loads(request.response_schema)['properties']) == list(map(str, request.line_ids))
-```
-
-### Task B2a: Type Draft, Auto-fix, Review and naming requests
-
-**Files:** Modify `translation/pipeline.py` (Draft builder), `autofix.py`, `review.py`, `speakers.py`, `response_schemas.py`; create `test_web_request_schemas.py`; extend existing stage request tests as needed.
-
-**Interfaces:** Add `translation_item(*, term_entry_ids: Sequence[int] = ()) -> dict`, `ask_item(entry_ids: Sequence[int]) -> dict`, `review_item(*, allow_restore: bool, note_optional: bool, ask_entry_ids: Sequence[int] = ()) -> dict`, `speaker_item() -> dict`, composed with `numbered_schema` and `schema_text`. `review_item` reads the flags the builder already sets on `ChunkRequest` (`review`, `restore`, `note_optional`).
-
-- [ ] **Step 1:** Pin tests for Draft/Auto-fix text+note, Draft optional `term_notes`, Review/re-review restore and optional `ask`, and speaker-name strings (numbered string values, not text/note objects). Use this exact `ask` payload and assert `ask.entry` and option `text/form/reason/make_flexible` survive, plus note optionality and restore permission:
-
-```python
-ASK = {'entry': 7, 'options': [
-    {'text': 'a different form', 'form': 'different form', 'reason': 'Fits here',
-     'make_flexible': False}]}
-```
-
-- [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_web_request_schemas.py -q`; confirm RED.
-- [ ] **Step 3:** Attach schemas in the Draft (`pipeline.py`), Auto-fix, Review and naming builders under the shared rules. Review's parsed optional `ask` must not be reduced to an enum-only placeholder.
-- [ ] **Step 4:** Run new tests plus `test_pipeline_review.py`, `test_pipeline_autofix.py`, `test_speakers.py` and `test_studio.py`, including reduced/single-line requests.
-- [ ] **Step 5:** Commit: `git commit -m "feat: add structured schemas to draft, review and naming requests"`.
-
-### Task B2b: Type Fluency, Escalate and pipeline Judge requests
-
-**Files:** Modify `translation/fluency.py`, `escalate.py`, `judge.py`, `response_schemas.py`; extend `test_web_request_schemas.py`.
-
-**Interfaces:** Fluency and Escalate reuse B2a's `review_item`/`ask_item` with the flags their builders already set (Fluency `review=True`; Escalate `review=True, note_optional=True`). Add `judge_item() -> dict` for the pipeline Judge, preserving every field `parse_verdict` consumes.
-
-- [ ] **Step 1:** Pin tests for Fluency/Escalate keep/rewrite/flag with optional `ask`, Escalate's single-line request with its `window`, and the Judge verdict. Use this exact Judge payload; read `parse_verdict` and its template first. `entry` is optional at verdict level and must remain permitted:
-
-```python
-JUDGE = {'text': 'Fits the source', 'verdict': {
-    'pick': 1, 'action': 'add', 'when_note': 'In this sense', 'suggestion': ''}}
-```
-
-- [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_web_request_schemas.py -q`; confirm RED for the new cases.
-- [ ] **Step 3:** Attach schemas in the Fluency, Escalate and Judge builders under the shared rules. Keep `ESCALATE_PROMPT_BUDGET` and the Judge's existing budgets byte-identical.
-- [ ] **Step 4:** Run new tests plus `test_pipeline_fluency.py`, `test_pipeline_escalate.py`, `test_pipeline_judge.py` and `test_studio.py`.
-- [ ] **Step 5:** Commit: `git commit -m "feat: add structured schemas to fluency, escalate and judge requests"`.
-
-### Task B3a: Type Reference proposal requests
-
-**Files:** Modify `translation/prepare.py` (glossary builder), `prepare_characters.py`, `prepare_style.py`, `response_schemas.py`; create `test_web_reference_schemas.py`.
-
-**Interfaces:** Add `glossary_item()`, `character_item()`, `style_item()`, all returning schema dictionaries. Numbered maps keep the existing per-request candidate numbering, not project line IDs.
-
-- [ ] **Step 1:** Parametrize examples from each current parser: glossary `text/note/category/marker/entry_note/kind`; character `text/note` and name fields for new and existing speakers; guide `text/note` including `text='-'`. Assert all optional fields remain possible without being required, with noncontiguous numbers.
-- [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_web_reference_schemas.py -q`; confirm RED.
-- [ ] **Step 3:** Attach schemas under the shared rules. Preserve proposal decisions, guide-addition behaviour, name gates, owner-edit protection and auto-accept rules; keep `split_to_fit` budgets and local numbering.
-- [ ] **Step 4:** Run new tests plus `test_prepare_requests.py`, `test_prepare_characters.py`, `test_prepare_style.py` and `test_name_job.py`.
-- [ ] **Step 5:** Commit: `git commit -m "feat: preserve Reference proposal Web reply fields"`.
-
-### Task B3b: Type Reference judges, suggestions and term audits
-
-**Files:** Modify `translation/prepare_judge.py`, `prepare.py` (suggestion variant only), `style_judge.py`, `audit.py`, `audit_judge.py`, `response_schemas.py`; extend `test_web_reference_schemas.py`.
-
-**Interfaces:** Add `glossary_judge_item()`, `style_judge_item()`, `audit_item(sample_ids: Sequence[int])`, `audit_judge_item()`. For audit, build each numbered item's nested `renderings` map from that term's own sample IDs; never one union of all terms' samples.
-
-- [ ] **Step 1:** Parametrize examples: glossary judge verdict with optional edit/suggestion fields; style judge replacement; audit boolean/category/renderings; audit judge flexible edit. `test_old_flag_variant_keeps_suggestion_fields` covers `replace(..., system=JUDGE_SUGGEST_SYSTEM)` (`prepare.py:1202`), which keeps the glossary judge's schema. `test_two_audit_terms_use_separate_rendering_ids` asserts term 1 permits `812/903` and term 2 permits `44`, with no cross-term keys. Include a no-sample case (`renderings` absent from that item's schema, reply without it still parsed).
-- [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_web_reference_schemas.py -q`; confirm RED for the new cases.
-- [ ] **Step 3:** Attach schemas under the shared rules. Preserve judge writes, gates and the term audit's waiting/auto-accept decisions.
-- [ ] **Step 4:** Run new tests plus `test_prepare_judge.py`, `test_audit_request.py` and `test_audit_judge.py`.
-- [ ] **Step 5:** Commit: `git commit -m "feat: preserve Reference judge and audit Web reply fields"`.
-
-**Checkpoint B-1.** After B3b, run the whole-checkpoint review (native Sol) over B1–B3b before starting B4. Nothing routes to Web yet, so this checkpoint can merge into the Part B branch on its own.
+B2a and B2b were built by API structured output (see the amendment above): the pipeline stages and speaker naming carry schemas, and Web sends them when its Structured output setting is on. B3a and B3b (Reference proposals, Scan judges, the term audit) moved out with the owner's 2026-11-25 change: they are API structured output part 2, shared by both runner kinds. Web runs those requests prompt-only until then, so nothing in this plan waits on them. Their task text is in git history (`36c4a810`). Checkpoint B-1 went with them.
 
 ### Task B4: Inject the shared service into all non-chat factories
 
@@ -172,7 +103,7 @@ JUDGE = {'text': 'Fits the source', 'verdict': {
 
 **Interfaces:** Produces the three factory signatures in the shared interface section. Every app route passes `web_browser=request.app.state.web_browser` (or `app.state...` in helper calls). Existing background jobs receive the already-constructed runner and no new app/database objects. `prompt_limit` reports no additional Web transport cap while builders retain their existing shared budgets.
 
-- [ ] **Step 1:** Add `test_all_nonchat_routes_use_the_app_browser` across run/job/setup/audit/name/Studio/retranslate/autofix entry points; `test_two_web_names_share_one_service`; `test_missing_service_never_creates_a_global_browser`; `test_web_cannot_fall_through_to_api_or_native_agy`; `test_api_agy_factory_calls_are_unchanged`; `test_web_extract_refused_before_job_row` (the refusal comes from `extracting.start_extract` right after `resolve_extract_runner`, before the agy check at `extracting.py:296` and before any `Job` row is written; no thread starts, no agy command is built); `test_web_assistant_refused_with_capability_message` (a saved Web Assistant runner gives a clear "not supported yet" 409 from `api/assistant.py` and the settings view, not "no assistant runner set"). Assert the fake service receives the expected schema/request once and no key lookup occurs for Web.
+- [ ] **Step 1:** Add `test_all_nonchat_routes_use_the_app_browser` across run/job/setup/audit/name/Studio/retranslate/autofix entry points; `test_two_web_names_share_one_service`; `test_missing_service_never_creates_a_global_browser`; `test_web_cannot_fall_through_to_api_or_native_agy`; `test_api_agy_factory_calls_are_unchanged`; `test_web_extract_refused_before_job_row` (the refusal comes from `extracting.start_extract` right after `resolve_extract_runner`, before the agy check at `extracting.py:296` and before any `Job` row is written; no thread starts, no agy command is built); `test_web_assistant_refused_with_capability_message` (a saved Web Assistant runner gives a clear "not supported yet" 409 from `api/assistant.py` and the settings view, not "no assistant runner set"). Assert the fake service receives the request once, with its schema when the setting is on and the request is typed and `None` otherwise, and no key lookup occurs for Web.
 - [ ] **Step 2:** Run `cd backend && .venv/bin/python -m pytest tests/translation/test_runner_named.py tests/translation/test_web_consumers.py -q`; confirm RED.
 - [ ] **Step 3:** Implement the explicit keyword-only injection. Update all callers found by `rg -n 'runner_named\(|runner_for\(|prepare_runner_for\(' backend/app`. Keep API/agy wrappers/signatures backward-compatible. Until Part C lands, choosing Web for Assistant/extraction returns a clear capability error instead of an API/native-agy call; no browser-based tool execution is implemented here. Put the Assistant validity rule in one helper used by both `api/assistant.py:runner_state` and the `api/settings.py` Assistant view, so C3 changes it once.
 - [ ] **Step 4:** Run the factory/consumer tests and the affected API tests. Verify existing authenticated LAN entry points retain their current rights and host setup remains host-only.
@@ -236,9 +167,9 @@ Also test that a request-scope queue timeout does not globally latch health; con
 
 **Files:** Modify `frontend/src/types.ts`, `frontend/src/components/settings/RunnerEditor.tsx`, `frontend/src/components/common/runnerType.ts`, `frontend/src/components/common/RunnerChoices.tsx`, `frontend/src/components/settings/AssistantSettingsForm.tsx`, `frontend/src/components/projects/GetScriptsPanel.tsx`, and their colocated tests. The latter two apply the temporary Part-C capability guard.
 
-**Interfaces:** Frontend `RunnerConfig.type` includes `web`; `max_output_tokens: number | null` mirrors the backend. Group order is AGY, API, Web. Web editor fields expose Model, Low/Medium/High, Lines per call, timeout and output cap; parallel is fixed at 1 and incompatible key/URL/batch/JSON toggles are absent. Reuse Part A read-only browser status; no Chrome setup from a LAN picker.
+**Interfaces:** Frontend `RunnerConfig.type` includes `web`; `max_output_tokens: number | null` mirrors the backend. Group order is AGY, API, Web. Web editor fields expose Model, Low/Medium/High, Lines per call, timeout and output cap; parallel is fixed at 1 and incompatible key/URL/batch/JSON toggles are absent. The existing Structured output checkbox is shown for Web without the JSON mode condition, ticked for a new Web runner. Reuse Part A read-only browser status; no Chrome setup from a LAN picker.
 
-- [ ] **Step 1:** Add `test_web_kind_sets_exact_defaults`, `test_web_saves_no_key_or_api_fields`, `test_kind_switch_discards_typed_key`, `test_output_limit_validation`, and `test_web_group_and_accessible_tag_in_every_picker`. Assert Web is never classified by the old “anything not agy is API” branch. Assistant/extraction selection remains visibly unavailable until Part C; Pipeline/Reference/Studio choices work.
+- [ ] **Step 1:** Add `test_web_kind_sets_exact_defaults`, `test_web_saves_no_key_or_api_fields`, `test_kind_switch_discards_typed_key`, `test_output_limit_validation`, `test_web_structured_output_checkbox` (shown, ticked on switching to Web, saved when cleared), and `test_web_group_and_accessible_tag_in_every_picker`. Assert Web is never classified by the old “anything not agy is API” branch. Assistant/extraction selection remains visibly unavailable until Part C; Pipeline/Reference/Studio choices work.
 - [ ] **Step 2:** Run focused runner editor/choices tests; confirm RED.
 - [ ] **Step 3:** Implement explicit kind handling for conversion, snapshots/dirty-state tracking, defaults and API body encoding. Retain existing saved custom values where appropriate; switching to Web enforces its valid defaults. Do not expose a misleading parallel setting or alter existing runner assignments.
 - [ ] **Step 4:** Run runner editor/choices tests, build and lint. Verify Light/Dark and long names/narrow widths with the existing tag layout checks.
@@ -263,9 +194,9 @@ Also test that a request-scope queue timeout does not globally latch health; con
 **Interfaces:** Produces usable Web Pipeline/Reference/naming/audit/Fallback/Studio and direct line actions; Part C adds chat/tool capabilities.
 
 - [ ] Run focused new schema/runner/consumer suites and all existing stage/Reference/audit/Studio regression suites. Then run required full backend, frontend, build, lint and layout checks. Record baseline failures separately; do not keep rerunning passed suites without a new reason.
-- [ ] On disposable Windows project copies, perform spec §13 field checks 2–5, relevant competing-consumer/outage/cleanup checks from item 8 and desktop/phone picker checks. Use actual project request builders, including a 30-line Draft, optional Judge/restore fields, distinct audit rendering IDs and a two-template Studio Try. Verify deletion after every call and no live assignments/text writes.
+- [ ] On disposable Windows project copies, perform spec §13 field checks 2–5, relevant competing-consumer/outage/cleanup checks from item 8 and desktop/phone picker checks. Use actual project request builders, including a 30-line Draft with Structured output on and again off, optional Judge/restore fields, distinct audit rendering IDs and a two-template Studio Try. Verify deletion after every call and no live assignments/text writes.
 - [ ] Record actual results and any capability still blocked. Do the required whole-part review, commit evidence/status updates and integrate locally only under the repo's normal branch workflow. Do not push.
 
 **Next:** `2026-11-24-ai-studio-web-runner-c-tools.md`.
 
-**Planning self-review:** Spec §§4/6/8/11 map to B1–B7 (with B2a/B2b, B3a/B3b, B5a/B5b split for subagent size and checkpoint B-1 after B3b); non-chat field evidence to B8. Pipeline, Reference, audit, naming, Studio and direct line-action entry points are all included. Shared factory/schema/result names match Part A/C, all six Review Focus cases have assigned tests, and no API/agy prompt or shared-budget change is planned.
+**Planning self-review:** Spec §§4/6/8/11 map to B1 and B4–B7 (B2a/B2b were built by API structured output; B3a/B3b moved out 2026-11-25; B5a/B5b split for subagent size), seven tasks in all; non-chat field evidence to B8. Pipeline, Reference, audit, naming, Studio and direct line-action entry points are all included. Shared factory/schema/result names match Part A/C, all five Review Focus cases have assigned tests, and no API/agy prompt or shared-budget change is planned.
