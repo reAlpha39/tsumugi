@@ -23,6 +23,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     # Distinct lines per stage, and over the whole job, counted in the database (the SSE loop reads this twice a second)
     stage_counts: dict[str, int] = {}
     qc_done = 0
+    rereview_done: int | None = None  # a run from before `stage_starts` cannot count it
     if job.id is not None:
         job_rows = db.query(AiResponse).filter(AiResponse.job_id == job.id)
         stage_counts = dict(
@@ -31,6 +32,14 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             .all()
         )
         qc_done = job_rows.with_entities(func.count(func.distinct(AiResponse.line_id))).scalar() or 0
+        # Re-review saves its answers as `review`: the ones after its start are its own, the ones before are Review's
+        rereview_start = (summary.get("stage_starts") or {}).get("rereview")
+        if isinstance(rereview_start, int):
+            review_rows = job_rows.filter(AiResponse.stage == "review").with_entities(
+                func.count(func.distinct(AiResponse.line_id))
+            )
+            stage_counts["review"] = review_rows.filter(AiResponse.id <= rereview_start).scalar() or 0
+            rereview_done = review_rows.filter(AiResponse.id > rereview_start).scalar() or 0
 
     # Inclusion rules
     draft_summary = summary.get("draft")
@@ -159,7 +168,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "key": "rereview",
             "label": "Re-review",
             "state": get_state("rereview"),
-            "done": None,
+            "done": rereview_done,
             "total": rereview_total,
         })
 

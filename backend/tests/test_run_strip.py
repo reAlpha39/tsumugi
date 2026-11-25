@@ -837,3 +837,37 @@ def test_escalate_done_counts_distinct_lines_and_total_comes_from_the_summary(db
     by_key = {s["key"]: s for s in strip_stages(db, job)}
     assert (by_key["escalate"]["done"], by_key["escalate"]["total"]) == (2, 4)
     assert by_key["qc"]["done"] == 3
+
+
+def test_rereview_counts_the_review_answers_after_it_started_and_review_keeps_the_ones_before(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={"draft": {"selected": 3}, "review": {"selected": 3}, "autofix": {"selected": 2},
+                 "rereview": {"selected": 2}, "stage": "rereview"},
+    )
+    db.add(job)
+    db.flush()
+    lines = _add_lines(db, 3)
+
+    def respond(line, stage):
+        db.add(AiResponse(job_id=job.id, line_id=line.id, stage=stage, author="test", action="kept"))
+        db.flush()
+
+    for line in lines:
+        respond(line, "draft")
+    respond(lines[0], "review")
+    respond(lines[1], "review")
+    respond(lines[0], "autofix")
+    start = db.query(AiResponse.id).order_by(AiResponse.id.desc()).first()[0]
+    job.summary = {**job.summary, "stage_starts": {"rereview": start}}
+    respond(lines[0], "review")  # re-reviews a line first Review saw
+    respond(lines[2], "judge")  # the judge's answer is not the stage's
+    db.flush()
+
+    by_key = {s["key"]: s for s in strip_stages(db, job)}
+
+    assert (by_key["review"]["done"], by_key["review"]["total"]) == (2, 3)
+    assert (by_key["rereview"]["done"], by_key["rereview"]["total"]) == (1, 2)
+    assert by_key["rereview"]["state"] == "current"

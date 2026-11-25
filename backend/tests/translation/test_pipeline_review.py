@@ -455,6 +455,7 @@ def test_each_stage_records_its_lines_per_file_and_where_its_answers_start(ctx_w
         job = db.get(Job, job_id)
         assert job.summary["stage_files"] == {"scenario/first.ks": 1}
         assert job.summary["stage_after"] == before
+        assert job.summary["stage_starts"] == {"review": before}
         assert db.query(AiResponse).filter(AiResponse.job_id == job_id, AiResponse.id > before).count() == 1
 
 
