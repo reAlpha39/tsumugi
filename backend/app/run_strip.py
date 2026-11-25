@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Job
 
 _PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "rereview", "escalate"]
-_COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
+COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
 
 
 def _selected_nothing(summary: dict, key: str) -> bool:
@@ -57,7 +57,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         curr_idx = next((i for i, included in enumerate(later_included, start=1) if included), 0)
 
     def get_state(stage_key: str) -> str:
-        if job.status in _COMPLETED:
+        if job.status in COMPLETED:
             return "done"
         if stage_key == "qc":
             return "waiting"

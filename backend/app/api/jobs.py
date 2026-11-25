@@ -23,7 +23,7 @@ from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
 from app.queries import PIPELINE_RUN, latest_pipeline_job
-from app.run_strip import strip_stages
+from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
@@ -83,15 +83,29 @@ def _stats(db: Session, job_id: int) -> dict:
 
 
 def _files(db: Session, job: Job) -> list[dict]:
-    processed = dict(
+    """Each file of the run with its progress through the stage running now, or the stage a stopped or failed run
+    ended in. A finished run, and a job from before `stage_files`, counts the lines with any answer in the job."""
+    summary = job.summary or {}
+    totals = summary.get("files", {})
+    stage_files = summary.get("stage_files")
+    answered = (
         db.query(ScriptFile.relative_path, func.count(func.distinct(AiResponse.line_id)))
         .join(Line, Line.file_id == ScriptFile.id)
         .join(AiResponse, AiResponse.line_id == Line.id)
         .filter(AiResponse.job_id == job.id)
+    )
+    if job.status in COMPLETED or not isinstance(stage_files, dict):
+        processed = dict(answered.group_by(ScriptFile.relative_path))
+        return [{"path": path, "total": total, "processed": processed.get(path, 0)} for path, total in totals.items()]
+    processed = dict(
+        answered.filter(AiResponse.id > summary.get("stage_after", 0), AiResponse.stage != "judge")
         .group_by(ScriptFile.relative_path)
     )
-    totals = job.summary.get("files", {})
-    return [{"path": path, "total": total, "processed": processed.get(path, 0)} for path, total in totals.items()]
+    out = []
+    for path in totals:
+        total = stage_files.get(path, 0)
+        out.append({"path": path, "total": total, "processed": min(processed.get(path, 0), total)})
+    return out
 
 
 def job_out(db: Session, job: Job) -> dict:
