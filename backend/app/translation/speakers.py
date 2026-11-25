@@ -19,6 +19,7 @@ from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 from app.translation.prompt import LANG_NAMES
 from app.translation.response_schemas import speaker_item, typed
 from app.translation.runners import ChunkRequest, RetryHook, Runner
+from app.translation.speaker_merge import merge_held_speakers
 
 MAX_SPEAKERS = 40  # tags per call; the rest are left for the owner
 EXAMPLES = 2  # example lines per tag
@@ -51,6 +52,8 @@ class Naming:
     latency_ms: int
     cost: float | None = None
     conflicts: dict[str, str] = field(default_factory=dict)  # tag -> why a guess was refused and the tag left unnamed
+    # (old key, merged or rekeyed, holder) for each open new-speaker proposal a new character settled
+    merged: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
@@ -212,10 +215,14 @@ def name_speakers(
                 conflicts[tag] = conflict_reason(other)
             elif _create(db, tag, name):
                 named[tag] = name
+    merged: list[tuple[str, str, str]] = []
     if named:
         resolve_speakers(db)
+        # A Scan may have proposed one of these tags as a new speaker: it is the new character's style proposal now
+        merged = [(old_key, action, holder) for _, action, holder, old_key in merge_held_speakers(db)]
     if result is None:
-        return Naming(named, len(tags) - len(named), None, None, 0, conflicts=conflicts)
+        return Naming(named, len(tags) - len(named), None, None, 0, conflicts=conflicts, merged=merged)
     return Naming(
-        named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost, conflicts
+        named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost, conflicts,
+        merged,
     )

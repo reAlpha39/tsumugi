@@ -1,7 +1,7 @@
 import pytest
 
 from app.characters import resolve_speakers
-from app.db.models import Character, GlossaryEntry, Job, JobEvent, Line, Project, ScriptFile
+from app.db.models import Character, GlossaryEntry, Job, JobEvent, Line, Project, Proposal, ScriptFile
 from app.translation.name_job import run_name_speakers
 from app.translation.runners import RunnerError
 from app.translation.speakers import MAX_SPEAKERS
@@ -267,3 +267,23 @@ def test_more_than_the_cap_leaves_a_note(project_ctx, extra, note):
     job, events = job_and_events(project_ctx, job_id)
     assert job.status == "done" and len(characters(project_ctx)) == MAX_SPEAKERS
     assert events[0].message == f"Naming {MAX_SPEAKERS} speakers" and events[-1].message == note
+
+
+def test_the_job_logs_a_proposal_its_new_character_settled(project_ctx):
+    seed_lines(project_ctx, "少女")
+    with project_ctx.Session() as db:
+        db.add(Proposal(
+        kind="character",
+        key="少女",
+        status="flagged",
+        note="Calm. (Flagged by the name check: name reading conflicts with 女の子 = Girl)",
+        payload={"is_new": True, "name": "Guess", "style": "Calm.", "held": {"name_en": "", "gender": "", "notes": ""},
+                 "line_count": 1, "sample_line_ids": [1]},
+    ))
+        db.commit()
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Girl"}))
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert '"少女": now the speaking style for 少女' in [e.message for e in events]

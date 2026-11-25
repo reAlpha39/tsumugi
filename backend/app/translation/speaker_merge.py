@@ -14,6 +14,11 @@ MERGED = "merged"
 REKEYED = "rekeyed"
 
 
+def merge_message(old_key: str, action: str, holder: str) -> str:
+    what = f"merged into {holder}" if action == MERGED else f"now the speaking style for {holder}"
+    return f'"{old_key}": {what}'
+
+
 def merge_held_speakers(db: Session) -> list[tuple[Proposal, str, str, str]]:
     """Each changed proposal with its action (`merged`: closed because the character has a style or another proposal;
     `rekeyed`: now the character's own speaking-style proposal), the holding character's Japanese name and the

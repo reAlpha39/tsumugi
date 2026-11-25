@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Job, JobEvent
 from app.queries import PIPELINE_RUN
 from app.translation.runners import Runner
+from app.translation.speaker_merge import merge_message
 
 if TYPE_CHECKING:
     from app.translation.speakers import Naming
@@ -61,9 +62,12 @@ def record_naming_reply(db: Session, job_id: int, stage: str, naming: "Naming") 
 
 
 def record_naming_conflicts(db: Session, job_id: int, stage: str, naming: "Naming") -> None:
-    """One info event per tag left unnamed because the name check refused the model's guess."""
+    """One info event per tag left unnamed because the name check refused the model's guess, and one per open
+    new-speaker proposal a new character settled."""
     for tag, reason in naming.conflicts.items():
         record(db, job_id, stage, "info", f'Left "{tag}" unnamed: {reason}')
+    for old_key, action, holder in naming.merged:
+        record(db, job_id, stage, "info", merge_message(old_key, action, holder))
 
 
 def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:

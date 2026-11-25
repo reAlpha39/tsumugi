@@ -78,7 +78,7 @@ from app.translation.prepare_judge import (
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.style_judge import settle_style, style_judge_request
-from app.translation.speaker_merge import MERGED, merge_held_speakers
+from app.translation.speaker_merge import merge_held_speakers, merge_message
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
@@ -433,8 +433,7 @@ def _align_proposals(env: _Env) -> None:
 def _merge_held_speakers(env: _Env) -> None:
     with env.ctx.Session() as db:
         for _, action, name, old_key in merge_held_speakers(db):
-            what = f"merged into {name}" if action == MERGED else f"now the speaking style for {name}"
-            record(db, env.job_id, PREPARE_STAGE, "judged", f'"{old_key}": {what}')
+            record(db, env.job_id, PREPARE_STAGE, "judged", merge_message(old_key, action, name))
         db.commit()
 
 
