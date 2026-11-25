@@ -812,6 +812,44 @@ describe('SetupPage', () => {
     expect(screen.getByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
   })
 
+  it('a flagged character proposal waits in the Characters Pending queue with its reason, and accepting it clears the badge', async () => {
+    const flagged = characterProposal(1, {
+      status: 'flagged',
+      key: '自称Ｍな女の子',
+      note: 'Feminine endings. (Flagged by the name check: name reading conflicts with 女の子 = Girl)',
+    })
+    const waiting = { glossary: 0, character: 0, style_guide: 0 }
+    const flaggedOne = { glossary: 0, character: 1, style_guide: 0 }
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) =>
+      Promise.resolve(
+        kind === 'character'
+          ? proposalsOut([flagged])
+          : proposalsOut([], { pending_by_kind: waiting, flagged_by_kind: flaggedOne, total: 1 }),
+      ),
+    )
+    vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...flagged, status: 'accepted' })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const charTab = await screen.findByRole('tab', { name: /characters/i })
+    expect(await within(charTab).findByText('1')).toBeInTheDocument()
+    fireEvent.click(charTab)
+
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    expect(await within(queue).findByText('自称Ｍな女の子')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+    expect(screen.getByText(/Flagged by the name check/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+
+    expect(within(charTab).getByText('0')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reject remaining/ })).toBeDisabled()
+  })
+
   it('accepting a character lowers the Characters badge only', async () => {
     const c1 = characterProposal(1, { status: 'pending', key: '愛乃亜' })
     vi.spyOn(api, 'getProposals').mockImplementation((slug, kind) => {

@@ -55,8 +55,14 @@ const tabId = (key: TabKey) => `setup-tab-${key}`
 
 // 'edited' is a view over accepted proposals, not a status of its own.
 type QueueFilter = ProposalStatus | 'edited'
-const inFilter = (item: Proposal, filter: QueueFilter) =>
-  filter === 'edited' ? isEditedSince(item) : item.status === filter
+// A flagged glossary proposal waits on the Flagged tab; a flagged character or style guide proposal has no
+// card there, so it waits in its own tab's Pending queue (its row says Flagged, its detail the reason).
+const flaggedWaitsInTab = (kind: ProposalKind) => kind !== 'glossary'
+const inFilter = (item: Proposal, filter: QueueFilter) => {
+  if (filter === 'edited') return isEditedSince(item)
+  if (filter === 'pending' && item.status === 'flagged') return flaggedWaitsInTab(item.kind)
+  return item.status === filter
+}
 
 const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, flagged: 0, accepted: 0, rejected: 0 }
 
@@ -300,6 +306,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const nextCounts = countStatuses(nextItems)
       setCounts(nextCounts)
       setPendingByKind((prev) => ({ ...prev, [updated.kind]: nextCounts.pending }))
+      setFlaggedByKind((prev) => ({ ...prev, [updated.kind]: nextCounts.flagged }))
       setSelectedId(nextSelection(filter, prevItems, nextItems, id))
     } catch (err) {
       setError(errorMessage(err, fallback))
@@ -394,11 +401,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     document.getElementById(tabId(TABS[target].key))?.focus()
   }
 
+  const waitingIn = (kind: ProposalKind) =>
+    (pendingByKind[kind] ?? 0) + (flaggedWaitsInTab(kind) ? flaggedByKind[kind] ?? 0 : 0)
+
   const renderTabs = () => (
     <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
       {TABS.map((tab, index) => {
         const isActive = activeTab === tab.key
-        const pending = tab.key === 'audit' ? auditWaiting : tab.key === 'forms' ? pendingFormsCount : tab.key === 'flagged' ? flaggedProposals.length + entryFlagCount : pendingByKind[tab.key] ?? 0
+        const pending = tab.key === 'audit' ? auditWaiting : tab.key === 'forms' ? pendingFormsCount : tab.key === 'flagged' ? flaggedProposals.length + entryFlagCount : waitingIn(tab.key)
         return (
           <button
             key={tab.key}
@@ -489,7 +499,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   const chips: Chip[] = [
-    { key: 'pending', label: 'Pending', count: counts.pending },
+    { key: 'pending', label: 'Pending', count: counts.pending + (activeTab === 'glossary' ? 0 : counts.flagged) },
     { key: 'accepted', label: 'Accepted', count: counts.accepted },
     { key: 'rejected', label: 'Rejected', count: counts.rejected },
     ...(activeTab === 'character'
