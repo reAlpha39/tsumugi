@@ -529,6 +529,16 @@ def test_a_run_attaches_a_name_part_speaker_with_no_naming_call(ctx_with_lines, 
         assert job.status == "done" and job.summary["name_part_aliases"] == 1
 
 
+def test_a_naming_step_with_nothing_left_to_ask_drafts_on(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    monkeypatch.setattr(pipeline_module, "name_speakers", lambda *args, **kwargs: None)  # every tag attached meanwhile
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert messages(db, job_id)[1:3] == ["Naming 1 speaker", "Draft: 6 lines, 1 chunk"]
+        assert db.get(Job, job_id).status == "done"
+
+
 def test_a_run_names_unplaced_speakers_before_drafting(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     rename_speaker(ctx, lines)
