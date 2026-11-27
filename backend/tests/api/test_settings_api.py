@@ -645,6 +645,20 @@ def test_base_style_guide_null_or_default_text_restores_the_default(client):
     assert load_settings().base_style_guide is None
 
 
+def test_the_shipped_base_style_guide_fits_its_save_limit(client):
+    from app.translation.prepare_style import BASE_GUIDE_CUT, BASE_STYLE_GUIDE
+
+    assert len(BASE_STYLE_GUIDE) <= BASE_GUIDE_CUT
+    assert client.put("/api/settings/base-style-guide", json={"text": BASE_STYLE_GUIDE}).status_code == 200
+
+
+def test_the_shipped_base_style_guide_renders_sensei_by_who_the_person_is():
+    from app.translation.prepare_style import BASE_STYLE_GUIDE
+
+    assert '("my senior", "the teacher", "the doctor"); if unclear, "Sensei".' in BASE_STYLE_GUIDE
+    assert 'translate naturally ("my senior", "the teacher")' not in BASE_STYLE_GUIDE
+
+
 def test_base_style_guide_empty_or_too_long_is_422(client):
     from app.translation.prepare_style import BASE_GUIDE_CUT
 
