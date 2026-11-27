@@ -68,6 +68,7 @@ from app.translation.escalate import (
 )
 from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
 from app.translation.events import (
+    attach_and_record_name_parts,
     figures_with_stages,
     prune_old_runs,
     record,
@@ -2095,6 +2096,8 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         job = db.get(Job, job_id)
         if job.status == "cancelled":
             return
+        attach_and_record_name_parts(db, job_id, job.stage)
+        db.commit()
         lines, _ = select_lines(db, job)
         tags = unnamed_tags(lines)
         if not tags:
@@ -2117,15 +2120,16 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
             record(db, job_id, job.stage, "info", message)
         else:
-            if naming.named:
-                pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
-                data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
-                record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
-            elif not naming.conflicts:
-                message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
-                record(db, job_id, job.stage, "info", message)
-            record_naming_conflicts(db, job_id, job.stage, naming)
-            record_naming_reply(db, job_id, job.stage, naming)
+            if naming is not None:  # None: every tag became a character's alias, nothing was asked
+                if naming.named:
+                    pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
+                    data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
+                    record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
+                elif not naming.conflicts:
+                    message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
+                    record(db, job_id, job.stage, "info", message)
+                record_naming_conflicts(db, job_id, job.stage, naming)
+                record_naming_reply(db, job_id, job.stage, naming)
         if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
             if left > 1:
                 message = f"{left} more speakers have no character; add them in Settings."

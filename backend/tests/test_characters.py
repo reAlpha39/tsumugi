@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import (
     KeyConflict,
+    attach_name_parts,
     character_keys,
     check_keys,
     clear_stale_speaker_names,
@@ -13,6 +14,7 @@ from app.characters import (
     export_speaker,
     fill_name_parts,
     join_name,
+    name_part_holder,
     resolve_speakers,
     unassigned_speakers,
 )
@@ -341,3 +343,74 @@ def test_unassigned_speakers_lists_the_trimmed_tag_with_the_combined_count(db, m
 def test_unassigned_speakers_is_empty_without_speakers(db, many_lines):
     assert unassigned_speakers(db) == []
     assert db.query(Line).count() == 75
+
+
+def _cast(*names: str, **fields) -> list[Character]:
+    return [Character(name_jp=name, aliases=[], **fields) for name in names]
+
+
+@pytest.mark.parametrize(
+    ("full", "tag"),
+    [
+        ("ニコラ・ケフェウス", "ニコラ"),
+        ("ニコラ・ケフェウス", "ケフェウス"),
+        ("ニコラ･ケフェウス", "ニコラ"),  # the half-width middle dot
+        ("常坂 一登", "一登"),
+        ("常坂\u3000一登", "一登"),
+        ("エリナ・オレゴヴナ・アヴェーン", "オレゴヴナ"),
+    ],
+)
+def test_a_tag_that_is_one_part_of_one_name_has_a_holder(full, tag):
+    cast = _cast("凛", full)
+    assert name_part_holder(cast, tag) is cast[1]
+
+
+@pytest.mark.parametrize(
+    ("names", "tag"),
+    [
+        (("常坂 一登", "常坂 二乃"), "常坂"),  # siblings share the family name: it names no one
+        (("ニコラ・ケフェウス",), "ニ"),  # one character is too short
+        (("ニコラ・ケフェウス",), "ニコ"),  # a prefix is not a part
+        (("ニコラ・ケフェウス",), "ニコラ・ケフェウス"),  # the whole name is already a key
+        (("ニコラ・ケフェウス", "ニコラ"), "ニコラ"),  # a character already holds the tag
+        (("ニコラ",), "ニコラ"),
+        (("凛",), "リン"),
+    ],
+)
+def test_a_tag_with_no_single_name_part_holder_has_none(names, tag):
+    assert name_part_holder(_cast(*names), tag) is None
+
+
+def test_a_tag_held_as_an_alias_has_no_holder():
+    cast = _cast("ニコラ・ケフェウス", "凛")
+    cast[1].aliases = ["ニコラ"]
+    assert name_part_holder(cast, "ニコラ") is None
+
+
+def test_attach_adds_a_name_part_tag_as_an_alias_and_resolves_its_lines(db, many_lines):
+    _speak(db, many_lines, ["ニコラ", "ニコラ", "一登", "常坂", "セイバー"])
+    nicola, ichito, nino = (
+        Character(name_jp=name, aliases=["ニコ"] if name.startswith("ニコラ") else [], user_edited_fields=[])
+        for name in ("ニコラ・ケフェウス", "常坂 一登", "常坂 二乃")
+    )
+    db.add_all([nicola, ichito, nino])
+    db.flush()
+
+    attached, skipped = attach_name_parts(db)
+
+    assert attached == [("ニコラ", nicola), ("一登", ichito)] and skipped == []  # most lines first
+    assert nicola.aliases == ["ニコ", "ニコラ"] and ichito.aliases == ["一登"] and nino.aliases == []
+    assert nicola.user_edited_fields == [] and ichito.user_edited_fields == []  # not the owner's edit
+    assert _holders(db, many_lines[:5]) == [nicola.id, nicola.id, ichito.id, None, None]
+    assert unassigned_speakers(db) == [("セイバー", 1), ("常坂", 1)]
+    assert attach_name_parts(db) == ([], [])  # a second run attaches nothing new
+
+
+def test_attach_leaves_an_owner_owned_alias_list_alone(db, many_lines):
+    _speak(db, many_lines, ["ニコラ"])
+    nicola = Character(name_jp="ニコラ・ケフェウス", aliases=["ニコ"], user_edited_fields=["aliases"])
+    db.add(nicola)
+    db.flush()
+
+    assert attach_name_parts(db) == ([], [("ニコラ", nicola)])
+    assert nicola.aliases == ["ニコ"] and _holders(db, many_lines[:1]) == [None]

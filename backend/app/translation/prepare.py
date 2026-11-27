@@ -33,7 +33,12 @@ from app.translation.candidates import (
     plain_text,
     sample_limit,
 )
-from app.translation.events import record, record_naming_conflicts, record_naming_reply
+from app.translation.events import (
+    attach_and_record_name_parts,
+    record,
+    record_naming_conflicts,
+    record_naming_reply,
+)
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
@@ -1290,8 +1295,12 @@ def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _
 def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:
     """Names every speaker tag no character holds (the glossary's English for a glossary-key tag, else a checked
     model guess) before the Scan proposes characters, so it never proposes a guessed name as a new speaker. Best
-    effort: a runner error is a warning and the Scan goes on. False, with nothing kept, when a Stop landed."""
+    effort: a runner error is a warning and the Scan goes on. False, with no named character kept, when a Stop
+    landed. A tag that is a part of one character's name is attached to it first (committed before the call, so a
+    Stop keeps it), so it is neither named nor proposed."""
     with ctx.Session() as db:
+        attach_and_record_name_parts(db, job_id, PREPARE_STAGE)
+        db.commit()
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
         lines = speaker_lines(db, config)

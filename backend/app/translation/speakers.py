@@ -8,7 +8,14 @@ from itertools import islice
 
 from sqlalchemy.orm import Session
 
-from app.characters import FORBIDDEN_IN_NAME, KeyConflict, character_keys, check_keys, resolve_speakers
+from app.characters import (
+    FORBIDDEN_IN_NAME,
+    KeyConflict,
+    attach_name_parts,
+    character_keys,
+    check_keys,
+    resolve_speakers,
+)
 from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
@@ -185,8 +192,11 @@ def name_speakers(
     on_retry: RetryHook | None = None,
 ) -> Naming | None:
     """One runner call for the first MAX_SPEAKERS unnamed tags; a character for each usable reply, then the resolve
-    pass. None, with no call, when no tag needs a name. A RunnerError propagates, before anything is written."""
-    tags = unnamed_tags(lines)
+    pass. None, with no call, when no tag needs a name. A RunnerError propagates, before anything is written.
+    A tag that is a part of one character's name becomes that character's alias first and is not asked (the jobs
+    attach and log these before reading the lines, so here it is a guard for a direct call)."""
+    attached = {tag for tag, _ in attach_name_parts(db)[0]}
+    tags = {tag: tag_lines for tag, tag_lines in unnamed_tags(lines).items() if tag not in attached}
     if not tags:
         return None
     asked = dict(islice(tags.items(), MAX_SPEAKERS))
@@ -216,7 +226,7 @@ def name_speakers(
             elif _create(db, tag, name):
                 named[tag] = name
     merged: list[tuple[str, str, str]] = []
-    if named:
+    if named or attached:
         resolve_speakers(db)
         # A Scan may have proposed one of these tags as a new speaker: it is the new character's style proposal now
         merged = [(old_key, action, holder) for _, action, holder, old_key in merge_held_speakers(db)]

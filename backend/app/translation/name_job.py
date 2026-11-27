@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 from app.core import proc as procs
 from app.db.models import Job, Project
 from app.projects import ProjectContext, parser_config
-from app.translation.events import record, record_naming_conflicts, record_naming_reply
+from app.translation.events import (
+    attach_and_record_name_parts,
+    record,
+    record_naming_conflicts,
+    record_naming_reply,
+)
 from app.translation.pipeline import (
     _fails_job_on_error,
     _finish_job,
@@ -23,6 +28,8 @@ NAMES_STAGE = "names"
 
 def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
     with ctx.Session() as db:
+        attach_and_record_name_parts(db, job_id, NAMES_STAGE)
+        db.commit()
         job = db.get(Job, job_id)
         project = db.get(Project, ctx.slug)
         config = parser_config(project)

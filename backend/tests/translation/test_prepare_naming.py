@@ -83,3 +83,32 @@ def test_a_stop_during_the_naming_call_keeps_no_character_and_asks_nothing_more(
 
     assert job.status == "cancelled" and characters(project_ctx) == {}
     assert runner.requests == []
+
+
+def test_the_scan_attaches_a_name_part_speaker_to_its_character(project_ctx):
+    def setup(db):
+        add_character(db, "ニコラ・ケフェウス", name_en="Nicola Cepheus", gender="male", aliases=[], user_edited_fields=[])
+        add_speaker_lines(db, "ニコラ", 30)
+
+    runner = scan_runner(names={1: "Nicola"})
+    job = run_prepare_job(project_ctx, [], runner, setup=setup)
+
+    assert list(characters(project_ctx)) == ["ニコラ・ケフェウス"]
+    assert characters(project_ctx)["ニコラ・ケフェウス"].aliases == ["ニコラ"]
+    assert runner.naming_requests == [] and job.summary["name_part_aliases"] == 1
+    assert not [p for p in proposals(project_ctx, "character").values() if p.payload["is_new"]]
+    log = [e.message for e in events(project_ctx, job.id)]
+    assert 'Attached "ニコラ" to ニコラ・ケフェウス (part of the name)' in log
+
+
+def test_a_shared_family_name_is_left_to_naming_in_the_scan(project_ctx):
+    def setup(db):
+        for name in ("常坂 一登", "常坂 二乃"):
+            add_character(db, name, aliases=[], user_edited_fields=[])
+        add_speaker_lines(db, "常坂", 30)
+
+    runner = scan_runner(names={1: "Tokisaka"})
+    job = run_prepare_job(project_ctx, [], runner, setup=setup)
+
+    assert characters(project_ctx)["常坂"].auto_named and len(runner.naming_requests) == 1
+    assert "name_part_aliases" not in job.summary
