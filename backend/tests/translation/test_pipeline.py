@@ -511,6 +511,24 @@ def test_nothing_to_name_makes_no_extra_call(ctx_with_lines, make_job_ctx):
         assert db.query(Character).count() == 1
 
 
+def test_a_run_attaches_a_name_part_speaker_with_no_naming_call(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        db.add(Character(name_jp="リン・カグラ", name_en="Rin Kagura", aliases=[], user_edited_fields=[]))
+        db.commit()
+    runner = FakeRunner(names={1: "Nobody"})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        rin = db.query(Character).one()
+        assert runner.naming_requests == [] and rin.aliases == ["リン"]
+        log = messages(db, job_id)
+        assert log[1] == 'Attached "リン" to リン・カグラ (part of the name)'
+        assert not any(m.startswith(("Naming", "Named", "Could not")) for m in log)
+        job = db.get(Job, job_id)
+        assert job.status == "done" and job.summary["name_part_aliases"] == 1
+
+
 def test_a_run_names_unplaced_speakers_before_drafting(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     rename_speaker(ctx, lines)

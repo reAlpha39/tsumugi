@@ -1,6 +1,7 @@
 """Characters and the speaker resolve pass (spec 2.1, 2.2). Nothing here commits: the caller owns the transaction."""
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
@@ -13,6 +14,8 @@ EDITABLE_FIELDS = (
 # The English names are written into scripts: a tag form and the 【】 form. The line ends are every one str.splitlines
 # knows besides \x1c-\x1e, so a name never splits across lines whatever reads it.
 FORBIDDEN_IN_NAME = "[]【】\r\n\x0b\x0c\x85\u2028\u2029"
+NAME_PART_SPLIT = re.compile(r"[・･ \u3000]+")  # the middle dots, ASCII space and U+3000
+MIN_NAME_PART = 2
 
 
 def join_name(family: str, given: str) -> str:
@@ -158,3 +161,33 @@ def unassigned_speakers(db: Session) -> list[tuple[str, int]]:
         .order_by(count.desc(), tag)
     )
     return [(speaker, n) for speaker, n in rows if speaker not in held]
+
+
+def name_part_holder(characters: Sequence[Character], tag: str) -> Character | None:
+    """The one character with `tag` as a part of its name_jp (`ニコラ` of `ニコラ・ケフェウス`, `一登` of `常坂 一登`).
+    None when the tag is shorter than MIN_NAME_PART, is already a character's key, or is a part of no name or of more
+    than one (siblings' shared family name names no one)."""
+    if len(tag) < MIN_NAME_PART or any(tag in character_keys(c) for c in characters):
+        return None
+    holders = [c for c in characters if tag in NAME_PART_SPLIT.split(c.name_jp)]
+    return holders[0] if len(holders) == 1 else None
+
+
+def attach_name_parts(db: Session) -> tuple[list[tuple[str, Character]], list[tuple[str, Character]]]:
+    """Adds each unheld tag that is a part of one character's name to that character's aliases, then resolves the
+    lines. Not the owner's edit, so user_edited_fields is unchanged; a holder whose aliases the owner edited is left
+    alone. Returns (attached, skipped) as (tag, holder) pairs; a second call returns two empty lists."""
+    characters = db.query(Character).order_by(Character.id).all()
+    attached: list[tuple[str, Character]] = []
+    skipped: list[tuple[str, Character]] = []
+    for tag, _ in unassigned_speakers(db):
+        if (holder := name_part_holder(characters, tag)) is None:
+            continue
+        if "aliases" in (holder.user_edited_fields or []):
+            skipped.append((tag, holder))
+            continue
+        holder.aliases = [*(holder.aliases or []), tag]  # a new list: the JSON column sees no in-place append
+        attached.append((tag, holder))
+    if attached:
+        resolve_speakers(db)
+    return attached, skipped

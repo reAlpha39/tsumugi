@@ -385,3 +385,36 @@ def test_naming_a_tag_turns_its_open_new_speaker_proposal_into_that_character_s_
     assert (prop.key, prop.status, prop.payload["is_new"]) == ("一登", "pending", False)
     assert "Flagged" not in prop.note
     assert result.merged == [("一登", "rekeyed", "一登")]
+
+
+def _nicola(db) -> Character:
+    nicola = Character(name_jp="ニコラ・ケフェウス", name_en="Nicola Cepheus", aliases=[], user_edited_fields=[])
+    db.add(nicola)
+    db.flush()
+    return nicola
+
+
+def test_a_name_part_tag_attaches_and_is_not_asked(db, project):
+    nicola = _nicola(db)
+    lines = add_lines(db, ("ニコラ", "a"), ("少女", "b"))
+    runner = FakeRunner(names={1: "Girl"})
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {"少女": "Girl"} and result.skipped == 0
+    (request,) = runner.naming_requests
+    assert "ニコラ" not in request.user.split("Labels to name")[1] and request.line_ids == (1,)
+    assert nicola.aliases == ["ニコラ"]
+    db.expire_all()
+    assert lines[0].character_id == nicola.id
+
+
+def test_name_speakers_returns_none_when_every_tag_attaches(db, project):
+    nicola = _nicola(db)
+    lines = add_lines(db, ("ニコラ", "a"), ("ニコラ", "b"))
+    runner = FakeRunner(names={1: "Nicola"})
+
+    assert name_speakers(db, runner, project, SAMPLE_CONFIG, lines) is None
+    assert runner.naming_requests == [] and db.query(Character).count() == 1
+    db.expire_all()
+    assert [line.character_id for line in lines] == [nicola.id, nicola.id]

@@ -287,3 +287,43 @@ def test_the_job_logs_a_proposal_its_new_character_settled(project_ctx):
 
     _, events = job_and_events(project_ctx, job_id)
     assert '"少女": now the speaking style for 少女' in [e.message for e in events]
+
+
+def test_the_job_attaches_a_name_part_tag_and_settles_its_proposal(project_ctx):
+    seed_lines(project_ctx, "ニコラ", "少女")
+    with project_ctx.Session() as db:
+        db.add(Character(name_jp="ニコラ・ケフェウス", name_en="Nicola Cepheus", aliases=[], user_edited_fields=[]))
+        db.add(Proposal(
+            kind="character", key="ニコラ", status="pending", note="Calm.",
+            payload={"is_new": True, "name": "Nicola", "style": "Calm.", "line_count": 1, "sample_line_ids": [1]},
+        ))
+        db.commit()
+    job_id = queue_job(project_ctx)
+    runner = FakeRunner(names={1: "Girl"})
+
+    run_name_speakers(project_ctx, job_id, runner)
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert [e.message for e in events][:4] == [
+        'Attached "ニコラ" to ニコラ・ケフェウス (part of the name)',
+        '"ニコラ": now the speaking style for ニコラ・ケフェウス',
+        "Naming 1 speaker",
+        "Named 1 speaker: 少女 → Girl",
+    ]
+    assert job.status == "done" and job.summary["name_part_aliases"] == 1
+    assert characters(project_ctx)["ニコラ・ケフェウス"].aliases == ["ニコラ"]
+
+
+def test_the_job_logs_a_name_part_it_leaves_to_the_owner(project_ctx):
+    seed_lines(project_ctx, "ニコラ")
+    with project_ctx.Session() as db:
+        db.add(Character(name_jp="ニコラ・ケフェウス", aliases=["ニコ"], user_edited_fields=["aliases"]))
+        db.commit()
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Nicola"}))
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert events[0].message == 'Did not attach "ニコラ" to ニコラ・ケフェウス (part of the name): you edited its aliases'
+    assert "name_part_aliases" not in job.summary
+    assert characters(project_ctx)["ニコラ・ケフェウス"].aliases == ["ニコ"]

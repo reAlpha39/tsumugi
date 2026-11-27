@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
+from app.characters import attach_name_parts
 from app.db.models import Job, JobEvent
 from app.queries import PIPELINE_RUN
 from app.translation.runners import Runner
-from app.translation.speaker_merge import merge_message
+from app.translation.speaker_merge import merge_held_speakers, merge_message
 
 if TYPE_CHECKING:
     from app.translation.speakers import Naming
@@ -68,6 +69,23 @@ def record_naming_conflicts(db: Session, job_id: int, stage: str, naming: "Namin
         record(db, job_id, stage, "info", f'Left "{tag}" unnamed: {reason}')
     for old_key, action, holder in naming.merged:
         record(db, job_id, stage, "info", merge_message(old_key, action, holder))
+
+
+def attach_and_record_name_parts(db: Session, job_id: int, stage: str) -> None:
+    """Attaches each unheld speaker tag that is a part of one character's name to that character (an alias), settles
+    any open new-speaker proposal for it, logs each attach, skip and settle, and counts the attaches in the job's
+    summary as `name_part_aliases` (left out when none). The caller commits."""
+    attached, skipped = attach_name_parts(db)
+    for tag, holder in attached:
+        record(db, job_id, stage, "info", f'Attached "{tag}" to {holder.name_jp} (part of the name)')
+    for tag, holder in skipped:
+        message = f'Did not attach "{tag}" to {holder.name_jp} (part of the name): you edited its aliases'
+        record(db, job_id, stage, "info", message)
+    if attached:
+        for _, action, holder_name, old_key in merge_held_speakers(db):
+            record(db, job_id, stage, "info", merge_message(old_key, action, holder_name))
+        job = db.get(Job, job_id)
+        job.summary = {**job.summary, "name_part_aliases": len(attached)}
 
 
 def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:
