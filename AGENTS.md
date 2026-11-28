@@ -97,6 +97,26 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Summary:** neither Fluency lever clears the bar; the recurring problems come from Draft and Review.
 - **Records:** `docs/2026-11-28-fluency-unit-{protocol,results}.md`; raw text and seals in `.superpowers/fluency-recompose/`.
 
+**Draft liberties pilot (2026-11-28, experiment only, no product change; stopped at its mechanism gate):**
+- **What was tested:** dc5fl's guide rewritten to give Draft the liberties an English localizer takes: ship-it framing, drop hedges, filler and restated points, use the shorter wording, softer or stronger words allowed. First Review was narrowed to fact-level errors, with no certainty rule. It was run against the live guide and Review.
+  - Both arms were redrafted on copies, with every model stage on `vertex-gemini-3.8-flash`.
+  - Present-tense narration was kept in both arms, because Claude had named past tense to the owner before the read.
+  - Live dc5fl was unchanged.
+- **Gate:** final words per line were 11.38 against 11.49; the gate needed 0.5 fewer. Draft kept hedges as often as the control (43 of 75 hedge-marked lines against 41). The owner's read and the meaning gate did not run.
+- **Summary:** this is the fourth guide or prompt attempt at Gemini's style with no measurable effect. Gemini 3.8 Flash keeps its own register whatever the guide says.
+- **Records:** `docs/2026-11-28-draft-liberties-{protocol,results}.md`; raw text and seals in `.superpowers/draft-liberties/`.
+
+**hy-mt3-7b Draft pilot (2026-11-28/29, experiment only, no product change; did not meet its threshold):**
+- **What was tested:** Draft on the owner's LM Studio `hy-mt3-7b` runner, with every later stage on `vertex-gemini-3.8-flash`. It was run against the liberties control (all Gemini), on copies; live dc5fl was unchanged.
+- **The runner needed four in-memory overrides:**
+  - its saved model field names `hy-mt3-30b-a3b`;
+  - LM Studio refuses `json_object`, so Structured output must be on;
+  - 5 lines per call, because at 10 lines one reply left out 2 lines;
+  - concurrency 1.
+- **The owner's blind read** (a short packet, 3 differing lines per window): Gemini Draft 7, hy-mt3 5. The bar was 10 wins with 6 clear. The owner picked side A 9 times. A Claude subagent on the full packet scored it 10–2 for Gemini (this does not count).
+- **Mechanism:** Gemini's Review and Fluency rewrote most of hy-mt3's text (274 and 497 of 922 lines). Only 26% of final lines are hy-mt3's, so the read mostly compared Gemini with Gemini.
+- **Records:** `docs/2026-11-28-hymt-draft-{protocol,results}.md`; raw text and seals in `.superpowers/hymt-draft/`.
+
 **Draft voice sentence (rhetorical silence) pilot (2026-11-25, experiment only, no product change; failed and stopped):**
 - **What was tested:** one sentence from the Gemini research round (`agentic-visual-novel-translation-optimization.md`) added to the Draft system prompt, against the live Draft.
 - **How:** 30 thirty-line chunks from dc5fl, daunyasan and niizumalc, drafted on `gemini-3.8-flash-medium`, then graded by blind Claude Opus assessors (owner-approved for this run).
