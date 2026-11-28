@@ -12,6 +12,58 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Official-release benchmark, DRACU-RIOT! trial scenes (2026-11-25, experiment only, no product change):**
+- **What was compared:** Tsumugi's live pipeline output on the owner's new `dracuriot` project (Kirikiri Z; Cxdec read `data.xp3` only, which gave 6 trial scenes and 4,148 lines) against the official English stored in the same `.scn` scene files. The alignment matched 4,133 of 4,147 lines by Japanese text.
+- **Sample and judges:** 30 chunks frozen before the run; 12 blind Claude Opus assessors.
+- **Meaning:** 0 errors that both assessors named for Tsumugi, against 25 for the official text (many of the official ones are deliberate localization).
+- **English quality, source hidden:** Claude judges preferred Tsumugi 28–0 (2 ties).
+  - In a follow-up the owner ran, Codex was the only judge that could not tell which version was machine translation, and it rated the two versions about even (13–9, 8 ties, mean +0.13).
+  - Gemini preferred Tsumugi 25–4. It saw only the text, but it named Tsumugi's version as the MT in all 30 chunks, which points to self-recognition, so its score is kept but weighted lowest.
+- **The owner's blind read of 5 chunks:** official 4, Tsumugi 1. Codex never disagreed with the owner; Claude never agreed.
+- **Verdict:** Tsumugi is more faithful, and the official version is more readable.
+  - Tsumugi keeps Japanese sentence shape and unneeded words: list fragments starting "That…", a repeated "first", and a listener's name standing in for "you" (六連君 as "Mutsura-kun" where English says "you").
+  - The readability gap is now the open target.
+- **Follow-up, Fluency for economy (2026-11-25/26, stopped):**
+  - **What was tested:** one Fluency paragraph (a name standing in for "you" becomes "you", no "That…" fragments, no repeated "first") plus a matching re-review exception.
+  - **Safety passed:** 18 of 20 real losses caught, the same as the current rule.
+  - **The mechanism failed:** on the 30 benchmark chunks, Fluency made the edit once in 900 lines. Re-review then restored that one, because 六連君 is written in the Japanese.
+  - **Decision:** templates unchanged. If this is retried, the fix belongs in the style guide that Draft follows ("Follow the source's form of address…"), not after Draft.
+  - **Records:** `docs/2026-11-25-fluency-economy-{protocol,results}.md`.
+- **Follow-up, a stronger Gemini writer (2026-11-26):**
+  - **What was tested:** `gemini-4-hydrogen-medium` on Draft, read blind against the official text on 5 unseen chunks.
+  - **Result:** the owner preferred the official version 4–1 again, and hydrogen's output was slightly wordier (12.5 words per line against 12.2).
+  - **Two clean blind reads in total:** the owner prefers the official English in 8 of 10 chunks.
+- **Follow-up, examples in the style guide (2026-11-26):**
+  - **What was tested:** a direct address rule plus 8 owner-approved example pairs (official English) in dracuriot's style guide, on a scratch copy.
+  - **Against official:** 3–2 for the examples version, but on different chunks.
+  - **Paired against a same-runner control:** 2–2 on style, so no visible effect. One pick turned on a pronoun error.
+  - **Summary:** no tested Gemini variation closes the gap the owner sees.
+  - **Bug found:** dracuriot's genderless `ニコラ` character record, a duplicate of Nicola Cepheus, lets the model guess "she".
+- **Follow-up, a non-Gemini Draft writer (2026-11-26, did not replicate):**
+  - **What was tested:** Draft on `deepseek-4-1-1017` (OpenRouter preset) against Draft on `gemini-3.8-flash-medium`, with Review, Fluency and re-review on Gemini in both arms.
+  - **Round 1:** the owner preferred DeepSeek 4–1, mostly "lean", with a possible position effect.
+  - **Round 2:** a rotated three-way read with the official text: the owner 1–2 for Gemini over DeepSeek. Across both rounds the owner's read is 5–3, too small to act on.
+  - **The official text led less on these prologue chunks:** first in 1 of 4 of the owner's picks. The owner noted that each version wins different lines.
+  - **Draft slots unchanged.** All 30 frozen benchmark chunks have now been used; a further read needs freshly drawn chunks.
+  - **The owner's reasons favour tight lines and familiar words.**
+- **Follow-up, a register and length rule in the style guide (2026-11-26, stopped at its gate):**
+  - **What was tested:** a "Word choice and length" section (match the Japanese register; keep each line about as long as the Japanese; add no words it lacks), paired against the live guide on 5 fresh dialogue-heavy chunks, Gemini on every stage.
+  - **Result:** 11.52 words per line against 11.59; the gate needed a drop of 0.5. Shortened and lengthened lines balanced (9 against 8).
+  - **No owner read.** That is three instruction-level economy attempts on Gemini with no measurable effect.
+  - **Then a 30-chunk blind file of the rule guide against the official text, at the owner's request:**
+    - **Readers:** GPT scored it 10–11 with 9 ties, about even like Codex on the original; the owner scored chunks 1–5 at 2–3.
+    - **Re-review restores are the lead.** Re-review restored 33 of 127 Fluency rewrites, mostly putting back stiffer wording. GPT cited three restored lines as reasons the official read better.
+    - **One restore was a meaning error the owner caught:** #1068, where re-review put back Draft's "him" over Fluency's correct "her".
+    - **The owner's blind read of those 33 lines:** Fluency's version 26, restored 6, same 1. Against the Japanese, the restores guarded 5 minor nuances and kept 3 errors (1 material).
+    - **Re-review "repair, don't revert" (2026-11-27, failed):** judged against the Japanese, the candidate kept Fluency's wording on 56 of 63 keep-set outcomes (control 11). It also caught only 6 of 20 real losses (control 20) and 0 of 12 nuance outcomes. The live rule stays.
+      - **Variant B (failed):** English-against-English detection with a repair remedy. Safety 15 of 20 (control 20); 44 of 63 keep-set outcomes not reverted; nuance 10 of 12; #1068 "him" 3 of 3. Two gates failed; the live rule stays.
+      - **Variant B on fresh live data (stopped by its frozen rule):** the owner accepted its subtle misses, so it was read blind against what live re-review shipped on 29 differing lines from fresh windows. Live 16, B 12, same 1. B won 9 of 12 where live had restored, but lost 13 of 16 on lines live had kept. On the 9 lines where B was more faithful to the Japanese (hedges, "long-term"), the owner preferred live 8 times (1 same). Live re-review on vertex restores only 8% of Fluency rewrites. Track closed; no further re-review variant is scheduled.
+      - **#1068 can't be settled by re-review:** the Japanese has no pronoun.
+      - **Safety set:** `rr3` items sha256 `e43d20d4…`, copied to the session scratchpad `reg/rp/`.
+- **For any future check of English quality:** the owner's blind read is the only judge that counts. Codex matched the owner once, then disagreed on 3 of 5 chunks. Claude never matched. Gemini recognises its own family's output.
+  - The 2026-11-25 rhetorical-silence pilot's style result was judged by Claude, so it may be unreliable.
+- **Records:** `docs/2026-11-25-dracuriot-official-benchmark-{protocol,results}.md`.
+
 **Official-release benchmark, second game: DOINAKA (2026-11-27, experiment only, no product change):**
 - **What was compared:** Tsumugi's live pipeline output on `doinaka` (Kirikiri Z; the 35 all-ages `steam_` scenes, 3,511 lines; box 54 × 3; dracuriot's runners) against the official English in the same `.scn` files, 30 chunks frozen before the run.
 - **Contamination flag:** 7.4% of sampled lines are near-identical (the flag is 5%), mostly one or two words; no pipeline leak.
@@ -27,6 +79,32 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - #1613 has 先生 as "the teacher", and there is no glossary entry for 先生.
   - The playable `bsis_` scenes in `upgrade.xp3` are not extracted.
 - **Records:** `docs/2026-11-27-doinaka-official-benchmark-{protocol,results}.md`; raw text and seals in `.superpowers/doinaka-bench/` (git-ignored).
+
+**Fluency recompose pilot (2026-11-27/28, experiment only, no product change; did not meet its threshold):**
+- **What was tested:** a recompose brief in the Fluency slot ("recompose every editable line; keep only what you would write the same way") against the default Fluency. Material: 12 frozen windows of dc5fl, re-drafted on a copy from one shared Draft and Review checkpoint; one normal pipeline job per arm. Live dc5fl was unchanged.
+- **Read:** candidate 4, control 4, same 4, none clear; the bar was 10 wins with 6 clear. The meaning gate was not run.
+  - **Who judged:** the owner adopted Codex's verdicts from a harsh blind critique ("use the same as codex") and did not do an own read.
+  - **An own blind read is still possible:** the owner has not seen which version is which.
+- **Mechanism:** the brief doubled Fluency's rewrites (22% against 11% of 919 lines), but the model still kept 78%. Words per line were identical (11.75), and re-review restored a similar share in both arms.
+- **Lead for Draft, not Fluency:** Codex's recurring problems (unnatural word pairs, dangling clauses, administrative wording, emotion explained instead of shown, restated conclusions) are in both versions, so they come from the shared Draft and Review stages.
+- **Records:** `docs/2026-11-27-fluency-recompose-{protocol,results}.md`; raw text, seals and records in `.superpowers/fluency-recompose/`.
+
+**Fluency unit-size pilot (2026-11-28, experiment only, no product change; did not meet its threshold):**
+- **What was tested:** the default Fluency at 5 lines per call, with 15 lines before and 15 after, against 30 lines per call. Both arms ran on `vertex-gemini-3.8-flash` (owner's choice, for speed), from the recompose pilot's checkpoint and windows, one pipeline job each. Live dc5fl was unchanged.
+- **The owner's own blind read:** candidate 8, control 4, all slight; the bar was 10 wins with 6 clear. The meaning gate was not run. The owner picked side A 8 times, so the lean may be partly a side preference.
+- **Mechanism:** 5-line calls doubled the rewrites (23% against 11%) at the same length, the same effect as the recompose brief. The cost was about 1.5x the tokens and 27 minutes against 19.
+- **agy against vertex on the same control:** they make a similar number of edits (96 against 101 rewrites) but on different lines (159 of 922 differ). So one run per arm is coarse.
+- **Summary:** neither Fluency lever clears the bar; the recurring problems come from Draft and Review.
+- **Records:** `docs/2026-11-28-fluency-unit-{protocol,results}.md`; raw text and seals in `.superpowers/fluency-recompose/`.
+
+**Draft voice sentence (rhetorical silence) pilot (2026-11-25, experiment only, no product change; failed and stopped):**
+- **What was tested:** one sentence from the Gemini research round (`agentic-visual-novel-translation-optimization.md`) added to the Draft system prompt, against the live Draft.
+- **How:** 30 thirty-line chunks from dc5fl, daunyasan and niizumalc, drafted on `gemini-3.8-flash-medium`, then graded by blind Claude Opus assessors (owner-approved for this run).
+- **Fidelity passed:** 0 meaning errors that both assessors named, against 2 for the live Draft.
+- **English quality failed:** judges who could not see the Japanese preferred the live Draft (mean −0.28; 9 wins, 17 losses, 4 ties). They named stiff, literal lines in the new arm.
+- **Decision:** the default Draft template stays.
+- **Gotcha for any future assessment draw:** blind assessors decline sex scenes with a school-setting cast of unstated age. daunyasan's `*h.ks` chunks had to be redrawn (recorded as Deviation 1), so leave such files out of a draw from the start.
+- **Records:** `docs/2026-11-25-draft-rsp-protocol.md`, `docs/2026-11-25-draft-rsp-results.md`.
 
 **Draft quote escaping (2026-11-24, merged to `main` `e72b9612` from `feat/draft-quote-escaping`, pushed and deployed on Windows, field-checked 2026-11-24):** the default Draft user template ends with the measured sentence `Inside the JSON strings, write every double quote as \" (a spoken line reads "text": "\"Huh?\""). Never leave "text" empty.` (`DRAFT_QUOTE_RULE`, after `DRAFT_USER_PRE_QUOTES` and a blank line); `open_db` upgrades an untouched old default (`_upgrade_quote_template`), an edited one stays. On 2026-11-24 all 34 Windows projects use the default Draft template. Why: `hy-mt3-30b-a3b` (LM Studio) wraps a 「」 line's English in unescaped quotes, so its JSON breaks (8 of 56 replies unreadable), and with Structured output on the same lines come back empty. Measured with Structured output on: Prompt Studio Try on the six problem lines answered 12 of 12 with the sentence against 6 of 12 without; a 20-line Draft call on copies of `kamimachisana-2` and `niizumalc` answered 20 of 20 with it against 19 of 20 without (about 3.3k tokens in, 40 s). Per-runner prompt templates were weighed and deferred until a model needs more than a sentence. Backend 6,318 passed, 9 skipped, 5 failed under `-n auto` (the four known `...differently_spelled_record` Siglus cases and `test_post_routes_honour_after`, which passes alone). Field check after the restart: all 34 projects' Draft templates read as the default and end with the sentence once; hy-mt3 Try on the six lines answered 12 of 12 (it left `kamimachisana-2` #10037, a 「」 line, without quotes both times); `deepseek-4-1-1017`, `vertex-gemini-3.8-flash` and `gemini-3.8-flash-medium` answered `niizumalc` #7722, #11977 and #28452 3 of 3 each, quotes kept, no backslash in any text. Spec `specs/2026-11-24-draft-quote-escaping-design.md`, plan `plans/2026-11-24-draft-quote-escaping.md`.
 
