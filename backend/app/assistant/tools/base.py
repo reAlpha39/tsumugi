@@ -82,6 +82,7 @@ class Tool:
     protects_person_lines: bool = False
     describe: Callable[[Session, dict], CardText] | None = None
     needs: Literal['host_action'] | None = None
+    result_limit: int = MAX_RESULT_CHARS  # trim_result's bound for this tool's result
 
 
 def line_snapshot(line) -> dict:
@@ -96,16 +97,16 @@ def checked_snapshot(snapshot: dict | None) -> dict | None:
     return snapshot
 
 
-def trim_result(data: dict) -> dict:
+def trim_result(data: dict, limit: int = MAX_RESULT_CHARS) -> dict:
     encoded = json.dumps(data)
-    if len(encoded) <= MAX_RESULT_CHARS:
+    if len(encoded) <= limit:
         return data
     # Escaping the excerpt again can increase its size; bound the final JSON too.
     lo, hi = 0, len(encoded)
     while lo < hi:
         mid = (lo + hi + 1) // 2
         result = {'truncated': True, 'text': encoded[:mid]}
-        if len(json.dumps(result)) <= MAX_RESULT_CHARS:
+        if len(json.dumps(result)) <= limit:
             lo = mid
         else:
             hi = mid - 1

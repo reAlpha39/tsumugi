@@ -253,7 +253,7 @@ def _call(app, ctx, caller, registry, call, handle, secrets):
         return trim_result({'error': message}), message, False
     # From here the action has run: a failure to record it must not read as "Tool failed", or the model may retry it.
     try:
-        result = trim_result(scrub(value.data, secrets))
+        result = trim_result(scrub(value.data, secrets), tool.result_limit)
         summary = scrub(value.summary, secrets)
         # Tool result and trace must be committed atomically. After a Stop the tool has still run, so its trace
         # is kept; its result row is marked late (prompt.to_wire pairs it with its call) and skipped if the chat was cleared.

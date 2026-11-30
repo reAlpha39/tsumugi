@@ -69,15 +69,6 @@ def test_list_proposals_rejects_an_unknown_kind(ctx_with_lines):
     assert ok is False and '422' in result['error']
 
 
-def test_result_over_the_cap_is_marked_truncated(ctx_with_lines):
-    ctx, _ = ctx_with_lines
-    with ctx.Session() as db:
-        db.get(Project, ctx.slug).style_guide = 'a' * 10000
-        db.commit()
-    result, _, _ = invoke(ctx, 'get_style_guide', {})
-    assert result['truncated'] and len(json.dumps(result)) <= 8000
-
-
 @pytest.mark.parametrize('mode', ['approval', 'yolo'])
 def test_every_read_tool_runs_in_both_modes_without_a_card(ctx_with_lines, mode):
     ctx, lines = ctx_with_lines
@@ -238,3 +229,24 @@ def test_read_tool_summary_counts_a_list_or_an_items_key_only(ctx_with_lines):
     assert _count_summary({'items': [1, 2, 3]}) == '3 found'
     assert _count_summary([1, 2]) == '2 found'
     assert _count_summary({'items': 'x'}) == 'Done'
+
+
+def test_get_style_guide_returns_the_whole_stacked_base_guide(ctx_with_lines):
+    # The assistant's edit_style_guide writes back what it read: a cut-off read would drop the guide's tail.
+    from app.translation.prepare_style import BASE_STYLE_GUIDE
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).style_guide = BASE_STYLE_GUIDE
+        db.commit()
+    result, _, _ = invoke(ctx, 'get_style_guide', {})
+    assert 'truncated' not in result and result['style_guide'] == BASE_STYLE_GUIDE
+
+
+def test_a_style_guide_far_over_its_limit_is_still_marked_truncated(ctx_with_lines):
+    from app.assistant.tools.read import STYLE_RESULT_CHARS
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).style_guide = 'a' * (STYLE_RESULT_CHARS + 1000)
+        db.commit()
+    result, _, _ = invoke(ctx, 'get_style_guide', {})
+    assert result['truncated'] and len(json.dumps(result)) <= STYLE_RESULT_CHARS
