@@ -25,7 +25,7 @@ from app.translation.prompt import (
     ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
     AUTOFIX_SYSTEM_PRE_NOTES, AUTOFIX_SYSTEM_PRE_HONORIFICS, AUTOFIX_USER,
     JUDGE_SYSTEM_PRE_HONORIFICS, JUDGE_USER_PRE_HONORIFICS,
-    REVIEW_SYSTEM_PRE_NOTES, REVIEW_SYSTEM_PRE_CERTAINTY, REVIEW_USER, REVIEW_USER_PRE_RESTORE_NOTE,
+    REVIEW_SYSTEM_PRE_NOTES, REVIEW_SYSTEM_PRE_CERTAINTY, REVIEW_SYSTEM_PRE_STACK, FLUENCY_SYSTEM_PRE_STACK, REVIEW_USER, REVIEW_USER_PRE_RESTORE_NOTE,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -73,6 +73,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _upgrade_restore_note_template(maker)
     _upgrade_certainty_template(maker)
     _upgrade_quote_template(maker)
+    _upgrade_stack_templates(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -254,6 +255,12 @@ def _upgrade_certainty_template(maker: sessionmaker[Session]) -> None:
 def _upgrade_quote_template(maker: sessionmaker[Session]) -> None:
     """The default draft template before the quote rule takes it; an edited one stays."""
     _upgrade_defaults(maker, {"draft": (DRAFT_SYSTEM, DRAFT_USER_PRE_QUOTES)})
+
+
+def _upgrade_stack_templates(maker: sessionmaker[Session]) -> None:
+    """The default review and fluency templates before the stacked pilot's texts take them; an edited one stays."""
+    _upgrade_defaults(maker, {"review": (REVIEW_SYSTEM_PRE_STACK, REVIEW_USER),
+                              "fluency": (FLUENCY_SYSTEM_PRE_STACK, FLUENCY_USER)})
 
 
 def _upgrade_judge_templates(maker: sessionmaker[Session]) -> None:

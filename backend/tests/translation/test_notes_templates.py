@@ -477,3 +477,50 @@ def test_an_edited_pre_quotes_draft_stays_without_the_quote_rule(tmp_path, edit)
     with open_db(path)() as db:
         row = db.get(PromptTemplate, row_id)
         assert (row.system_prompt, row.user_prompt_template) == (system, user)
+
+
+PILOT = next((d / ".superpowers" / "stack-pilot" / "win" for d in Path(__file__).resolve().parents
+              if (d / ".superpowers" / "stack-pilot" / "win").exists()), Path("/nonexistent"))
+
+
+def _active(db, stage):
+    return db.scalar(select(PromptTemplate).where(PromptTemplate.stage == stage, PromptTemplate.is_active))
+
+
+def test_open_db_upgrades_the_pre_stack_review_and_fluency_defaults(tmp_path):
+    path = tmp_path / "pre-stack.sqlite"
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_STACK, prompt.REVIEW_USER),
+                                ("fluency", prompt.FLUENCY_SYSTEM_PRE_STACK, prompt.FLUENCY_USER)])
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            assert _active(db, "review").system_prompt == prompt.REVIEW_SYSTEM
+            assert _active(db, "fluency").system_prompt == prompt.FLUENCY_SYSTEM
+        open_db.cache_clear()
+
+
+def test_open_db_keeps_an_edited_fluency_template(tmp_path):
+    path = tmp_path / "edited-fluency.sqlite"
+    edited = prompt.FLUENCY_SYSTEM_PRE_STACK + "\nBe brief."
+    _stage_rows(open_db(path), [("fluency", edited, prompt.FLUENCY_USER)])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        assert _active(db, "fluency").system_prompt == edited
+
+
+def test_default_review_has_no_certainty_rule_and_keeps_the_rereview_rules():
+    assert "{{certainty_rule}}" not in prompt.REVIEW_SYSTEM
+    assert "{{certainty_rule}}" in prompt.REVIEW_SYSTEM_PRE_STACK
+    old, new = prompt.REVIEW_SYSTEM_PRE_STACK.splitlines(), prompt.REVIEW_SYSTEM.splitlines()
+    changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+    assert len(changed) == 1 and changed[0][1].startswith("For a line without earlier English:")
+    check_template("review", prompt.REVIEW_SYSTEM, prompt.REVIEW_USER)
+    check_template("fluency", prompt.FLUENCY_SYSTEM, prompt.FLUENCY_USER)
+
+
+@pytest.mark.skipif(not PILOT.exists(), reason="pilot texts are git-ignored")
+def test_new_defaults_match_the_pilot_texts():
+    assert prompt.REVIEW_SYSTEM == (PILOT / "candidate-review-system.txt").read_text(encoding="utf-8")
+    assert prompt.FLUENCY_SYSTEM == (PILOT / "candidate-fluency-system.txt").read_text(encoding="utf-8")
+    assert prompt.REVIEW_SYSTEM_PRE_STACK == (PILOT / "control-review-system.txt").read_text(encoding="utf-8")
+    assert prompt.FLUENCY_SYSTEM_PRE_STACK == (PILOT / "control-fluency-system.txt").read_text(encoding="utf-8")
