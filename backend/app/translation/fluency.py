@@ -1,6 +1,6 @@
 """Fluency stage selection, prompt building, and reply handling (M3b)."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 import json
 import re
@@ -25,6 +25,7 @@ from app.translation.chunker import (
     ContextLine,
     FLUENCY_HISTORY,
     FLUENCY_PREVIEW,
+    PREVIEW_LINES,
     _parses,
     build_context,
     with_history,
@@ -174,8 +175,8 @@ def build_fluency_request(
 
     context = build_context(db, chunk, config, engine=project.engine,
                             history_lines=FLUENCY_HISTORY, preview_lines=FLUENCY_PREVIEW)
-    if history_lines is not None:
-        context = with_history(context, history_lines)
+    if history_lines is not None:  # a ladder step: the old preview size too, so a blocked prompt can still shrink
+        context = replace(with_history(context, history_lines), preview=context.preview[:PREVIEW_LINES])
 
     characters_by_id = {c.id: c for c in db.query(Character).order_by(Character.id)}
     characters_text = _fluency_characters_block(context, characters_by_id) if characters else EMPTY

@@ -585,3 +585,27 @@ def test_fluency_request_has_fifteen_lines_of_context(ctx_with_lines, make_job_c
     _fluency_sizes(ctx, lines, make_job_ctx, 30)
     assert (FLUENCY_HISTORY, FLUENCY_PREVIEW) == (15, 15)
     assert seen and set(seen) == {(15, 15)}
+
+
+def test_a_ladder_step_also_cuts_the_fluency_preview(ctx_with_lines, monkeypatch):
+    # The blocked-prompt ladder sends less context; the 15-line preview shrinks to the old 3 with it.
+    from app.translation import fluency
+    from app.translation.chunker import PREVIEW_LINES
+    seen = []
+    real = fluency._format_fluency_context
+
+    def spy(context_lines, characters):
+        seen.append(len(context_lines))
+        return real(context_lines, characters)
+
+    monkeypatch.setattr(fluency, "_format_fluency_context", spy)
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        chunk = [db.get(Line, lines[1].id)]
+        fluency.build_fluency_request(db, project, chunk, SAMPLE_CONFIG)
+        full_preview = seen[1]
+        seen.clear()
+        fluency.build_fluency_request(db, project, chunk, SAMPLE_CONFIG, history_lines=0)
+    assert full_preview > PREVIEW_LINES == 3
+    assert seen == [0, PREVIEW_LINES]

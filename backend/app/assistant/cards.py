@@ -114,7 +114,7 @@ def _finish(ctx, handle, card_id, data, tool, value, error, secrets):
             if card is not None:
                 card.card = {**data, 'state': 'ran', 'outcome': summary}
                 store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=data['tool_call_id'],
-                                  tool_name=data['tool'], result=trim_result(scrub(value.data, secrets)),
+                                  tool_name=data['tool'], result=trim_result(scrub(value.data, secrets), tool.result_limit),
                                   summary=summary, ok=True)
             if tool.writes:
                 events.record_action(db, tool, data['args'], data['reason'], value, 'approved')
