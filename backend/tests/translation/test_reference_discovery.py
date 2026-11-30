@@ -114,9 +114,9 @@ def test_context_excludes_orphans_choices_and_other_scenes(db):
 
 
 def test_additions_cannot_replace_or_overflow_a_saved_guide():
-    from app.translation.prepare_style import parse_style_reply
+    from app.translation.prepare_style import STYLE_GUIDE_CUT, parse_style_reply
     assert parse_style_reply(Reply("Replace the owner guide.", "", {}), current="Owner rule.") is None
-    assert parse_style_reply(Reply("- New rule.", "", {}), current="x" * 7999) is None
+    assert parse_style_reply(Reply("- New rule.", "", {}), current="x" * (STYLE_GUIDE_CUT - 1)) is None
     assert parse_style_reply(Reply("- A\n- B\n- C", "", {}), current="Owner rule.") is None
 
 

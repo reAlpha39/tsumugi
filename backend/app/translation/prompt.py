@@ -230,8 +230,25 @@ CERTAINTY_RULE = (
     "a natural hedge. A set phrase or retort that expresses no doubt in context is not a hedge."
 )
 _CERTAINTY_AFTER = "or a glossary or style guide violation."
-REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_CERTAINTY.replace(_CERTAINTY_AFTER, _CERTAINTY_AFTER + "{{certainty_rule}}")
-assert REVIEW_SYSTEM != REVIEW_SYSTEM_PRE_CERTAINTY
+REVIEW_SYSTEM_PRE_STACK = REVIEW_SYSTEM_PRE_CERTAINTY.replace(_CERTAINTY_AFTER, _CERTAINTY_AFTER + "{{certainty_rule}}")
+assert REVIEW_SYSTEM_PRE_STACK != REVIEW_SYSTEM_PRE_CERTAINTY
+
+# The stacked pilot's first Review (docs/2026-11-29-stack-pilot-protocol.md): fact-level errors only, no certainty rule
+# in the default (`{{certainty_rule}}` stays available to an edited template). The re-review paragraphs are unchanged.
+_FIRST_REVIEW_PRE_STACK = (
+    "For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. "
+    "Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide "
+    "violation.{{certainty_rule}} Flag what you cannot settle alone"
+)
+_FIRST_REVIEW_STACK = (
+    "For a line without earlier English: Default to keep. Keep any line that gets the meaning across, even if it is looser "
+    "or shorter than the Japanese. Rewrite only to repair a real error: a fact, who does what to whom, a yes or no, a number "
+    "or a name changed, dropped or invented; a wrong speaker voice; or a glossary or style guide violation. A dropped hedge, "
+    "filler or repeated name, softer or stronger wording, and restructuring within the line are what the style guide asks "
+    "for, not errors. Flag what you cannot settle alone"
+)
+assert REVIEW_SYSTEM_PRE_STACK.count(_FIRST_REVIEW_PRE_STACK) == 1
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_STACK.replace(_FIRST_REVIEW_PRE_STACK, _FIRST_REVIEW_STACK)
 
 
 def certainty_rule_text(lines: Sequence[Mapping]) -> str:
@@ -393,7 +410,7 @@ REVIEW_USER = _with_term_rule(
     "Japanese, naming the current wording first, e.g. \"Current English says 'mom'; the Japanese 親 means parent.\"",
 )
 FLUENCY_SYSTEM_PRE_SOURCE = FLUENCY_SYSTEM_PRE_JUDGE
-FLUENCY_SYSTEM = """You are a bilingual editor polishing a translated Japanese visual novel. Each line comes with its Japanese source.
+FLUENCY_SYSTEM_PRE_STACK = """You are a bilingual editor polishing a translated Japanese visual novel. Each line comes with its Japanese source.
 Make each line read like natural spoken or narrated English: fix stiff or overly literal phrasing, calqued connectives and word order, and keep each character's voice and register.
 Use the Japanese only to keep the meaning, attitude and emphasis right; do not move the English closer to the Japanese wording.
 Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
@@ -401,6 +418,14 @@ Never change the meaning, add or remove information, or explain jokes.
 Tokens like [[T0]] are engine codes: keep every one, unchanged.
 Keep most lines; rewrite only when a native reader would notice the English as translated. Use flexible glossary forms when their notes fit.""" + "\n" + RUBY_RULE
 FLUENCY_USER = _with_term_rule(FLUENCY_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
+# The stacked pilot's recompose brief (docs/2026-11-27-fluency-recompose-protocol.md), the Fluency default since 2026-11-30.
+FLUENCY_SYSTEM = """You are a bilingual editor localizing a translated Japanese visual novel. Each line comes with its Japanese source and its current English.
+Recompose every editable line in idiomatic English, choosing its sentence structure and words afresh for the character's voice and register. Use the Japanese to establish meaning, not as an English sentence pattern; use the current English as a fallible reference, not a wording template. Return "rewrite" whenever your recomposed line differs. Return "keep" only when you would independently write the existing line exactly as it stands. Do not make cosmetic synonym changes merely to show activity.
+Keep each line's meaning, attitude, emphasis and certainty, and keep its content in that line. If the supplied context cannot settle the meaning or referent, flag the line rather than guessing.
+Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
+Never change the meaning, add or remove information, or explain jokes.
+Tokens like [[T0]] are engine codes: keep every one, unchanged.
+Use flexible glossary forms when their notes fit.""" + "\n" + RUBY_RULE
 ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_JUDGE
 ESCALATE_USER = _with_term_rule(ESCALATE_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
 

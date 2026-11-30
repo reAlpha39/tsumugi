@@ -23,8 +23,9 @@ def test_default_templates_have_a_fluency_entry_that_validates():
 
 def test_fluency_prompts_content():
     _, system, user = DEFAULT_TEMPLATES["fluency"]
-    assert "Each line comes with its Japanese source." in system
-    assert "do not move the English closer to the Japanese wording" in system
+    assert "Each line comes with its Japanese source and its current English." in system
+    assert "Use the Japanese to establish meaning, not as an English sentence pattern" in system
+    assert 'Return "keep" only when you would independently write the existing line exactly as it stands.' in system
     assert "Use flexible glossary forms when their notes fit." in system
     assert system.endswith(RUBY_RULE)
     assert "You see only the English." not in system

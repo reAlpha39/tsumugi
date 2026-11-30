@@ -102,6 +102,13 @@ def test_the_review_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(ctx_
 # --- the certainty rule: first Review only -----------------------------------------------------------------
 
 def _review_system(db, lines):
+    """With a review template that holds `{{certainty_rule}}` (the default before the stacked pilot; an edited template
+    may still hold it), so these tests pin the variable's rendering."""
+    from app.db.models import PromptTemplate
+    from app.translation import prompt
+    row = db.query(PromptTemplate).filter_by(stage="review", is_active=True).one()
+    row.system_prompt = prompt.REVIEW_SYSTEM_PRE_STACK
+    db.flush()
     return build_review_request(db, db.query(Project).one(), lines, SAMPLE_CONFIG).system
 
 
