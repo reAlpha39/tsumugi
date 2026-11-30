@@ -69,6 +69,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A re-review rewrite that restores a meaning fluency dropped can push a line over the box after auto-fix has already run once in that run, so it sits in Needs you as `Too long for box` (#3366, #2837). The next run's auto-fix takes it.
 - An unparseable drafted line is withheld by the polish gate for good once a fluency runner is set (it can never be polished, so it is never accepted); Needs you holds it.
 - A Stop or a halt in the middle of a `fluency_accepted` run leaves the lines it already rewrote `drafted` until the next run (they still export); the next run re-reviews and accepts them and does not ask fluency again for the lines already answered. Seen on D.C.5 in job 28.
+- Since the stacked defaults (2026-11-30), Fluency recomposes every line (the recompose brief) in calls of at most 5 lines with 15 lines of context on each side: about twice the tokens of the old 30-line calls, and more rewrites for Review to check. On the DOINAKA replication the stack had 4 confirmed meaning errors in 120 lines against the old setup's 2 (`docs/2026-11-30-stack-doinaka-results.md`). The 16 example pairs in the base guide are lines from DRACU-RIOT! and DOINAKA.
 - `Fluency failed` stays listed after a Re-translate until a run, an edit or an Approve clears it.
 - A Spot-check send-back that lands while a fluency call is out does not stop that rewrite from being applied.
 - The fluency request's glossary block normalises hyphens but not curly apostrophes, while the guard normalises both.
