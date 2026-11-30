@@ -106,6 +106,53 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Summary:** this is the fourth guide or prompt attempt at Gemini's style with no measurable effect. Gemini 3.8 Flash keeps its own register whatever the guide says.
 - **Records:** `docs/2026-11-28-draft-liberties-{protocol,results}.md`; raw text and seals in `.superpowers/draft-liberties/`.
 
+**Stacked translation defaults (2026-11-30, branch `feat/stack-defaults`, merged to local `main`, not pushed or deployed):**
+- **What it is:** the owner applied the stack to every project, although it did not replicate ("just apply it for now"; "Every project (new defaults)").
+- **The changes:**
+  - **Base guide:** the base style guide carries the stack's wording and the 16 example pairs (8,881 characters). `BASE_GUIDE_CUT` is now 9,000 and `STYLE_GUIDE_CUT` 10,500.
+  - **Review:** the default first-Review sentence is fact-level only, and `{{certainty_rule}}` leaves the default (the variable still works in an edited template).
+  - **Fluency:** the default Fluency is the recompose brief. `open_db` upgrades an untouched previous default; an edited template stays.
+  - **Fluency calls:** at most 5 lines (`FLUENCY_LINES`), with 15 lines of context on each side. A ladder step cuts history and preview to the old sizes.
+  - **Assistant:** `get_style_guide` returns a whole guide up to 3 × `STYLE_GUIDE_CUT`, because `edit_style_guide` writes back what it read.
+- **Tests:** backend 6,358 passed with the nine known Siglus failures.
+- **Saved guides:** after the deploy, `.superpowers/stack-defaults/apply_guides.py` (git-ignored) applies the same edits to each project's saved guide.
+  - It runs with `--dry-run` first.
+  - It backs up each database and the old guides to `%TEMP%\tsumugi-guides-backup`.
+  - A guide missing an anchor sentence is skipped.
+- **Field check:**
+  - every project's Review and Fluency templates read the new defaults (Prompt Studio);
+  - a Fluency run logs chunks of up to 5 lines;
+  - read some rewrites against the Japanese.
+- **Records:** spec `specs/2026-11-30-stack-defaults-design.md`, plan `plans/2026-11-30-stack-defaults.md`.
+
+**Stacked pilot, DOINAKA replication (2026-11-30, experiment only, no product change; did not replicate):**
+- **What was tested:** the dc5fl stack on DOINAKA. Both arms were new, on copies: control = the live guide; candidate = the stack's guide edits applied mechanically to DOINAKA's guide. All stages ran on vertex, with Auto-fix on hydrogen. Scope: 12 files, 1,122 lines. Live DOINAKA was unchanged.
+- **The owner's read:** blind, short packet: candidate 7, control 5. The frozen bar was 9 of 12, with no further read allowed.
+- **Meaning:**
+  - Codex `gpt-6-luna` found 4 confirmed errors in the candidate against 2 in the control, so it failed the owner's "no worse overall" rule.
+  - The candidate's errors: お休み as "a day off" three times, and one narration line given to the wrong person.
+- **Across both games:** the read stands at 20 of 29 windows, but not replicated, and the meaning count split (3 against 4 on dc5fl, 4 against 2 on DOINAKA).
+- **Result:** the stack is not adopted.
+- **Records:** `docs/2026-11-30-stack-doinaka-{protocol,results}.md`; raw text, seals and answers in `.superpowers/stack-doinaka/`.
+
+**Stacked pilot (2026-11-29/30, experiment only, no product change; failed the frozen meaning gate, accepted by the owner after the results):**
+- **What was tested:** every earlier change that did not read worse, stacked on dc5fl, against the Draft liberties control. The stack was:
+  - the liberties guide, plus the direct address rule and 8 DRACU-RIOT! and 8 DOINAKA example pairs;
+  - the liberties first Review;
+  - the recompose Fluency brief;
+  - Fluency at 5 lines per call with 15+15 context.
+  - Every stage ran on `vertex-gemini-3.8-flash`, on copies; live dc5fl was unchanged.
+- **The owner's read:**
+  - The owner read short blind packets: candidate 9–3 on the first read, then 4–1 on 5 more windows the owner asked for.
+  - That makes 13 of 17, which meets the bar Amendment 1 set before the second packet. Only 5 of the 13 wins were clear.
+  - This is the strongest read of any pilot.
+- **The meaning gate failed:**
+  - Codex `gpt-6-luna`, launched by Claude at the owner's request in isolated folders, found 2 confirmed errors only the candidate has: one dropped phrase and one changed meaning. Both assessors flagged both.
+  - The control had 3 errors of its own plus 1 unresolved item, but the pass rule allows no candidate-only error.
+- **The owner then accepted it on meaning** ("accept it for now"). Overall the candidate has 3 errors in 164 lines and the control has 4. This changes the rule after the data.
+- **Then replicated on DOINAKA** (entry above): it did not replicate. Fluency rewrote 37% of lines (control 7%).
+- **Records:** `docs/2026-11-29-stack-pilot-{protocol,results}.md`; raw text, seals and answers in `.superpowers/stack-pilot/`.
+
 **hy-mt3-7b Draft pilot (2026-11-28/29, experiment only, no product change; did not meet its threshold):**
 - **What was tested:** Draft on the owner's LM Studio `hy-mt3-7b` runner, with every later stage on `vertex-gemini-3.8-flash`. It was run against the liberties control (all Gemini), on copies; live dc5fl was unchanged.
 - **The runner needed four in-memory overrides:**
