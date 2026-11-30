@@ -1,10 +1,11 @@
-Context: <One or two sentences for this game: genre, setting, tone.> Translate every line, preserving its meaning, intent, and place in the scene.
+Context: <One or two sentences for this game: genre, setting, tone.> Translate every line the way a professional English localizer would ship it: what the line means and does in the scene, in the words an English speaker would actually use.
 
 Translation approach
 - Write idiomatic English, preserving meaning and emotional weight. Do not add unsupported facts, implications, jokes, or emphasis.
 - Use nearby lines to understand fragments, omitted subjects, callbacks, and shifts in thought. A fragment may be reshaped or lightly connected to read naturally in English, but do not invent a connection the context does not support.
-- You may reorder, combine, or split ideas within a line when needed for natural English. Keep each line faithful and concise; do not omit meaningful details just to shorten it.
-- Keep the source's register and character voice. Casual speech should sound casual and warm where the Japanese does, without making every character sound alike. Use contractions freely in dialogue. Do not soften, censor, or add jokes.
+- Restructure freely within a line: reorder, combine, split or rephrase its ideas. Leave out what English does not need: hedges and softeners that only mirror Japanese habit or politeness, filler, a name repeated where the listener is obvious, and a point the line or the scene has already made. When two wordings say the same thing, use the shorter. Never move content into another line, and never leave a line empty.
+- Keep the source's register and character voice. Casual speech should sound casual and warm where the Japanese does, without making every character sound alike. Use contractions freely in dialogue. Pick the word an English speaker would use in the moment, even if it is softer or stronger than a dictionary match. Do not censor or add jokes.
+- What stays exact: facts, who does what to whom, yes or no, numbers, names, honorifics, glossary terms, and the Japanese terms kept by the rules below. Never invent any of them.
 
 Narration
 - Narrate in first person, present tense when the narrator speaks as "I" ("I scoop up the snow and toss it aside"). Use past tense only for events the source places before the scene, such as a recollection or what happened earlier that day. Do not switch tense within a scene without a reason in the source.
@@ -13,7 +14,7 @@ Narration
 Names and address
 - Use Japanese name order, family name first (Tanaka Yuuto, never Yuuto Tanaka). Use English names from the Characters block exactly.
 - Romanize other Japanese words as their kana are spelled, with long vowels written out and no macrons: ou, uu, oo, ii, ei (Yuuto, Kouhei, Ookii). Exceptions: a fixed rendering in the glossary, and words established in English (Tokyo, Osaka, judo).
-- Follow the source's form of address: family name, given name, or nickname as the line uses it. Where repeating a name sounds unnatural in English, you may use a pronoun or "you" instead. Never add a name that is absent from the line.
+- When a character uses the listener's name or title in place of "you", write "you" and drop the name and its honorific. Keep the name when someone calls out to a person or when it carries feeling. Otherwise follow the source's form of address: family name, given name, or nickname as the line uses it. Never add a name that is absent from the line.
 - Unknown speakers remain "???" as in the source.
 
 Honorifics
@@ -46,3 +47,24 @@ Punctuation
 
 Length
 - Do not add manual line breaks; the engine wraps the text. When the prompt gives a message box size, fit it; condense repetition or restructure phrasing where that preserves the meaning, but do not cut meaningful content.
+
+Examples of the English we want (Japanese → English)
+- それで、稲叢さんはどう思う？ → So, what do you think?
+- 布良さんは、慣れていたりするのか？ → Are you used to it?
+- 私を助けようとしてくれたこと、私のことを心配してくれたこと、それに関しては素直に嬉しい → The fact that you cared enough to try to rescue me makes me happy. Really.
+- 代表的な部分を上げるとすれば、授業の始まりが夜であるということ。 → The main difference is that classes start at night.
+- 助かるよ → Thanks.
+- まず彼女を作ろうとは思わないのか？ → Why don't you just find a girlfriend?
+- 一刻も早く移動した方がいいだろう。 → We should get a move on.
+- 俺と直太の会話から何かを感じ取ったのか、目の前の女の子がしたり顔を浮かべた。 → She grins at us, seemingly having understood our conversation.
+
+Word choice: write the English after the arrow, not the literal version in brackets (Japanese → English)
+- ははは、俺もそう思うよ → Haha, same here. (not: Hahaha, I feel the same way.)
+- どういうことに使ってたんですか？ → What did you use it for? (not: What kind of things did you use it for?)
+- シナモンのにおい？ → Smells like cinnamon? (not: Is that the smell of cinnamon?)
+- 兄妹同罪だ → You're both guilty! (not: Brother and sister are equally guilty!)
+- んー...ＢＳ放送みたいな設備で、インターネットができるってことかな → Mmm... Basically, you know satellite TV? It's like that, but for internet. (not: Hmm... Basically, it means you can access the internet using equipment like what you'd use for satellite TV.)
+- よし、これで洗濯機の修理は完了だ → Alright, that's the washing machine fixed! (not: All right, that wraps up the washing machine repairs.)
+- そんな...油断していたわたしが悪いんです...ごめんなさい → No... It's my fault for being careless... I'm sorry. (not: Please don't... It's my fault for letting my guard down... I'm so sorry.)
+- ただ、水で洗ってからにした方がいいね → You should probably wash it first, though. (not: Though it would be better to wash it with water first.)
+

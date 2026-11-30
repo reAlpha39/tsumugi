@@ -175,3 +175,16 @@ def test_the_base_guide_keeps_jou_after_a_name_and_translates_the_ojousama_noun(
     assert "-dono, -jou," in honorifics and '"Lady"' in honorifics
     assert "末崎嬢 is Matsuzaki-jou" in BASE_STYLE_GUIDE
     assert "お嬢様" in BASE_STYLE_GUIDE and '"young lady"' in BASE_STYLE_GUIDE
+
+
+def test_shipped_base_guide_carries_the_stack():
+    from app.translation.prepare_style import BASE_GUIDE_CUT
+    g = BASE_STYLE_GUIDE
+    assert "the way a professional English localizer would ship it" in g
+    assert "- Restructure freely within a line" in g and "- You may reorder" not in g
+    assert "- What stays exact:" in g
+    assert 'write "you" and drop the name' in g
+    assert sum(ln.startswith("- ") and " → " in ln for ln in g.splitlines()) == 16
+    assert g.count("(not: ") == 8
+    assert (BASE_GUIDE_CUT, STYLE_GUIDE_CUT) == (9000, 10500)
+    assert len(g) <= BASE_GUIDE_CUT

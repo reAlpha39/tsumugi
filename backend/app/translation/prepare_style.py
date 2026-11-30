@@ -16,8 +16,8 @@ from app.translation.runners import ChunkRequest, Reply
 from app.translation.speakers import is_placeholder
 
 STYLE_SAMPLES = 10
-STYLE_GUIDE_CUT = 8000
-BASE_GUIDE_CUT = 6500  # leaves room under STYLE_GUIDE_CUT for what a game adds
+STYLE_GUIDE_CUT = 10500
+BASE_GUIDE_CUT = 9000  # leaves room under STYLE_GUIDE_CUT for what a game adds
 STYLE_PREFIX = "You review the style guide"
 BASE_STYLE_GUIDE = (Path(__file__).with_name("base_style_guide.md")).read_text(encoding="utf-8").strip()
 BASE_CONTEXT_MARK = "<One or two sentences"
