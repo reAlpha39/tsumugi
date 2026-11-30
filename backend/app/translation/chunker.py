@@ -15,6 +15,11 @@ from app.projects import parser_config
 CHUNK_SIZE = 30
 HISTORY_LINES = 10
 PREVIEW_LINES = 3
+# Fluency since the stacked pilot (docs/superpowers/specs/2026-11-30-stack-defaults-design.md): at most 5 lines per
+# call, whatever the runner's Lines per call, with 15 lines of context on each side.
+FLUENCY_LINES = 5
+FLUENCY_HISTORY = 15
+FLUENCY_PREVIEW = 15
 
 
 @dataclass(frozen=True)

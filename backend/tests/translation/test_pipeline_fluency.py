@@ -537,3 +537,51 @@ def test_a_fluency_run_sends_each_lines_source(ctx_with_lines, make_job_ctx):
     assert '"source": "日本語の原文"' in runner.requests[0].user
     with ctx.Session() as db:
         assert db.query(Revision).filter_by(line_id=target, stage="fluency").one().text == "Polished text"
+
+
+def _fluency_sizes(ctx, lines, make_job_ctx, chunk_size):
+    _draft_lines(ctx, [line.id for line in lines[1:]])
+    runner = FakeFluencyRunner()
+    runner.chunk_size = chunk_size
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    assert run_job(ctx, job_id, runner, stage="fluency") == "done"
+    return [len(req.line_ids) for req in runner.requests]
+
+
+def test_fluency_chunks_are_at_most_five_lines(ctx_with_lines, make_job_ctx):
+    from app.translation.chunker import FLUENCY_LINES
+    ctx, lines = ctx_with_lines
+    assert FLUENCY_LINES == 5
+    assert _fluency_sizes(ctx, lines, make_job_ctx, 30) == [5, 1]
+
+
+def test_fluency_keeps_a_smaller_runner_chunk(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    assert _fluency_sizes(ctx, lines, make_job_ctx, 3) == [3, 3]
+
+
+def test_review_chunks_keep_the_runner_size(ctx_with_lines, make_job_ctx):
+    from tests.fakes import FakeReviewRunner
+    ctx, lines = ctx_with_lines
+    _draft_lines(ctx, [line.id for line in lines[1:]])
+    runner = FakeReviewRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    assert run_job(ctx, job_id, runner, stage="review") == "done"
+    assert [len(req.line_ids) for req in runner.requests] == [6]
+
+
+def test_fluency_request_has_fifteen_lines_of_context(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import fluency
+    from app.translation.chunker import FLUENCY_HISTORY, FLUENCY_PREVIEW
+    seen = []
+    real = fluency.build_context
+
+    def spy(*args, **kwargs):
+        seen.append((kwargs.get("history_lines"), kwargs.get("preview_lines")))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(fluency, "build_context", spy)
+    ctx, lines = ctx_with_lines
+    _fluency_sizes(ctx, lines, make_job_ctx, 30)
+    assert (FLUENCY_HISTORY, FLUENCY_PREVIEW) == (15, 15)
+    assert seen and set(seen) == {(15, 15)}

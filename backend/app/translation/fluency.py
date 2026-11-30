@@ -23,6 +23,8 @@ from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
     ChunkContext,
     ContextLine,
+    FLUENCY_HISTORY,
+    FLUENCY_PREVIEW,
     _parses,
     build_context,
     with_history,
@@ -170,7 +172,8 @@ def build_fluency_request(
     The stage sees each edited line's source and English, plus bilingual glossary usage notes."""
     template = template or active_template(db, "fluency")
 
-    context = build_context(db, chunk, config, engine=project.engine)
+    context = build_context(db, chunk, config, engine=project.engine,
+                            history_lines=FLUENCY_HISTORY, preview_lines=FLUENCY_PREVIEW)
     if history_lines is not None:
         context = with_history(context, history_lines)
 
