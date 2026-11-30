@@ -48,6 +48,7 @@ from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
 from app.translation.chunker import (
+    FLUENCY_LINES,
     chunks_phrase,
     ChunkContext,
     build_context,
@@ -1863,6 +1864,8 @@ def _run(
     quota: QuotaGate | None = None,
 ) -> Outcome:
     size = chunk_size if chunk_size is not None else runner.chunk_size
+    if stage == "fluency":
+        size = min(size, FLUENCY_LINES)
     run, by_file, logged = _start(
         ctx,
         job_id,
