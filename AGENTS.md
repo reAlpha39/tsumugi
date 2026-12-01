@@ -106,7 +106,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Summary:** this is the fourth guide or prompt attempt at Gemini's style with no measurable effect. Gemini 3.8 Flash keeps its own register whatever the guide says.
 - **Records:** `docs/2026-11-28-draft-liberties-{protocol,results}.md`; raw text and seals in `.superpowers/draft-liberties/`.
 
-**Stacked translation defaults (2026-11-30, branch `feat/stack-defaults`, merged to local `main`, not pushed or deployed):**
+**Stacked translation defaults (2026-11-30, branch `feat/stack-defaults`, merged to local `main` `81b3aca5`, not pushed; Windows checkout updated by bundle, server restarted 2026-11-30, after which all 36 projects read the new Review and Fluency defaults):**
 - **What it is:** the owner applied the stack to every project, although it did not replicate ("just apply it for now"; "Every project (new defaults)").
 - **The changes:**
   - **Base guide:** the base style guide carries the stack's wording and the 16 example pairs (8,881 characters). `BASE_GUIDE_CUT` is now 9,000 and `STYLE_GUIDE_CUT` 10,500.
@@ -115,15 +115,59 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - **Fluency calls:** at most 5 lines (`FLUENCY_LINES`), with 15 lines of context on each side. A ladder step cuts history and preview to the old sizes.
   - **Assistant:** `get_style_guide` returns a whole guide up to 3 × `STYLE_GUIDE_CUT`, because `edit_style_guide` writes back what it read.
 - **Tests:** backend 6,358 passed with the nine known Siglus failures.
-- **Saved guides:** after the deploy, `.superpowers/stack-defaults/apply_guides.py` (git-ignored) applies the same edits to each project's saved guide.
+- **Saved guides, applied 2026-11-30** by `.superpowers/stack-defaults/apply_guides.py` (git-ignored):
+  - changed: daunyasan, dc5fl, doinaka, dracuriot, jktm, kamimachisana-2 and niizumalc;
+  - skipped (anchor sentences missing): 3pairfd, dc5 and dc5t4lm (older guide layout), and torikoifshirabe (its own Context line);
+  - 25 projects with an empty guide get the new base guide at Reference.
+  - Old guides are in `.superpowers/stack-defaults/old-guides.json` and in `%TEMP%\tsumugi-guides-backup` on Windows.
   - It runs with `--dry-run` first.
   - It backs up each database and the old guides to `%TEMP%\tsumugi-guides-backup`.
   - A guide missing an anchor sentence is skipped.
 - **Field check:**
-  - every project's Review and Fluency templates read the new defaults (Prompt Studio);
-  - a Fluency run logs chunks of up to 5 lines;
-  - read some rewrites against the Japanese.
+  - done 2026-11-30: all 36 projects' active Review and Fluency templates equal the new defaults (read-only check of each project.db after the restart);
+  - done 2026-11-30, niizumalc job 5 (file `01愛子_010601_00.ks`, 53 lines, agy runners): Fluency sent 11 calls of up to 5 lines and took 10 minutes; it rewrote 10 lines, re-review flagged 1 (#2022, settled by Escalate as Fluency's correct "sorry" for すいません), and all 53 were accepted. Read against the Japanese: no meaning error; one Draft error fixed (#2022).
+  - Bug found: the Fluency "Context" log line rebuilt the default 10-before/3-after window, while the request sends up to 15 on each side. Fixed locally (the Fluency request carries `window`), not committed or deployed.
 - **Records:** spec `specs/2026-11-30-stack-defaults-design.md`, plan `plans/2026-11-30-stack-defaults.md`.
+
+**Flow check pilot (2026-11-30, experiment only, no product change; both arms failed the frozen rule):**
+- **What was tested:** a flag-only check after re-review, on `deepseek-4-1-1017`. It reads the finished English with the Japanese and flags meaning that breaks across lines. Arm A sent one whole file per call (the owner's idea); arm B sent 30-line chunks with 15 lines of context on each side.
+- **Material:** 2 DOINAKA replication files in both versions, holding 5 known errors (お休み as "day off", and #3103's wrong-person narration).
+- **Result:**
+  - B caught 1 of 5, candidate #91, with the right reason, and made 0 false flags.
+  - A caught 0. Every whole-file call on the 181-line file failed, probably at the 300 s timeout with reasoning on high.
+  - The repeat calls returned cached copies, so this was one run.
+  - **Rerun on `vertex-gemini-3.8-flash` (owner's request; Amendment 1: 600 s timeout, request tag):** both arms caught 0 of 5 and made 0 false flags. Gemini flagged only candidate #75 ("sleeping" for 寝て過ごして while she stays in bed talking), a real but minor error, in 3 of 6 arm-runs.
+  - **Question test (Amendment 3, agy `gemini-3.8-flash-medium`; Vertex hit a spend cap):** questions written from the Japanese and answered from the English only. 918 questions caught 0 of 5 known errors and gave 8 false flags. The generated questions asked about gist, so the subtle errors still gave the keyed answer.
+  - **Where the errors came from:** the shipped stack made 4 of the 5 (#84 and #87 by the recompose Fluency, #91 and #3103 by its Draft). Control's #91 came from its own redraft. The earlier live translation had all five right. No further checker run is scheduled.
+- **Error origins (2026-11-30, read-only trace of both stack pilots' 13 confirmed error entries):** Draft made 8, Fluency 3 (two of them following Draft's wrong #91 on DOINAKA), first Review 1 (a dash fix that also swapped "startled" for "teased") and Escalate 1 (a box-length cut). Re-review kept all 3 Fluency errors with no note. The earlier live Draft got only 4 of the 8 Draft-made errors right (corrected from 6, using the gate notes). It ran on agy, not vertex, so guide and runner are not separated. Record: `docs/2026-11-30-error-origins.md`.
+- **Meaning-sketch lock audit (2026-11-30, the research report's top idea; failed the frozen rule):**
+  - **What was tested:** a Japanese-only call per 30-line chunk, with 15 lines of context on each side, writing locks before Draft.
+  - **Result:** across the 7 chunks holding the 10 lockable confirmed errors, agy Gemini hit 2 to 4 of 10 and DeepSeek 4 to 5, with 2 to 4 wrong locks per run (the bar was 6 of 10 with at most 3 wrong).
+  - **What worked:** the explicit-correction lock (#91 休日という意味じゃなくて) was right in 6 of 6 runs. The narration-subject errors were never caught.
+  - **Gate false positive:** the dc5fl gate's #18163 looks like one; the scene shows a goodbye, not a breakup.
+  - **Records:** `docs/2026-11-30-meaning-sketch-{protocol,results}.md`.
+- **Draft attribution test (2026-11-30; neither effect reached the frozen bar):**
+  - **What was tested:** Draft alone on the 5 chunks holding the 6 Draft-error lines, in a 2 × 2 of old guide (pre-stack) against new guide (current), and agy `gemini-3.8-flash-medium` against `deepseek-4-1-1017`, with 3 runs each. vertex was at its spend cap, so it was left out.
+  - **Result:** old guide 19 against new 21 (of 36); Gemini 22 against DeepSeek 18. The stack's guide did not cause the Draft errors.
+  - **Lead:** #91's "not just" error appeared in 0 of 12 drafts here, but in both vertex pilot Drafts, which points at the vertex runner. Test with about 15 vertex calls once the cap is raised.
+  - **Hard for every setup:** #3749, #18689 and #16632, the earlier live Draft included.
+  - **Vertex cell (2026-12-01):** 23 of 36, against agy's 22, and #91 softened in 0 of 6. The front end doesn't explain the errors either.
+  - **Why #91 failed in the pilots:** the pilots' Draft had earlier written #76 (the same correction) as "Not just a day off". With that line in its history it copied "not just" into #91, and Fluency then changed #84 and #87. With the correct #76 in the history, #91 was right in 30 of 30 drafts. So one stray Draft error cascades through Draft's own history and then through Fluency (one scene: a lead, not proof).
+  - **Records:** `docs/2026-11-30-draft-attrib-{protocol,results}.md`.
+- **Records:** `docs/2026-11-30-flow-check-{protocol,results}.md`; raw replies in `.superpowers/flow-check/`.
+
+**Draft with Japanese-only history pilot (2026-12-01; met all three frozen conditions, no product change yet):**
+- **What was tested:** Draft's history (the 10 earlier lines) shown without their English, against the shipped Draft, on 12 fresh DOINAKA scenes (1,582 lines), every stage on vertex.
+- **Result:**
+  - gates pass;
+  - the owner's blind read: candidate 7, control 5 (the control's 2 clear wins were the only "clear" answers);
+  - Codex meaning gate: 5 against 5.
+- **Product change built (branch `feat/draft-source-history`, not committed):** Draft's history is Japanese only by default for every project (`pipeline._request`), with a test.
+  - **Tests:** backend 6,358 passed; the nine known Siglus failures; two parallel flakes that pass alone (`test_a_crash_ends_a_worker_waiting_out_a_pause` and `test_pipeline_quota::test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`).
+  - **Design:** `specs/2026-12-01-draft-source-history-design.md`.
+  - **Still to do:** the owner's go to commit, merge and deploy, then the field check named in the design.
+  - **Scope:** non-inferiority on one game. The benefit (no cascades like #76 → #91) rests on the 2026-11-30 measurement.
+- **Records:** `docs/2026-12-01-draft-source-history-{protocol,results}.md`.
 
 **Stacked pilot, DOINAKA replication (2026-11-30, experiment only, no product change; did not replicate):**
 - **What was tested:** the dc5fl stack on DOINAKA. Both arms were new, on copies: control = the live guide; candidate = the stack's guide edits applied mechanically to DOINAKA's guide. All stages ran on vertex, with Auto-fix on hydrogen. Scope: 12 files, 1,122 lines. Live DOINAKA was unchanged.
