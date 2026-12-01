@@ -156,16 +156,26 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - **Records:** `docs/2026-11-30-draft-attrib-{protocol,results}.md`.
 - **Records:** `docs/2026-11-30-flow-check-{protocol,results}.md`; raw replies in `.superpowers/flow-check/`.
 
+**Re-review minimal fix instead of restore (2026-12-01, experiment only; failed its frozen Bar 2):**
+- **What was tested:** re-review's recorded catches and notes kept as they are. A separate call (vertex) quoted the Japanese at issue, checked whether Fluency's line already conveyed it, and returned find-and-replace edits, applied in code.
+- **Result:**
+  - safety 56 of 60 repaired (bar 54);
+  - lost nuance 8 of 9;
+  - but it kept Fluency's correct meaning on only 5 of 9 lines where the note was wrong. #2018 went back to "headmaster" in all 3 runs, and #1068 once became "bit back".
+  - The owner's read and the Codex check were not run.
+- **Takeaway:** the fix follows confident wrong notes. Re-review keeps restoring. The outside research (follow-up 6, saved as `research-followup7-result.md`) also advises stopping. Restores touch about 2–3% of all lines, and the only plausible filter, a blind stronger-model check on restores, would still risk safety. The re-review track is frozen.
+- **Records:** `docs/2026-12-01-restore-minimal-edit-{protocol,results}.md`.
+
 **Draft with Japanese-only history pilot (2026-12-01; met all three frozen conditions, no product change yet):**
 - **What was tested:** Draft's history (the 10 earlier lines) shown without their English, against the shipped Draft, on 12 fresh DOINAKA scenes (1,582 lines), every stage on vertex.
 - **Result:**
   - gates pass;
   - the owner's blind read: candidate 7, control 5 (the control's 2 clear wins were the only "clear" answers);
   - Codex meaning gate: 5 against 5.
-- **Product change merged (local `main` `fbb75b05`, not pushed or deployed):** Draft's history is Japanese only by default for every project (`pipeline._request`), with a test.
+- **Product change merged and deployed (`main` `fbb75b05`; Windows checkout `b7cec3c4`, server restarted 2026-12-01):** Draft's history is Japanese only by default for every project (`pipeline._request`), with a test.
   - **Tests:** backend 6,358 passed; the nine known Siglus failures; two parallel flakes that pass alone (`test_a_crash_ends_a_worker_waiting_out_a_pause` and `test_pipeline_quota::test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`).
   - **Design:** `specs/2026-12-01-draft-source-history-design.md`.
-  - **Still to do:** the owner's go to push and deploy (server restart), then the field check named in the design.
+  - **Field check, 2026-12-01:** a live Prompt Studio render of dc5fl #41's Draft prompt (its 10 earlier lines are translated) shows 10 Japanese history rows and no English row.
   - **Scope:** non-inferiority on one game. The benefit (no cascades like #76 → #91) rests on the 2026-11-30 measurement.
 - **Records:** `docs/2026-12-01-draft-source-history-{protocol,results}.md`.
 
