@@ -215,6 +215,7 @@ def build_fluency_request(
         user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
+        window=(len(context.history), len(context.preview)),
     )
     return typed(request, review_item(restore=False, judge_on=judge_on, new_form=not judge_on))
 
