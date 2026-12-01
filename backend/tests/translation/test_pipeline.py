@@ -1548,3 +1548,24 @@ def test_a_draft_of_a_speech_keeps_its_quote_marks(ctx_with_lines):
         db.commit()
         assert line.translation == '"See? You\'ll be fine."'
         assert db.query(Revision).filter_by(line_id=line.id).order_by(Revision.id.desc()).first().text == line.translation
+
+
+def test_draft_history_shows_the_earlier_lines_japanese_but_not_their_english(ctx_with_lines):
+    # An earlier Draft slip was copied into later lines through its English in Draft's history
+    # (docs/2026-11-30-draft-attrib-results.md); Review and later stages still read the neighbours' English.
+    from app.projects import parser_config
+    from app.translation.review import build_review_request
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        lines = db.query(Line).order_by(Line.ordinal).all()
+        for line in lines[:4]:
+            line.translation = f"EN {line.id}"
+        db.commit()
+        project = db.query(Project).one()
+        config = parser_config(project)
+        draft = pipeline_module._build_draft_request(db, project, lines[4:], config, None, True)
+        review = build_review_request(db, project, lines[4:], config)
+    history = draft.user.split("Previous lines (context only, do not translate):")[1].split("Translate these lines:")[0]
+    assert history.strip() and "EN " not in draft.user
+    assert not any(row.startswith("→ ") for row in history.split("\n"))
+    assert any(row.startswith("→ EN ") for row in review.user.split("\n"))
