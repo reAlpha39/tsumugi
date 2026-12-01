@@ -609,3 +609,15 @@ def test_a_ladder_step_also_cuts_the_fluency_preview(ctx_with_lines, monkeypatch
         fluency.build_fluency_request(db, project, chunk, SAMPLE_CONFIG, history_lines=0)
     assert full_preview > PREVIEW_LINES == 3
     assert seen == [0, PREVIEW_LINES]
+
+
+def test_the_fluency_context_event_reports_the_window_the_request_sends(ctx_with_lines, make_job_ctx):
+    # The log used to rebuild a default 10-before/3-after context; Fluency sends up to 15 on each side.
+    from app.translation.chunker import PREVIEW_LINES
+    ctx, lines = ctx_with_lines
+    _fluency_sizes(ctx, lines, make_job_ctx, 1)
+    after = len(lines) - 2
+    with ctx.Session() as db:
+        first = db.query(JobEvent).filter_by(kind="context", stage="fluency").order_by(JobEvent.id).first()
+    assert after > PREVIEW_LINES
+    assert first.message.startswith(f"Context: 1 lines before, {after} after,")
