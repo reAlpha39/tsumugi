@@ -126,7 +126,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Field check:**
   - done 2026-11-30: all 36 projects' active Review and Fluency templates equal the new defaults (read-only check of each project.db after the restart);
   - done 2026-11-30, niizumalc job 5 (file `01愛子_010601_00.ks`, 53 lines, agy runners): Fluency sent 11 calls of up to 5 lines and took 10 minutes; it rewrote 10 lines, re-review flagged 1 (#2022, settled by Escalate as Fluency's correct "sorry" for すいません), and all 53 were accepted. Read against the Japanese: no meaning error; one Draft error fixed (#2022).
-  - Bug found: the Fluency "Context" log line rebuilt the default 10-before/3-after window, while the request sends up to 15 on each side. Fixed locally (the Fluency request carries `window`), not committed or deployed.
+  - Bug found: the Fluency "Context" log line rebuilt the default 10-before/3-after window, while the request sends up to 15 on each side. Fixed (the Fluency request carries `window`), merged to local `main` `5cb4bb55`, not pushed or deployed.
 - **Records:** spec `specs/2026-11-30-stack-defaults-design.md`, plan `plans/2026-11-30-stack-defaults.md`.
 
 **Flow check pilot (2026-11-30, experiment only, no product change; both arms failed the frozen rule):**
@@ -162,10 +162,10 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - gates pass;
   - the owner's blind read: candidate 7, control 5 (the control's 2 clear wins were the only "clear" answers);
   - Codex meaning gate: 5 against 5.
-- **Product change built (branch `feat/draft-source-history`, not committed):** Draft's history is Japanese only by default for every project (`pipeline._request`), with a test.
+- **Product change merged (local `main` `fbb75b05`, not pushed or deployed):** Draft's history is Japanese only by default for every project (`pipeline._request`), with a test.
   - **Tests:** backend 6,358 passed; the nine known Siglus failures; two parallel flakes that pass alone (`test_a_crash_ends_a_worker_waiting_out_a_pause` and `test_pipeline_quota::test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`).
   - **Design:** `specs/2026-12-01-draft-source-history-design.md`.
-  - **Still to do:** the owner's go to commit, merge and deploy, then the field check named in the design.
+  - **Still to do:** the owner's go to push and deploy (server restart), then the field check named in the design.
   - **Scope:** non-inferiority on one game. The benefit (no cascades like #76 → #91) rests on the 2026-11-30 measurement.
 - **Records:** `docs/2026-12-01-draft-source-history-{protocol,results}.md`.
 
