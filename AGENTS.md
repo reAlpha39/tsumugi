@@ -9,8 +9,84 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch, Cxdec_Tools, GARbro console, xp3-brute).
 - Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`. The BGI test games are Happy Weekend and Triple Pairing (both `BurikoCompiledScriptVer1.00`); no BGI project is listed under project state below. The Artemis test games are Aibeya 3 (`E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3`, `pf8` archive, 51 `.ast` scripts) and, for the `scenario/*.lua` format, `リアルエロゲシチュエーション！ H×3` (`E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3`, `pf6` archives, 303 `scenario/*.lua` in `root.pfs.002`); no Artemis project is listed under project state below either.
 - Runners on the owner's machine: agy runners `gemini-3.8-flash-low`, `-medium` and `-high` (the `agy` agent CLI on Gemini 3.8 Flash at three reasoning levels), `gemini-4-argon-low`, `gemini-4-argon-medium`, `gemini-4-hydrogen-medium` and `agy-gpt-oss-120b`, and API runners such as `index-translate-35b-a3b`, `deepseek-4-1-1017` (OpenRouter), `vertex-gemini-3.8-flash` and `vertex-deepseek-4.1-flash`. Renamed 2026-11-24 from `agy-gemini-low`/`-medium`/`-high`, `agy-gemini-4-low` and `agy-gemini-4-medium` (older notes below use the old names); every project's stage slots were moved to the new names, and dc5fl's Auto-fix (`agy-gemini-medium-autofix`, `chunk_size` 5) became `gemini-4-hydrogen-medium`.
+- **agy no longer serves Gemini 3.8 Flash (owner, 2026-12-01).** Use `gemini-4-hydrogen-medium` for agy work. The owner moved every project's agy stages to `gemini-4-hydrogen-medium` the same day.
+- **Every project uses doinaka's runner map (owner, 2026-12-01).** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Applied to all 35 other projects through `PATCH /projects/{slug}` (an `extract` slot was kept on `rearo` and `s-tran-c-xe`); quota settings unchanged. Previous maps: `.superpowers/runner-sync/before.json` (git-ignored).
 
 ## Where the plan stands
+
+**Research session 2026-12-01 (experiments only, no product change):**
+- **The outside research agent's ranked plan** (`.superpowers/flow-check/research-next-prompt-result.md`) failed against our data:
+  - its dual-draft gate: DeepSeek is rarely right where Gemini is wrong on the hard lines;
+  - its longer Japanese history: Draft already sends 30-line blocks, and the deciding Japanese sits 1–2 lines before;
+  - its gpt-oss Fluency: not allowed, and the Fluency swap is already closed.
+  - Our corrections and its follow-up are in `research-followup9-{prompt,result}.md`.
+- **DRACU-RIOT!'s official narration is present tense, like ours** (past-tense markers in 26 against 20 of 200 narration lines). Only DOINAKA's official text is past tense, so tense does not explain the DRACU-RIOT! gap.
+- **Owner-pick predictor:**
+  - **What was tested:** whether anything predicts the owner's past blind picks, over 8 pipeline-against-pipeline pilots (147 decisive picks, 15 marked clear).
+  - **"Shorter English wins":** 70.7% of decisive picks, and 14 of 15 clear ones.
+  - **Codex `gpt-6-luna`**, given the owner's other picks (leave one pilot out): 59.2%, and 12 of 15. It failed its bar, so Codex is not a style pre-screen.
+  - **Next:** plan 2, an enforced per-line length budget, goes ahead.
+  - **Records:** `docs/2026-12-01-owner-pick-predictor-{protocol,results}.md`.
+- **Gemini 4 on the hard Draft lines:**
+  - **What was tested:** the 5 frozen Draft-attribution requests (new guide), 3 runs each.
+  - **Result:** `gemini-4-hydrogen-medium` scored 10 of 18, the same as Gemini 3.8 Flash, so there is no risk from the 2026-12-01 Draft switch. `gemini-4-neon-medium` scored 13 of 18, below the screen of 15; it got 預けて and the past-self line right.
+  - **#3103 and #3749 (narration referents) are hard for every runner tried.**
+  - **Records:** `docs/2026-12-01-gemini4-hard-lines-{protocol,results}.md`.
+- **Length budget pilot (2026-12-01 to 2026-12-03, stopped by its frozen rule):**
+  - **What was tested:** each long line given a numeric length budget at the official text's 60th percentile, then a tighten call (hydrogen) and the product's re-review. It ran on 28 fresh DRACU-RIOT! windows on copies.
+  - **Mechanism and meaning:** words per line fell from 11.36 to 10.60, and Codex found no material error in either arm (minor nuance losses: 40 tightened against 20 control).
+  - **The owner's read:** 9 of 12, then 5 of 12, so 14 of 24 against a bar of 17, with every pick slight.
+  - **Conclusion:** "shorter wins" does not carry over to forced cuts. It predicted 14 of 23 of this pilot's picks, against 70.7% on the past pilots.
+  - **Records:** `docs/2026-12-01-length-budget-{protocol,results}.md`.
+- **Official-gap read (2026-12-03, no model call):**
+  - **What was tested:** today's live pipeline (the length-budget control lines) against the official English, 3 lines per window, on 12 windows, blind.
+  - **Result:** official 4, Tsumugi 8 (2 clear, one each). Under the frozen rule there is no clear gap, so the next effort goes to meaning.
+  - **Caveat:** the earlier 8-of-10 official lead used the pre-stack pipeline and whole 30-line chunks, so the change cannot be put on the pipeline alone.
+  - **Records:** `docs/2026-12-03-official-gap-{protocol,results}.md`.
+- **Whole-scene read against the official English (2026-12-03, no model call):**
+  - **What was tested:** 5 whole 30-line windows, today's pipeline against the official text, blind.
+  - **Result:** official 5, Tsumugi 0 (3 clear). The owner's reasons were word choice and idiom, and "we" against "I" chosen from the scene.
+  - **Across three whole-scene reads:** official 13 of 15. Snippet packets gave Tsumugi 8–4, so the format decides.
+  - **Surface measures don't explain it:** MTLD, type/token ratio and repetition are all equal. "We" appears 88 times against 72.
+  - **Method:** every Tsumugi-against-Tsumugi readability A/B used snippet packets, which may be blind to scene flow. Use whole-scene packets from now on.
+  - **Next, by the frozen rule:** a research-agent round on scene-level flow.
+  - **Records:** `docs/2026-12-03-scene-read-{protocol,results}.md`.
+- **Meaning audit of today's output (2026-12-03, Codex only):**
+  - **What was measured:** 840 live-pipeline lines with 12 sealed planted errors.
+  - **Recall on the planted errors:**
+    - The first brief caught 7 of 12 and missed all 5 omissions.
+    - A tightened brief (list the Japanese points, then check each), rerun on the same plants, reached 9 of 12. That figure is in-sample: each assessor alone was still 7 of 12, and the gain came from adjudicating their different misses.
+    - Keep two assessors plus adjudication. Test the tightened brief on fresh plants before trusting it on omissions.
+  - **Resolution limit:** at this error rate, whole-output meaning A/Bs can no longer tell arms apart. Meaning work has to target a specific class of error.
+  - **Natural errors:** 1 material error in 828 lines (#3888, a reversed negation). Draft (hydrogen) made it, Fluency fixed it, and re-review restored Draft's wrong line over a nuance: the #1068 pattern again.
+  - **Records:** `docs/2026-12-03-meaning-audit-{protocol,results}.md`.
+- **Narrator line in the style guide (2026-12-03):**
+  - **What was tested:** one guide sentence naming the narrator and their speaker tag, with a heroine-narrator clause for dc5fl. hydrogen Draft, 3 runs per arm, Codex referent scoring.
+  - **Result:** the frozen bars hold, but no effect is shown. The hard lines #3103 and #3749 turned out ambiguous to Codex (base was already 6 of 6), and the adjudicator's #3749 call contradicts its own reason.
+  - **No harm:** 0 new errors on 56 control narration lines, 34 of them heroine-narrated.
+  - **Reported:** #16632 past self right 3 of 3 against 0 of 3.
+  - **Adoption is optional and the owner's call.**
+  - **Retire #3103 and #3749 as known errors.** An earlier paired gate confirmed both, but a fresh referent-only Codex accepts #3103's versions and splits on #3749. Don't use them as targets; the 13-entry error pool is partly label noise.
+  - **Records:** `docs/2026-12-03-narrator-line-{protocol,results}.md`.
+- **Scene pass pilot (2026-12-03, stopped at its frozen Gate 1):**
+  - **What was tested:** one hydrogen call per 30-line window after the live pipeline, asked to edit only lines that read worse within the scene (who is acting, repetition, lines that answer each other, voice). It was the research agent's top idea for the whole-scene gap, run on the length-budget control copy (28 windows, 840 lines) with a check job after it.
+  - **Result:** the pass rewrote only 50 lines (under 2 per scene), and re-review restored 14 (28%). That left 36 differing lines against a bar of 60, so the meaning gate and the owner's read did not run.
+  - **What it edited:** mostly repetition (34 of 52 reasons). Only 5 touched "we" against "I", the owner's main whole-scene reason.
+  - **Takeaway:** a light-touch scene brief on Gemini barely moves the text. A stronger brief would need a new frozen protocol and carries more meaning risk.
+  - **Deviation 1:** the harness stopped on a valid `{}` ("keep all") reply. It was fixed and resumed on the same copy.
+  - **Records:** `docs/2026-12-03-scene-pass-{protocol,results}.md`.
+- **Neon scene localization pilot (2026-12-03, the last readability pilot by the owner's decision; stopped at the read, 6–6):**
+  - **What was tested:** the research agent's follow-up 12 rank 1. `gemini-4-neon-medium` rewrote each whole 30-line scene, all lines output, with our English as a meaning reference only. A neon scene audit followed, with no per-line re-review. Same 28 windows and control as the scene pass.
+  - **Mechanism:** 649 of 840 lines differ (77%), median edit distance 0.29. The audit flagged 1 line in 28 scenes, so it added no measurable safety.
+  - **Meaning:** as frozen, Codex with 5-line Japanese context found net +2 (5 against 3), a fail. Re-adjudicated with the whole scene in both arms (the owner's choice, a rule change after the data), it came to net 0 (2 against 2): the 5-line window had misread "he" as Azusa.
+  - **Rule for future gates:** give Codex the whole scene for referent questions.
+  - **The owner's read:** 6–6, all slight, so stop. The reasons were single-line word choices on both sides.
+  - **Readability research is closed.** Every Tsumugi-against-Tsumugi variation reads about even to the owner, and the official gap stays open. Next effort goes to play-testing and Triage.
+  - **The research agent agrees** (`.superpowers/flow-check/research-followup13-result.md`): stop, 92% confidence.
+    - A neon-dialogue plus today's-narration hybrid has under 5% odds of 10 of 12; the owner's own quotes favoured today's dialogue 4–2.
+    - A judge that tracks the owner would top out around 62–68%, far short of the roughly 80% that keeping the owner's preferred version per line would need.
+    - Reopen only when a clearly stronger model is available at Flash-class cost, with one frozen 12-half-scene packet against today's pipeline.
+  - **Records:** `docs/2026-12-03-neon-scene-{protocol,results}.md`.
 
 **Official-release benchmark, DRACU-RIOT! trial scenes (2026-11-25, experiment only, no product change):**
 - **What was compared:** Tsumugi's live pipeline output on the owner's new `dracuriot` project (Kirikiri Z; Cxdec read `data.xp3` only, which gave 6 trial scenes and 4,148 lines) against the official English stored in the same `.scn` scene files. The alignment matched 4,133 of 4,147 lines by Japanese text.
@@ -155,6 +231,16 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - **Why #91 failed in the pilots:** the pilots' Draft had earlier written #76 (the same correction) as "Not just a day off". With that line in its history it copied "not just" into #91, and Fluency then changed #84 and #87. With the correct #76 in the history, #91 was right in 30 of 30 drafts. So one stray Draft error cascades through Draft's own history and then through Fluency (one scene: a lead, not proof).
   - **Records:** `docs/2026-11-30-draft-attrib-{protocol,results}.md`.
 - **Records:** `docs/2026-11-30-flow-check-{protocol,results}.md`; raw replies in `.superpowers/flow-check/`.
+
+**Fluency on another model (2026-12-01, experiment only; did not meet its frozen bar):**
+- **What was tested:** one shared dc5fl Draft and Review checkpoint (1,428 lines), with Fluency on `vertex-gemini-3.8-flash` (control), `vertex-deepseek-4.1-flash` or `gemini-4-hydrogen-medium` (agy).
+- **Screen:**
+  - DeepSeek was out: its lines were not tighter (9.23 against 9.22 words per line).
+  - Hydrogen passed: restore rate 11.4%, 9.07 words per line, Codex meaning gate 2 against 1.
+- **The owner's sequential read:** hydrogen 8–3–1, then 7–4–1, so 15 of 24 against a bar of 17. Every pick was slight.
+- **Decision:** Fluency stays on Gemini 3.8 Flash on the API, and the model-swap track is closed. Projects whose Fluency ran on agy now use hydrogen anyway (agy dropped Gemini 3.8 Flash), which the owner read as no worse.
+- **Infrastructure:** OpenRouter's $30 workspace daily budget refused 16 DeepSeek Escalate calls; the owner raised it.
+- **Records:** `docs/2026-12-02-fluency-runner-{protocol,results}.md`.
 
 **Re-review minimal fix instead of restore (2026-12-01, experiment only; failed its frozen Bar 2):**
 - **What was tested:** re-review's recorded catches and notes kept as they are. A separate call (vertex) quoted the Japanese at issue, checked whether Fluency's line already conveyed it, and returned find-and-replace edits, applied in code.
@@ -480,7 +566,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 Project state (full history in `docs/handoff-detail.md`):
 
 - **niizumalc** (Niizuma Lovely × Cation, Hibiki): 53,898 untranslated lines. The project guide now uses bare company names and preserves misunderstandings until the Japanese resolves them. Honoka's speaking-style note keeps “Daddy” and her playful self-naming. On copies, a first-person macro trial produced grammatical English for all eight sampled `[一人称]` lines and kept both player-name tags. On the separate runtime copy, the owner confirmed 俺 and selected given-name substitution after a missing `arc/patch_system.dat` was copied back to restore dialogue position. The unwrapped probe split “doors” across rows; 僕, surname and a complete translated export remain unchecked. The 2026-11-18 investigation traced the mandatory-placeholder/QC/Fluency conflict and recommended a project-scoped semantic policy; no product fix. Cached Draft/direct-export checks and 156 focused tests passed. The 28 macros are in the opening scene; the frozen full game has 4,026, including plural usages. Report: `docs/2026-11-18-meaningful-macros-investigation.md`. Design `docs/superpowers/specs/2026-11-18-meaningful-macros-design.md` passed an independent native Sol builder check and was owner-approved. The seven-task plan `docs/superpowers/plans/2026-11-18-meaningful-macros.md` is self-reviewed and awaits plan review; implementation has not begun. The broader re-review trial missed meaning shifts. A targeted rewrite passed the initial cases and still needs a held-out check. Live parser and default prompts are unchanged. Evidence is in `.superpowers/niizumalc-followup/results.md`.
-- **dc5** (D.C.5): 3,580 lines, 3,553 accepted, 1 in Triage (#1478, `Sent back`, already reads Hakarigoto, for the owner to approve). Runners (2026-11-24): Draft, Review and Fluency `gemini-3.8-flash-medium`, Auto-fix same as Draft, Escalate and Judge `gemini-4-argon-low`, Reference `gemini-4-argon-medium`, Fallback `vertex-deepseek-4.1-flash`. Prompt templates at their defaults.
+- **dc5** (D.C.5): 3,580 lines, 3,553 accepted, 1 in Triage (#1478, `Sent back`, already reads Hakarigoto, for the owner to approve). Runners: doinaka's map since 2026-12-01 (see the top of this file). Prompt templates at their defaults.
 - **dc5fl** (D.C.5 FL, `E:\Sharing\Circus\D.C.5 FL\DC5FL`, Hxv4): 29,382 lines from 283 scenes, none translated; box still the default 60 x 3 (check in game before drafting); no characters, glossary or style guide yet.
 - **amanee** (あまねぇ, Yu-ris, `E:\OFFICELOVE\あまねぇ`): 11,189 lines from 187 scripts (`ysbin/yst00193.ybn` unreadable); draft runner `gemini-4-argon-low`; 21 lines translated for the field check (`yst00020`, `yst00075`, `yst00107`, the quit dialogs); patch uninstalled.
 - SSH to the Windows box works as `realpha39@rec39` (confirmed 2026-11-09 outside the sandbox); `realpha39@192.168.1.2` is the direct-address fallback. The login shell is cmd, so run `powershell -NoProfile -EncodedCommand ...`, or `scp` a UTF-8-with-BOM `.ps1` and run it with `-File` (a Japanese path breaks through cmd, and an encoded command over about 8,000 characters is too long). PowerShell 5.1; call the toolchain's `cargo.exe` directly.
