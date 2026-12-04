@@ -804,6 +804,14 @@ def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_dec
     )
 
 
+STEP_KINDS = ("naming", "batches", "judge_terms", "judge_styles")
+
+
+def _put_step(job: Job, kind: str, runner: str, count: int | None = None) -> None:
+    """Records the step the run is on, so Reference can say what it is doing and with which runner."""
+    job.summary = {**job.summary, "step": {"kind": kind, "runner": runner, "count": count}}
+
+
 def _plan(
     ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
 ) -> tuple[_Env, list[_Batch], list[_Batch]]:
@@ -862,6 +870,7 @@ def _plan(
         job.started_at = job.started_at or datetime.now(UTC)
         job.chunks_total = len(style_batches) + len(batches)
         job.chunks_done = 0
+        _put_step(job, "batches", runner.name)
         job.summary = {
             **job.summary,
             "candidates": total_candidates,
@@ -1174,6 +1183,8 @@ def _judge_all(
     with env.ctx.Session() as db:
         job = db.get(Job, env.job_id)
         job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
+        if ids:  # an empty list only zeroes the tally
+            _put_step(job, "judge_styles" if key == "style_judge" else "judge_terms", judge.name, len(ids))
         db.commit()
     with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the judge's child process too
         for start in range(0, len(ids), JUDGE_BATCH):
@@ -1302,7 +1313,7 @@ def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _
 def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:
     """Names every speaker tag no character holds (the glossary's English for a glossary-key tag, else a checked
     model guess) before the Scan proposes characters, so it never proposes a guessed name as a new speaker. Best
-    effort: a runner error is a warning and the Scan goes on. False, with no named character kept, when a Stop
+    effort: a runner error is a warning and the Reference run goes on. False, with no named character kept, when a Stop
     landed. A tag that is a part of one character's name is attached to it first (committed before the call, so a
     Stop keeps it), so it is neither named nor proposed."""
     with ctx.Session() as db:
@@ -1315,6 +1326,7 @@ def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bo
             return True
         asked = min(len(tags), MAX_SPEAKERS)
         record(db, job_id, PREPARE_STAGE, "info", f"Naming {_speakers(asked)}")
+        _put_step(db.get(Job, job_id), "naming", runner.name)
         db.commit()  # visible while the runner works
         try:
             hook = _retry_hook(db, job_id, PREPARE_STAGE, runner)
@@ -1328,7 +1340,7 @@ def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bo
             db.rollback()  # the characters name_speakers added
             return False
         if error is not None:
-            record(db, job_id, PREPARE_STAGE, "warning", f"Could not name {_speakers(asked)} ({error}). The Scan goes on.")
+            record(db, job_id, PREPARE_STAGE, "warning", f"Could not name {_speakers(asked)} ({error}). The Reference run goes on.")
         elif naming is not None:
             if naming.named:
                 pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())

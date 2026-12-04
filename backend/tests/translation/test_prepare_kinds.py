@@ -24,6 +24,12 @@ from tests.prepare_helpers import (
 )
 
 
+def test_a_run_without_a_judge_ends_on_the_batches_step(project_ctx):
+    runner = PrepareRunner(by_kind())
+    job = run_prepare_job(project_ctx, rows_for(1), runner)
+    assert job.summary["step"] == {"kind": "batches", "runner": runner.name, "count": None}
+
+
 def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_ctx):
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True, setup=seed_speakers)
