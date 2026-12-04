@@ -17,7 +17,7 @@ function FlagBox({ slug, flag, focused, busy, onDismiss }: Props): JSX.Element {
     <div ref={ref} className={`rounded-control border border-bad-line bg-bad-bg p-3 ${focused ? 'ref-arrived' : ''}`}>
       <p className="text-body font-semibold text-crimson">Flagged by the judge</p>
       <div className="mt-1 flex items-start justify-between gap-3">
-        <div className="min-w-0 text-body">
+        <div className="min-w-0 text-body [overflow-wrap:anywhere]">
           <span className="font-semibold">{flag.text}</span>
           <p className="text-muted">{flag.reason}</p>
           {flag.line_id !== null && <span className="text-meta"><LineLink slug={slug} id={flag.line_id} /></span>}
