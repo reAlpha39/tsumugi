@@ -1,5 +1,6 @@
 import type {
   AuditOut,
+  ReferenceState,
   AgyUsageSnapshot,
   AssistantMode, AssistantSettings, AssistantSettingsOut, BaseStyleGuideOut, ChatState, PageContext,
   AutofixResult,
@@ -231,6 +232,7 @@ export const getTermNotes = (slug: string, entryId: number) => request<TermNoteO
 export const startPrepare = (slug: string, includeDeclined = false) =>
   request<{ id: number }>('POST', `${base(slug)}/prepare`, { include_declined: includeDeclined })
 export const startAudit = (slug: string) => request<{ id: number }>('POST', `${base(slug)}/audit`)
+export const getReferenceState = (slug: string) => request<ReferenceState>('GET', `${base(slug)}/reference/state`)
 export const getAudit = (slug: string) => request<AuditOut>('GET', `${base(slug)}/audit`)
 export const getProposals = (slug: string, kind: ProposalKind = 'glossary') =>
   request<ProposalsOut>('GET', `${base(slug)}/proposals${query({ kind })}`)
