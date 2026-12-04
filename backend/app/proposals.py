@@ -196,7 +196,8 @@ def _accept_character(
 def _edited_rules(raw: Any) -> list[str]:
     """The owner's rule lines: stripped, empty ones dropped, each one a "- " line."""
     lines = (line.strip() for line in raw or ())
-    rules = [line if line.startswith("- ") else f"- {line}" for line in lines if line]
+    bodies = (line[2:].strip() if line.startswith("- ") else line.lstrip("-").strip() for line in lines)
+    rules = [f"- {body}" for body in bodies if body]
     if not rules:
         raise ProposalInvalid("the rule must not be empty")
     return rules
@@ -209,7 +210,6 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, Any
 
     project = db.query(Project).one()
     before = project.style_guide or ""
-    seed_versions(db)  # a guide saved before History is its first version, so the change below has something to diff
 
     if "rules" in payload:  # an addition: its lines go under Project rules of the guide as it is now
         rules = _edited_rules(edits_map["rules"] if "rules" in edits_map else payload["rules"])
@@ -229,6 +229,7 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, Any
         event, owner_edited = ("base" if not before else "edit"), "text" in edits_map
         merged = {"text": text}
 
+    seed_versions(db)  # a guide saved before History is its first version, so the change below has something to diff
     project.style_guide = text
     record_version(db, text, event=event, source="owner" if owner_edited else "reference")
     return merged

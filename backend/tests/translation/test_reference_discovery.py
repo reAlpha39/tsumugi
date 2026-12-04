@@ -1,7 +1,7 @@
 """Reference discovery through the normal scan, with a deterministic runner boundary."""
 
 from app.db.models import Character, Line, Project, Proposal
-from app.proposals import accept, ProposalConflict
+from app.proposals import accept
 from app.translation.runners import Reply
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import by_kind, proposals, run_prepare_job, set_style_guide
