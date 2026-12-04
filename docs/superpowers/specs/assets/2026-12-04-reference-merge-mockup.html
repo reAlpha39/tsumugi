@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference merge mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#eef1f4;--surface:#fff;--input:#fff;--ink:#1d2433;--muted:#5e6878;--rule:#d6dce4;--indigo:#2f4a86;--indigo-solid:#2f4a86;--indigo-tint:#e6ebf5;--indigo-line:#aab8d6;--moss-ink:#47703c;--moss-tint:#e8f0e4;--ochre-ink:#85600f;--ochre-tint:#f7efdc;--crimson:#b23a3a;--crimson-tint:#f8e9e9;--why:#f6f8fc;--need-bg:#fdfaf2;--need-line:#e4d3a8;--del:#f0c3c3;--add:#c6dfbd}
+:root[data-theme=dark]{--paper:#11151c;--surface:#181e29;--input:#121821;--ink:#e7eaf0;--muted:#98a3b6;--rule:#2a3344;--indigo:#9db4ec;--indigo-solid:#3f5ea6;--indigo-tint:#202b47;--indigo-line:#3b4d79;--moss-ink:#8cc27a;--moss-tint:#1e2d1d;--ochre-ink:#e2b65c;--ochre-tint:#322910;--crimson:#e57f7f;--crimson-tint:#3b2123;--why:#1b2336;--need-bg:#241f12;--need-line:#4a3d1c;--del:#6a2f33;--add:#35552f}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "IBM Plex Sans","IBM Plex Sans JP",sans-serif;display:flex;flex-direction:column}
+[lang=ja]{font-family:"IBM Plex Sans JP","IBM Plex Sans",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+
+/* mockup chrome, not part of the app */
+.mock{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:8px 16px;border-bottom:2px dashed var(--rule);font-size:12.5px;color:var(--muted);background:var(--paper)}
+.mock b{color:var(--ink);font-weight:600}
+.mock a{color:var(--muted);text-decoration:none;padding:2px 8px;border-radius:6px;border:1px solid transparent}
+.mock a.on{border-color:var(--indigo-line);color:var(--indigo);background:var(--indigo-tint)}
+
+.app{flex:1;min-height:0;display:flex}
+.rail{width:196px;flex:none;border-right:1px solid var(--rule);background:var(--surface);display:flex;flex-direction:column;padding:12px 8px;gap:2px}
+.rail .proj{font-weight:600;padding:4px 10px 12px;font-size:13.5px}
+.rail a{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;color:var(--muted);text-decoration:none;font-size:13.5px}
+.rail a .ic{width:16px;height:16px;border:1.5px solid currentColor;border-radius:4px;flex:none;opacity:.7}
+.rail a.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}
+.rail a .n{margin-left:auto;font-size:12px;background:var(--ochre-tint);color:var(--ochre-ink);border-radius:999px;padding:0 7px}
+.rail .grow{flex:1}
+@media (max-width:1279px){.rail{width:56px;padding:12px 6px}.rail .proj,.rail a .lbl,.rail a .n{display:none}.rail a{justify-content:center;padding:8px}}
+
+main{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;padding:20px;min-height:0}
+header.page{display:flex;flex-wrap:wrap;align-items:center;gap:16px;border-bottom:1px solid var(--rule);padding-bottom:16px}
+h1{margin:0;font-size:20px;font-weight:600}
+.meta{font-size:12.5px;color:var(--muted)}
+.btns{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--rule);background:var(--surface);border-radius:6px;padding:5px 11px;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--indigo-solid);border-color:var(--indigo-solid);color:#fff}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn.sm{padding:3px 9px;font-size:12.5px}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule)}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);font-weight:500;cursor:pointer}
+.tab.on{border-color:var(--indigo-solid);color:var(--indigo)}
+.cnt{min-width:20px;text-align:center;border-radius:999px;padding:0 6px;font-size:12px;font-weight:600;background:var(--paper);color:var(--muted)}
+.cnt.w{background:var(--ochre-tint);color:var(--ochre-ink)}
+
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--surface)}
+.seg span{padding:4px 12px;font-size:13px;color:var(--muted);border-right:1px solid var(--rule);display:flex;gap:6px;align-items:center}
+.seg span:last-child{border-right:0}
+.seg span.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}
+
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:380px minmax(0,1fr);gap:14px}
+@media (max-width:1279px){.grid{grid-template-columns:280px minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.card .scroll{overflow:auto;min-height:0;flex:1}
+.listtop{padding:10px 12px;border-bottom:1px solid var(--rule);display:flex;flex-direction:column;gap:8px}
+.search{border:1px solid var(--rule);border-radius:6px;padding:5px 10px;background:var(--input);color:var(--muted);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--rule);border-radius:999px;padding:1px 10px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.chip.on{border-color:var(--indigo-line);background:var(--indigo-tint);color:var(--indigo)}
+.gh{padding:8px 14px 4px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.gh.wait{color:var(--ochre-ink)}
+ul{list-style:none;margin:0;padding:0}
+li.r{border-top:1px solid var(--rule);border-left:3px solid transparent;padding:8px 12px;cursor:pointer}
+li.r.wait{background:var(--need-bg)}
+li.r.sel{border-left-color:var(--indigo-solid);background:var(--indigo-tint)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.key{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{border-radius:999px;padding:0 9px;font-size:12px;white-space:nowrap}
+.p-prop{background:var(--ochre-tint);color:var(--ochre-ink)}
+.p-flag{background:var(--crimson-tint);color:var(--crimson)}
+.p-acc{background:var(--moss-tint);color:var(--moss-ink)}
+.p-you{background:var(--indigo-tint);color:var(--indigo)}
+.p-n{background:var(--paper);color:var(--muted)}
+
+.detail{padding:18px 20px;overflow:auto}
+.detail h2{margin:0;font-size:20px;font-weight:500}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin-top:16px}
+.fields .full{grid-column:1/-1}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:500}
+.in{border:1px solid var(--rule);border-radius:6px;padding:5px 10px;background:var(--input);color:var(--ink);font-size:14px;font-weight:400;min-height:32px}
+.in.ta{min-height:64px;white-space:pre-wrap}
+.in.tall{min-height:120px}
+.aliases{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.alias{font-family:"IBM Plex Mono",monospace;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:0 6px;background:var(--paper)}
+.sect{margin-top:18px;border-top:1px solid var(--rule);padding-top:14px}
+.sect h3{margin:0 0 8px;font-size:13.5px;font-weight:600}
+.form{display:grid;grid-template-columns:140px 1fr auto;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--rule)}
+.form:first-of-type{border-top:0}
+.form.pend{background:var(--need-bg);border:1px solid var(--need-line);border-radius:8px;padding:8px 10px;margin-top:6px}
+.actions{display:flex;gap:8px;margin-top:16px;align-items:center;flex-wrap:wrap}
+.why{background:var(--why);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--muted);margin-top:14px}
+.why b{color:var(--ink);font-weight:500}
+.need{background:var(--need-bg);border:1px solid var(--need-line);border-radius:10px;padding:12px 14px;margin-top:14px}
+.need h3{margin:0 0 6px;font-size:13.5px;font-weight:600;color:var(--ochre-ink)}
+.hist{font-size:13px}
+.hist li{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:5px 0;border-top:1px solid var(--rule)}
+.hist li:first-child{border-top:0}
+.hist .d{color:var(--muted);font-size:12.5px}
+.ins{background:var(--add);border-radius:3px;padding:0 2px}
+.del{background:var(--del);border-radius:3px;padding:0 2px;text-decoration:line-through}
+a{color:var(--indigo)}
+.note{font-size:12.5px;color:var(--muted);border-top:1px dashed var(--rule);padding-top:10px;margin-top:18px}
+
+table.g{width:100%;border-collapse:collapse;font-size:13.5px}
+table.g th{text-align:left;font-size:12.5px;color:var(--muted);font-weight:500;padding:4px 8px 4px 0}
+table.g td{padding:6px 8px 6px 0;border-top:1px solid var(--rule);vertical-align:top}
+table.g .in{min-height:30px;padding:4px 8px;font-size:13.5px}
+.wide{flex:1;min-height:0;overflow:auto;padding:14px 18px}
+.sg{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px}
+@media (max-width:1279px){.sg{grid-template-columns:1fr}.sg .side{order:-1}}
+pre.guide{margin:0;white-space:pre-wrap;font:13.5px/1.6 "IBM Plex Sans",sans-serif;border:1px solid var(--rule);border-radius:6px;padding:10px 12px;background:var(--input);flex:1;overflow:auto}
+.view{display:none;flex:1;min-height:0;flex-direction:column;gap:14px}
+.view.on{display:flex}
+
+.snav{width:240px;flex:none;display:flex;flex-direction:column;gap:2px}
+.snav .gn{font-size:12.5px;font-weight:600;color:var(--muted);padding:12px 10px 4px}
+.snav a{padding:5px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:13.5px}
+.snav a.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}
+.snav a.gone{color:var(--muted);text-decoration:line-through}
+</style>
+</head>
+<body>
+<div class="mock">
+  <b>Mockup</b>
+  <span>Option:</span><a data-k="opt" data-v="a" href="#">A. Editors moved in</a><a data-k="opt" data-v="b" href="#">B. One list per kind</a>
+  <span>Tab:</span><a data-k="tab" data-v="glossary" href="#">Glossary</a><a data-k="tab" data-v="characters" href="#">Characters</a><a data-k="tab" data-v="style" href="#">Style guide</a><a data-k="tab" data-v="settings" href="#">Settings after</a>
+  <span>Theme:</span><a data-k="theme" data-v="light" href="#">Light</a><a data-k="theme" data-v="dark" href="#">Dark</a>
+</div>
+
+<div class="app">
+  <nav class="rail">
+    <div class="proj">daunyasan</div>
+    <a href="#"><span class="ic"></span><span class="lbl">Overview</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Pipeline</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Triage</span><span class="n">3</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Spot-check</span></a>
+    <a href="#" id="nav-ref"><span class="ic"></span><span class="lbl">Reference</span><span class="n">9</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Scripts</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Patch</span></a>
+    <a href="#"><span class="ic"></span><span class="lbl">Logs</span></a>
+    <div class="grow"></div>
+    <a href="#" id="nav-set"><span class="ic"></span><span class="lbl">Settings</span></a>
+  </nav>
+
+  <main>
+    <header class="page" id="refhead">
+      <div><h1>Reference</h1><div class="meta">124 terms · 18 characters · style guide 6,210 characters · last Scan job 9, 2026-11-06</div></div>
+      <div class="btns"><button class="btn">Audit terms</button><button class="btn">Reject remaining</button><button class="btn">Accept all 5</button><button class="btn primary">Rescan</button></div>
+    </header>
+
+    <!-- tabs, option A -->
+    <div class="tabs" data-show="a">
+      <span class="tab" data-tab="glossary">Glossary <span class="cnt w">3</span></span>
+      <span class="tab" data-tab="characters">Characters <span class="cnt w">4</span></span>
+      <span class="tab" data-tab="style">Style guide <span class="cnt w">1</span></span>
+      <span class="tab">Audit <span class="cnt">0</span></span>
+      <span class="tab">Forms <span class="cnt w">1</span></span>
+      <span class="tab">Flagged <span class="cnt w">1</span></span>
+    </div>
+    <!-- tabs, option B -->
+    <div class="tabs" data-show="b">
+      <span class="tab" data-tab="glossary">Glossary <span class="cnt w">4</span></span>
+      <span class="tab" data-tab="characters">Characters <span class="cnt w">4</span></span>
+      <span class="tab" data-tab="style">Style guide <span class="cnt w">1</span></span>
+      <span class="tab">Audit <span class="cnt">0</span></span>
+    </div>
+
+    <!-- ===================== A: GLOSSARY ===================== -->
+    <section class="view" id="a-glossary">
+      <div class="row" style="justify-content:flex-start;gap:12px">
+        <span class="seg"><span>Proposals <span class="cnt w">3</span></span><span class="on">Entries <span class="cnt">124</span></span></span>
+        <span class="meta">Proposals is today's queue, unchanged. Entries is the Settings &gt; Glossary editor, moved here.</span>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="listtop" style="flex-direction:row;align-items:center"><span class="search" style="flex:1;max-width:360px">Search terms</span><button class="btn sm">Add term</button></div>
+        <div class="wide">
+          <table class="g">
+            <thead><tr><th style="width:16%">Japanese</th><th style="width:16%">English</th><th style="width:11%">Category</th><th style="width:10%">Kind</th><th>Notes</th><th style="width:190px"></th></tr></thead>
+            <tbody>
+              <tr><td><div class="in" lang="ja">飼い主くん</div></td><td><div class="in">owner</div></td><td><div class="in">other</div></td><td><div class="in">Fixed</div></td><td><div class="in">Ria's pet name for Hiroto: "my owner", lowercase, no -kun.</div></td><td><button class="btn sm primary">Save</button> <button class="btn sm">Delete</button> <button class="btn sm">Forms</button></td></tr>
+              <tr><td><div class="in" lang="ja">叔母さん</div></td><td><div class="in">Aunt</div></td><td><div class="in">other</div></td><td><div class="in">Flexible</div></td><td><div class="in">Mio. "Aunt" in narration; Ria may tease with "Auntie".</div></td><td><button class="btn sm primary">Save</button> <button class="btn sm">Delete</button> <button class="btn sm">Forms</button></td></tr>
+              <tr><td><div class="in" lang="ja">莉愛</div></td><td><div class="in">Ria</div></td><td><div class="in">other</div></td><td><div class="in">Fixed</div></td><td><div class="in"></div></td><td><button class="btn sm primary">Save</button> <button class="btn sm">Delete</button> <button class="btn sm">Forms</button></td></tr>
+              <tr><td><div class="in" lang="ja">猫カフェ</div></td><td><div class="in">cat cafe</div></td><td><div class="in">location</div></td><td><div class="in">Fixed</div></td><td><div class="in"></div></td><td><button class="btn sm primary">Save</button> <button class="btn sm">Delete</button> <button class="btn sm">Forms</button></td></tr>
+              <tr><td><div class="in" lang="ja">ナイト</div></td><td><div class="in">Knight</div></td><td><div class="in">other</div></td><td><div class="in">Fixed</div></td><td><div class="in">The cafe's oldest cat.</div></td><td><button class="btn sm primary">Save</button> <button class="btn sm">Delete</button> <button class="btn sm">Forms</button></td></tr>
+            </tbody>
+          </table>
+          <p class="note">Option A moves the four Settings pages under Reference as they are. A proposal's "Open in Glossary" link switches to Entries. The Forms and Flagged tabs stay. Proposed and live are still two views of one term.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== A: CHARACTERS ===================== -->
+    <section class="view" id="a-characters">
+      <div class="row" style="justify-content:flex-start;gap:12px">
+        <span class="seg"><span>Proposals <span class="cnt w">2</span></span><span class="on">Characters <span class="cnt">18</span></span><span>Unnamed speakers <span class="cnt w">2</span></span></span>
+        <span class="meta">Characters and Unnamed speakers are the Settings pages, moved here.</span>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <div class="listtop"><span class="search">Search characters</span><div class="meta">VNDB v24519 · <a href="#">Import again</a></div></div>
+          <div class="scroll"><div class="gh">In this game</div><ul>
+            <li class="r sel"><div class="row"><span class="key" lang="ja">莉愛</span><span class="sub">Ria</span></div></li>
+            <li class="r"><div class="row"><span class="key" lang="ja">弘人</span><span class="sub">Hiroto</span></div></li>
+            <li class="r"><div class="row"><span class="key" lang="ja">美緒</span><span class="sub">Mio</span></div></li>
+          </ul></div>
+        </div>
+        <div class="card detail">
+          <h2 lang="ja">莉愛</h2>
+          <div class="fields">
+            <label class="f">Japanese name<div class="in" lang="ja">莉愛</div></label>
+            <label class="f">Speaker name<div class="in">Ria</div></label>
+            <label class="f">Family name<div class="in"></div></label>
+            <label class="f">Given name<div class="in">Ria</div></label>
+            <label class="f">Gender<div class="in">female</div></label>
+            <label class="f">Aliases<div class="aliases"><span class="alias">リア</span><span class="alias">莉愛ちゃん</span></div></label>
+            <label class="f full">Speaking style<div class="in ta">Cheerful, teasing; calls Hiroto 飼い主くん.</div></label>
+          </div>
+          <div class="actions"><button class="btn primary">Save</button><button class="btn">Delete</button></div>
+          <p class="note">The Scan's style proposal for 莉愛 waits on the Proposals view, not here.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== A: STYLE GUIDE ===================== -->
+    <section class="view" id="a-style">
+      <div class="row" style="justify-content:flex-start;gap:12px">
+        <span class="seg"><span>Proposals <span class="cnt w">1</span></span><span class="on">Guide</span></span>
+        <span class="meta">Guide is the Settings &gt; Style guide editor, moved here.</span>
+      </div>
+      <div class="card" style="flex:1;padding:16px 18px;gap:10px">
+        <pre class="guide">## Voice
+Present-tense narration from Hiroto's view. Keep honorifics (-chan, -san) as written.
+
+## Names
+Ria calls Hiroto 飼い主くん: "owner", lowercase, no -kun.
+Mio is "Aunt" in narration.
+
+## Mimetics
+A standalone mimetic goes in asterisks: *purr*.</pre>
+        <div class="actions" style="margin-top:0"><button class="btn primary">Save style guide</button></div>
+      </div>
+    </section>
+
+    <!-- ===================== B: GLOSSARY ===================== -->
+    <section class="view" id="b-glossary">
+      <div class="grid">
+        <div class="card">
+          <div class="listtop">
+            <span class="search">Search terms</span>
+            <div class="chips"><span class="chip on">All 128</span><span class="chip">Waiting 4</span><span class="chip">Edited by you 9</span><span class="chip">Flexible 6</span><span class="chip">Rejected 12</span></div>
+          </div>
+          <div class="scroll">
+            <div class="gh wait">Waiting for you · 4</div>
+            <ul>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">常連さん</span><span class="pill p-prop">Proposed</span></div><div class="sub">regular · from Scan job 9</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">ご主人様</span><span class="pill p-flag">Flagged</span></div><div class="sub">Master · judge: clashes with 飼い主くん</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">叔母さん</span><span class="pill p-prop">New form</span></div><div class="sub">Auntie Mio · from Fluency #1822</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">看板猫</span><span class="pill p-prop">Proposed</span></div><div class="sub">shop cat · from Scan job 9</div></li>
+            </ul>
+            <div class="gh">In the glossary · 124</div>
+            <ul>
+              <li class="r"><div class="row"><span class="key" lang="ja">飼い主くん</span><span class="pill p-you">Edited by you</span></div><div class="sub">owner</div></li>
+              <li class="r sel"><div class="row"><span class="key" lang="ja">叔母さん</span><span class="pill p-n">Flexible</span></div><div class="sub">Aunt, Auntie</div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">莉愛</span></div><div class="sub">Ria</div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">猫カフェ</span></div><div class="sub">cat cafe</div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">ナイト</span></div><div class="sub">Knight</div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">マタタビ</span></div><div class="sub">silvervine</div></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card detail">
+          <div class="row"><h2 lang="ja">叔母さん</h2><span class="pill p-n">Flexible</span></div>
+          <div class="meta">Used by 31 lines · accepted from Scan job 9 · edited by you 2026-11-07</div>
+          <div class="fields">
+            <label class="f">Japanese<div class="in" lang="ja">叔母さん</div></label>
+            <label class="f">English<div class="in">Aunt</div></label>
+            <label class="f">Category<div class="in">other</div></label>
+            <label class="f">Kind<div class="in">Flexible</div></label>
+            <label class="f full">Note<div class="in ta">Mio. "Aunt" in narration; Ria may tease with "Auntie".</div></label>
+          </div>
+
+          <div class="sect">
+            <h3>Forms</h3>
+            <div class="form"><span>Aunt</span><span class="meta">Main form.</span><span></span></div>
+            <div class="form"><span>Auntie <span class="pill p-you">added by you</span></span><div class="in ta" style="min-height:40px">When Ria teases her.</div><button class="btn sm">Remove</button></div>
+            <div class="form pend"><span>Auntie Mio <span class="pill p-prop">Pending</span></span><div class="meta">Fluency used it on <a href="#">#1822</a>. Draft's note: "Ria addresses her by name here, playful."</div><span style="display:flex;gap:6px"><button class="btn sm primary">Keep</button><button class="btn sm">Roll back</button></span></div>
+          </div>
+
+          <div class="actions"><button class="btn primary" disabled>Save term</button><button class="btn">Delete term</button></div>
+
+          <div class="sect">
+            <h3>History</h3>
+            <ul class="hist">
+              <li><span class="d">2026-11-06</span><span>Scan job 9 proposed <b>Aunt</b>, fixed. Accepted by you. <a href="#">Why the Scan proposed it</a></span></li>
+              <li><span class="d">2026-11-07</span><span>You made it flexible and added the form <b>Auntie</b>.</span></li>
+              <li><span class="d">2026-12-02</span><span>Fluency proposed the form <b>Auntie Mio</b> on <a href="#">#1822</a>.</span></li>
+            </ul>
+            <div class="actions" style="margin-top:8px"><button class="btn sm" disabled>Roll back to before the Scan</button><span class="meta">Edited since it was accepted, so there is nothing to roll back to.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== B: CHARACTERS ===================== -->
+    <section class="view" id="b-characters">
+      <div class="grid">
+        <div class="card">
+          <div class="listtop">
+            <span class="search">Search characters and speaker tags</span>
+            <div class="row"><div class="chips"><span class="chip on">All 22</span><span class="chip">Waiting 4</span><span class="chip">Rejected 3</span></div><span class="meta" style="white-space:nowrap">VNDB v24519 · <a href="#">Import</a></span></div>
+          </div>
+          <div class="scroll">
+            <div class="gh wait">Waiting for you · 4</div>
+            <ul>
+              <li class="r wait sel"><div class="row"><span class="key" lang="ja">莉愛</span><span class="pill p-prop">Style proposed</span></div><div class="sub">Ria · from Scan job 9</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">千夏</span><span class="pill p-prop">New speaker</span></div><div class="sub">Chinatsu · 88 lines</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">店長</span><span class="pill p-flag">Unnamed</span></div><div class="sub">214 lines · no character holds this tag</div></li>
+              <li class="r wait"><div class="row"><span class="key" lang="ja">客</span><span class="pill p-flag">Unnamed</span></div><div class="sub">31 lines · no character holds this tag</div></li>
+            </ul>
+            <div class="gh">In this game · 14</div>
+            <ul>
+              <li class="r"><div class="row"><span class="key" lang="ja">弘人</span><span class="sub">Hiroto</span></div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">美緒</span><span class="sub">Mio</span></div></li>
+              <li class="r"><div class="row"><span class="key" lang="ja">ナイト</span><span class="sub">Knight</span></div></li>
+            </ul>
+            <div class="gh">No lines in this game · 4</div>
+            <ul><li class="r"><div class="row"><span class="key" lang="ja">綾</span><span class="sub">Aya</span></div></li></ul>
+          </div>
+        </div>
+
+        <div class="card detail">
+          <div class="row"><h2 lang="ja">莉愛</h2><span class="pill p-prop">Style proposed</span></div>
+          <div class="meta">412 lines · from VNDB</div>
+          <div class="fields">
+            <label class="f">Japanese name<div class="in" lang="ja">莉愛</div></label>
+            <label class="f">Speaker name<div class="in">Ria</div></label>
+            <label class="f">Family name<div class="in"></div></label>
+            <label class="f">Given name<div class="in">Ria</div></label>
+            <label class="f">Gender<div class="in">female</div></label>
+            <label class="f">Aliases<div class="aliases"><span class="alias">リア</span><span class="alias">莉愛ちゃん</span><button class="btn sm">Add</button></div></label>
+            <label class="f full">Notes<div class="in ta">Cat-girl waitress at the cafe. Lives with Hiroto.</div></label>
+          </div>
+          <div class="need">
+            <h3>Speaking style proposed by Scan job 9</h3>
+            <div style="font-size:13.5px">Cheerful, teasing; calls Hiroto <span lang="ja">飼い主くん</span>. <span class="ins">Ends sentences with にゃ when excited: keep it as "nya" only in those lines.</span></div>
+            <div class="meta" style="margin-top:4px">Sample lines <a href="#">#38</a> <a href="#">#97</a> <a href="#">#336</a></div>
+            <div class="actions" style="margin-top:10px"><button class="btn sm primary">Accept</button><button class="btn sm">Edit before accepting</button><button class="btn sm">Reject</button></div>
+          </div>
+          <div class="fields"><label class="f full">Speaking style (now)<div class="in ta">Cheerful, teasing; calls Hiroto 飼い主くん.</div></label></div>
+          <div class="actions"><button class="btn primary" disabled>Save character</button><button class="btn">Delete character</button></div>
+          <p class="note">Selecting 店長 instead shows the Speaker names row: Add as character, or Add as alias of a chosen character. Settings &gt; Speaker names is gone.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== B: STYLE GUIDE ===================== -->
+    <section class="view" id="b-style">
+      <div class="sg">
+        <div class="card" style="padding:16px 18px;gap:10px">
+          <div class="row"><h2 style="margin:0;font-size:16px;font-weight:600">Style guide</h2><span class="meta">Sent with every chunk · 6,210 of 10,500 characters</span></div>
+          <pre class="guide">## Voice
+Present-tense narration from Hiroto's view. Keep honorifics (-chan, -san) as written.
+
+## Names
+Ria calls Hiroto 飼い主くん: "owner", lowercase, no -kun.
+Mio is "Aunt" in narration.
+
+## Mimetics
+A standalone mimetic goes in asterisks: *purr*.</pre>
+          <div class="actions" style="margin-top:0"><button class="btn primary" disabled>Save style guide</button><span class="meta">No unsaved changes.</span></div>
+        </div>
+        <div class="side" style="display:flex;flex-direction:column;gap:14px;min-height:0">
+          <div class="card" style="padding:14px 16px">
+            <div class="need" style="margin-top:0">
+              <h3>Addition proposed by Scan job 12</h3>
+              <div style="font-size:13.5px"><span class="ins">## Cat speech<br>Ria's にゃ stays "nya" only when she is excited; drop it elsewhere.</span></div>
+              <div class="actions" style="margin-top:10px"><button class="btn sm primary">Add to guide</button><button class="btn sm">Reject</button></div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 16px">
+            <h3 style="margin:0 0 8px;font-size:13.5px;font-weight:600">History</h3>
+            <ul class="hist">
+              <li><span class="d">2026-11-06</span><span>Written from the base guide. <span class="pill p-acc">Accepted</span></span></li>
+              <li><span class="d">2026-11-07</span><span>Edited by you.</span></li>
+              <li><span class="d">2026-11-30</span><span>Stack defaults applied. <a href="#">Show the change</a></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== SETTINGS AFTER ===================== -->
+    <section class="view" id="x-settings">
+      <div style="display:flex;gap:20px;flex:1;min-height:0">
+        <nav class="snav">
+          <div class="gn">Project</div><a class="on" href="#">Game and raw scripts</a><a href="#">Text box and parser</a>
+          <div class="gn">Translation</div><a href="#">Pipeline and runners</a><a href="#" class="gone">Style guide</a><a href="#">Prompts</a>
+          <div class="gn" style="text-decoration:line-through">Assistance</div><a href="#" class="gone">Characters</a><a href="#" class="gone">Glossary</a><a href="#" class="gone">Speaker names</a>
+          <div class="gn">App</div><a href="#">Assistant</a><a href="#">Base style guide</a><a href="#">Host and access</a>
+        </nav>
+        <div class="card detail" style="flex:1">
+          <h2>Settings after the merge</h2>
+          <p style="margin:10px 0 0">Struck-through entries leave Settings. Settings holds only configuration: the game, the parser, the pipeline, prompts and app-wide options.</p>
+          <ul class="hist" style="margin-top:14px">
+            <li><span class="d">/settings/glossary</span><span>redirects to Reference &gt; Glossary</span></li>
+            <li><span class="d">/settings/characters</span><span>redirects to Reference &gt; Characters</span></li>
+            <li><span class="d">/settings/speakers</span><span>redirects to Reference &gt; Characters (A: Unnamed speakers)</span></li>
+            <li><span class="d">/settings/style-guide</span><span>redirects to Reference &gt; Style guide</span></li>
+          </ul>
+          <p class="note">Base style guide stays in Settings: it is app-wide, not one game's reference.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const state = Object.assign({opt:'b',tab:'glossary',theme:'light'}, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
+function render(){
+  document.documentElement.dataset.theme = state.theme === 'dark' ? 'dark' : ''
+  const settings = state.tab === 'settings'
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('on'))
+  document.getElementById(settings ? 'x-settings' : `${state.opt}-${state.tab}`).classList.add('on')
+  document.querySelectorAll('[data-show]').forEach(t => t.style.display = (!settings && t.dataset.show === state.opt) ? '' : 'none')
+  document.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === state.tab))
+  document.getElementById('refhead').style.display = settings ? 'none' : ''
+  document.getElementById('nav-ref').classList.toggle('on', !settings)
+  document.getElementById('nav-set').classList.toggle('on', settings)
+  document.querySelectorAll('.mock a').forEach(a => a.classList.toggle('on', state[a.dataset.k] === a.dataset.v))
+  history.replaceState(null, '', '#' + new URLSearchParams(state))
+}
+document.querySelectorAll('.mock a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); state[a.dataset.k] = a.dataset.v; render() }))
+document.querySelectorAll('.tab[data-tab]').forEach(t => t.addEventListener('click', () => { state.tab = t.dataset.tab; render() }))
+window.addEventListener('hashchange', () => { Object.assign(state, Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); render() })
+render()
+</script>
+</body>
+</html>

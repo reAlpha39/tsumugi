@@ -1,0 +1,1159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference, merged: mockup 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* App tokens (frontend/src/styles/tokens.css), Paper Soft. */
+:root{--paper:#eef1f4;--surface:#fff;--input:#fff;--ink:#1d2433;--muted:#5e6878;--rule:#d6dce4;--indigo:#2f4a86;--indigo-solid:#2f4a86;--indigo-tint:#e6ebf5;--indigo-line:#aab8d6;--moss:#4f7a43;--moss-ink:#47703c;--moss-tint:#e8f0e4;--ochre:#b7862b;--ochre-ink:#85600f;--ochre-tint:#f7efdc;--crimson:#b23a3a;--crimson-tint:#f8e9e9;--why:#f6f8fc;--need-bg:#fdfaf2;--need-line:#e4d3a8;--need-why:#fbf5e6;--bad-bg:#fdf6f6;--bad-line:#ecc7c7;--textbox:#1f2638;--textbox-ink:#f2f4f8;--textbox-line:transparent;--add:#c6dfbd;--del:#f0c3c3}
+:root[data-theme=dark]{--paper:#11151c;--surface:#181e29;--input:#121821;--ink:#e7eaf0;--muted:#98a3b6;--rule:#2a3344;--indigo:#9db4ec;--indigo-solid:#3f5ea6;--indigo-tint:#202b47;--indigo-line:#3b4d79;--moss:#8cc27a;--moss-ink:#8cc27a;--moss-tint:#1e2d1d;--ochre:#d9a840;--ochre-ink:#e2b65c;--ochre-tint:#322910;--crimson:#e57f7f;--crimson-tint:#3b2123;--why:#1b2336;--need-bg:#241f12;--need-line:#4a3d1c;--need-why:#2c2512;--bad-bg:#261a1c;--bad-line:#4d2e30;--textbox:#0a0d14;--textbox-ink:#e9edf5;--textbox-line:#2a3344;--add:#35552f;--del:#6a2f33}
+:root{--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--card:10px;--ctl:6px;--fast:140ms;--move:260ms}
+@media (prefers-reduced-motion:reduce){:root{--fast:0ms;--move:0ms}}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "IBM Plex Sans","IBM Plex Sans JP",sans-serif;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+[lang=ja]{font-family:"IBM Plex Sans JP","IBM Plex Sans",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--indigo);outline-offset:2px;border-radius:4px}
+a{color:var(--indigo);text-underline-offset:2px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* Mockup switcher, not part of the app */
+.mock{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 16px;border-bottom:1px dashed var(--rule);font-size:12.5px;color:var(--muted)}
+.mock b{color:var(--ink);font-weight:600;margin-right:6px}
+.mock .sp{width:12px}
+.mock button{border:1px solid transparent;background:none;border-radius:var(--ctl);padding:1px 8px;color:var(--muted);cursor:pointer}
+.mock button.on{border-color:var(--indigo-line);background:var(--indigo-tint);color:var(--indigo)}
+
+.app{flex:1;min-height:0;display:flex}
+
+/* Nav rail, as the app draws it */
+.rail{width:208px;flex:none;border-right:1px solid var(--rule);background:var(--surface);display:flex;flex-direction:column;padding:var(--s3) var(--s2);gap:2px}
+.rail .proj{font-weight:600;padding:var(--s1) 10px var(--s3)}
+.rail .proj small{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
+.rail a{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:var(--ctl);color:var(--muted);text-decoration:none;font-size:13.5px;transition:background var(--fast),color var(--fast)}
+.rail a:hover{background:var(--paper);color:var(--ink)}
+.rail a.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}
+.rail a .n{margin-left:auto;font-size:12px;font-weight:600;background:var(--ochre-tint);color:var(--ochre-ink);border-radius:999px;padding:0 7px}
+.rail .grow{flex:1}
+@media (max-width:1279px){.rail{width:56px;padding:var(--s3) 6px}.rail .proj,.rail a .lbl,.rail a .n{display:none}.rail a{justify-content:center;padding:9px}}
+
+main{flex:1;min-width:0;display:flex;flex-direction:column;padding:var(--s5) var(--s5) var(--s4);min-height:0}
+
+/* Page header */
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:var(--s4);padding-bottom:var(--s3)}
+.head > .run{grid-column:1 / -1}
+.head h1{margin:0;font-size:20px;font-weight:600;line-height:1.2}
+.head p{margin:var(--s1) 0 0;color:var(--muted);font-size:13px}
+.head .btns{display:flex;gap:var(--s2)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--surface);border-radius:var(--ctl);padding:5px 12px;font-size:13px;cursor:pointer;white-space:nowrap;transition:background var(--fast),border-color var(--fast)}
+.btn:hover{border-color:var(--indigo-line);background:var(--indigo-tint)}
+.btn.primary{background:var(--indigo-solid);border-color:var(--indigo-solid);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sq{padding:5px 8px}
+.menuwrap{position:relative;display:inline-flex}
+.menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:240px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:4px;display:flex;flex-direction:column}
+.menu[hidden]{display:none}
+.menu button{display:flex;justify-content:space-between;align-items:center;gap:16px;border:0;background:none;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer}
+.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--paper);outline:none}
+.menu button.danger{color:var(--crimson)}
+.menu button:disabled{color:var(--muted);cursor:default;opacity:.6}
+.menu .mc{color:var(--muted);font-size:12.5px}
+.btn.quiet{border-color:transparent;background:none;color:var(--muted)}
+.btn.quiet:hover{color:var(--ink);background:var(--paper)}
+.btn.sm{padding:2px 9px;font-size:12.5px}
+.btn[disabled]{opacity:.5;pointer-events:none}
+.btn.danger{border-color:var(--crimson);color:var(--crimson)}
+.btn.danger:hover{background:var(--crimson-tint);border-color:var(--crimson)}
+.btn[hidden]{display:none}
+.rend{margin:0;padding:0;list-style:none}
+.rend > li{padding:12px 0;border-top:1px solid var(--rule)}
+.rend > li:first-child{border-top:0;padding-top:4px}
+.rhead{display:flex;align-items:center;gap:var(--s3);min-width:0}
+.rhead input{margin:0;width:15px;height:15px;accent-color:var(--indigo-solid)}
+.rhead .rs{font-size:15.5px;font-weight:500}
+.rhead .rn{font-size:13px;color:var(--muted)}
+.rhead .rs.nf{color:var(--muted);font-weight:400}
+.rhead .btn{margin-left:auto}
+.rex{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);margin-top:6px}
+.rend.pick .rex{padding-left:27px}
+.rex .jp{color:var(--muted);font-size:13.5px}
+.rex .en{font-size:14.5px}
+.rex b{font-weight:600}
+.rex a{font-size:13px;align-self:start;padding-top:2px}
+.rend .more{margin-top:4px}
+.rend.pick .more{margin-left:27px}
+.sense-m{font-size:13px;color:var(--muted)}
+.head .run{display:flex;align-items:center;gap:var(--s3)}
+.head .run[hidden]{display:none}
+.head .run .bad{color:var(--crimson)}
+.head .run a{color:var(--indigo)}
+
+/* Tabs */
+.tabs{display:flex;gap:var(--s1);border-bottom:1px solid var(--rule);margin-bottom:var(--s4)}
+.tab{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--muted);font-weight:500;cursor:pointer;transition:color var(--fast)}
+.tab:hover{color:var(--ink)}
+.tab.on{border-color:var(--indigo-solid);color:var(--indigo)}
+.cnt{min-width:20px;text-align:center;border-radius:999px;padding:0 6px;font-size:12px;font-weight:600;background:var(--paper);color:var(--muted);transition:background var(--move)}
+.cnt.w{background:var(--ochre-tint);color:var(--ochre-ink)}
+
+.view{display:none;flex:1;min-height:0}
+.view.on{display:grid}
+.split{grid-template-columns:360px minmax(0,1fr);gap:var(--s4)}
+@media (max-width:1279px){.split{grid-template-columns:288px minmax(0,1fr)}}
+
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:var(--card);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+
+/* List card */
+.ltop{padding:var(--s3);display:flex;flex-direction:column;gap:var(--s2);border-bottom:1px solid var(--rule)}
+.search{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--rule);border-radius:var(--ctl);padding:5px 10px;background:var(--input);color:var(--muted);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--rule);background:none;border-radius:999px;padding:0 10px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.chip.on{border-color:var(--indigo-line);background:var(--indigo-tint);color:var(--indigo)}
+.lscroll{overflow:auto;flex:1;min-height:0}
+.group{display:flex;justify-content:space-between;align-items:baseline;padding:var(--s3) var(--s4) var(--s1);font-size:12.5px;font-weight:600;color:var(--muted)}
+.group.wait{color:var(--ochre-ink)}
+.group .gn{font-weight:500}
+ul{list-style:none;margin:0;padding:0}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s2);align-items:center;padding:7px var(--s4) 7px 13px;border-left:3px solid transparent;cursor:pointer;transition:background var(--fast);overflow:hidden}
+.item + .item{border-top:1px solid var(--rule)}
+.item:hover{background:var(--paper)}
+.item.sel{border-left-color:var(--indigo-solid);background:var(--indigo-tint)}
+.item .hw{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .gl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;grid-column:1}
+.item .right{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.item.leaving{animation:leave var(--move) ease-in forwards}
+.item.arrived{animation:arrive 1400ms ease-out}
+@keyframes leave{to{opacity:0;max-height:0;padding-top:0;padding-bottom:0}}
+@keyframes arrive{0%{background:var(--moss-tint)}100%{background:transparent}}
+.lfoot{border-top:1px solid var(--rule);padding:6px var(--s4);font-size:12px;color:var(--muted);display:flex;gap:var(--s3)}
+kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--rule);border-radius:4px;padding:0 4px;background:var(--paper)}
+
+.pill{border-radius:999px;padding:0 8px;font-size:12px;white-space:nowrap;line-height:20px}
+.p-prop{background:var(--ochre-tint);color:var(--ochre-ink)}
+.p-flag{background:var(--crimson-tint);color:var(--crimson)}
+.p-ok{background:var(--moss-tint);color:var(--moss-ink)}
+.p-you{background:var(--indigo-tint);color:var(--indigo)}
+.p-n{border:1px solid var(--rule);color:var(--muted);line-height:18px}
+.bar{height:3px;width:64px;background:var(--paper);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--indigo-line)}
+
+/* Detail: a dictionary entry */
+.detail{overflow:auto;padding:var(--s5) 28px var(--s6)}
+.dhead{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);align-items:start}
+.dhead > div:first-child{display:contents}
+.dhead .tags{grid-column:1;grid-row:1}
+.dhead .acts{grid-column:2;grid-row:1;display:flex;gap:var(--s2);align-items:center;align-self:start}
+.dhead .term{grid-column:1;grid-row:1;min-width:0}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--s2)}
+.headword{word-break:keep-all;display:inline-block;vertical-align:baseline;font-size:20px;font-weight:600;line-height:1.3;margin:0 40px 0 0}
+.gloss{display:inline-block;vertical-align:baseline;font-size:20px;font-weight:600;line-height:1.3;color:var(--ink)}
+.headword::before,.gloss:not(.hint)::before{display:block;font-size:13px;font-weight:400;line-height:1.4;color:var(--muted);margin-bottom:2px}
+.headword::before{content:"Japanese"}
+.headword[data-l]::before{content:attr(data-l)}
+.gloss:not(.hint)::before{content:"English"}
+.gloss.hint{display:block;font-weight:400;margin-top:var(--s1)}
+.def{margin:var(--s3) 0 0;max-width:62ch;color:var(--ink)}
+.sec{margin-top:28px}
+.sec > h3{margin:0 0 6px;font-size:13px;font-weight:400;color:var(--muted)}
+.sec > h3 .ln{display:none}
+ol.senses{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.senses > li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:var(--s1) var(--s3);padding:10px 0;border-top:1px solid var(--rule);counter-increment:s}
+ol.senses > li:first-child{border-top:0}
+ol.senses > li::before{content:counter(s);font-size:13px;color:var(--muted);padding-top:2px;text-align:right}
+.sense-t{font-size:16px;font-weight:500}
+.sense-n{color:var(--muted);font-size:13.5px}
+ol.senses > li.pending{background:var(--need-bg);border:1px solid var(--need-line);border-radius:8px;padding:10px var(--s3) var(--s3) 0;margin-top:6px}
+ol.senses > li.flash{animation:arrive 1600ms ease-out}
+.quote{grid-column:2/-1;border-left:2px solid var(--need-line);padding:2px 0 2px var(--s3);margin-top:var(--s1);font-size:13.5px}
+.quote .jp{color:var(--muted)}
+.quote mark{background:var(--add);color:inherit;border-radius:3px;padding:0 2px}
+.inline-acts{display:flex;gap:6px;align-items:flex-start}
+
+.timeline{margin:0;padding:0;list-style:none;position:relative}
+.timeline li{position:relative;padding:0 0 var(--s3) 22px;font-size:13.5px}
+.timeline li::before{content:"";position:absolute;left:4px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--surface);border:1.5px solid var(--muted)}
+.timeline li::after{content:"";position:absolute;left:7.5px;top:17px;bottom:-1px;width:1px;background:var(--rule)}
+.timeline li:last-child::after{display:none}
+.timeline li.now::before{border-color:var(--indigo-solid);background:var(--indigo-solid)}
+.timeline li.wait::before{border-color:var(--ochre)}
+.timeline .when{color:var(--muted);font-size:12.5px;display:block}
+.rid{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--muted)}
+.hint{font-size:12.5px;color:var(--muted)}
+
+/* Proposal band */
+.band{border:1px solid var(--need-line);background:var(--need-bg);border-radius:var(--card);padding:var(--s4) 20px;margin-bottom:var(--s5)}
+.band.flag{border-color:var(--bad-line);background:var(--bad-bg)}
+.band .strip{border-color:var(--need-line)}
+.band.flag .strip{border-color:var(--bad-line)}
+.band .who{font-size:13px;font-weight:600;color:var(--ochre-ink);margin-bottom:var(--s2)}
+.band.flag .who{color:var(--crimson)}
+.why{background:var(--why);border:1px solid var(--rule);border-radius:var(--card);padding:var(--s3) var(--s4);font-size:13.5px}
+.why b{font-weight:500}
+.versus{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s3)}
+.mini{border:1px solid var(--rule);border-radius:8px;padding:10px var(--s3);background:var(--surface)}
+.mini .k{font-size:12.5px;color:var(--muted)}
+.mini .w{font-size:17px;font-weight:500}
+.mini .pair{display:flex;flex-wrap:wrap;column-gap:32px;row-gap:var(--s2);margin:var(--s2) 0 var(--s2)}
+.mini .pair dt{font-size:12.5px;color:var(--muted)}
+.mini .pair dd{margin:0;font-size:17px;font-weight:500;word-break:keep-all}
+.mini.sugg{border-color:var(--indigo-line)}
+.acts-row{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;margin-top:var(--s4)}
+
+/* Editing state */
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3) var(--s4);margin-top:var(--s4)}
+.fields .full{grid-column:1/-1}
+label.f,div.f{display:flex;flex-direction:column;gap:var(--s1);font-size:12.5px;color:var(--muted);font-weight:500}
+.in{border:1px solid var(--rule);border-radius:var(--ctl);padding:5px 10px;background:var(--input);color:var(--ink);font-size:14px;font-weight:400;min-height:32px;width:100%}
+.in:focus{outline:2px solid var(--indigo);outline-offset:0;border-color:var(--indigo-line)}
+textarea.in{min-height:72px;resize:vertical}
+
+/* Characters */
+.gamewin{margin-top:var(--s4);max-width:560px;position:relative;padding-top:14px}
+.gamewin .nm{position:absolute;top:0;left:14px;background:var(--textbox);color:var(--textbox-ink);border:1px solid var(--textbox-line);border-radius:6px 6px 0 0;padding:2px 12px;font:13px/1.4 "IBM Plex Mono",monospace}
+.gamewin .tx{background:var(--textbox);color:var(--textbox-ink);border:1px solid var(--textbox-line);border-radius:8px;padding:14px 16px;font:13.5px/1.6 "IBM Plex Mono",monospace;min-height:72px}
+.gamewin .cap{font-size:12px;color:var(--muted);margin-top:6px}
+dl.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--s3);margin:0}
+dl.names div{border-top:1px solid var(--rule);padding-top:6px}
+dl.names dt{font-size:12.5px;color:var(--muted)}
+dl.names dd{margin:0;font-size:15px}
+.tagchip{font-family:"IBM Plex Mono",monospace;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 6px;background:var(--paper)}
+.track{font-size:14px;line-height:1.7;max-width:70ch}
+.track ins{text-decoration:none;background:var(--add);border-radius:3px;padding:0 2px}
+.paths{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s3)}
+.path{border:1px solid var(--rule);border-radius:var(--card);padding:var(--s4)}
+.path h4{margin:0 0 var(--s1);font-size:14px;font-weight:600}
+.path p{margin:0 0 var(--s3);font-size:13px;color:var(--muted)}
+.path .row{display:flex;gap:var(--s2)}
+
+/* Character profile */
+.strip{display:flex;flex-wrap:wrap;column-gap:40px;row-gap:var(--s3);margin:var(--s5) 0 0;padding:var(--s3) 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.strip div{min-width:0}
+.strip dt{font-size:12.5px;color:var(--muted)}
+.strip dd{margin:2px 0 0;font-size:15px}
+.strip .none{color:var(--muted)}
+.chips-in{display:inline-flex;gap:6px;flex-wrap:wrap}
+.blk{margin-top:28px}
+.blk > .lab{font-size:13px;color:var(--muted);margin:0 0 6px;font-weight:400}
+.blk > p{margin:0;font-size:15px;line-height:1.6}
+.change{margin-top:var(--s3);background:var(--need-bg);border:1px solid var(--need-line);border-radius:8px;padding:var(--s3) var(--s4) var(--s4)}
+.change > p{margin:0;font-size:15px;line-height:1.6}
+.change ins,.samples ins{text-decoration:none;background:var(--add);border-radius:3px;padding:0 2px}
+.change .samples{margin-top:var(--s2)}
+.change .samples li{border-color:var(--need-line)}
+.samples{margin:0;padding:0;list-style:none}
+.samples li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);padding:10px 0;border-top:1px solid var(--rule)}
+.samples li:first-child{border-top:0}
+.samples .jp{color:var(--muted);font-size:13.5px}
+.samples .en{font-size:14.5px}
+.samples b{font-weight:600;color:var(--ink)}
+.samples a{font-size:13px;align-self:start;padding-top:2px}
+.more{display:inline-block;margin-top:var(--s2);font-size:13px}
+.inrow{display:flex;gap:var(--s2)}
+.cform .fields{margin-top:var(--s5)}
+.fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:1180px){.fields.three{grid-template-columns:1fr 1fr}}
+.tagedit{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:var(--ctl);background:var(--input);padding:3px 6px;min-height:32px}
+.tagedit:focus-within{outline:2px solid var(--indigo);border-color:var(--indigo-line)}
+.tagedit .in.bare{border:0;background:transparent;padding:2px 4px;min-height:0;flex:1;min-width:80px;width:auto;outline:0}
+.tagchip.edit{display:inline-flex;align-items:center;gap:2px;color:var(--ink)}
+.tagchip .x{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 0 0 4px;font-size:13px;line-height:1}
+.tagchip .x:hover{color:var(--crimson)}
+.tagof{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s4);padding:var(--s3) var(--s4);border:1px solid var(--rule);border-radius:8px;font-size:14px;color:var(--muted)}
+.tagof select.in{width:auto;min-width:200px}
+.blk .none{color:var(--muted)}
+.gloss .none{color:var(--muted);font-weight:400}
+
+/* Characters, empty */
+.empty-h{margin:0 0 var(--s4);font-size:20px;font-weight:600}
+.vsearch{display:flex;gap:var(--s2);max-width:520px}
+.vhits{margin-top:var(--s4);border-top:1px solid var(--rule);max-width:720px}
+.vhits li{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:10px 0;border-bottom:1px solid var(--rule)}
+.vhits .t{font-weight:500}
+
+/* Style guide */
+.sg{grid-template-columns:minmax(0,1fr)}
+.doc{overflow:auto;padding:var(--s5) 40px var(--s6)}
+.dochead{display:flex;align-items:center;gap:var(--s4);margin-bottom:var(--s5);max-width:76ch}
+.dochead h2{margin:0 0 2px;font-size:16px;font-weight:600}
+.meter{display:flex;align-items:center;gap:var(--s2);font-size:12.5px;color:var(--muted);white-space:nowrap}
+.dochead > div:first-child{flex:1;min-width:0}
+.meter .bar{width:120px;height:4px}
+.prose{max-width:76ch}
+.prose .ctx{margin:0 0 var(--s2)}
+.prose h4{font-size:15px;font-weight:600;margin:var(--s5) 0 var(--s1)}
+.prose ul,.suggest ul{list-style:disc;padding-left:20px;margin:0 0 var(--s2)}
+.prose li,.suggest li{margin:0 0 4px}
+.suggest{margin:0 0 var(--s6);max-width:76ch;border:1px solid var(--need-line);background:var(--need-bg);border-radius:var(--card);padding:var(--s4) 20px}
+.suggest .who{font-size:13px;font-weight:600;color:var(--ochre-ink);margin-bottom:var(--s2)}
+.suggest .body{border-left:2px solid var(--ochre);padding-left:var(--s3)}
+.suggest .body ul{margin:0}
+.suggest.gone{animation:leave var(--move) ease-in forwards;overflow:hidden}
+.prose .new{animation:arrive 1600ms ease-out;border-radius:6px}
+.sgwrap{display:grid;grid-template-columns:minmax(0,76ch) minmax(300px,1fr);column-gap:64px}
+.sgmain{min-width:0}
+.dochead{max-width:none}
+.gsec{scroll-margin-top:var(--s4)}
+.gsec + .gsec{margin-top:var(--s5)}
+.gbody,.suggest .plain{white-space:pre-wrap}
+.gedit textarea{width:100%;min-height:180px;font:inherit;font-size:14px;line-height:1.5;color:var(--ink);background:var(--input);border:1px solid var(--rule);border-radius:var(--ctl);padding:var(--s2) var(--s3);resize:vertical}
+.gedit .acts-row{margin-top:var(--s2)}
+.changes{position:sticky;top:0;align-self:start;font-size:13.5px;padding-top:2px}
+.oh{font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:var(--s2)}
+.changes ol{margin:0;padding:0;list-style:none}
+.changes li{position:relative;padding:0 0 14px 26px}
+.changes li::before{content:"";position:absolute;left:7px;top:16px;bottom:-3px;width:2px;background:var(--rule)}
+.changes li:last-child{padding-bottom:0}
+.changes li:last-child::before{display:none}
+.dot{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;border:2px solid var(--indigo-solid);background:var(--surface);box-sizing:border-box}
+.dot.you{border-color:var(--moss)}
+.dot.cur{background:var(--indigo-solid);border-color:var(--indigo-solid);outline:3px solid var(--indigo-tint)}
+.changes .cw{display:block;width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:var(--ctl)}
+.changes .cw:disabled{cursor:default}
+.changes .cw:focus-visible{outline:2px solid var(--indigo-solid);outline-offset:2px}
+.changes .tl{display:flex;align-items:center;gap:8px;min-height:22px}
+.changes .ct{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.changes .st{font-size:12.5px;font-weight:500;white-space:nowrap}.changes .st .a{color:var(--moss)}.changes .st .d{color:var(--crimson);margin-left:4px}
+.changes .chev{flex:none;color:var(--muted);margin-left:auto}
+.cmr{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:24px}
+.changes .cm{color:var(--muted);font-size:12.5px}
+.changes .cw:not(:disabled):hover .ct{color:var(--indigo)}
+.changes .cur-l{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.cmr .btn{padding:1px 0 1px 8px}
+.cdiff{margin:8px 0 0;font-size:13px;line-height:1.45;white-space:pre-wrap;display:flex;flex-direction:column;gap:3px}
+.cdiff .add{background:var(--moss-tint);color:var(--moss-ink);border-radius:4px;padding:3px 6px}
+.cdiff .del{background:var(--crimson-tint);color:var(--crimson);border-radius:4px;padding:3px 6px}
+@media (max-width:1279px){.sgwrap{grid-template-columns:minmax(0,1fr)}.changes{position:static;margin-top:var(--s6);padding-top:var(--s5);border-top:1px solid var(--rule)}}
+
+/* Settings after */
+.snav{width:240px;flex:none;padding:var(--s2) 0}
+.snav .gn{font-size:12.5px;font-weight:600;color:var(--muted);padding:var(--s3) 10px var(--s1)}
+.snav a{display:block;padding:5px 10px;border-radius:var(--ctl);color:var(--ink);text-decoration:none;font-size:13.5px}
+.snav a.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}
+.moved{font-size:13.5px;margin:0;padding:0;list-style:none}
+.moved li{display:grid;grid-template-columns:200px 1fr;gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--rule)}
+.moved code{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="mock" role="toolbar" aria-label="Mockup">
+  <b>Mockup 2</b>
+  <button data-k="tab" data-v="glossary">Glossary</button><button data-k="tab" data-v="characters">Characters</button><button data-k="tab" data-v="chars-empty">Characters, empty</button><button data-k="tab" data-v="style">Style guide</button><button data-k="tab" data-v="audit">Audit</button><button data-k="tab" data-v="settings">Settings after</button>
+  <span class="sp"></span>
+  <button data-k="run" data-v="idle">Idle</button><button data-k="run" data-v="running">Running</button><button data-k="run" data-v="stopped">Stopped</button><button data-k="run" data-v="failed">Failed</button><button data-k="run" data-v="auditing">Auditing</button>
+  <span class="sp"></span>
+  <button data-k="theme" data-v="light">Light</button><button data-k="theme" data-v="dark">Dark</button>
+</div>
+
+<div class="app">
+  <nav class="rail" aria-label="Project">
+    <div class="proj">daunyasan<small>Kirikiri · 41,208 lines</small></div>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span class="lbl">Overview</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><span class="lbl">Pipeline</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg><span class="lbl">Triage</span><span class="n">3</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg><span class="lbl">Spot-check</span></a>
+    <a href="#" id="nav-ref"><svg class="i" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg><span class="lbl">Reference</span><span class="n" id="nav-count">9</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg><span class="lbl">Scripts</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg><span class="lbl">Patch</span></a>
+    <a href="#"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span class="lbl">Logs</span></a>
+    <div class="grow"></div>
+    <a href="#" id="nav-set"><svg class="i" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg><span class="lbl">Settings</span></a>
+  </nav>
+
+  <main>
+    <div id="refpage" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <header class="head">
+        <h1>Reference</h1>
+        <div class="btns"><button class="btn" id="auditBtn">Audit terms</button><button class="btn danger" id="auditStop" hidden>Stop</button><button class="btn" id="acceptAll">Accept all waiting</button><button class="btn primary" id="runBtn">Run Reference</button><button class="btn danger" id="stopBtn" hidden>Stop</button><div class="menuwrap"><button class="btn sq" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button><div class="menu" id="moreMenu" role="menu" hidden><button role="menuitem" id="askDeclined">Ask declined terms again<span class="mc">6</span></button><button role="menuitem" class="danger" id="rejectAll">Reject all waiting<span class="mc" id="rejectCount"></span></button></div></div></div>
+        <p class="run" id="runLine" hidden><span id="runText"></span></p>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Reference">
+        <button class="tab" role="tab" data-tab="glossary">Glossary <span class="cnt w" id="c-gloss">4</span></button>
+        <button class="tab" role="tab" data-tab="characters">Characters <span class="cnt w">4</span></button>
+        <button class="tab" role="tab" data-tab="style">Style guide <span class="cnt w" id="c-style">1</span></button>
+        <button class="tab" role="tab" data-tab="audit">Audit <span class="cnt w" id="c-audit">3</span></button>
+      </div>
+
+      <!-- Glossary -->
+      <section class="view split" id="v-glossary">
+        <div class="card">
+          <div class="ltop">
+            <div class="search"><svg class="i" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Search Japanese or English</div>
+            <div class="chips"><button class="chip on">All</button><button class="chip">Waiting</button><button class="chip">Flexible</button><button class="chip">Edited since accepted</button><button class="chip">Rejected</button></div>
+          </div>
+          <div class="lscroll" id="g-list"></div>
+          <div class="lfoot"><span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>/</kbd> search</span></div>
+        </div>
+        <div class="card detail" id="g-detail"></div>
+      </section>
+
+      <!-- Characters -->
+      <section class="view split" id="v-characters">
+        <div class="card">
+          <div class="ltop">
+            <div class="search"><svg class="i" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Search names and speaker tags</div>
+            <div class="chips"><button class="chip on">All</button><button class="chip">Waiting</button><button class="chip">Unnamed</button><button class="chip">No lines</button><button class="chip">Rejected</button></div>
+          </div>
+          <div class="lscroll" id="c-list"></div>
+          <div class="lfoot"><span>VNDB v24519</span><a href="#">Import names again</a></div>
+        </div>
+        <div class="card detail" id="c-detail"></div>
+      </section>
+
+      <section class="view split" id="v-chars-empty">
+        <div class="card">
+          <div class="ltop">
+            <div class="search"><svg class="i" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Search names and speaker tags</div>
+            <div class="chips"><button class="chip on">All</button><button class="chip">Waiting</button><button class="chip">Unnamed</button><button class="chip">No lines</button><button class="chip">Rejected</button></div>
+          </div>
+          <div class="lscroll"><div class="group wait"><span>Waiting for you</span><span class="gn">7</span></div><ul class="wait-list"><li class="item" tabindex="0"><span class="hw" lang="ja">弘人</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">1,020 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">莉愛</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">412 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">美緒</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">356 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">店長</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">214 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">千夏</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">88 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">客</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">31 lines</span></li><li class="item" tabindex="0"><span class="hw" lang="ja">ナイト</span><span class="right"><span class="pill p-flag">Unnamed</span></span><span class="gl">12 lines</span></li></ul></div>
+          <div class="lfoot"><span>VNDB not linked</span></div>
+        </div>
+        <div class="card detail">
+          <h2 class="empty-h">No characters yet</h2>
+          <form class="vsearch" onsubmit="return false"><input class="in" value="Neko Cafe" aria-label="Title or v id" placeholder="Title or v id"><button class="btn">Search VNDB</button></form>
+          <ul class="vhits">
+            <li><div><span class="t">Neko Cafe Days</span> <span class="hint" lang="ja">ねこカフェデイズ</span> <span class="hint">2021-04-30</span></div><button class="btn primary sm" data-vimport>Import characters</button></li>
+            <li><div><span class="t">Neko Cafe Days FD</span> <span class="hint" lang="ja">ねこカフェデイズFD</span> <span class="hint">2022-10-28</span></div><button class="btn sm" data-vimport>Import characters</button></li>
+            <li><div><span class="t">Neko Cafe Days Trial</span> <span class="hint">2021-02-12</span></div><button class="btn sm" data-vimport>Import characters</button></li>
+          </ul>
+          <div class="acts-row"><button class="btn quiet" style="margin-left:-12px">Add a character by hand</button></div>
+        </div>
+      </section>
+
+      <!-- Audit -->
+      <section class="view split" id="v-audit">
+        <div class="card">
+          <div class="ltop">
+            <div class="search"><svg class="i" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Search Japanese or English</div>
+            <div class="chips"><button class="chip on">All</button><button class="chip">Waiting</button><button class="chip">Accepted</button><button class="chip">Declined</button><button class="chip">Rejected</button></div>
+          </div>
+          <div class="lscroll" id="a-list"></div>
+          <div class="lfoot"><span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>/</kbd> search</span></div>
+        </div>
+        <div class="card detail" id="a-detail"></div>
+      </section>
+
+      <!-- Style guide -->
+      <section class="view sg" id="v-style">
+        <div class="card doc" id="docScroll">
+          <div class="sgwrap">
+          <div class="sgmain">
+          <div class="dochead">
+            <span class="meter"><span class="bar"><i id="meterBar" style="width:85%"></i></span><span id="meterText">8,926 of 10,500 characters</span></span>
+            <button class="btn sm" style="margin-left:auto" id="editGuide">Edit</button>
+          </div>
+          <div class="suggest" id="sugg">
+            <div class="body plain">- Ria&#x27;s にゃ stays &quot;nya&quot; only when she is excited; drop it elsewhere.</div>
+            <p class="hint" style="margin:10px 0 0">Will be added to Project rules. Reference's note: the guide had no rule for Ria's <span lang="ja">にゃ</span>, and drafts keep it on every line. Lines <a href="#">#38</a> <a href="#">#336</a> <a href="#">#2210</a></p>
+            <div class="acts-row" style="margin-top:12px"><button class="btn primary sm" id="addSugg">Add to guide</button><button class="btn sm">Edit, then add</button><button class="btn sm quiet" id="rejectSugg">Reject</button></div>
+          </div>
+          <div class="prose" id="prose">
+            <section class="gsec" id="s-context"><div class="gbody">Context: A comedy at a cat cafe. Hiroto lives with Ria, a cat-girl waitress, and his aunt Mio, who runs the cafe. Translate every line the way a professional English localizer would ship it: what the line means and does in the scene, in the words an English speaker would actually use.</div></section>
+            <section class="gsec" id="s-translation-approach"><div class="gbody">Translation approach
+- Write idiomatic English, preserving meaning and emotional weight. Do not add unsupported facts, implications, jokes, or emphasis.
+- Use nearby lines to understand fragments, omitted subjects, callbacks, and shifts in thought. A fragment may be reshaped or lightly connected to read naturally in English, but do not invent a connection the context does not support.
+- Restructure freely within a line: reorder, combine, split or rephrase its ideas. Leave out what English does not need: hedges and softeners that only mirror Japanese habit or politeness, filler, a name repeated where the listener is obvious, and a point the line or the scene has already made. When two wordings say the same thing, use the shorter. Never move content into another line, and never leave a line empty.
+- Keep the source&#x27;s register and character voice. Casual speech should sound casual and warm where the Japanese does, without making every character sound alike. Use contractions freely in dialogue. Pick the word an English speaker would use in the moment, even if it is softer or stronger than a dictionary match. Do not censor or add jokes.
+- What stays exact: facts, who does what to whom, yes or no, numbers, names, honorifics, glossary terms, and the Japanese terms kept by the rules below. Never invent any of them.</div></section>
+            <section class="gsec" id="s-narration"><div class="gbody">Narration
+- Narrate in first person, present tense when the narrator speaks as &quot;I&quot; (&quot;I scoop up the snow and toss it aside&quot;). Use past tense only for events the source places before the scene, such as a recollection or what happened earlier that day. Do not switch tense within a scene without a reason in the source.
+- Keep narration as narration; do not turn it into dialogue.</div></section>
+            <section class="gsec" id="s-names-and-address"><div class="gbody">Names and address
+- Use Japanese name order, family name first (Tanaka Yuuto, never Yuuto Tanaka). Use English names from the Characters block exactly.
+- Romanize other Japanese words as their kana are spelled, with long vowels written out and no macrons: ou, uu, oo, ii, ei (Yuuto, Kouhei, Ookii). Exceptions: a fixed rendering in the glossary, and words established in English (Tokyo, Osaka, judo).
+- When a character uses the listener&#x27;s name or title in place of &quot;you&quot;, write &quot;you&quot; and drop the name and its honorific. Keep the name when someone calls out to a person or when it carries feeling. Otherwise follow the source&#x27;s form of address: family name, given name, or nickname as the line uses it. Never add a name that is absent from the line.
+- Unknown speakers remain &quot;???&quot; as in the source.
+- Mio is &quot;Aunt Mio&quot; only when Ria teases her; everywhere else she is &quot;Mio&quot;.</div></section>
+            <section class="gsec" id="s-honorifics"><div class="gbody">Honorifics
+- After a name, keep honorifics attached with a hyphen and lowercase: -san, -kun, -chan, -sama, -senpai, -sensei, -dono, -jou, -nee, -nii (Yuuto-kun, Aya-nee). Never replace them with &quot;Mr.&quot;, &quot;Miss&quot; or &quot;Lady&quot;.
+- Company and institution names take no -san.
+- 嬢 after a name is -jou (末崎嬢 is Matsuzaki-jou). お嬢様, お嬢さん and お嬢ちゃん used as a noun are translated (&quot;young lady&quot;, &quot;the young mistress&quot;).
+- Used alone as a form of address, capitalize them: Senpai, Sensei, Nii-san, Onii-chan, Onee-chan. Sibling address stays romanized (兄さん is Nii-san, お姉ちゃん is Onee-chan, never &quot;big brother&quot; or &quot;big sister&quot;). Translate family address English has a natural word for, by who the person is: &quot;Dad&quot;, &quot;Mom&quot;, &quot;Auntie&quot;, &quot;Grandpa&quot;. Said to a stranger, these words mean an age (&quot;ma&#x27;am&quot;, &quot;mister&quot;, &quot;old lady&quot; when rude), unless the scene hinges on them. Never Otou-san, Okaa-san or Oba-san. As a plain noun (&quot;the 先生 said&quot;), say who they are (&quot;my senior&quot;, &quot;the teacher&quot;, &quot;the doctor&quot;); if unclear, &quot;Sensei&quot;.
+- Self-styled titles take priority over fluency. When a character coins a title or name for themselves (a first-person pronoun or boast plus an honorific), keep its romanized form as one fixed glossary term in every line. Do not smooth it into &quot;the great me&quot;, &quot;Lady Me&quot;, or similar. Keep the surrounding English natural, and keep distinct titles distinct.
+- Render a repeated address noun the same way every time; do not vary it with synonyms. Keep an honorific only where the address stays Japanese: after a name or a romanized address word. A translated address noun (&quot;Auntie&quot;, &quot;my owner&quot;) drops it; carry affection or condescension naturally in English. For example, 下僕ちゃん is &quot;little servant&quot;, plain 下僕 is &quot;servant&quot;; never &quot;servant-chan&quot;.
+- Choose family address for the speaker&#x27;s age and warmth. If an exchange hinges on an ambiguous address (a family word taken as kinship), keep the word and its setup until the misunderstanding resolves; do not explain it early.</div></section>
+            <section class="gsec" id="s-japanese-terms"><div class="gbody">Japanese terms
+- Keep romanized: names, honorifics, glossary terms, and Japanese words common in English (ramen, sushi, mochi, onigiri, bento, kotatsu, yukata, miso soup).
+- For other terms, decide by what the line needs. If the term is only scenery, keep it romanized or use a short plain English name (&quot;first shrine visit&quot; for 初詣, &quot;culture festival&quot; for 文化祭). If the point of the line depends on what the term means or implies, the English must carry that meaning: translate it (&quot;Should I make celebratory red rice?&quot;), or carry the implication directly (&quot;Should we celebrate tonight?&quot;). Do not leave a bare romanized term whose meaning the line depends on.
+- Never swap in a Western equivalent (sekihan is not &quot;a cake&quot;, onigiri is not &quot;a sandwich&quot;).
+- A gloss is a few words inside the sentence, never a parenthesis or a definition. Gloss a term at most once per scene; after that, use the bare term.
+- Put background the line does not need (origin, custom details) in the note.
+- Review: translating a term faithfully, or carrying its implication, is not a style guide violation. Do not rewrite a line only to change a translated term into romaji, or romaji into a translation.</div></section>
+            <section class="gsec" id="s-sound-effects-and-interjections"><div class="gbody">Sound effects and interjections
+- Write interjections and sighs as English sounds: &quot;Phew&quot;, &quot;Hmm&quot;, &quot;Huh?&quot;, &quot;Hmh!&quot;. A short scream or cry may stay a transliteration (&quot;Kyah!?&quot;).
+- A mimetic word standing alone (にこっ, ドキッ) becomes a short English action or sound, in asterisks when it is a standalone action (*smile*, *thump*). Never use italics.</div></section>
+            <section class="gsec" id="s-punctuation"><div class="gbody">Punctuation
+- Mirror the source&#x27;s delimiters in ASCII: a line wrapped in 「」 is wrapped in straight double quotes (&quot;...&quot;); 『』 inside a line becomes single quotes; thoughts in （） stay in plain parentheses. Do not add delimiters the source line does not have, and do not drop ones it has.
+- Use &quot;...&quot; for an ellipsis, including a leading one (&quot;...Phew.&quot;).
+- Use ― (horizontal bar) for a break-off or interruption (&quot;I&#x27;ll go get my phone, so―&quot;). Use a hyphen for a stutter (&quot;W-Wait&quot;, &quot;O-Okay&quot;). Never use &quot;--&quot;, em dashes, or en dashes.
+- Write &quot;!?&quot; for a surprised question, never &quot;?!&quot;. A drawn-out ending (ー, ～) becomes a stretched word or one ASCII &quot;~&quot; (&quot;I&#x27;m hooome~&quot;), never a dash; never ～.
+- Use straight quotes and apostrophes. No full-width punctuation.</div></section>
+            <section class="gsec" id="s-length"><div class="gbody">Length
+- Do not add manual line breaks; the engine wraps the text. When the prompt gives a message box size, fit it; condense repetition or restructure phrasing where that preserves the meaning, but do not cut meaningful content.</div></section>
+            <section class="gsec" id="s-examples-of-the-english-we-want"><div class="gbody">Examples of the English we want (Japanese → English)
+- それで、稲叢さんはどう思う？ → So, what do you think?
+- 布良さんは、慣れていたりするのか？ → Are you used to it?
+- 私を助けようとしてくれたこと、私のことを心配してくれたこと、それに関しては素直に嬉しい → The fact that you cared enough to try to rescue me makes me happy. Really.
+- 代表的な部分を上げるとすれば、授業の始まりが夜であるということ。 → The main difference is that classes start at night.
+- 助かるよ → Thanks.
+- まず彼女を作ろうとは思わないのか？ → Why don&#x27;t you just find a girlfriend?
+- 一刻も早く移動した方がいいだろう。 → We should get a move on.
+- 俺と直太の会話から何かを感じ取ったのか、目の前の女の子がしたり顔を浮かべた。 → She grins at us, seemingly having understood our conversation.</div></section>
+            <section class="gsec" id="s-word-choice"><div class="gbody">Word choice: write the English after the arrow, not the literal version in brackets (Japanese → English)
+- ははは、俺もそう思うよ → Haha, same here. (not: Hahaha, I feel the same way.)
+- どういうことに使ってたんですか？ → What did you use it for? (not: What kind of things did you use it for?)
+- シナモンのにおい？ → Smells like cinnamon? (not: Is that the smell of cinnamon?)
+- 兄妹同罪だ → You&#x27;re both guilty! (not: Brother and sister are equally guilty!)
+- んー...ＢＳ放送みたいな設備で、インターネットができるってことかな → Mmm... Basically, you know satellite TV? It&#x27;s like that, but for internet. (not: Hmm... Basically, it means you can access the internet using equipment like what you&#x27;d use for satellite TV.)
+- よし、これで洗濯機の修理は完了だ → Alright, that&#x27;s the washing machine fixed! (not: All right, that wraps up the washing machine repairs.)
+- そんな...油断していたわたしが悪いんです...ごめんなさい → No... It&#x27;s my fault for being careless... I&#x27;m sorry. (not: Please don&#x27;t... It&#x27;s my fault for letting my guard down... I&#x27;m so sorry.)
+- ただ、水で洗ってからにした方がいいね → You should probably wash it first, though. (not: Though it would be better to wash it with water first.)</div></section>
+          </div>
+          </div>
+          <aside class="changes" aria-label="History"><div class="oh">History</div><ol id="chList"></ol></aside>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Settings after -->
+    <section class="view" id="v-settings" style="grid-template-columns:240px minmax(0,1fr);gap:var(--s5)">
+      <nav class="snav">
+        <div class="gn">Project</div><a class="on" href="#">Game and raw scripts</a><a href="#">Text box and parser</a>
+        <div class="gn">Translation</div><a href="#">Pipeline and runners</a><a href="#">Prompts</a>
+        <div class="gn">App</div><a href="#">Assistant</a><a href="#">Base style guide</a><a href="#">Host and access</a>
+      </nav>
+      <div class="card detail">
+        <h2 style="margin:0;font-size:20px;font-weight:600">Settings</h2>
+        <p style="margin:6px 0 20px;color:var(--muted)">Only configuration stays here. The game's reference moved to Reference; old links still land on the right tab.</p>
+        <ul class="moved">
+          <li><code>/settings/glossary</code><span>Reference, Glossary tab</span></li>
+          <li><code>/settings/characters</code><span>Reference, Characters tab</span></li>
+          <li><code>/settings/speakers</code><span>Reference, Characters tab, Unnamed filter</span></li>
+          <li><code>/settings/style-guide</code><span>Reference, Style guide tab</span></li>
+        </ul>
+        <p class="hint" style="margin-top:20px">Base style guide stays: it is the app-wide starting point every project's guide is written from.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+const ja = (s) => `<span lang="ja">${esc(s)}</span>`
+
+/* ---------- Glossary data ---------- */
+const entries = [
+  {id:'kainushi', jp:'飼い主くん', en:'owner', kind:'fixed', cat:'other', edited:true,
+   note:"Ria's pet name for Hiroto: \"my owner\", lowercase, no -kun. The affection is in the tone.",
+   origin:{job:9, en:'Owner-kun', kind:'flexible', date:'2026-11-06'}},
+  {id:'oba', jp:'叔母さん', en:'Aunt', kind:'flexible', cat:'other', edited:true,
+   note:'Mio, Hiroto\'s aunt, who runs the cafe. "Aunt" in narration.',
+   forms:[{t:'Auntie', when:'When Ria teases her.', you:true, date:'2026-11-07'}],
+   pending:{t:'Auntie Mio', line:1822, jpLine:'「えへへ、美緒叔母さんのケーキ、大好き！」', enLine:'"Hehe, I love your cakes, <mark>Auntie Mio</mark>!"', note:'Ria addresses her by name here, playful.', date:'2026-12-02'},
+   origin:{job:9, en:'Aunt', kind:'fixed', date:'2026-11-06'}},
+  {id:'ria', jp:'莉愛', en:'Ria', kind:'fixed', cat:'other', note:'', origin:{job:9, en:'Ria', date:'2026-11-06'}},
+  {id:'cafe', jp:'猫カフェ', en:'cat cafe', kind:'fixed', cat:'location', note:'Two words, lowercase.', origin:{job:9, en:'cat cafe', date:'2026-11-06'}},
+  {id:'knight', jp:'ナイト', en:'Knight', kind:'fixed', cat:'other', note:"The cafe's oldest cat.", origin:{job:9, en:'Knight', date:'2026-11-06'}},
+  {id:'matatabi', jp:'マタタビ', en:'silvervine', kind:'fixed', cat:'item', note:'Keep "silvervine", not "catnip": the story turns on the difference.', origin:{job:9, en:'silvervine', date:'2026-11-06'}},
+  {id:'nekomimi', jp:'猫耳', en:'cat ears', kind:'fixed', cat:'concept', note:'', origin:{job:9, en:'cat ears', date:'2026-11-06'}},
+]
+let waiting = [
+  {id:'jouren', type:'proposal', jp:'常連さん', en:'regular', kind:'fixed', cat:'concept', job:12,
+   why:'Customers the cafe knows by sight; the staff greet them as 常連さん. "Regular" keeps the warmth without a title.', samples:[204,377,1203]},
+  {id:'goshujin', type:'flagged', jp:'ご主人様', en:'Master', kind:'fixed', cat:'concept', job:12,
+   why:"The maid-cafe greeting the staff use for every customer.", samples:[88,912],
+   judge:'Clashes with 飼い主くん = owner: both are what Ria calls Hiroto, and the style guide asks for lowercase "owner".',
+   suggest:{en:'master', note:'Lowercase. The greeting to any customer, never Hiroto.'}, against:'kainushi'},
+  {id:'oba-form', type:'form', jp:'叔母さん', en:'Auntie Mio', entry:'oba'},
+  {id:'kanban', type:'proposal', jp:'看板猫', en:'shop cat', kind:'fixed', cat:'concept', job:12,
+   why:'The cat that greets customers at the door. "Shop cat" is the usual English.', samples:[51,640]},
+]
+/* Sample lines: at most five per term or character */
+const MAX_LINES = 5
+const LINES = {
+  'g-jouren':[['「いらっしゃいませ！ あ、<b>常連さん</b>だ」','"Welcome! Oh, it\'s one of our <b>regular</b>s."',204],['「<b>常連さん</b>にはサービスしちゃうにゃ」','"<b>Regular</b>s get a little extra, nya."',377],['「今日は<b>常連さん</b>ばっかりだね」','"It\'s all <b>regular</b>s today."',1203],['「あの<b>常連さん</b>、また来てくれたんだ」','"That <b>regular</b> came back again."',1388],['「<b>常連さん</b>の名前、全部覚えてるの？」','"You remember every <b>regular</b>\'s name?"',2051],['「<b>常連さん</b>、今日もブレンド？」','"The usual blend for our <b>regular</b>?"',2140]],
+  'g-goshujin':[['「おかえりなさいませ、<b>ご主人様</b>！」','"Welcome home, <b>Master</b>!"',88],['「<b>ご主人様</b>、ご注文はお決まりですか？」','"<b>Master</b>, are you ready to order?"',912],['「……<b>ご主人様</b>って呼ぶの、まだ慣れないにゃ」','"...I\'m still not used to saying <b>Master</b>, nya."',1544],['「<b>ご主人様</b>のお席はこちらです」','"Your seat is this way, <b>Master</b>."',1610],['「いってらっしゃいませ、<b>ご主人様</b>」','"Have a safe trip, <b>Master</b>."',1702]],
+  'g-kanban':[['「ナイトはうちの<b>看板猫</b>なんだ」','"Knight is our <b>shop cat</b>."',51],['「<b>看板猫</b>が寝てるから静かにね」','"The <b>shop cat</b>\'s asleep, so keep it down."',640],['「<b>看板猫</b>目当てのお客さんも多いのよ」','"Plenty of customers come just for the <b>shop cat</b>."',1290]],
+  'g-oba':[['「<b>叔母さん</b>、今日のおすすめは？」','"<b>Auntie</b>, what\'s today\'s special?"',315],['<b>叔母さん</b>は厨房でケーキを焼いている。','My <b>aunt</b> is baking cakes in the kitchen.',402],['「えへへ、美緒<b>叔母さん</b>のケーキ、大好き！」','"Hehe, I love your cakes, <b>Auntie Mio</b>!"',1822],['「<b>叔母さん</b>には頭が上がらない」','"I can never say no to my <b>aunt</b>."',2290],['「<b>叔母さん</b>、いつもありがとう」','"Thanks for everything, <b>Auntie</b>."',2911]],
+  'g-kainushi':[['「<b>飼い主くん</b>、おはよ！ 朝ごはんできてるよ」','"Morning, <b>owner</b>! Breakfast is ready."',12],['「<b>飼い主くん</b>のばか！」','"<b>Owner</b>, you dummy!"',733],['「<b>飼い主くん</b>はわたしのこと、どう思ってるの？」','"<b>Owner</b>, what do you think of me?"',1906],['「<b>飼い主くん</b>、なでて？」','"Pet me, <b>owner</b>?"',2477]],
+  'g-cafe':[['叔母さんの<b>猫カフェ</b>は駅前にある。','Auntie\'s <b>cat cafe</b> sits by the station.',9],['「<b>猫カフェ</b>で働くのが夢だったんだ」','"Working at a <b>cat cafe</b> was my dream."',148],['「<b>猫カフェ</b>、今日は臨時休業です」','"The <b>cat cafe</b> is closed today."',1977]],
+  'g-matatabi':[['「<b>マタタビ</b>だけは絶対ダメにゃ！」','"Anything but <b>silvervine</b>, nya!"',1460],['「<b>マタタビ</b>の匂いがする……」','"I smell <b>silvervine</b>..."',1471]],
+  ria:[['「飼い主くん、おはよ！ 朝ごはんできてるよ」','"Morning, owner! Breakfast is ready."',12],['「飼い主くんのばか！」','"Owner, you dummy!"',733],['「美緒叔母さん、三番さんのケーキ上がりました！」','"Auntie Mio, table three\'s cake is up!"',1820],['「にゃっ!? い、今のは聞かなかったことにして！」','"Nya!? P-pretend you didn\'t hear that!"',2214],['「飼い主くん、なでて？」','"Pet me, owner?"',2477],['「おやすみ、飼い主くん」','"Night, owner."',2630],['「いらっしゃいませにゃ！ 二名様ですか？」','"Welcome, nya! Table for two?"',2104],['「飼い主くん、ナイトがまた棚の上にいる！」','"Owner, Knight\'s on top of the shelf again!"',2140],['「ふふん、今日のラテアートは自信作なのです」','"Hmph. Today\'s latte art is my best yet."',2188],['「にゃっ!? び、びっくりした……」','"Nya!? Y-You scared me..."',2231],['「お客さん、猫ちゃんは優しくなでてくださいね」','"Please be gentle when you pet the cats."',2269],['「美緒叔母さん、抹茶ラテ切れそうです！」','"Auntie Mio, we\'re almost out of matcha latte!"',2315],['「飼い主くんは座ってて。わたしがやるから」','"Sit down, owner. I\'ve got this."',2380],['「……べ、別に褒めてほしいわけじゃないし」','"...I-It\'s not like I want you to praise me."',2402],['「閉店の札、かけてきたよ」','"I put up the closed sign."',2455],['「おやすみ、飼い主くん。また明日にゃ」','"Night, owner. See you tomorrow, nya."',2511]],
+  chinatsu:[['「すみません、ブレンドをもう一杯お願いします」','"Excuse me, another cup of the house blend, please."',3120],['「試験前なので、閉店まで居させてください」','"I\'ve got exams coming up, so let me stay until closing."',3188],['「店長さん、お会計お願いします」','"Manager, the check, please."',3201],['「ここのケーキ、勉強がはかどるんです」','"The cake here helps me study."',3254],['「莉愛ちゃん、今日も元気だね」','"You\'re full of energy again today, Ria."',3302]],
+  tencho:[['「莉愛ちゃん、三番テーブルお願いね」','"Ria, could you take table three?"',1411],['「いらっしゃいませ。お好きな席へどうぞ」','"Welcome. Sit anywhere you like."',1418],['「ナイト、またカウンターで寝てる」','"Knight\'s asleep on the counter again."',1497],['「今日はもう上がっていいわよ」','"You can head home for today."',1530],['「お疲れさま。まかない食べていって」','"Good work today. Have something to eat before you go."',1602]],
+  kyaku:[['「ブレンドひとつ」','"One house blend."',205],['「この子、名前なんていうの？」','"What\'s this one\'s name?"',418],['「ごちそうさま」','"Thanks for the meal."',690],['「すみません、注文いいですか」','"Excuse me, can I order?"',1095],['「また来ます」','"I\'ll come again."',1880]],
+  hiroto:[['「おはよう、莉愛」','"Morning, Ria."',14],['「叔母さん、手伝うよ」','"I\'ll help, Auntie."',120],['「猫って、こんなに喋るものだっけ」','"Since when do cats talk this much?"',455],['「……マタタビは隠しておこう」','"...Better hide the silvervine."',980],['「莉愛、ちょっと落ち着け」','"Ria, calm down a little."',2301]],
+  mio:[['「今日のおすすめはチーズケーキよ」','"Today\'s special is the cheesecake."',316],['「弘人、ホールお願い」','"Hiroto, can you take the floor?"',403],['「あら、ありがとう莉愛ちゃん」','"Oh, thank you, Ria."',1821],['「ふたりとも、仲良くね」','"You two, play nice."',2302],['「この店も、もう十年になるのね」','"This place is ten years old now."',2950]],
+  knight:[['「にゃあ」','"Meow."',52],['「……にゃ」','"...Mew."',641]],
+}
+const linesBlk = (key, more) => LINES[key]?.length ? blk('Lines', `<ul class="samples">${LINES[key].slice(0, MAX_LINES).map(([j, e, i]) => sample(j, e, i)).join('')}</ul>${more && LINES[key].length > MAX_LINES ? `<a class="more" href="#" data-more="${key}" data-shown="${MAX_LINES}">${more}</a>` : ''}`) : ''
+
+let gSel = 'oba', gEdit = false
+
+const pill = {proposal:['p-prop','Proposed'], flagged:['p-flag','Flagged'], form:['p-prop','New form']}
+
+function gList(arrivedId){
+  const w = waiting.map((it) => `
+    <li class="item${gSel===it.id?' sel':''}${arrivedId===it.id?' arrived':''}" data-g="${it.id}" tabindex="0">
+      <span class="hw" lang="ja">${esc(it.jp)}</span>
+      <span class="right"><span class="pill ${pill[it.type][0]}">${pill[it.type][1]}</span></span>
+      <span class="gl">${esc(it.en)}${it.type==='form' ? ' · Fluency' : ' · Reference'}</span>
+    </li>`).join('')
+  const e = entries.map((it) => `
+    <li class="item${gSel===it.id?' sel':''}${arrivedId===it.id?' arrived':''}" data-g="${it.id}" tabindex="0">
+      <span class="hw" lang="ja">${esc(it.jp)}</span>
+      <span class="right">${it.edited?'<span class="pill p-you">Edited since accepted</span>':''}${it.kind==='flexible'&&!it.edited?'<span class="pill p-n">Flexible</span>':''}</span>
+      <span class="gl">${esc([it.en, ...(it.forms||[]).map(f=>f.t)].join(' · '))}</span>
+    </li>`).join('')
+  document.getElementById('g-list').innerHTML =
+    (waiting.length ? `<div class="group wait"><span>Waiting for you</span><span class="gn">${waiting.length}</span></div><ul class="wait-list">${w}</ul>` : '') +
+    `<div class="group"><span>In the glossary</span><span class="gn">${entries.length + 117}</span></div><ul>${e}</ul>`
+  document.getElementById('c-gloss').textContent = waiting.length
+  document.getElementById('c-gloss').classList.toggle('w', waiting.length > 0)
+  updateNav()
+}
+
+function entryRead(it){
+  const senses = it.kind === 'flexible' ? `
+    <div class="sec"><h3>Forms <span class="ln"></span></h3>
+      <ol class="senses">
+        <li><span><span class="sense-t">${esc(it.en)}</span> <span class="sense-m">· main</span><div class="sense-n">${esc(it.note)}</div></span><span></span></li>
+        ${(it.forms||[]).map(f=>`<li><span><span class="sense-t">${esc(f.t)}</span> ${f.you?'<span class="sense-m">· added by you</span>':''}<div class="sense-n">${esc(f.when)}</div></span><span class="inline-acts"><button class="btn sm quiet">Remove</button></span></li>`).join('')}
+        ${it.pending ? `<li class="pending" id="pendingForm"><span><span class="sense-t">${esc(it.pending.t)}</span><div class="sense-n">Fluency used it on <a href="#">#${it.pending.line}</a>. Draft's note: "${esc(it.pending.note)}"</div></span>
+          <span class="inline-acts"><button class="btn sm primary">Keep</button><button class="btn sm">Roll back</button></span>
+          <div class="quote"><div class="jp" lang="ja">${esc(it.pending.jpLine)}</div><div>${it.pending.enLine}</div></div></li>` : ''}
+      </ol></div>` : `<section class="blk"><h3 class="lab">Note</h3><p${it.note?'':' class="none"'}>${it.note ? esc(it.note) : 'none'}</p></section>`
+  const past = it.origin ? `
+    <div class="sec"><h3>History <span class="ln"></span></h3>
+      <ul class="timeline">
+        ${it.pending ? `<li class="wait"><span class="when">Fluency · ${it.pending.date}</span>Used the form <b>${esc(it.pending.t)}</b> on <a href="#">#${it.pending.line}</a>; waiting for you.</li>` : ''}
+        ${it.edited ? `<li class="now"><span class="when">After it was accepted</span>Edited: ${it.kind==='flexible'?`now flexible with ${1+(it.forms||[]).length} forms`:`now <b>${esc(it.en)}</b>, ${it.kind}`}. Roll back is off while the entry differs from what was accepted.</li>` : `<li class="now"><span class="when">Now</span>As accepted. <button class="btn sm quiet" style="padding:0 4px">Roll back</button></li>`}
+        <li><span class="when">Reference · ${it.origin.date}</span>Proposed <b>${esc(it.origin.en)}</b>${it.origin.kind?`, ${it.origin.kind}`:''}; accepted. <a href="#">Why Reference proposed it</a></li>
+      </ul></div>` : ''
+  return `
+    <div class="dhead">
+      <div>
+        <div class="term"><h2 class="headword" lang="ja">${esc(it.jp)}</h2><div class="gloss">${esc(it.en)}</div></div>
+      </div>
+      <div class="acts"><button class="btn" id="editBtn">Edit</button><button class="btn quiet">Delete</button></div>
+    </div>
+    <dl class="strip"><div><dt>Category</dt><dd>${it.cat}</dd></div><div><dt>Kind</dt><dd>${it.kind}</dd></div></dl>
+    ${it.kind==='flexible' && it.note ? '' : ''}
+    ${senses}${linesBlk('g-' + it.id, 'Show more')}${past}`
+}
+
+function entryEdit(it){
+  return `
+    <div class="dhead"><div><div class="term"><h2 class="headword" lang="ja">${esc(it.jp)}</h2></div></div>
+      <div class="acts"><button class="btn quiet" id="cancelBtn">Cancel</button><button class="btn primary">Save entry</button></div></div>
+    <div class="fields">
+      <label class="f">Japanese<input class="in" lang="ja" value="${esc(it.jp)}"></label>
+      <label class="f">English<input class="in" value="${esc(it.en)}"></label>
+      <label class="f">Category<select class="in">${['location','item','concept','other'].map(c=>`<option${c===it.cat?' selected':''}>${c}</option>`).join('')}</select></label>
+      <label class="f">Kind<select class="in"><option${it.kind==='fixed'?' selected':''}>fixed</option><option${it.kind==='flexible'?' selected':''}>flexible</option></select></label>
+      <label class="f full">Note<textarea class="in">${esc(it.note)}</textarea></label>
+      <label class="f full">Excluded phrases<input class="in" lang="ja" placeholder="Longer phrases this term must not match, comma-separated"></label>
+    </div>`
+}
+
+function proposalView(it){
+  if (it.type === 'form') return null
+  const against = it.against && entries.find(e=>e.id===it.against)
+  const flag = it.type === 'flagged'
+  return `
+    <div class="band${flag?' flag':''}">
+      ${flag ? '<div class="who">Flagged by the judge</div>' : ''}
+      <div class="term"><h2 class="headword" lang="ja">${esc(it.jp)}</h2><div class="gloss">${esc(it.en)}</div></div>
+      <dl class="strip"><div><dt>Category</dt><dd>${it.cat}</dd></div><div><dt>Kind</dt><dd>${it.kind}</dd></div></dl>
+      ${flag ? `<p class="def">${esc(it.judge)}</p>
+        <div class="versus">
+          <div class="mini"><div class="k">Already in the glossary</div><dl class="pair"><div><dt>Japanese</dt><dd lang="ja">${esc(against.jp)}</dd></div><div><dt>English</dt><dd>${esc(against.en)}</dd></div></dl><a href="#" data-goto="${against.id}" class="hint">Open entry</a></div>
+          <div class="mini sugg"><div class="k">The judge suggests</div><dl class="pair"><div><dt>English</dt><dd>${esc(it.suggest.en)}</dd></div></dl><div class="hint">${esc(it.suggest.note)}</div></div>
+        </div>` : ''}
+      <div class="acts-row">
+        ${flag ? '<button class="btn primary" data-accept>Accept suggestion</button><button class="btn" data-accept>Accept as proposed</button>' : '<button class="btn primary" data-accept>Accept</button>'}
+        <button class="btn">Edit, then accept</button><button class="btn quiet" data-reject>Reject</button>
+      </div>
+    </div>
+    <div class="why"><b>Why Reference proposed it.</b> ${esc(it.why)}</div>
+    ${linesBlk('g-' + it.id, 'Show more')}`
+}
+
+function gDetail(){
+  const box = document.getElementById('g-detail')
+  const w = waiting.find(x=>x.id===gSel)
+  if (w && w.type === 'form'){ gSel = w.entry }
+  if (w && w.type !== 'form'){ box.innerHTML = proposalView(w); bindDetail(); return }
+  const it = entries.find(x=>x.id===gSel)
+  box.innerHTML = gEdit ? entryEdit(it) : entryRead(it)
+  if (w && w.type === 'form'){ const p = document.getElementById('pendingForm'); p?.classList.add('flash'); p?.scrollIntoView({block:'center'}) }
+  bindDetail()
+}
+
+function bindDetail(){
+  document.getElementById('editBtn')?.addEventListener('click', ()=>{ gEdit = true; gDetail() })
+  document.getElementById('cancelBtn')?.addEventListener('click', ()=>{ gEdit = false; gDetail() })
+  document.querySelectorAll('#g-detail [data-goto]').forEach(a=>a.addEventListener('click', e=>{ e.preventDefault(); gSel = a.dataset.goto; gEdit=false; gList(); gDetail() }))
+  document.querySelectorAll('#g-detail [data-accept]').forEach(b=>b.addEventListener('click', ()=>settle(gSel, true, b.textContent.includes('suggestion'))))
+  document.querySelectorAll('#g-detail [data-reject]').forEach(b=>b.addEventListener('click', ()=>settle(gSel, false)))
+}
+
+/* Accept: the row leaves Waiting, lands in the glossary, and the detail turns into the entry. */
+function settle(id, accept, useSuggestion){
+  const it = waiting.find(x=>x.id===id)
+  const row = document.querySelector(`[data-g="${id}"]`)
+  row?.classList.add('leaving')
+  setTimeout(()=>{
+    waiting = waiting.filter(x=>x.id!==id)
+    if (accept){
+      const en = useSuggestion ? it.suggest.en : it.en
+      const note = useSuggestion ? it.suggest.note : ''
+      entries.unshift({id, jp:it.jp, en, kind:it.kind, cat:it.cat, note, origin:{job:it.job, en, kind:it.kind, date:'2026-12-04'}})
+      gSel = id
+    } else {
+      gSel = waiting[0]?.id ?? entries[0].id
+    }
+    gEdit = false
+    gList(accept ? id : null); gDetail()
+  }, parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--move')) || 0)
+}
+
+document.getElementById('g-list').addEventListener('click', (e)=>{
+  const li = e.target.closest('[data-g]'); if (!li) return
+  gSel = li.dataset.g; gEdit = false; gList(); gDetail()
+})
+
+/* ---------- Characters ---------- */
+const chars = {
+  waiting:[
+    {id:'ria', jp:'莉愛', en:'Ria', pill:['p-prop','Style proposed'], lines:412},
+    {id:'chinatsu', jp:'千夏', en:'Chinatsu', pill:['p-prop','New character'], lines:88},
+    {id:'tencho', jp:'店長', en:'No character holds this tag', pill:['p-flag','Unnamed'], lines:214},
+    {id:'kyaku', jp:'客', en:'No character holds this tag', pill:['p-flag','Unnamed'], lines:31},
+  ],
+  game:[
+    {id:'hiroto', jp:'弘人', en:'Hiroto', lines:1020},
+    {id:'mio', jp:'美緒', en:'Mio', lines:356},
+    {id:'knight', jp:'ナイト', en:'Knight', lines:12},
+  ],
+  none:[{id:'aya', jp:'綾', en:'Aya', lines:0}],
+}
+let cSel = 'ria'
+const MAXL = 1020
+function cRow(c, wait){
+  return `<li class="item${cSel===c.id?' sel':''}" data-c="${c.id}" tabindex="0">
+    <span class="hw" lang="ja">${esc(c.jp)}</span>
+    <span class="right">${c.pill?`<span class="pill ${c.pill[0]}">${c.pill[1]}</span>`:`<span class="hint">${c.lines.toLocaleString()} lines</span><span class="bar"><i style="width:${c.lines ? Math.max(3,c.lines/MAXL*100) : 0}%"></i></span>`}</span>
+    <span class="gl">${esc(c.en)}${wait?` · ${c.lines} lines`:''}</span></li>`
+}
+function cList(){
+  document.getElementById('c-list').innerHTML =
+    `<div class="group wait"><span>Waiting for you</span><span class="gn">${chars.waiting.length}</span></div><ul class="wait-list">${chars.waiting.map(c=>cRow(c,true)).join('')}</ul>` +
+    `<div class="group"><span>In this game</span><span class="gn">14</span></div><ul>${chars.game.map(c=>cRow(c)).join('')}</ul>` +
+    `<div class="group"><span>No lines in this game</span><span class="gn">4</span></div><ul>${chars.none.map(c=>cRow(c)).join('')}</ul>`
+}
+const none = '<span class="none">none</span>'
+const chips = (...t) => `<span class="chips-in">${t.map(x=>`<span class="tagchip" lang="ja">${x}</span>`).join('')}</span>`
+const editActs = (id) => `<button class="btn" data-form="edit" data-id="${id}">Edit</button><button class="btn quiet">Delete</button>`
+const head = (jp, en, acts, label) => `<div class="dhead"><div><div class="term"><h2 class="headword"${label?` data-l="${label}"`:''} lang="ja">${jp}</h2>${en?`<div class="gloss">${en}</div>`:''}</div></div><div class="acts">${acts}</div></div>`
+const strip = (pairs) => `<dl class="strip">${pairs.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+const sample = (jp, en, id) => `<li><div><div class="jp" lang="ja">${jp}</div><div class="en">${en}</div></div><a href="#">#${id}</a></li>`
+const blk = (lab, body) => `<section class="blk"><h3 class="lab">${lab}</h3>${body}</section>`
+const prof = (...parts) => `<div class="prof">${parts.join('')}</div>`
+const cViews = {
+  ria: () => prof(
+    head('莉愛', 'Ria', editActs('ria')),
+    strip([['Family name', none], ['Given name','Ria'], ['Name box','Ria'], ['Gender','female'], ['Speaker tags', chips('莉愛','リア')], ['Lines','412'], ['VNDB','<a href="#">c4521</a>']]),
+    blk('Speaking style', `<p>Cheerful, teasing; calls Hiroto <span lang="ja">飼い主くん</span>.</p>
+      <div class="change"><p><ins>Ends a sentence with <span lang="ja">にゃ</span> when excited: keep "nya" only on those lines.</ins></p>
+        <ul class="samples">
+          ${sample('「やったー！ 今日はお客さんいっぱいだにゃ！」', '"Yay! We\'ve got so many customers today, nya!"', 38)}
+          ${sample('「……別に、寂しくなんてないにゃ」', '"...It\'s not like I\'m lonely or anything."', 97)}
+        </ul>
+        <div class="acts-row"><button class="btn sm primary">Accept</button><button class="btn sm">Edit, then accept</button><button class="btn sm quiet">Reject</button></div>
+      </div>`),
+    blk('Notes', '<p>Cat-girl waitress at the cafe. Lives with Hiroto; calls him her owner.</p>'),
+    linesBlk('ria', 'Show more')),
+  chinatsu: () => prof(
+    head('千夏', 'Chinatsu', '<button class="btn primary">Accept</button><button class="btn" data-form="accept" data-id="chinatsu">Edit, then accept</button><button class="btn quiet">Reject</button>'),
+    strip([['Family name', none], ['Given name','Chinatsu'], ['Name box','Chinatsu'], ['Gender','female'], ['Speaker tags', chips('千夏')], ['Lines','88']]),
+    blk('Speaking style', '<p>Brisk and polite; a regular who studies at the cafe.</p>'),
+    linesBlk('chinatsu', 'Show more')),
+  tencho: () => prof(
+    head('店長', '', '<button class="btn" type="button" data-form="new" data-id="tencho">Edit</button>', 'Speaker tag'),
+    strip([['Lines','214']]),
+    linesBlk('tencho', 'Show more')),
+}
+cViews.kyaku = () => cViews.tencho().replace(linesBlk('tencho', 'Show more'), linesBlk('kyaku', 'Show more')).replaceAll('店長','客').replaceAll('214','31').replace('data-id="tencho"','data-id="kyaku"')
+const plainChar = (c) => () => prof(
+  head(esc(c.jp), esc(c.en), editActs(c.id)),
+  strip([['Family name', none], ['Given name', esc(c.en)], ['Name box', esc(c.en)], ['Speaker tags', chips(esc(c.jp))], ['Lines', c.lines.toLocaleString()]]),
+  blk('Speaking style', `<p class="none">none</p>`),
+  linesBlk(c.id, 'Show more'))
+;[...chars.game, ...chars.none].forEach(c=>{ cViews[c.id] ??= plainChar(c) })
+/* Character form: Edit, Edit then accept, and New character from a tag share it */
+const GENDERS = ['male','female','non-binary','ambiguous','both','none']
+const prefill = {
+  ria: {jp:'莉愛', family:'', given:'Ria', box:'', gender:'female', tags:['莉愛','リア'], style:'Cheerful, teasing; calls Hiroto 飼い主くん.', notes:'Cat-girl waitress at the cafe. Lives with Hiroto; calls him her owner.'},
+  chinatsu: {jp:'千夏', family:'', given:'Chinatsu', box:'', gender:'female', tags:['千夏'], style:'Brisk and polite; a regular who studies at the cafe.', notes:''},
+}
+function formData(mode, id){
+  if (mode === 'new'){ const w = chars.waiting.find(c=>c.id===id); return {jp:w.jp, family:'', given:'', box:'', gender:'', tags:[w.jp], style:'', notes:''} }
+  if (prefill[id]) return {...prefill[id], tags:[...prefill[id].tags]}
+  const c = [...chars.game, ...chars.none].find(c=>c.id===id)
+  return {jp:c.jp, family:'', given:c.en, box:'', gender:'', tags:[c.jp], style:'', notes:''}
+}
+const joinName = (f, g) => [f, g].filter(Boolean).join(' ')
+const tagChip = (t) => `<span class="tagchip edit" lang="ja">${esc(t)}<button type="button" class="x" data-untag aria-label="Remove ${esc(t)}">×</button></span>`
+function cForm(mode, id){
+  const d = formData(mode, id)
+  const en = joinName(d.family, d.given)
+  const save = {edit:'Save', accept:'Accept', new:'Add character'}[mode]
+  const opts = ['', ...GENDERS].map(g=>`<option value="${g}"${g===d.gender?' selected':''}>${g || 'Not set'}</option>`).join('')
+  return `<form class="prof cform" id="cform" data-mode="${mode}" data-id="${id}" autocomplete="off">
+    <div class="dhead"><div><div class="term"><h2 class="headword" lang="ja" id="fJp">${esc(d.jp)}</h2><div class="gloss" id="fEn">${en ? esc(en) : '<span class="none">none</span>'}</div></div></div>
+      <div class="acts"><button class="btn primary" type="submit">${save}</button><button class="btn quiet" type="button" id="fCancel">Cancel</button></div></div>
+    ${mode === 'new' ? `<div class="tagof">Or add <span class="tagchip" lang="ja">${esc(d.jp)}</span> as a speaker tag of <select class="in"><option>Choose a character</option><option>美緒 Mio</option><option>弘人 Hiroto</option><option>莉愛 Ria</option></select><button class="btn" type="button">Add tag</button></div>` : ''}
+    <div class="fields three">
+      <label class="f">Japanese name<input class="in" name="jp" lang="ja" value="${esc(d.jp)}"></label>
+      <label class="f">Family name<input class="in" name="family" value="${esc(d.family)}"></label>
+      <label class="f">Given name<input class="in" name="given" value="${esc(d.given)}"></label>
+      <label class="f">Name box<input class="in" name="box" value="${esc(d.box)}" placeholder="${esc(d.given || en)}"></label>
+      <label class="f">Gender<select class="in" name="gender">${opts}</select></label>
+      <div class="f">Speaker tags<div class="tagedit" id="fTags">${d.tags.map(tagChip).join('')}<input class="in bare" lang="ja" placeholder="Add a tag" aria-label="Add a speaker tag"></div></div>
+      <label class="f full">Speaking style<textarea class="in" name="style">${esc(d.style)}</textarea></label>
+      <label class="f full">Notes<textarea class="in" name="notes">${esc(d.notes)}</textarea></label>
+    </div>
+  </form>`
+}
+const detailEl = document.getElementById('c-detail')
+detailEl.addEventListener('click', (e)=>{
+  const open = e.target.closest('[data-form]')
+  if (open){ detailEl.innerHTML = cForm(open.dataset.form, open.dataset.id); detailEl.querySelector('[name=given]').focus(); return }
+  if (e.target.id === 'fCancel'){ cDetail(); return }
+  const x = e.target.closest('[data-untag]'); if (x) x.parentElement.remove()
+})
+detailEl.addEventListener('input', (e)=>{
+  const f = e.target.form; if (!f || f.id !== 'cform') return
+  const fam = f.family.value.trim(), giv = f.given.value.trim(), en = joinName(fam, giv)
+  document.getElementById('fEn').innerHTML = en ? esc(en) : '<span class="none">none</span>'
+  document.getElementById('fJp').textContent = f.jp.value
+  f.box.placeholder = giv || en
+})
+detailEl.addEventListener('keydown', (e)=>{
+  if (!e.target.matches('#fTags input') || e.key !== 'Enter') return
+  e.preventDefault(); const v = e.target.value.trim(); if (!v) return
+  e.target.insertAdjacentHTML('beforebegin', tagChip(v)); e.target.value = ''
+})
+detailEl.addEventListener('submit', (e)=>{
+  e.preventDefault(); const f = e.target
+  const d = {jp:f.jp.value.trim(), family:f.family.value.trim(), given:f.given.value.trim(), box:f.box.value.trim(), gender:f.gender.value, style:f.style.value.trim(), notes:f.notes.value.trim(),
+    tags:[...f.querySelectorAll('#fTags .tagchip')].map(t=>t.firstChild.textContent)}
+  const id = f.dataset.id, en = joinName(d.family, d.given)
+  if (f.dataset.mode === 'new'){
+    const w = chars.waiting.find(c=>c.id===id)
+    chars.waiting = chars.waiting.filter(c=>c.id!==id)
+    chars.game = [{id, jp:d.jp, en, lines:w.lines}, ...chars.game]
+    cViews[id] = () => prof(
+      head(esc(d.jp), esc(en) || none, editActs(id)),
+      strip([['Family name', d.family ? esc(d.family) : none], ['Given name', d.given ? esc(d.given) : none], ['Name box', esc(d.box || d.given || en) || none], ['Gender', d.gender || none], ['Speaker tags', chips(...d.tags.map(esc))], ['Lines', w.lines.toLocaleString()]]),
+      blk('Speaking style', d.style ? `<p>${esc(d.style)}</p>` : '<p class="none">none</p>'),
+      ...(d.notes ? [blk('Notes', `<p>${esc(d.notes)}</p>`)] : []))
+    prefill[id] = d
+  }
+  cList(); cDetail()
+  document.querySelector('.tab[data-tab=characters] .cnt').textContent = chars.waiting.length; updateNav()
+})
+function cDetail(){ document.getElementById('c-detail').innerHTML = cViews[cSel]() }
+document.getElementById('c-list').addEventListener('click', (e)=>{ const li = e.target.closest('[data-c]'); if(!li) return; cSel = li.dataset.c; cList(); cDetail() })
+
+/* ---------- Style guide ---------- */
+const docScroll = document.getElementById('docScroll')
+
+const MIO_LINE = '- Mio is "Aunt Mio" only when Ria teases her; everywhere else she is "Mio".'
+const changes = [
+  {date:'Dec 2', what:'Edited Names and address', who:'you', diff:[['add', MIO_LINE]]},
+  {date:'Nov 30', what:'Edited Translation approach', who:'you', diff:[['del','- Restructure freely within a line.'],['add','- Restructure freely within a line: reorder, combine, split or rephrase its ideas. Leave out what English does not need…']]},
+  {date:'Nov 6', what:'Written from the base guide', who:'Reference'},
+]
+let chOpen = null
+const CHEV_R = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
+const CHEV_D = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+function chRender(){
+  const cur = changes.findIndex(c => !c.rejected)
+  document.getElementById('chList').innerHTML = changes.map((c, i) => {
+    const add = c.diff ? c.diff.filter(d => d[0] === 'add').length : 0, del = c.diff ? c.diff.filter(d => d[0] === 'del').length : 0
+    const st = c.diff ? `<span class="st">${add ? `<span class="a">+${add}</span>` : ''}${del ? `<span class="d">−${del}</span>` : ''}</span>` : ''
+    return `<li><span class="dot${c.who === 'you' ? ' you' : ''}${i === cur ? ' cur' : ''}" aria-hidden="true"></span>
+    <button class="cw" data-ch="${i}" ${c.diff ? `aria-expanded="${chOpen === i}"` : 'disabled'}><span class="tl"><span class="ct" title="${esc(c.what)}">${esc(c.what)}</span>${st}${c.diff ? (chOpen === i ? CHEV_D : CHEV_R) : ''}</span></button>
+    <div class="cmr"><span class="cm">${c.date} · ${c.who}</span>${i === cur ? '<span class="cur-l">Current</span>' : c.rejected ? `<button class="btn sm quiet" data-unreject="${i}">Restore</button>` : `<button class="btn sm quiet" data-restore="${i}">Restore</button>`}</div>
+    ${chOpen === i && c.diff ? `<div class="cdiff">${c.diff.map(([k, t]) => `<div class="${k}">${esc(t)}</div>`).join('')}</div>` : ''}
+  </li>`}).join('')
+}
+function addChange(c){ changes.unshift({date:'Dec 4', ...c}); chOpen = null; chRender() }
+document.getElementById('chList').addEventListener('click', (e) => {
+  const u = e.target.closest('[data-unreject]')
+  if (u) { changes.splice(+u.dataset.unreject, 1); chRender(); setSugg(true); return }
+  const r = e.target.closest('[data-restore]')
+  if (r) { addChange({what:`Restored the ${changes[+r.dataset.restore].date} version`, who:'you'}); return }
+  const b = e.target.closest('[data-ch]'); if (!b || b.disabled) return
+  chOpen = chOpen === +b.dataset.ch ? null : +b.dataset.ch; chRender()
+})
+const guideText = () => [...document.querySelectorAll('#prose .gsec .gbody')].map(g => g.textContent).join('\n\n')
+const blocks = (t) => t.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean)
+const secName = (b) => { const f = b.split('\n')[0].split(':')[0]; return f.startsWith('- ') || f.length > 40 ? null : f }
+function renderGuide(text){
+  const bs = blocks(text)
+  document.getElementById('prose').innerHTML = bs.map((b, i) => `<section class="gsec" id="${b.startsWith('Project rules') ? 's-project-rules' : 'g' + i}"><div class="gbody">${esc(b)}</div></section>`).join('')
+}
+function changeLabel(before, after){
+  const ob = blocks(before), nb = blocks(after)
+  const changed = nb.filter(b => !ob.includes(b)), removed = ob.filter(b => !nb.includes(b))
+  if (!changed.length && removed.length) return removed.length === 1 && secName(removed[0]) ? `Removed ${secName(removed[0])}` : 'Edited the guide'
+  if (!changed.length) return 'Reordered sections'
+  if (changed.length > 2) return `Edited ${changed.length} sections`
+  const names = changed.map(secName)
+  return names.every(Boolean) ? `Edited ${names.join(' and ')}` : 'Edited the guide'
+}
+const editBtn = document.getElementById('editGuide')
+editBtn.addEventListener('click', () => {
+  const prose = document.getElementById('prose'), text = guideText()
+  prose.dataset.orig = text; editBtn.hidden = true
+  prose.innerHTML = `<div class="gedit"><textarea aria-label="Style guide">${esc(text)}</textarea><div class="acts-row"><button class="btn sm primary" data-gsave>Save</button><button class="btn sm quiet" data-gcancel>Cancel</button></div></div>`
+  const ta = prose.querySelector('textarea'); ta.style.height = Math.min(ta.scrollHeight + 4, 640) + 'px'; ta.focus()
+})
+document.getElementById('prose').addEventListener('click', (e) => {
+  const prose = document.getElementById('prose'), before = prose.dataset.orig
+  if (e.target.closest('[data-gcancel]')) { renderGuide(before); editBtn.hidden = false; return }
+  if (!e.target.closest('[data-gsave]')) return
+  const after = prose.querySelector('textarea').value.trimEnd()
+  renderGuide(after); editBtn.hidden = false
+  if (after.replace(/[ \t]+$/gm, '') === before.replace(/[ \t]+$/gm, '')) return
+  const o = before.split('\n'), n = after.split('\n')
+  addChange({what: changeLabel(before, after), who:'you', diff:[...o.filter(l => l.trim() && !n.includes(l)).map(l => ['del', l]), ...n.filter(l => l.trim() && !o.includes(l)).map(l => ['add', l])]})
+})
+
+document.getElementById('addSugg').addEventListener('click', ()=>{
+  const s = document.getElementById('sugg'); s.classList.add('gone')
+  setTimeout(()=>{
+    s.remove()
+    const prose = document.getElementById('prose')
+    let sec = document.getElementById('s-project-rules')
+    if (!sec) {
+      prose.insertAdjacentHTML('beforeend', '<section class="gsec" id="s-project-rules"><div class="gbody">Project rules</div></section>')
+      sec = document.getElementById('s-project-rules')
+    }
+    sec.querySelector('.gbody').insertAdjacentHTML('beforeend', '\n<span class="new">- Ria&#x27;s にゃ stays &quot;nya&quot; only when she is excited; drop it elsewhere.</span>')
+    addChange({what:'Added "- Ria\'s にゃ stays "nya" only when she is excited; drop it elsewhere."', who:'Reference', diff:[['add','Project rules'],['add','- Ria\'s にゃ stays "nya" only when she is excited; drop it elsewhere.']]})
+    const n = 8926 + 18 + 67
+    document.getElementById('meterText').textContent = n.toLocaleString('en') + ' of 10,500 characters'
+    document.getElementById('meterBar').style.width = Math.round(n/10500*100) + '%'
+    sec.querySelector('.new').scrollIntoView({block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
+    document.getElementById('c-style').hidden = true
+    styleWaiting = 0; updateNav()
+  }, 260)
+})
+let styleWaiting = 1
+const SUGG_RULE = '- Ria\'s にゃ stays "nya" only when she is excited; drop it elsewhere.'
+function setSugg(on){
+  const s = document.getElementById('sugg'); s.classList.remove('gone'); s.hidden = !on
+  document.getElementById('c-style').hidden = !on
+  styleWaiting = on ? 1 : 0; updateNav()
+}
+document.getElementById('rejectSugg').addEventListener('click', () => {
+  const s = document.getElementById('sugg'); s.classList.add('gone')
+  setTimeout(() => { setSugg(false); addChange({what:`Rejected "${SUGG_RULE}"`, who:'you', rejected:true}) }, 260)
+})
+function updateNav(){ document.getElementById('nav-count').textContent = waiting.length + chars.waiting.length + styleWaiting + aWaiting().length }
+
+
+
+/* ---------- Audit data ---------- */
+const audit = [
+  {id:'mio', status:'pending', jp:'美緒さん', lines:62, why:'No rendering has a clear majority.',
+   groups:[
+     {s:'Mio-san', n:41, ex:['「美緒さん、お皿洗い終わりました！」', '"<b>Mio-san</b>, I finished the dishes!"', 2210], more:[['「美緒さん、これどこに置けばいいですか？」','"<b>Mio-san</b>, where should I put this?"',2236],['「美緒さんのケーキ、今日も完売だって」','"<b>Mio-san</b>\'s cakes sold out again today."',2290],['「美緒さん、お先に失礼します」','"I\'m heading out, <b>Mio-san</b>."',2347],['「美緒さんに聞いてみたら？」','"Why not ask <b>Mio-san</b>?"',2419]]},
+     {s:'Aunt Mio', n:12, ex:['「美緒さんって、怒ると怖いんだよ」', '"<b>Aunt Mio</b> is scary when she\'s mad."', 1675]},
+     {s:'Mio', n:6, ex:['美緒さんがカウンターから手を振っている。', '<b>Mio</b> waves from behind the counter.', 3302]}],
+   notFound:{n:3, ex:['「美緒さん、ちょっと来て」', '"Hey, come here a sec."', 2894]}},
+  {id:'kanban', status:'pending', jp:'看板娘', lines:16, why:'No rendering has a clear majority.',
+   groups:[
+     {s:'poster girl', n:7, ex:['「うちの看板娘です」', '"She\'s our <b>poster girl</b>."', 140]},
+     {s:'star of the shop', n:5, ex:['莉愛はすっかり店の看板娘だ。', 'Ria is the <b>star of the shop</b> now.', 1980]},
+     {s:'mascot', n:4, ex:['「看板娘なら笑顔！」', '"A <b>mascot</b> has to smile!"', 2433]}]},
+  {id:'nekomimi', status:'flagged', jp:'猫耳', lines:23,
+   judge:'Both read right: "cat ears" in narration, "nekomimi" when Ria names her own look. A fixed entry would force one.',
+   groups:[
+     {s:'cat ears', n:19, ex:['莉愛の猫耳がぴくりと動いた。', 'Ria\'s <b>cat ears</b> twitch.', 512]},
+     {s:'nekomimi', n:4, ex:['「この猫耳、本物だよ？」', '"These <b>nekomimi</b> are real, you know?"', 77]}]},
+  {id:'hiroto', status:'accepted', by:'automatically', jp:'弘人くん', en:'Hiroto-kun', kind:'fixed', lines:120,
+   groups:[{s:'Hiroto-kun', n:120, ex:['「弘人くん、おはよう！」', '"Morning, <b>Hiroto-kun</b>!"', 12]}]},
+  {id:'tencho', status:'accepted', by:'by the judge', jp:'店長さん', en:'manager', kind:'fixed', lines:34, edited:true,
+   groups:[
+     {s:'manager', n:30, ex:['「店長さんに聞いてみるね」', '"I\'ll ask the <b>manager</b>."', 905]},
+     {s:'boss', n:4, ex:['「店長さん、休憩いいですか？」', '"<b>Boss</b>, can I take a break?"', 1311]}]},
+  {id:'gohan', status:'declined', jp:'ご飯', lines:20, why:'A common word, not a term.',
+   groups:[{s:'food', n:9}, {s:'rice', n:6}, {s:'meal', n:5}]},
+  {id:'ojisan', status:'rejected', jp:'おじさん', lines:8,
+   groups:[{s:'mister', n:5}, {s:'old man', n:3}]},
+]
+let aSel = 'mio'
+const aWaiting = () => audit.filter(a => a.status === 'pending' || a.status === 'flagged')
+function aRow(a){
+  const sub = a.status === 'accepted' ? `${esc(a.en)} · ${a.by}` : a.groups.map(g => g.s).join(' · ')
+  const pillHtml = a.status === 'flagged' ? '<span class="pill p-flag">Flagged</span>' : a.edited ? '<span class="pill p-you">Edited since accepted</span>' : ''
+  return `<li class="item${aSel===a.id?' sel':''}" data-a="${a.id}" tabindex="0"><span class="hw" lang="ja">${esc(a.jp)}</span><span class="right">${pillHtml}</span><span class="gl">${sub}</span></li>`
+}
+function aList(){
+  const groups = [['Waiting for you', aWaiting(), true], ['Accepted', audit.filter(a=>a.status==='accepted')], ['Declined', audit.filter(a=>a.status==='declined')], ['Rejected', audit.filter(a=>a.status==='rejected')]]
+  document.getElementById('a-list').innerHTML = groups.filter(([, l]) => l.length).map(([name, l, w]) =>
+    `<div class="group${w?' wait':''}"><span>${name}</span><span class="gn">${l.length}</span></div><ul>${l.map(aRow).join('')}</ul>`).join('')
+  const n = aWaiting().length
+  document.getElementById('c-audit').textContent = n
+  document.getElementById('c-audit').classList.toggle('w', n > 0)
+}
+function rendList(a, pick){
+  const ex = (e) => e ? `<div class="rex"><div><div class="jp" lang="ja">${e[0]}</div><div class="en">${e[1]}</div></div><a href="#">#${e[2]}</a></div>` : ''
+  const rows = a.groups.map(g => `<li><div class="rhead">${pick?`<input type="checkbox" data-pick aria-label="${esc(g.s)}">`:''}<span class="rs">${esc(g.s)}</span><span class="rn">${g.n} lines</span></div>${ex(g.ex)}${g.more?.length ? `<a class="more" href="#" data-amore="${esc(a.id)}|${esc(g.s)}">Show more</a>` : ''}</li>`).join('')
+  const nf = a.notFound ? `<li><div class="rhead">${pick?'<input type="checkbox" disabled style="visibility:hidden">':''}<span class="rs nf">Not found</span><span class="rn">${a.notFound.n} lines</span></div>${ex(a.notFound.ex)}</li>` : ''
+  return `<ul class="rend${pick?' pick':''}">${rows}${nf}</ul>`
+}
+function aDetail(){
+  const a = audit.find(x => x.id === aSel)
+  const box = document.getElementById('a-detail')
+  const waitingNow = a.status === 'pending' || a.status === 'flagged'
+  const facts = [['Lines', a.lines], ['Renderings', a.groups.length], ...(a.notFound ? [['Not found', a.notFound.n + ' lines']] : [])]
+  if (waitingNow) {
+    const flag = a.status === 'flagged'
+    const top = flag
+      ? `<div class="band flag"><div class="who">Flagged by the judge</div><div class="term"><h2 class="headword" lang="ja">${esc(a.jp)}</h2></div>${strip(facts)}<p class="def">${esc(a.judge)}</p></div>`
+      : `${head(esc(a.jp), '', '')}${strip(facts)}<p class="def" style="margin-top:var(--s4)">${esc(a.why)}</p>`
+    box.innerHTML = prof(top, blk('Renderings', rendList(a, true)),
+      `<div class="acts-row"><button class="btn primary" id="keepFlex" disabled>Use as fixed</button><span class="hint" id="capNote" hidden>At most 4.</span><button class="btn quiet" data-reject>Not a term</button></div>`)
+    const sync = () => { const k = box.querySelectorAll('[data-pick]:checked').length, b = document.getElementById('keepFlex'); b.textContent = k >= 2 ? 'Keep as flexible' : 'Use as fixed'; b.disabled = k < 1 || k > 4; document.getElementById('capNote').hidden = k <= 4 }
+    box.querySelectorAll('[data-pick]').forEach(c => c.addEventListener('change', sync))
+    return
+  }
+  if (a.status === 'accepted') {
+    const acts = a.edited ? '<span class="hint">Edited since accepted</span><button class="btn" disabled>Roll back</button>' : '<button class="btn">Roll back</button>'
+    box.innerHTML = prof(head(esc(a.jp), esc(a.en), acts),
+      strip([['Kind', a.kind], ['Accepted', a.by], ['Lines', a.lines]]),
+      blk('Renderings', rendList(a, false)),
+      `<div class="acts-row"><a href="#">Open in Glossary</a></div>`)
+    return
+  }
+  const acts = a.status === 'rejected' ? '<button class="btn">Restore</button>' : ''
+  box.innerHTML = prof(head(esc(a.jp), '', acts), strip(facts), a.why ? `<p class="def" style="margin-top:var(--s4)">${esc(a.why)}</p>` : '', blk('Renderings', rendList(a, false)))
+}
+document.getElementById('a-list').addEventListener('click', (e) => {
+  const li = e.target.closest('[data-a]'); if (!li) return
+  aSel = li.dataset.a; aList(); aDetail()
+})
+
+/* ---------- Reference run ---------- */
+const RUN_REF = 'gemini-4-neon-high', RUN_JUDGE = 'gemini-4-neon-medium', BATCHES = 12
+const steps = [
+  {t:'Naming speakers', r:RUN_REF},
+  ...Array.from({length:BATCHES}, (_, i) => ({t:`Batch ${i + 1} of ${BATCHES}`, r:RUN_REF, b:i + 1})),
+  {t:'Judging 18 terms', r:RUN_JUDGE},
+  {t:'Judging 4 speaking styles', r:RUN_JUDGE},
+]
+let step = 3, runTimer = null
+const arrivals = {5:{id:'matcha', type:'proposal', jp:'抹茶ラテ', en:'matcha latte', kind:'fixed', cat:'item', job:13, why:'The drink Ria orders for Hiroto on his first visit.', samples:[1490]},
+                  9:{id:'kissa', type:'proposal', jp:'喫茶店', en:'café', kind:'fixed', cat:'place', job:13, why:'What the older regulars call the shop.', samples:[2210,2318]}}
+
+document.addEventListener('click', (e) => {
+  const m = e.target.closest('a.more[data-more]')
+  if (m) {
+    e.preventDefault()
+    const rows = LINES[m.dataset.more], from = +m.dataset.shown, next = rows.slice(from, from + 10)
+    m.previousElementSibling.insertAdjacentHTML('beforeend', next.map(([j, en, i]) => sample(j, en, i)).join(''))
+    m.dataset.shown = from + next.length
+    if (from + next.length >= rows.length) m.remove()
+    return
+  }
+  const am = e.target.closest('a.more[data-amore]')
+  if (am) {
+    e.preventDefault()
+    const [id, s] = am.dataset.amore.split('|'), g = audit.find(x => x.id === id).groups.find(x => x.s === s)
+    am.insertAdjacentHTML('beforebegin', g.more.map(x => `<div class="rex"><div><div class="jp" lang="ja">${x[0]}</div><div class="en">${x[1]}</div></div><a href="#">#${x[2]}</a></div>`).join(''))
+    am.remove()
+  }
+})
+
+const moreBtn = document.getElementById('moreBtn'), moreMenu = document.getElementById('moreMenu')
+function setMenu(open){
+  moreMenu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open))
+  if (open) {
+    const n = waiting.length + chars.waiting.length + styleWaiting
+    document.getElementById('rejectCount').textContent = n || ''
+    document.getElementById('rejectAll').disabled = state.run === 'running' || n === 0
+    document.getElementById('askDeclined').disabled = state.run === 'running' || state.run === 'auditing'
+    moreMenu.querySelector('button:not(:disabled)')?.focus()
+  }
+}
+moreBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(moreMenu.hidden) })
+document.addEventListener('click', (e) => { if (!e.target.closest('.menuwrap')) setMenu(false) })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreMenu.hidden) { setMenu(false); moreBtn.focus() } })
+document.getElementById('askDeclined').addEventListener('click', () => { setMenu(false); if (state.run !== 'running') document.getElementById('runBtn').click() })
+document.getElementById('rejectAll').addEventListener('click', () => setMenu(false))
+function paintRun(){
+  const running = state.run === 'running', stopped = state.run === 'stopped', failed = state.run === 'failed', auditing = state.run === 'auditing'
+  const s = steps[step]
+  document.getElementById('runLine').hidden = !(running || stopped || failed || auditing)
+  document.getElementById('runText').innerHTML = running ? `${s.t} · ${s.r}` : stopped ? (s.b ? `Stopped at batch ${s.b} of ${BATCHES}` : 'Stopped') : failed ? '<span class="bad">2 batches failed</span> · <a href="#">Logs</a>' : auditing ? `Auditing terms · Batch 2 of 6 · ${RUN_REF}` : ''
+  document.getElementById('runBtn').hidden = running
+  document.getElementById('stopBtn').hidden = !running
+  document.getElementById('auditBtn').disabled = running
+  document.getElementById('auditBtn').hidden = auditing
+  document.getElementById('auditStop').hidden = !auditing
+  document.getElementById('runBtn').disabled = auditing
+  document.getElementById('acceptAll').disabled = running
+}
+function tick(){
+  if (state.run !== 'running') return
+  if (step === steps.length - 1) { clearInterval(runTimer); runTimer = null; step = 3; state.run = 'idle'; render(); return }
+  step += 1
+  const it = steps[step].b && arrivals[steps[step].b]
+  if (it && !waiting.some(w => w.id === it.id)) { waiting.push(it); gList(it.id) }
+  paintRun()
+}
+document.getElementById('runBtn').addEventListener('click', () => {
+  step = 0; state.run = 'running'; render()
+  clearInterval(runTimer); runTimer = setInterval(tick, 1800)
+})
+document.getElementById('stopBtn').addEventListener('click', () => {
+  clearInterval(runTimer); runTimer = null; state.run = 'stopped'; render()
+})
+
+/* ---------- Mockup switcher ---------- */
+const state = Object.assign({tab:'glossary', theme:'light', run:'idle'}, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
+function render(){
+  document.documentElement.dataset.theme = state.theme === 'dark' ? 'dark' : ''
+  const settings = state.tab === 'settings'
+  document.getElementById('refpage').style.display = settings ? 'none' : 'flex'
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id === 'v-' + state.tab))
+  document.querySelectorAll('.tab[data-tab]').forEach(t=>t.classList.toggle('on', t.dataset.tab === (state.tab === 'chars-empty' ? 'characters' : state.tab)))
+  document.querySelector('.tab[data-tab=characters] .cnt').textContent = state.tab === 'chars-empty' ? '7' : chars.waiting.length
+  document.getElementById('nav-ref').classList.toggle('on', !settings)
+  document.getElementById('nav-set').classList.toggle('on', settings)
+  document.querySelectorAll('.mock button').forEach(b=>b.classList.toggle('on', state[b.dataset.k] === b.dataset.v))
+  paintRun()
+  history.replaceState(null, '', '#' + new URLSearchParams(state))
+}
+document.querySelectorAll('.mock button').forEach(b=>b.addEventListener('click', ()=>{ state[b.dataset.k] = b.dataset.v; render() }))
+document.querySelectorAll('.tab[data-tab]').forEach(t=>t.addEventListener('click', ()=>{ state.tab = t.dataset.tab; render() }))
+window.addEventListener('hashchange', ()=>{ Object.assign(state, Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); render() })
+
+document.querySelectorAll('[data-vimport]').forEach(b=>b.addEventListener('click', ()=>{ state.tab = 'characters'; render() }))
+aList(); aDetail(); gList(); gDetail(); cList(); cDetail(); render(); chRender()
+</script>
+</body>
+</html>
