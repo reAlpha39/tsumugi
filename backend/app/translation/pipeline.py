@@ -81,6 +81,7 @@ from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdict
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block, glossary_entries
 from app.translation.quota import Hit, QuotaGate
+from app.translation.rereview_check import CHECK_STAGE, build_check_request, check_cases, check_decision
 from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
@@ -271,6 +272,11 @@ class _PauseLog:
             db.commit()  # at once, so a waiting worker holds no SQLite write lock
 
 
+Checks = dict[int, tuple[str | None, str | None]]  # line id -> (keep | restore | flag | None, note)
+CHECK_ACTION = {"keep": "kept", "restore": "confirmed", "flag": "confirmed", None: "failed"}
+CHECK_TALLY = {"keep": "kept_fluency", "restore": "confirmed", "flag": "confirmed", None: "failed"}
+
+
 @dataclass(frozen=True)
 class _Run:
     job_id: int
@@ -294,6 +300,8 @@ class _Run:
     judge_fallback: Runner | None = None  # asked once when a judge call fails; shares the run's fallback gate
     judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
     quota: QuotaGate | None = None  # one per pipeline run, shared by every stage's run
+    check: Runner | None = None  # the re-review check's runner (the Escalate runner); only the re-review carries it
+    check_gate: threading.Semaphore | None = None  # one per re-review run, shared by its files
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -1157,9 +1165,20 @@ def _save_review(
     chunk: list[Line],
     config: ParserConfig,
     results: list[RunnerResult],
+    checks: Checks | None = None,
 ) -> None:
     selected_translations = {line.id: line.translation for line in chunk}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    for line_id, (decision, note) in (checks or {}).items():
+        reply = replies.get(line_id)
+        if decision is None or reply is None or reply.extra.get("action") not in ("restore", "flag", "rewrite"):
+            continue
+        if decision == "keep":
+            replies[line_id] = Reply("", f"Re-review check kept Fluency's rewrite: {note or 'no reason given'}",
+                                     {"action": "keep"})
+        else:  # restore or flag: re-review's answer stands, with the check's note beside its own
+            joined = f"{reply.note} " if reply.note else ""
+            replies[line_id] = replace(reply, note=f"{joined}Re-review check agreed: {note or 'no reason given'}")
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     include_accepted = bool(job.options.get("review_accepted"))
@@ -1341,6 +1360,73 @@ def _apply_judge(
     return swaps
 
 
+def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tuple[RunnerResult | None, str]:
+    """One check request to the check runner, under the run's quota gate: its result, or None and why."""
+    runner = run.check
+    try:
+        result = _with_quota(
+            db, run, job, runner, None, request,
+            lambda: runner.translate(request, _retry_hook(db, run.job_id, CHECK_STAGE, runner, run.chunk_index)),
+        )
+    except RunnerError as e:
+        return None, str(e)
+    except _Stopped:
+        return None, "Run stopped while the check waited for its quota"
+    if result is None:
+        return None, f"{runner.name} is out of quota"
+    return result, ""
+
+
+def _check_rereview(
+    db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], config: ParserConfig,
+    results: list[RunnerResult],
+) -> Checks:
+    """Re-review only, after its reply and before the save holds any write lock: one check call per line it wants
+    to restore or flag that only Fluency changed. A failed call is (None, None), so re-review's answer applies."""
+    if run.check is None or run.stage != "review" or not run.repairs_only:
+        return {}
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    cases = check_cases(db, chunk, replies)
+    if not cases:
+        return {}
+    hidden = frozenset(case.line_id for case in cases)
+    template = active_template(db, CHECK_STAGE)
+    by_id = {line.id: line for line in chunk}
+    checks: Checks = {}
+    for case in cases:  # ponytail: one call at a time per chunk; the gate bounds files in parallel
+        with run.check_gate or nullcontext():
+            db.refresh(job)
+            if job.status == "cancelled" or procs.is_cancelled():
+                break
+            request = build_check_request(db, project, by_id[case.line_id], case, hidden, template)
+            result, error = _check_call(db, run, job, request)
+        if result is not None:
+            _record_reply(db, run, result, CHECK_STAGE)
+        decision, note = check_decision(result, case.line_id)
+        checks[case.line_id] = (decision, note)
+        if decision is None:
+            why = error or f"{run.check.name} answered no valid entry for the line"
+            record(db, run.job_id, CHECK_STAGE, "fallback", f"Check failed for #{case.line_id}: {why[:200]}. "
+                   "Re-review's answer applies", line_ids=[case.line_id], data={"note": why}, chunk_index=run.chunk_index)
+        else:
+            verb = "kept Fluency's rewrite of" if decision == "keep" else "confirmed re-review on"
+            record(db, run.job_id, CHECK_STAGE, "settled", f"Check {verb} #{case.line_id}: {note}",
+                   line_ids=[case.line_id], data={"decision": decision, "note": note}, chunk_index=run.chunk_index)
+        db.commit()
+    return checks
+
+
+def _record_checks(db: Session, run: _Run, job: Job, checks: Checks) -> None:
+    """Inside `_save`'s lock: one AiResponse per check (its own stage, so re-review's counts stay as they are) and
+    the job's `rereview_check` counts."""
+    tally: Counter = Counter(job.summary.get("rereview_check") or {})
+    for line_id, (decision, note) in checks.items():
+        db.add(AiResponse(line_id=line_id, job_id=run.job_id, stage=CHECK_STAGE, author=f"check:{run.check.name}",
+                          action=CHECK_ACTION[decision], note=note or "No usable answer; re-review's answer applied"))
+        tally.update(["asked", CHECK_TALLY[decision]])
+    job.summary = {**job.summary, "rereview_check": dict(tally)}
+
+
 def _with_verdicts(run: _Run, results: list[RunnerResult], swaps: dict[int, Reply]) -> list[RunnerResult]:
     """The stage's results with each picked option in place of its reply. While a judge is on, a Draft note no
     longer backs a form, so Fluency and Escalate lose their `new_form`."""
@@ -1368,13 +1454,14 @@ def _save(
     failures: list[Failure],
     judged: Judged | None = None,
     policies: dict | None = None,
+    checks: Checks | None = None,
 ) -> None:
     """One transaction: the chunk's translations, its events, its failures and its progress."""
     # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
     db.execute(update(Job).where(Job.id == run.job_id).values(chunks_done=Job.chunks_done + 1))
     db.refresh(job)  # the log as of the lock, since other workers append to it too
     if policies is not None and not all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()):
-        results, judged = [], None
+        results, judged, checks = [], None, None
         failures = [Failure(list(policies), "Settings changed while translating; result skipped")]
     for result in results:
         _record_reply(db, run, result)
@@ -1383,7 +1470,9 @@ def _save(
     if run.stage == "autofix":
         _save_autofix(db, run, job, chunk, config, results)
     elif run.stage == "review":
-        _save_review(db, run, job, chunk, config, results)
+        if checks:
+            _record_checks(db, run, job, checks)
+        _save_review(db, run, job, chunk, config, results, checks)
     elif run.stage == "fluency":
         _save_fluency(db, run, job, chunk, config, results)
     elif run.stage == "escalate":
@@ -1456,7 +1545,9 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
             failures += retry_failures
     judged = (_ask_judge(db, run, job, project, chunk, config, results)
               if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
-    _save(db, run, job, chunk, config, results, failures, judged, policies)
+    checks = (_check_rereview(db, run, job, project, chunk, config, results)
+              if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
+    _save(db, run, job, chunk, config, results, failures, judged, policies, checks)
 
 
 def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
@@ -1634,6 +1725,8 @@ def _start(
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
     quota: QuotaGate | None = None,
+    check: Runner | None = None,
+    check_gate: threading.Semaphore | None = None,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -1773,6 +1866,8 @@ def _start(
             run = replace(run, judge_fallback=judge_fallback, fallback_gate=gate)
         if not run.repairs_only:  # a re-review never asks, so its prompt never invites an ask
             run = replace(run, build_request=partial(run.build_request, judge_on=True))
+    if check is not None and stage == "review" and repairs_only:
+        run = replace(run, check=check, check_gate=check_gate or threading.Semaphore(check.max_concurrency))
     return run, by_file, logged
 
 
@@ -1864,6 +1959,8 @@ def _run(
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
     quota: QuotaGate | None = None,
+    check: Runner | None = None,
+    check_gate: threading.Semaphore | None = None,
 ) -> Outcome:
     size = chunk_size if chunk_size is not None else runner.chunk_size
     if stage == "fluency":
@@ -1881,6 +1978,8 @@ def _run(
         judge=judge,
         judge_gate=judge_gate,
         quota=quota,
+        check=check,
+        check_gate=check_gate,
     )
     from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
 
@@ -1925,6 +2024,8 @@ def run_job(
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
     quota: QuotaGate | None = None,
+    check: Runner | None = None,
+    check_gate: threading.Semaphore | None = None,
 ) -> Outcome:
     def run() -> Outcome:
         return _run(
@@ -1940,6 +2041,8 @@ def run_job(
             judge=judge,
             judge_gate=judge_gate,
             quota=quota,
+            check=check,
+            check_gate=check_gate,
         )
 
     if not finish:  # run_pipeline finishes the job, and fails it on an error
@@ -2352,6 +2455,8 @@ def run_pipeline(
                 needs_rereview = True
 
         if review_runner is not None and needs_rereview:
+            with ctx.Session() as db:  # the check borrows the Escalate runner, and only while the project allows it
+                check_runner = escalate_runner if db.get(Project, ctx.slug).check_rereview_restores else None
             rereview_outcome = run_job(
                 ctx,
                 job_id,
@@ -2361,6 +2466,7 @@ def run_pipeline(
                 finish=False,
                 stage="review",
                 repairs_only=True,
+                check=check_runner,
                 **fb,
                 **jb,
             )
