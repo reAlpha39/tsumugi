@@ -25,6 +25,7 @@ function PipelineSection({
         slug={slug}
         stageRunners={data.project.stage_runners}
         standaloneHonorifics={data.project.fluency_guard_standalone_honorifics}
+        checkRereviewRestores={data.project.check_rereview_restores}
         quotaAction={data.project.quota_action}
         quotaMaxWaitMin={data.project.quota_max_wait_min}
         runners={runners}

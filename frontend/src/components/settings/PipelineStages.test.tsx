@@ -861,3 +861,41 @@ test('choosing a runner for the Judge saves it as stage_runners.judge', async ()
   await userEvent.selectOptions(screen.getByLabelText('Judge runner'), 'senior')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', judge: 'senior' } })
 })
+
+const RESTORE_CHECK = 'Check re-review restores'
+
+test('re-review check checkbox saves the option', async () => {
+  const upd = vi
+    .spyOn(api, 'updateProject')
+    .mockResolvedValue({ ...project(), check_rereview_restores: false })
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      checkRereviewRestores
+      stageRunners={{ escalate: 'local' }}
+      runners={[local]}
+    />
+  )
+  const box = screen.getByLabelText(RESTORE_CHECK)
+  expect(box).toBeChecked()
+  expect(box).toBeEnabled()
+
+  await userEvent.click(box)
+  expect(upd).toHaveBeenLastCalledWith('s', { check_rereview_restores: false })
+  await waitFor(() => expect(box).not.toBeChecked())
+})
+
+test('re-review check checkbox is disabled with a hint when there is no Escalate runner', () => {
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      checkRereviewRestores
+      stageRunners={{ fluency: 'local' }}
+      runners={[local]}
+    />
+  )
+  expect(screen.getByLabelText(RESTORE_CHECK)).toBeDisabled()
+  expect(screen.getByText('Set an Escalate runner to use this.')).toBeInTheDocument()
+})

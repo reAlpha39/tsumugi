@@ -39,6 +39,7 @@ export interface ProjectOut {
   style_guide: string
   stage_runners: Record<string, string>
   fluency_guard_standalone_honorifics: boolean
+  check_rereview_restores: boolean
   quota_action: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min: number
   needs_unencrypted_dll: boolean
@@ -65,6 +66,7 @@ export interface ProjectPatch {
   parser_config?: Record<string, unknown>
   stage_runners?: Record<string, string>
   fluency_guard_standalone_honorifics?: boolean
+  check_rereview_restores?: boolean
   quota_action?: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min?: number
   style_guide?: string
