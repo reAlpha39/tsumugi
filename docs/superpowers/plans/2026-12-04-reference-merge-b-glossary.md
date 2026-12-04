@@ -100,7 +100,7 @@
 - **Judge hints** (forms with status `suggested`) show in a "Hints" section of the entry with Remove. The spec does not mention them, and dropping them would hide what the judge added.
 
 **Glossary tab, detail:**
-- **Keep on a new form** saves Draft's note as the form's when-note; there is no when-note box in the ochre box. Edit lets the owner change it afterwards.
+- **Keep on a new form** needs a typed when-note, as today (owner ruling 2026-12-05): the ochre box has a required box "When should this form be used?", empty, under Draft's note. Keep is disabled while it is blank. Prompts read the when-note as a rule (`(when: …)` in `names.py`), so Draft's one-line note is never saved as it.
 - **"Why Reference proposed it"** in History opens Reference's reason in place; it does not navigate.
 - **Run line, failed:** `N` is `job.errors`, one entry per failed request. A failed job with no logged errors reads `Failed`.
 - **The Logs link** goes to `/p/<slug>/logs`, because the Logs page takes no job parameter.
@@ -734,7 +734,7 @@ export interface EntryDetailProps {
   focus: { form?: number; flag?: number }   // highlight and scroll this box into view
   busy: boolean
   error: string | null
-  onKeep: (form: PendingForm) => void       // keepGlossaryForm(slug, id, { when_note: form.draft_note ?? '' })
+  onKeep: (form: PendingForm, whenNote: string) => void   // keepGlossaryForm(slug, id, { when_note: whenNote.trim() })
   onRollBackForm: (form: PendingForm) => void   // removeGlossaryForm
   onRemoveForm: (form: GlossaryForm) => void    // removeGlossaryForm; listed forms and hints
   onDismissFlag: (flag: EntryFlag) => void      // removeGlossaryForm(slug, flag.id)
@@ -757,7 +757,8 @@ export function markTerms(text: string, terms: string[]): ReactNode[]  // wraps 
    - each listed form, with `· added by you` (origin `owner`) or `· added by the judge` (origin `judge`), its when-note, the judge's `reason` muted when the judge added it, and **Remove**;
    - each new form in an ochre box (`--need-bg`, `--need-line`):
      - `` Fluency used it on #line. Draft's note: "…" `` (the stage from `origin`);
-     - **Keep** and **Roll back**;
+     - a required textarea labelled "When should this form be used?", empty, one per form (local state keyed by form id);
+     - **Keep** (disabled while the textarea is blank after trim) and **Roll back**;
      - a quote with the line's Japanese, then its English with the form in a moss `<mark>`, read with `getLineDetail(slug, form.line_id)`. With no `line_id` there is no quote.
 5. **Hints** (status `suggested`), when there are any: text and **Remove**.
 6. **Lines** (`SampleLines`, with the term and `[target_term, ...listed forms]`).
@@ -784,8 +785,9 @@ The box that `focus` names gets `.ref-arrived` and `scrollIntoView({ block: 'cen
 test('a fixed entry shows the pair, the facts strip and Note none', ...)
   // getByText('Japanese'), getByText('English'), getByText('Category'), getByText('Kind'); Note reads 'none'
 test('a flexible entry numbers its forms and marks main, added by you and added by the judge', ...)
-test('a new form sits in an ochre box with Keep and Roll back; Keep sends Draft\'s note', ...)
-  // click Keep → onKeep called with the form; GlossaryTab test: keepGlossaryForm(slug, 92, { when_note: 'Ria addresses her by name' })
+test('a new form sits in an ochre box with a when-note box, Keep and Roll back; Keep waits for a when-note', ...)
+  // Keep disabled while blank; type '  When Ria teases her  ' → click Keep → onKeep(form, '  When Ria teases her  ');
+  // GlossaryTab test: keepGlossaryForm(slug, 92, { when_note: 'When Ria teases her' })
 test('one entry with a new form and a flag: each row opens the entry with its own box focused', ...)  // Review Focus 1
 test('History: an edited entry has no Roll back; an unedited one has Roll back; an audit origin reads Term audit', ...)
 test('Why Reference proposed it opens the reason in place', ...)
