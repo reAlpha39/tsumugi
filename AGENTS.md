@@ -14,6 +14,13 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Faster box and parser saves (2026-12-04, merged to local `main` from `fix/qc-glossary-speed`, not pushed or deployed):**
+- **Why:** a Text box save on dc5fl re-checks all 29,382 translated lines under the write lock, and the glossary QC rule built every target's regex for every term on every line. The save took about 30 s on the Windows box, and dc5fl job 39 failed with `database is locked` on its progress write (consistent with a box save during the run).
+- **Changes:** the glossary rule tests the Japanese term before the English (`qc/rules.py`), and `glossary_matching._target_regex` caches each target's compiled pattern. Every connection sets `PRAGMA busy_timeout` to `BUSY_TIMEOUT_MS` (30 s) after the WAL switch (`db/session.py`).
+- **Measured on a dc5fl copy:** QC 29.3 s to 1.9 s on Windows, results byte-identical; the PATCH 45 s to 3.4 s on macOS.
+- **Tests:** backend 6,392 passed with the nine known Siglus failures.
+- **Field check:** after a pull and restart, save Text box on dc5fl during a pipeline run; the save returns in a few seconds and the run keeps going.
+
 **Re-review check (2026-12-04, merged to local `main` `e7958cf5` from `feat/rereview-check`, not pushed; the Windows server runs it; partly field-checked):**
 - **Field check, 2026-12-04:**
   - **The run:** dracuriot job 7, file プロローグb (413 lines), Fluency on accepted lines. Fluency rewrote 222. Re-review wanted 15 restores, and the check kept all 15 as Fluency, with 0 failed.
