@@ -98,8 +98,6 @@ test('the footer and the search placeholder read as the spec says', () => {
 })
 
 test('the footer keys are drawn in the sans font with a rule border', () => {
-  const { container } = render(<div />)
-  container.remove()
   setup()
   const keys = screen.getAllByText(/^[jk/]$/).filter((el) => el.tagName === 'KBD')
   expect(keys).toHaveLength(3)
