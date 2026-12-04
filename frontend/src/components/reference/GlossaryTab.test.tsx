@@ -203,3 +203,107 @@ test('rolling back an accepted entry selects the proposal it returns', async () 
   await userEvent.click(await screen.findByRole('button', { name: 'Roll back' }))
   await vi.waitFor(() => expect(router.state.location.search).toBe('?item=p3'))
 })
+
+function renderEditable(initial: string, dirty = vi.fn()) {
+  const router = createMemoryRouter(
+    [{ path: '/p/:slug/reference', element: <GlossaryTab slug="s" reloadKey={0} onChanged={() => {}} onDirtyChange={dirty} /> }],
+    { initialEntries: [initial] },
+  )
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+test('Edit opens the form; Save entry updates the entry and returns to the read view', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(entry(1, 'カフェ', 'coffee shop'))
+  const dirty = vi.fn()
+  renderEditable('/p/s/reference?item=e1', dirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const field = screen.getByLabelText('English')
+  await userEvent.clear(field)
+  await userEvent.type(field, 'coffee shop')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+  expect(update).toHaveBeenCalledWith('s', 1, expect.objectContaining({ target_term: 'coffee shop' }))
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('English')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a failed save keeps the form open with the error', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  vi.spyOn(api, 'updateGlossaryEntry').mockRejectedValue(new api.ApiError(422, { detail: 'English is required.' }))
+  renderEditable('/p/s/reference?item=e1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('English'), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('English is required.')
+  expect(screen.getByLabelText('English')).toHaveValue('cafex')
+})
+
+test('Add term saves a new entry and opens it; the guard is told before the URL changes', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const created = entry(9, '新語', 'new term')
+  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue(created)
+  const calls: string[] = []
+  const router = renderEditable('/p/s/reference?item=e1', (d) => calls.push(`dirty:${d}`))
+  router.subscribe((s) => calls.push(`url:${s.location.search}`))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add term' }))
+  await userEvent.type(screen.getByLabelText('Japanese'), '新語')
+  await userEvent.type(screen.getByLabelText('English'), 'new term')
+  await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=e9'))
+  expect(api.createGlossaryEntry).toHaveBeenCalledWith('s', expect.objectContaining({ source_term: '新語', target_term: 'new term' }))
+  const urlAt = calls.indexOf('url:?item=e9')
+  const lastTrue = calls.lastIndexOf('dirty:true', urlAt)
+  expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
+})
+
+test('a poll while editing keeps the typed text and still reports dirty', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const dirty = vi.fn()
+  render(
+    <RouterProvider
+      router={createMemoryRouter([{ path: '/p/:slug/reference', element: <ReloadHarness dirty={dirty} /> }], { initialEntries: ['/p/s/reference?item=e1'] })}
+    />,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('English'), 'XYZ')
+  await userEvent.click(screen.getByText('reload'))
+  await act(async () => {})
+  expect(screen.getByLabelText('English')).toHaveValue('cafeXYZ')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+})
+
+function ReloadHarness({ dirty }: { dirty: (d: boolean) => void }) {
+  const [key, setKey] = useState(0)
+  return (
+    <>
+      <button onClick={() => setKey((k) => k + 1)}>reload</button>
+      <GlossaryTab slug="s" reloadKey={key} onChanged={() => {}} onDirtyChange={dirty} />
+    </>
+  )
+}
+
+test('when the entry being edited is gone, the form closes with an alert', async () => {
+  const get = mockApi([entry(1, 'カフェ', 'cafe'), entry(2, '叔母さん', 'aunt')], [])
+  render(
+    <RouterProvider
+      router={createMemoryRouter([{ path: '/p/:slug/reference', element: <ReloadHarness dirty={() => {}} /> }], { initialEntries: ['/p/s/reference?item=e1'] })}
+    />,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  get.mockResolvedValue([entry(2, '叔母さん', 'aunt')])
+  await userEvent.click(screen.getByText('reload'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This entry was deleted.')
+  expect(screen.queryByLabelText('English')).not.toBeInTheDocument()
+})
+
+test('Delete removes the entry and clears the selection', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const del = vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
+  const router = renderEditable('/p/s/reference?item=e1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  expect(del).toHaveBeenCalledWith('s', 1)
+  await vi.waitFor(() => expect(router.state.location.search).toBe(''))
+})
