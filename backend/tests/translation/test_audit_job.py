@@ -131,6 +131,12 @@ def test_a_clear_majority_without_a_judge_becomes_an_entry_and_the_minority_line
     )
 
 
+def test_an_audit_run_records_its_batches_step(project_ctx):
+    runner = audit_runner(HANE_SPELLINGS)
+    job = run_audit_job(project_ctx, HANE, runner)
+    assert job.summary["step"] == {"kind": "batches", "runner": runner.name, "count": None}
+
+
 def test_a_consistent_term_is_accepted_and_sends_nothing_back(project_ctx):
     job = run_audit_job(project_ctx, HANE[:3], audit_runner(HANE_SPELLINGS))
     p = proposals(project_ctx, kind="audit")["羽休山"]
