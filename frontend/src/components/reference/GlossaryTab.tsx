@@ -1,12 +1,13 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import type { AuditProposal, EntryFlag, GlossaryForm, GlossaryProposal, PendingForm } from '../../types'
+import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
 import {
-  ApiError, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, removeGlossaryForm, rollbackProposal,
+  ApiError, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, removeGlossaryForm, rollbackProposal, updateGlossaryEntry,
 } from '../../services/api'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { detailMessage } from '../common/errors'
 import { EntryDetail } from './EntryDetail'
+import { EntryEdit } from './EntryEdit'
 import { GlossaryList } from './GlossaryList'
 import { JaName } from './JaName'
 import {
@@ -36,7 +37,7 @@ async function loadSources(slug: string): Promise<GlossarySources> {
   return { entries, proposals: proposals.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'), forms, flags, audit: audit.items }
 }
 
-export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element {
+export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
   const url = useReferenceUrl()
   const filter: GlossaryFilter = isFilter(url.filter) ? url.filter : 'all'
   const [sources, setSources] = useState<GlossarySources | null>(null)
@@ -45,6 +46,9 @@ export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Eleme
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [writeError, setWriteError] = useState<{ rowId: string | null; text: string } | null>(null)
+  // `id` null is a new term; `item` is the ?item= it was opened on, so moving elsewhere closes it.
+  const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
+  if (edit && edit.item !== url.item) setEdit(null)
   const [arrivedIds, setArrivedIds] = useState<ReadonlySet<string>>(new Set())
   const seenIds = useRef<Set<string> | null>(null) // null until the first load lands
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -108,6 +112,23 @@ export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Eleme
   const rollBack = (proposal: GlossaryProposal | AuditProposal) =>
     act(() => rollbackProposal(slug, proposal.id), (back) => proposal.kind === 'glossary' && url.setItem(`p${back.id}`))
 
+  const editEntry = edit?.id != null ? sources?.entries.find((e) => e.id === edit.id) : undefined
+  const editGone = edit?.id != null && !!sources && !editEntry
+  const saveEntry = (body: GlossaryBody) =>
+    act(
+      () => (editEntry ? updateGlossaryEntry(slug, editEntry.id, body) : createGlossaryEntry(slug, body)),
+      (saved) => {
+        onDirtyChange(false) // before setItem: the page's guard reads this at once
+        setEdit(null)
+        if (!editEntry) url.setItem(`e${saved.id}`)
+      },
+    )
+  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => url.setItem(null))
+  const formsChanged = () => {
+    onChanged()
+    setRetryKey((k) => k + 1)
+  }
+
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
       Could not load the glossary.
@@ -121,11 +142,11 @@ export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Eleme
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
-        <div className={`flex min-h-0 flex-col ${url.item ? 'max-[720px]:hidden' : ''}`}>
+        <div className={`flex min-h-0 flex-col ${url.item || edit ? 'max-[720px]:hidden' : ''}`}>
           <GlossaryList
             rows={shown}
             liveTotal={shown.live.length}
-            selectedId={shownId}
+            selectedId={edit ? null : shownId}
             leavingId={null} // Task 8 sets it when an accept moves a row out of Waiting
             arrivedIds={arrivedIds}
             query={query}
@@ -133,14 +154,27 @@ export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Eleme
             filter={filter}
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
-            onAddTerm={() => {}} // Task 7 opens the edit form
+            onAddTerm={() => setEdit({ id: null, item: url.item })}
           />
         </div>
-        <section aria-label="Glossary detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item ? '' : 'max-[720px]:hidden'}`}>
-          <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
+        <section aria-label="Glossary detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item || edit ? '' : 'max-[720px]:hidden'}`}>
+          <button type="button" aria-label="Back to list" onClick={() => (edit ? setEdit(null) : url.setItem(null))} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
-          {entryRow ? (
+          {editGone && <p role="alert" className="mb-3 text-body text-crimson">This entry was deleted.</p>}
+          {edit && !editGone ? (
+            <EntryEdit
+              key={edit.id ?? 'new'}
+              slug={slug}
+              entry={editEntry ?? null}
+              busy={busy}
+              error={detailError}
+              onSave={saveEntry}
+              onCancel={() => setEdit(null)}
+              onFormsChanged={formsChanged}
+              onDirtyChange={onDirtyChange}
+            />
+          ) : entryRow ? (
             <EntryDetail
               slug={slug}
               entry={entryRow.entry}
@@ -155,8 +189,8 @@ export function GlossaryTab({ slug, reloadKey, onChanged }: TabProps): JSX.Eleme
               onRemoveForm={removeForm}
               onDismissFlag={dismissFlag}
               onRollBack={rollBack}
-              onEdit={() => {}} // Task 7
-              onDelete={() => {}} // Task 7
+              onEdit={() => setEdit({ id: entryRow.entry.id, item: url.item })}
+              onDelete={() => deleteEntry(entryRow.entry)}
             />
           ) : (
             shownRow && <h2 className="font-semibold text-ink"><JaName text={shownRow.japanese} /></h2> // Task 8 shows the proposal
