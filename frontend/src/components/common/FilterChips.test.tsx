@@ -10,6 +10,11 @@ const CHIPS: Chip[] = [
 ]
 
 describe('FilterChips', () => {
+  test('a chip with no count draws only its label', () => {
+    render(<FilterChips chips={[{ key: 'a', label: 'All' }]} active="a" onChange={vi.fn()} label="Filters" />)
+    expect(screen.getByRole('button', { name: 'All' })).toHaveTextContent(/^All$/)
+  })
+
   test('a chip with count 0 is disabled when disableEmpty is set', () => {
     render(<FilterChips chips={CHIPS} active="" onChange={vi.fn()} label="Filters" disableEmpty />)
     expect(screen.getByRole('button', { name: 'Empty translation 0' })).toBeDisabled()
