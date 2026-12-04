@@ -97,6 +97,18 @@ test('the footer and the search placeholder read as the spec says', () => {
   expect(screen.getByRole('button', { name: 'All' })).toHaveTextContent(/^All$/)
 })
 
+test('the footer keys are drawn in the sans font with a rule border', () => {
+  const { container } = render(<div />)
+  container.remove()
+  setup()
+  const keys = screen.getAllByText(/^[jk/]$/).filter((el) => el.tagName === 'KBD')
+  expect(keys).toHaveLength(3)
+  keys.forEach((k) => {
+    expect(k).toHaveClass('font-sans')
+    expect(k).toHaveClass('border-rule')
+  })
+})
+
 test('Add term calls onAddTerm', async () => {
   const props = setup()
   await userEvent.click(screen.getByRole('button', { name: 'Add term' }))
