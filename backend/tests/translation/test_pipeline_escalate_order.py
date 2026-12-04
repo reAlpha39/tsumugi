@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.db.models import AiResponse, Job, JobEvent, Line
+from app.db.models import AiResponse, Job, JobEvent, Line, Project
 from app.qc.rules import apply_qc
 from app.translation import ladder
 from app.translation.pipeline import run_pipeline, save_translation
@@ -142,6 +142,9 @@ def test_escalate_sees_a_flag_the_rereview_raised_and_a_qc_issue_autofix_could_n
     _accept_from(ctx, lines, 3)
     dirty, polished = lines[1].id, lines[2].id  # `dirty` is already drafted with an overflow; line 2 is drafted
     _drafted(ctx, dirty, text=LONG)
+    with ctx.Session() as db:  # this test is about Escalate seeing the flag; the re-review check would clear it
+        db.get(Project, ctx.slug).check_rereview_restores = False
+        db.commit()
     review = _KeepSecondPass(second={polished: {"action": "flag", "note": "the polish changed who speaks"}})
     fluency = FakeFluencyRunner(actions={polished: {"action": "rewrite", "text": "Polished.", "note": "p"}})
     escalate = FakeEscalateRunner(

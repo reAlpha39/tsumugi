@@ -80,6 +80,8 @@ class Project(Base):
     patch_built_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     assistant_usage: Mapped[dict | None] = mapped_column(JsonObject, default=None)  # usage of cleared chat rows
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # A second model checks each re-review restore or flag of a Fluency rewrite before it is applied.
+    check_rereview_restores: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # What a run does when a runner's quota runs out: ask | wait | fallback. server_default lets open_db add both
     # columns to a database an older build made.
     quota_action: Mapped[str] = mapped_column(String, default="ask", server_default="ask")
