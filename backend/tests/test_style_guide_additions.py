@@ -38,6 +38,15 @@ def test_an_empty_edited_rule_is_invalid(db, project):
         accept(db, _addition(db), {"rules": ["  "]})
 
 
+@pytest.mark.parametrize("bare", ["- ", "-"])
+def test_a_bare_dash_rule_is_invalid_and_changes_nothing(db, project, bare):
+    project.style_guide = "Narration\n- A."
+    prop = _addition(db)
+    with pytest.raises(ProposalInvalid):
+        accept(db, prop, {"rules": [bare]})
+    assert (prop.status, project.style_guide) == ("pending", "Narration\n- A.")
+
+
 def test_an_addition_that_would_pass_the_limit_is_refused_and_changes_nothing(db, project):
     project.style_guide = "x" * (STYLE_GUIDE_CUT - 10)
     prop = _addition(db)
