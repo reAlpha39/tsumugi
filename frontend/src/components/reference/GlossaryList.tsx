@@ -41,7 +41,7 @@ const PILL_TONE = {
   neutral: 'bg-paper text-muted',
 } as const
 
-const KEY = 'rounded-control border border-rule px-1.5 text-meta'
+const KEY = 'rounded-control border border-rule px-1.5 font-sans text-meta'
 
 function Row({ row, selected, leaving, arrived, onSelect }: {
   row: GlossaryRow
