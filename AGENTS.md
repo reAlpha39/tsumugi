@@ -14,12 +14,17 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
-**Re-review check (2026-12-04, branch `feat/rereview-check`, not merged or pushed; field check outstanding):**
+**Re-review check (2026-12-04, merged to local `main` `e7958cf5` from `feat/rereview-check`, not pushed; the Windows server runs it; partly field-checked):**
+- **Field check, 2026-12-04:**
+  - **The run:** dracuriot job 7, file プロローグb (413 lines), Fluency on accepted lines. Fluency rewrote 222. Re-review wanted 15 restores, and the check kept all 15 as Fluency, with 0 failed.
+  - **Codex meaning check of the 15 kept lines** (two assessors plus adjudication, whole scene): one confirmed material, #988 ("they" = his eyes). The owner ruled it a false positive, since #990 says his eyeballs did not really blow up. The check stays on.
+  - **Notes:** `.superpowers/rereview-field/results.md`.
+  - **Still to check:** a confirmed restore carrying both notes (none occurred), and the Prompt Studio tab in Light and Dark.
 - **What it is:** a second look at re-review's restores. When re-review restores or flags a line whose earlier English came from Fluency's rewrite, one call on the project's Escalate runner (`gemini-4-neon-medium` in every project) reads the whole scene, the Japanese and recalled earlier uses, and decides with a material-only rule. Keep: Fluency's line stays, with the History note "Re-review check kept Fluency's rewrite: ...". Confirm: re-review's reply applies, with the check's note added. A failed, blocked or unreadable call applies re-review's reply and logs a `fallback`.
 - **Scope:** `restore`, `flag` and `rewrite` replies on Fluency-changed lines are checked (about 2-3% of all lines). `keep` replies, Auto-fix lines and first Review are never checked.
 - **Records:** an `AiResponse` per check (stage `rereview_check`; action `kept`, `confirmed` or `failed`) and `job.summary["rereview_check"]` with `asked`, `kept_fluency`, `confirmed` and `failed`.
 - **Owner decisions (2026-12-04):** the runner is Escalate (Escalate Off turns the check off); on by default, with Settings > Pipeline "Check re-review restores" (`Project.check_rereview_restores`, disabled without an Escalate runner) to turn it off. Prompt Studio has a "Re-review check" tab (render on a Fluency-changed line; 422 otherwise).
-- **Tests:** backend 6,388 passed, 10 failed, 10 skipped under `-n auto`: the nine known Siglus failures (five extract-job tests that need `siglus-ssu`, and the four `...differently_spelled_record` cases) and `test_post_routes_honour_after`, which passes alone. Frontend 2,183 passed (152 files), build clean, lint only the three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`.
+- **Tests:** backend 6,391 passed, 9 failed, 10 skipped under `-n auto` after the final fixes: only the nine known Siglus failures (five extract-job tests that need `siglus-ssu`, and the four `...differently_spelled_record` cases). Frontend 2,183 passed (152 files), build clean, lint only the three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`.
 - **Field check (owner's Windows box):**
   - run the pipeline on one dracuriot or dc5fl file that has Fluency rewrites, and confirm the log shows the checks and the summary counts add up;
   - read every line the check kept against its Japanese (no material error);
