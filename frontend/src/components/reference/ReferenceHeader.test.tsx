@@ -69,6 +69,7 @@ test('the More menu shows both counts, focuses its first enabled item and closes
   const props = setup(stateOf())
   const more = screen.getByRole('button', { name: 'More' })
   expect(more).toHaveAttribute('aria-expanded', 'false')
+  expect(more).not.toHaveAttribute('aria-controls')
   await user.click(more)
   expect(more).toHaveAttribute('aria-expanded', 'true')
   expect(more).toHaveAttribute('aria-controls', screen.getByRole('menu').id)

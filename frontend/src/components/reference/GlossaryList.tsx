@@ -97,6 +97,8 @@ export function GlossaryList({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      // Behind a dialog, or the list is hidden (a phone showing the detail): the keys are not ours.
+      if (document.querySelector('[role="alertdialog"], [role="dialog"]') || search.current?.checkVisibility?.() === false) return
       if (e.key === '/') {
         e.preventDefault()
         search.current?.focus()
