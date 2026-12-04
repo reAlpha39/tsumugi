@@ -83,7 +83,8 @@
 - **Gender** options: **Not set** (`""`), male, female, non-binary, ambiguous, both, none.
 - **Speaker tags:**
   - the Japanese name is a fixed first chip with no ×;
-  - each alias is a chip with ×, `aria-label="Remove <tag>"`;
+  - each alias is a chip with ×, `aria-label="Remove <tag>"`. An alias equal to the Japanese name shows once, as the fixed chip, and is not sent on save;
+  - a new character from a tag, and Edit then accept on a proposed one, start with the tag as an alias. Renaming the Japanese name keeps the tag;
   - an input with placeholder **"Add a tag"** and `aria-label="Add a speaker tag"`. Enter adds a tag and does not submit.
 - **Buttons:** **Save**, **Accept** or **Add character**, then **Cancel**. The save button is disabled while the Japanese name is blank. VNDB id is not editable.
 - **New character from a tag:** a row under the heading reads `Or add <tag chip> as a speaker tag of <select "Choose a character"> <Add tag>`.
@@ -120,6 +121,7 @@
 
 **Detail:**
 - **Speaker tags:** the Japanese name is always a tag (the server treats it as one), so it shows as a fixed first chip. Only the aliases can be removed. The mockup lets the first chip be removed too.
+- **A form opened from a tag keeps the tag.** It starts with the tag as an alias. So renaming the Japanese name (店長 to 店長さん) still moves the tag's lines to the new character, and the row leaves Waiting. An alias equal to the Japanese name is dropped on save.
 - **Name box** in the read view shows the name the game will show (`speaker_en`, else given name, else English). The facts strip in the mockup does the same.
 - **Edit, then accept on a style change** opens the text in a small box inside the ochre block, with Accept and Cancel.
 - **Edit, then accept on a new character** opens the full character form. The accept route reads only the name and the style. So Accept on the form sends the joined English and the style to the accept route, then sends the other fields to the character PATCH. The accept route does not change.
@@ -128,7 +130,7 @@
 - **Delete asks once**, on Characters and on Glossary. The Part B review asked for it before Part E removes the Settings editors.
 
 **Server:**
-- **Unnamed tags skip orphaned lines.** This applies to their count, their list and the Characters waiting count. It matches the character line counts, which already skip orphans.
+- **Unnamed tags skip orphaned lines,** in the Characters list and the waiting count only (`GET /speakers` and `reference_counts`). It matches the character line counts, which already skip orphans. `attach_name_parts`, Reference's new-speaker candidates and the pipeline's speaker naming are unchanged.
 - **The `/lines` `speaker` filter compares trimmed tags,** on both sides.
 
 **Carry-overs from Part B:**
@@ -295,7 +297,7 @@
 
 **Interfaces:**
 - Backend:
-  - `unassigned_speakers(db)` counts and lists only lines whose status is not `orphaned`.
+  - `unassigned_speakers(db, *, skip_orphans: bool = False)`: with `skip_orphans=True` it counts and lists only lines whose status is not `orphaned`. `GET /speakers` and `reference_counts` pass `True`. `attach_name_parts` keeps the default, so speaker naming is unchanged.
   - `scope_query(..., speaker=...)` filters with `trim(Line.speaker_raw, " \t　") == speaker.strip(" \t　")`. Reuse the trim characters `unassigned_speakers` uses.
 - `types.ts`:
   - `LinesParams` gains `character_id?: number`.
@@ -348,6 +350,7 @@
 - [ ] **Step 1: Write the failing backend tests:**
   - `test_speakers_skip_orphaned_lines`: a tag whose only lines are orphaned is not listed, and a tag with one live and one orphaned line counts 1.
   - `test_reference_counts_skip_a_tag_with_only_orphaned_lines`.
+  - `test_attach_name_parts_still_sees_a_tag_with_only_orphaned_lines` (the default keeps today's behaviour).
   - `test_speaker_filter_matches_a_tag_with_spaces_around_it`: lines with `speaker_raw` ` 店長　` and `店長` both match `speaker=店長`, and `speaker=" 店長"` matches both too.
 - [ ] **Step 2: Run, expect FAIL:** `cd backend && .venv/bin/python -m pytest tests/api/test_characters_api.py tests/api/test_line_scope.py tests/test_reference_counts.py -q`
 - [ ] **Step 3: Implement the two server changes,** then run the three files: PASS.
@@ -451,6 +454,7 @@
   - `gender options are Not set, male, female, non-binary, ambiguous, both, none`.
   - `the Japanese name is a fixed first tag chip; Enter in "Add a speaker tag" adds an alias without submitting; × removes it`.
   - `a duplicate or the Japanese name is not added as an alias`.
+  - `an initial alias equal to the Japanese name shows once and is not sent; after renaming the Japanese name it shows as a removable alias and is sent`.
   - `onSave gets the body with a pending tag committed`.
   - `the tag-of row adds the tag to the chosen character; Add tag is disabled until one is chosen`. The options read `<Japanese> <English>`.
   - `editing reports dirty; a parent re-render with the same initial keeps the typed text`. This is the poll case.
@@ -552,14 +556,14 @@
     - `leave` the `p` row, then `acceptProposal(slug, id)`;
     - then move to `t<key>`, which resolves to the new character after the re-read.
   - **Edit, then accept:**
-    - opens the form in `accept` mode, prefilled: `name_jp` = key, `given_en` = `payload.name`, `personality_prompt` = `payload.style`, other fields empty;
+    - opens the form in `accept` mode, prefilled: `name_jp` = key, `aliases` = `[key]`, `given_en` = `payload.name`, `personality_prompt` = `payload.style`, other fields empty;
     - **Accept** calls `acceptProposal(slug, id, { name: joinName(family, given), style })`;
     - then `getCharacters(slug)`, to find the character whose `name_jp` is the key;
     - then `updateCharacter(slug, thatId, body)` with the whole form body;
     - then clear dirty and move to `t<body.name_jp>`.
     - If the PATCH fails, its error shows and the character stays as the accept made it.
   - **Edit on a tag:**
-    - opens the form in `new` mode with `name_jp` = tag and the `tagOf` row;
+    - opens the form in `new` mode with `name_jp` = tag, `aliases` = `[tag]` and the `tagOf` row;
     - **Add character** calls `leave(t row, () => createCharacter(slug, body))`, then clears dirty and moves to `c<new id>`.
   - **Add tag:** `leave(t row, () => updateCharacter(slug, id, { aliases: [...aliases, tag] }))`, then clear dirty and move to `c<id>`.
   - **Reject and Restore:** as in Task 6.
@@ -578,7 +582,8 @@
     - `Edit, then accept sends name and style to accept, then the rest to the character PATCH`;
     - `Add character from a tag creates it and opens it with the arrived highlight`;
     - `Add tag adds the alias and opens that character`;
-    - `a 409 on Add character keeps the form and shows "…is already held by…"`.
+    - `a 409 on Add character keeps the form and shows "…is already held by…"`;
+    - `Add character after renaming the Japanese name sends the tag as an alias, and the tag row leaves Waiting`.
 - [ ] **Step 2: Run, expect FAIL.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run:** `npx vitest run src/components/reference`. Expect PASS.
