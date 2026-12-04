@@ -17,6 +17,7 @@ from app.characters import (
 )
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
 from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
+from app.style_guide_history import record_version
 
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
@@ -319,6 +320,7 @@ def _rollback_style_guide(db: Session, proposal: Proposal) -> None:
     if (project.style_guide or "") != payload.get("text"):
         raise _changed_since_accepted("the style guide")
     project.style_guide = payload.get("based_on", "")
+    record_version(db, project.style_guide, event="edit", source="owner")
 
 
 def rollback(db: Session, proposal: Proposal) -> None:
