@@ -28,14 +28,21 @@ const isTab = (value: string | null): value is TabKey => TABS.some((t) => t === 
 /** `?tab=characters&filter=waiting&item=e12`; `tab=glossary` and `filter=all` are left out. */
 export function useReferenceUrl() {
   const [params, setParams] = useSearchParams()
-  // The latest params, so two updates in one event both land.
-  const current = useRef(params)
+  // The committed params, and the params just written, which count only until the end of the tick: two updates
+  // in one event both land, but a navigation the guard blocks leaves nothing stale behind.
+  const latest = useRef(params)
+  const pending = useRef<URLSearchParams | null>(null)
   useLayoutEffect(() => {
-    current.current = params
+    latest.current = params
+    pending.current = null
   }, [params])
+  const current = { get current() { return pending.current ?? latest.current } }
 
   function write(next: URLSearchParams, replace: boolean) {
-    current.current = next
+    pending.current = next
+    queueMicrotask(() => {
+      pending.current = null
+    })
     setParams(next, { replace })
   }
 

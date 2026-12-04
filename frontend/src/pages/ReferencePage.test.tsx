@@ -9,12 +9,23 @@ import { ReferencePage } from './ReferencePage'
 
 vi.mock('../components/reference/ProposalQueue', async () => {
   const { useNavigate } = await import('react-router')
+  const { useReferenceUrl } = await import('../components/reference/referenceUrl')
   return {
     ProposalQueue: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => {
       const navigate = useNavigate()
+      const url = useReferenceUrl()
       return (
         <div>
           <button onClick={() => onDirtyChange(true)}>Make dirty</button>
+          <button onClick={() => url.setTab('style-guide')}>Go to style guide</button>
+          <button
+            onClick={() => {
+              onDirtyChange(false)
+              url.setItem('x')
+            }}
+          >
+            Save and pick
+          </button>
           <button
             onClick={() => {
               onDirtyChange(false)
@@ -158,6 +169,16 @@ describe('ReferencePage', () => {
     await userEvent.click(screen.getByRole('tab', { name: /Style guide/ }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Discard/ }))
     expect(router.state.location.search).toBe('?tab=style-guide')
+  })
+
+  test('after Stay, a later item write keeps the tab the user stayed on', async () => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    const router = renderPage('/p/s/reference?tab=characters')
+    await userEvent.click(await screen.findByRole('button', { name: 'Make dirty' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Go to style guide' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stay/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save and pick' }))
+    expect(router.state.location.search).toBe('?tab=characters&item=x')
   })
 
   test('a tab that clears dirty and navigates in the same handler is not asked', async () => {
