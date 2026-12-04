@@ -761,7 +761,7 @@ describe('SetupPage', () => {
     expect(await within(tab).findByText('0')).toBeInTheDocument()
   })
 
-  it('switching to Characters clears the old rows, loads that kind and lists its rows', async () => {
+  it('switching to Characters keeps the old rows, busy, until that kind loads and then lists its rows', async () => {
     const p1 = proposal(1, { status: 'pending', key: 'Glossary1' })
     const c1 = characterProposal(2, { status: 'pending', key: '愛乃亜' })
     let resolveCharacters: (val: any) => void
@@ -793,9 +793,11 @@ describe('SetupPage', () => {
     const charTab = screen.getByRole('tab', { name: /characters/i })
     fireEvent.click(charTab)
 
-    // Old glossary row is cleared immediately while characters are loading
-    expect(within(queue).queryByText('Glossary1')).toBeNull()
-    expect(within(queue).getByText('No proposals')).toBeInTheDocument()
+    // The old glossary row stays, busy, while characters are loading: no empty list, no dropped detail pane
+    expect(within(queue).getByText('Glossary1')).toBeInTheDocument()
+    expect(within(queue).queryByText('No proposals')).toBeNull()
+    expect(screen.getByRole('heading', { level: 3, name: 'Glossary1' })).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'true')
     expect(api.getProposals).toHaveBeenCalledWith('s', 'character')
 
     // Resolve characters fetch
@@ -809,7 +811,9 @@ describe('SetupPage', () => {
     })
 
     expect(within(queue).getByText('愛乃亜')).toBeInTheDocument()
+    expect(within(queue).queryByText('Glossary1')).toBeNull()
     expect(screen.getByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false')
   })
 
   it('a flagged character proposal waits in the Characters Pending queue with its reason, and accepting it clears the badge', async () => {
@@ -1226,7 +1230,7 @@ describe('SetupPage', () => {
     expect(api.getProposals).toHaveBeenLastCalledWith('s', 'character')
   })
 
-  it('the filter chips never show the old tab counts while the new tab loads', async () => {
+  it('the filter chips keep the old counts, busy, while the new tab loads, then show the new ones', async () => {
     const glossary = [1, 2, 3].map((id) => proposal(id, { key: `Glossary${id}` }))
     const slowCharacters = deferred<ProposalsOut>()
     vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) =>
@@ -1244,12 +1248,13 @@ describe('SetupPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
 
-    expect(screen.queryByRole('button', { name: /pending 3/i })).toBeNull()
-    expect(screen.getByRole('button', { name: /pending 0/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /pending 3/i })).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'true')
 
     await act(async () => {
       slowCharacters.resolve(proposalsOut([characterProposal(4)]))
     })
+    expect(screen.queryByRole('button', { name: /pending 3/i })).toBeNull()
     expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
   })
 
@@ -1423,5 +1428,21 @@ describe('SetupPage', () => {
     await screen.findByText('No proposals yet.')
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Auditing terms' })).toBeDisabled()
+  })
+
+  it('the own tabs are not rebuilt when the first proposals arrive', async () => {
+    const reads = vi.spyOn(api, 'getProposals')
+    reads.mockResolvedValueOnce(proposalsOut([], { job: null }))
+    reads.mockResolvedValue(proposalsOut([proposal(1, { key: 'Term1' })]))
+    vi.spyOn(api, 'startPrepare').mockResolvedValue({ id: 3 } as never)
+    render(<MemoryRouter><SetupPage slug="s" /></MemoryRouter>)
+    await screen.findByText('No proposals yet.')
+    await vi.waitFor(() => expect(api.getAudit).toHaveBeenCalledTimes(1))
+    expect(api.getPendingForms).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scan' }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
+    expect(api.getAudit).toHaveBeenCalledTimes(1)
+    expect(api.getPendingForms).toHaveBeenCalledTimes(1)
   })
 })

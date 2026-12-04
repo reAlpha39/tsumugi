@@ -275,3 +275,24 @@ test('the same id under another slug does the same', async () => {
   expect(result.current.job).toEqual(j2)
   expect(result.current.events).toEqual([ev({ id: 92 })])
 })
+
+test('after a switch the previous run stays, flagged stale, until the next one arrives', async () => {
+  const j1 = job({ id: 1 })
+  const j2 = job({ id: 2 })
+  const next = deferred<JobOut>()
+  vi.spyOn(api, 'getJob').mockImplementation((_slug, id) => (id === 1 ? Promise.resolve(j1) : next.promise))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 10 })])
+
+  const { result, rerender } = renderHook(({ id }) => useRunDetail('s', id), { initialProps: { id: 1 } })
+  await waitFor(() => expect(result.current.status).toBe('ready'))
+  expect(result.current.stale).toBe(false)
+
+  rerender({ id: 2 })
+  expect(result.current.job).toEqual(j1)
+  expect(result.current.events).toEqual([ev({ id: 10 })])
+  expect(result.current.stale).toBe(true)
+
+  next.resolve(j2)
+  await waitFor(() => expect(result.current.job).toEqual(j2))
+  expect(result.current.stale).toBe(false)
+})

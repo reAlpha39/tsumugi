@@ -7,6 +7,7 @@ import { PROMPT_BOX_HEIGHT } from './layout'
 import { current, isDirty, needsSaveWarning, type StageState } from './studioState'
 
 export function TemplateCard({
+  stage,
   state,
   part,
   onPart,
@@ -30,7 +31,10 @@ export function TemplateCard({
   variables: string[]
   children: ReactNode
 }) {
-  const [warning, setWarning] = useState(false)
+  // The save warning belongs to the stage it was raised on: it is not shown again after a switch to another stage.
+  const [warningStage, setWarningStage] = useState<PromptStage | null>(null)
+  const warning = warningStage === stage
+  const setWarning = (on: boolean) => setWarningStage(on ? stage : null)
   const dirty = isDirty(state)
   return (
     <Card className="@container p-5">

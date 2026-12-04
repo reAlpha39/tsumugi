@@ -180,31 +180,6 @@ export function NeedsYouPage({ slug }: { slug: string }) {
 
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
   if (!queue) return null
-  if (empty) {
-    return (
-      <div className="p-6 text-body">
-        <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
-        <p className="mt-2">
-          {accepted === null
-            ? 'Nothing to triage.'
-            : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
-        </p>
-        <div className="mt-4">
-          <QcRecheck
-            key={slug}
-            slug={slug}
-            record={project?.last_qc_recheck ?? null}
-            noteFailed={projectFailed}
-            runActive={runActive}
-            onApplied={handleRecheckApplied}
-          />
-        </div>
-        <Link to={`/p/${slug}/pipeline`} className="mt-4 inline-block text-indigo underline">
-          Go to Pipeline
-        </Link>
-      </div>
-    )
-  }
   const select = (id: number) => setQueue((prev) => prev && { ...prev, selected: id })
 
   const chips: Chip[] = [
@@ -219,44 +194,59 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const totalCount = counts?.total ?? queue.total
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+    <div className={empty ? 'p-6 text-body' : 'flex h-full min-h-0 flex-col gap-3.5 p-5'}>
       <div className="flex flex-col gap-2">
         <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
-        <p className="text-body text-muted">
-          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.
-        </p>
-        <QcRecheck
-          key={slug}
-          slug={slug}
-          record={project?.last_qc_recheck ?? null}
-          noteFailed={projectFailed}
-          runActive={runActive}
-          onApplied={handleRecheckApplied}
-        />
-      </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5">
-        <NeedsList
-          items={queue.items}
-          total={queue.total}
-          selectedId={queue.selected}
-          onSelect={select}
-          chips={chips}
-          filter={picked}
-          onFilter={setPicked}
-          chipsNote={chipsNote}
-        />
-        {queue.selected !== null ? (
-          <NeedsDetail
-            key={queue.selected}
+        {empty ? (
+          <p className="text-body">
+            {accepted === null
+              ? 'Nothing to triage.'
+              : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
+          </p>
+        ) : (
+          <p className="text-body text-muted">
+            {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.
+          </p>
+        )}
+        <div className={empty ? 'mt-2' : undefined}>
+          <QcRecheck
+            key={slug}
             slug={slug}
-            lineId={queue.selected}
-            draft={drafts[queue.selected] ?? null}
-            onDraft={(text) => handleDraft(queue.selected!, text)}
-            onDone={leaveQueue}
-            onRetranslated={retranslated}
+            record={project?.last_qc_recheck ?? null}
+            noteFailed={projectFailed}
+            runActive={runActive}
+            onApplied={handleRecheckApplied}
           />
-        ) : null}
+        </div>
       </div>
+      {empty ? (
+        <Link to={`/p/${slug}/pipeline`} className="mt-4 inline-block text-indigo underline">
+          Go to Pipeline
+        </Link>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5">
+          <NeedsList
+            items={queue.items}
+            total={queue.total}
+            selectedId={queue.selected}
+            onSelect={select}
+            chips={chips}
+            filter={picked}
+            onFilter={setPicked}
+            chipsNote={chipsNote}
+          />
+          {queue.selected !== null ? (
+            <NeedsDetail
+              slug={slug}
+              lineId={queue.selected}
+              draft={drafts[queue.selected] ?? null}
+              onDraft={(text) => handleDraft(queue.selected!, text)}
+              onDone={leaveQueue}
+              onRetranslated={retranslated}
+            />
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

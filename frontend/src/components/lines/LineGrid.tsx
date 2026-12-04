@@ -72,7 +72,7 @@ interface LineGridProps {
 /** Every line of the project in a virtualised read-only grid. */
 export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, onVisibleChange, onTotalChange, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
-  const { rows, total, loaded, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
+  const { rows, total, loaded, busy, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
   useAssistantChanges(refetch)
   const replaceLine = (line: LineOut) => {
     replace(line)
@@ -112,8 +112,17 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   const first = items[0]?.index ?? 0
   const last = items.length ? items[items.length - 1].index : -1
   useEffect(() => {
-    if (last >= first) void ensure(first, last)
-  }, [ensure, first, last])
+    if (loaded && last >= first) void ensure(first, last) // the old filters' window says nothing of the new ones' pages
+  }, [ensure, loaded, first, last])
+
+  // Once the rows of another filter set have landed (never before: they stay up, busy, until then) the list starts at its top.
+  const filtersKey = JSON.stringify(filters)
+  const toppedFor = useRef(filtersKey)
+  useEffect(() => {
+    if (!loaded || toppedFor.current === filtersKey) return
+    toppedFor.current = filtersKey
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [loaded, filtersKey])
 
   // The target waits for the window of its filters (`loaded` is false while they load), then scrolls once.
   const scrolledTo = useRef<ScrollTarget | null>(null)
@@ -183,7 +192,6 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   useImperativeHandle(ref, () => ({ autofix }))
 
   const pendingFocus = useRef<{ index: number } | null>(null)
-  const filtersKey = JSON.stringify(filters)
   useEffect(() => { pendingFocus.current = null }, [slug, filtersKey])
 
   function focusRow(index: number) {
@@ -205,6 +213,7 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     stopFollowing()
+    if (busy) return // the rows on screen belong to the filters before
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]')
     if (!row) return
     const index = Number(row.dataset.index)
@@ -245,7 +254,7 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} className="min-h-0 flex-1 overflow-auto">
+          <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} aria-busy={busy || undefined} className={`min-h-0 flex-1 overflow-auto ${busy ? 'pointer-events-none opacity-55' : ''}`}>
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {items.map((item) => {
                 const line = rowAt(item.index)

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { historyEntry } from '../../test/factories'
@@ -8,6 +8,37 @@ import { LineHistory } from './LineHistory'
 describe('LineHistory', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  test('another line keeps the old entries on screen, marked busy, until its own arrive', async () => {
+    let answer!: (value: { entries: HistoryEntry[] }) => void
+    vi.spyOn(api, 'getLineHistory')
+      .mockResolvedValueOnce({ entries: [historyEntry({ id: '1', text: 'First line' })] })
+      .mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const counts: number[] = []
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} onCount={(n) => counts.push(n)} />)
+    expect(await screen.findAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByRole('list', { name: 'History' })).not.toHaveAttribute('aria-busy', 'true')
+    rerender(<LineHistory slug="dc5" lineId={2} onCount={(n) => counts.push(n)} />)
+    expect(screen.getByRole('list', { name: 'History' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    await act(async () => answer({ entries: [historyEntry({ id: '7', text: 'Second a' }), historyEntry({ id: '8', text: 'Second b' })] }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByRole('list', { name: 'History' })).not.toHaveAttribute('aria-busy', 'true')
+    expect(counts).toEqual([1, 2])
+  })
+
+  test('the error of one line is not shown under the next line', async () => {
+    let answer!: (value: { entries: HistoryEntry[] }) => void
+    vi.spyOn(api, 'getLineHistory')
+      .mockRejectedValueOnce(new Error('down'))
+      .mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} />)
+    expect(await screen.findByText('Could not load the history.')).toBeInTheDocument()
+    rerender(<LineHistory slug="dc5" lineId={2} />)
+    expect(screen.queryByText('Could not load the history.')).not.toBeInTheDocument()
+    await act(async () => answer({ entries: [historyEntry({ id: '7' })] }))
+    expect(await screen.findAllByRole('listitem')).toHaveLength(1)
   })
 
   test('lists the entries in the order given, each with its title', async () => {

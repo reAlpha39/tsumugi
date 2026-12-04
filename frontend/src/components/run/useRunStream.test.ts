@@ -136,3 +136,34 @@ test('useRunStream: a pause reply never undoes a finished job from the stream', 
   })
   expect(result.current.job?.finished_at).toBe('2026-10-22T00:01:00Z')
 })
+
+test('useRunStream: the run is known before its history downloads, and the stream opens after it from its last id', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  let release: (events: EventOut[]) => void = () => {}
+  vi.spyOn(api, 'getJobLog').mockReturnValue(new Promise((resolve) => (release = resolve)))
+  const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  expect(result.current.job?.id).toBe(9)
+  expect(result.current.historyLoaded).toBe(false)
+  expect(open).not.toHaveBeenCalled() // events sent meanwhile are read from the stream once, after the history
+  await act(async () => release([ev({ id: 1 }), ev({ id: 2 })]))
+  expect(result.current.historyLoaded).toBe(true)
+  expect(result.current.events.map((e) => e.id)).toEqual([1, 2])
+  expect(open).toHaveBeenCalledWith('s', 9, 2, expect.anything())
+})
+
+test('useRunStream: a start while the history downloads is not overwritten by that history', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:01:00Z' }))
+  let release: (events: EventOut[]) => void = () => {}
+  vi.spyOn(api, 'getJobLog').mockReturnValue(new Promise((resolve) => (release = resolve)))
+  vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 10 })
+  const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  await act(() => result.current.start())
+  await act(async () => release([ev({ id: 1 })]))
+  expect(result.current.events).toEqual([])
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledWith('s', 10, 0, expect.anything())
+})

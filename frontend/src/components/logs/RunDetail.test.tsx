@@ -385,6 +385,7 @@ describe('RunDetail', () => {
       summary: { trimmed: false },
       log: [],
     })
+    jobsById.set(jUntrimmed.id, jUntrimmed) // the mock would otherwise answer run 23 with run 22
     rerender(
       <MemoryRouter initialEntries={['/p/s/logs']}>
         <RunDetail slug="s" runId={jUntrimmed.id} />
@@ -574,5 +575,51 @@ describe('RunDetail', () => {
     const items = scrollRegion.querySelectorAll('li')
     expect(items.length).toBe(500)
     expect(screen.getByRole('button', { name: 'Show 500 earlier (4500 not shown)' })).toBeInTheDocument()
+  })
+
+  it('keeps the previous run on screen, busy, until the next one arrives', async () => {
+    const j1 = job({ id: 1, runner: { name: 'runner-one' }, finished_at: localIso(9, 24, 13, 0) })
+    const j2 = job({ id: 2, runner: { name: 'runner-two' }, finished_at: localIso(9, 24, 13, 0) })
+    const next = deferred<JobOut>()
+    vi.spyOn(api, 'getJob').mockImplementation((_, id) => (id === 1 ? Promise.resolve(j1) : next.promise))
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1 })])
+    const view = render(
+      <MemoryRouter initialEntries={['/p/s/logs']}>
+        <RunDetail slug="s" runId={1} />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('runner-one')).toBeInTheDocument()
+
+    view.rerender(
+      <MemoryRouter initialEntries={['/p/s/logs']}>
+        <RunDetail slug="s" runId={2} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('runner-one')).toBeInTheDocument()
+    expect(screen.queryByText('Loading the run.')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Run detail' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+
+    await act(async () => next.resolve(j2))
+    expect(await screen.findByText('runner-two')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Run detail' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+  })
+
+  it('the view picked on one run does not stay on the next', async () => {
+    const j1 = job({ id: 1, finished_at: localIso(9, 24, 13, 0) })
+    const j2 = job({ id: 2, finished_at: localIso(9, 24, 13, 0) })
+    vi.spyOn(api, 'getJob').mockImplementation((_, id) => Promise.resolve(id === 1 ? j1 : j2))
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1 })])
+    const render2 = (runId: number) => (
+      <MemoryRouter initialEntries={['/p/s/logs']}>
+        <RunDetail slug="s" runId={runId} />
+      </MemoryRouter>
+    )
+    const view = render(render2(1))
+    fireEvent.click(await screen.findByRole('button', { name: 'Verbose' }))
+    expect(screen.getByRole('button', { name: 'Verbose' })).toHaveAttribute('aria-pressed', 'true')
+    view.rerender(render2(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Decisions' })).toHaveAttribute('aria-pressed', 'true'))
   })
 })

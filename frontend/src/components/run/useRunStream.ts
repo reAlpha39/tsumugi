@@ -28,6 +28,7 @@ export interface RunStream {
   job: JobOut | null
   events: EventOut[]
   loaded: boolean
+  historyLoaded: boolean
   failed: boolean
   start: (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => Promise<void>
   pause: () => Promise<void>
@@ -40,8 +41,10 @@ export function useRunStream(slug: string): RunStream {
   const [job, setJob] = useState<JobOut | null>(null)
   const [events, setEvents] = useState<EventOut[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [historyLoaded, setHistoryLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const close = useRef<() => void>(() => {})
+  const started = useRef(false) // a start() while the history was downloading: that history is not the run on screen
   const refreshShell = useShellRefresh()
 
   const follow = useCallback(
@@ -60,24 +63,34 @@ export function useRunStream(slug: string): RunStream {
 
   useEffect(() => {
     let current = true
+    started.current = false
     const load = async () => {
       let latest: JobOut
       try {
         latest = await getLatestJob(slug)
       } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return // no run yet
+        if (err instanceof ApiError && err.status === 404) {
+          // no run yet
+          if (current) {
+            setLoaded(true)
+            setHistoryLoaded(true)
+          }
+          return
+        }
         throw err
       }
-      const history = await fullLog(slug, latest.id)
       if (!current) return
+      // The run is shown as soon as it is known; its log follows. The stream opens only after the history,
+      // from the history's last id, so no event is lost or shown twice.
       setJob(latest)
+      setLoaded(true)
+      const history = await fullLog(slug, latest.id)
+      if (!current || started.current) return
       setEvents(history)
+      setHistoryLoaded(true)
       if (latest.finished_at === null) follow(latest.id, history.at(-1)?.id ?? 0)
     }
-    load().then(
-      () => current && setLoaded(true),
-      () => current && setFailed(true),
-    )
+    load().catch(() => current && setFailed(true))
     return () => {
       current = false
       close.current()
@@ -87,6 +100,8 @@ export function useRunStream(slug: string): RunStream {
   const start = useCallback(
     async (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => {
       const { id } = await (options !== undefined ? runPipeline(slug, {}, options) : runPipeline(slug))
+      started.current = true
+      setHistoryLoaded(true)
       setEvents([])
       follow(id, 0)
       // Shows the new run at once instead of after its first stream update; if this read fails, that update still comes.
@@ -125,6 +140,7 @@ export function useRunStream(slug: string): RunStream {
     job,
     events,
     loaded,
+    historyLoaded,
     failed,
     start,
     pause: () => control(pauseJob),

@@ -128,6 +128,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [auditRefreshKey, setAuditRefreshKey] = useState(0)
   const auditRunning = auditJob?.status === 'queued' || auditJob?.status === 'running'
   const [items, setItems] = useState<Proposal[]>([])
+  // The tab whose proposals `items` holds. After a tab switch the old rows stay, busy, until the new kind lands.
+  const [itemsKind, setItemsKind] = useState<TabKey | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filter, setFilter] = useState<QueueFilter>('pending')
   const [activeTab, setActiveTab] = useState<TabKey>('glossary')
@@ -139,6 +141,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
+  const stale = !isOwnTab(activeTab) && itemsKind !== activeTab
+  // A failed load leaves nothing worth holding on to: the old kind's rows would sit under the wrong tab.
+  const dead = stale && failed
+  const shownItems = dead ? [] : items
+  const shownCounts = dead ? NO_COUNTS : counts
+
   const filterRef = useRef(filter)
   useEffect(() => {
     filterRef.current = filter
@@ -149,16 +157,21 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }, [items])
   // The tab that is active right now, read by every request that comes back later.
   const activeTabRef = useRef<TabKey>('glossary')
+  const itemsKindRef = useRef<TabKey | null>(null)
   const loadSeq = useRef(0)
 
-  const applyProposals = useCallback((data: ProposalsOut) => {
+  const applyProposals = useCallback((data: ProposalsOut, kind: TabKey) => {
+    const sameKind = itemsKindRef.current === kind
+    itemsKindRef.current = kind
+    setItemsKind(kind)
     setJob(data.job)
     setCounts(data.counts)
     setPendingByKind(data.pending_by_kind)
     setFlaggedByKind(data.flagged_by_kind)
     setTotal(data.total)
     setItems(data.items)
-    setSelectedId((prev) => {
+    setSelectedId((previous) => {
+      const prev = sameKind ? previous : null
       const currentFilter = filterRef.current
       if (prev === null) {
         const first = data.items.find((i) => inFilter(i, currentFilter))
@@ -181,7 +194,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     try {
       const data = await getProposals(slug, kind)
       if (!isCurrent()) return null
-      applyProposals(data)
+      applyProposals(data, kind)
       if (kind === 'glossary') setFlaggedProposals(data.items.filter(isFlaggedGlossary))
       setLoaded(true)
       setFailed(false)
@@ -227,7 +240,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0
-      if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || stale) return
 
       const filtered = items.filter((i) => inFilter(i, filter))
       const at = filtered.findIndex((i) => i.id === selectedId)
@@ -240,7 +253,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [items, filter, selectedId])
+  }, [items, filter, selectedId, stale])
 
   const handleRun = async (includeDeclined = false) => {
     if (busy) return
@@ -376,9 +389,6 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     // Characters have nothing to be edited since; an Edited since filter would leave an empty queue.
     if (nextTab === 'character' && filterRef.current === 'edited') setFilter('accepted')
     if (nextTab === 'flagged') void refreshBadges() // the queue behind it may have changed since it was last read
-    setItems([])
-    setCounts(NO_COUNTS)
-    setSelectedId(null)
     setError(null)
   }
 
@@ -436,13 +446,13 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setError(null)
     const newFilter = nextFilter as QueueFilter
     setFilter(newFilter)
-    const filtered = items.filter((i) => inFilter(i, newFilter))
+    const filtered = shownItems.filter((i) => inFilter(i, newFilter))
     const isKept = filtered.some((i) => i.id === selectedId)
     setSelectedId(isKept ? selectedId : (filtered[0]?.id ?? null))
   }
 
   // The proposal the detail pane shows (the one the assistant is told about).
-  const shownId = isOwnTab(activeTab) ? undefined : items.find((i) => i.id === selectedId && inFilter(i, filter))?.id
+  const shownId = isOwnTab(activeTab) || stale ? undefined : items.find((i) => i.id === selectedId && inFilter(i, filter))?.id
   useAssistantFocus({ proposal_id: shownId })
   useAssistantChanges(() => void reload())
 
@@ -462,49 +472,16 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     </div>
   )
 
-  if (total === 0 && !job) {
-    return (
-      <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-        {/* Same row as SetupHeader, so Scan sits where Rescan will once proposals arrive. */}
-        <header className="flex flex-wrap items-center gap-4 border-b border-rule pb-4">
-          <div>
-            <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
-            <p className="text-meta text-muted">No proposals yet.</p>
-          </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <AuditTermsButton className={secondaryButton} running={auditRunning} disabled={busy} onClick={handleAudit} />
-            <BusyButton
-              className={primaryButton}
-              onClick={() => handleRun(false)}
-              disabled={busy || auditRunning}
-            >
-              Scan
-            </BusyButton>
-          </div>
-        </header>
-        {actionError && (
-          <p role="alert" className="text-body text-crimson">
-            {actionError}
-          </p>
-        )}
-        {loadAlert}
-        {renderTabs()}
-        <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
-          <div hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
-          <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
-          <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
-        </div>
-      </div>
-    )
-  }
+  // The same tree for an empty Reference and a filled one, so the own tabs keep their state when proposals arrive.
+  const noProposals = total === 0 && !job
 
   const chips: Chip[] = [
-    { key: 'pending', label: 'Pending', count: counts.pending + (activeTab === 'glossary' ? 0 : counts.flagged) },
-    { key: 'accepted', label: 'Accepted', count: counts.accepted },
-    { key: 'rejected', label: 'Rejected', count: counts.rejected },
+    { key: 'pending', label: 'Pending', count: shownCounts.pending + (activeTab === 'glossary' ? 0 : shownCounts.flagged) },
+    { key: 'accepted', label: 'Accepted', count: shownCounts.accepted },
+    { key: 'rejected', label: 'Rejected', count: shownCounts.rejected },
     ...(activeTab === 'character'
       ? []
-      : [{ key: 'edited', label: 'Edited since', count: items.filter(isEditedSince).length }]),
+      : [{ key: 'edited', label: 'Edited since', count: shownItems.filter(isEditedSince).length }]),
   ]
 
   const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)
@@ -517,25 +494,41 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     (flaggedByKind.character ?? 0) +
     (flaggedByKind.style_guide ?? 0)
 
-  const filteredItems = items.filter((i) => inFilter(i, filter))
+  const filteredItems = shownItems.filter((i) => inFilter(i, filter))
   const selectedProposal = filteredItems.find((i) => i.id === selectedId) ?? null
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <SetupHeader
-        job={job}
-        pendingCount={pendingCount}
-        acceptAllCount={acceptAllCount}
-        hasProposals={total > 0}
-        busy={busy}
-        onRun={() => handleRun(false)}
-        onRunDeclined={() => handleRun(true)}
-        onStop={handleStop}
-        onAcceptAll={handleAcceptAll}
-        onRejectRemaining={handleRejectRemaining}
-        onAudit={handleAudit}
-        auditRunning={auditRunning}
-      />
+      {noProposals ? (
+        // Same row as SetupHeader, so Scan sits where Rescan will once proposals arrive.
+        <header className="flex flex-wrap items-center gap-4 border-b border-rule pb-4">
+          <div>
+            <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
+            <p className="text-meta text-muted">No proposals yet.</p>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <AuditTermsButton className={secondaryButton} running={auditRunning} disabled={busy} onClick={handleAudit} />
+            <BusyButton className={primaryButton} onClick={() => handleRun(false)} disabled={busy || auditRunning}>
+              Scan
+            </BusyButton>
+          </div>
+        </header>
+      ) : (
+        <SetupHeader
+          job={job}
+          pendingCount={pendingCount}
+          acceptAllCount={acceptAllCount}
+          hasProposals={total > 0}
+          busy={busy}
+          onRun={() => handleRun(false)}
+          onRunDeclined={() => handleRun(true)}
+          onStop={handleStop}
+          onAcceptAll={handleAcceptAll}
+          onRejectRemaining={handleRejectRemaining}
+          onAudit={handleAudit}
+          auditRunning={auditRunning}
+        />
+      )}
 
       {actionError && (
         <p role="alert" className="text-body text-crimson">
@@ -543,7 +536,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         </p>
       )}
 
-      {statusMessage && (
+      {!noProposals && statusMessage && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">
           {statusMessage}
         </div>
@@ -557,12 +550,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         id={PANEL_ID}
         role="tabpanel"
         aria-labelledby={tabId(activeTab)}
-        className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
+        aria-busy={stale && !dead}
+        inert={stale && !dead}
+        className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}${stale && !dead ? ' opacity-60' : ''}`}
       >
         <div className={OWN_TAB_PANEL} hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
         <div className={OWN_TAB_PANEL} hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
         <div className={OWN_TAB_PANEL} hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
-        {!isOwnTab(activeTab) && <>
+        {!isOwnTab(activeTab) && !noProposals && <>
         <ProposalList
           items={filteredItems}
           selectedId={selectedId}

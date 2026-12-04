@@ -15,13 +15,14 @@ interface ActivityLogProps {
   view: LogView
   onViewChange: (view: LogView) => void
   running?: boolean // adds the "Waiting for reply" row
+  loading?: boolean // the history is still downloading: no "nothing yet" message
   slug?: string // lets the line ids in a message link to Scripts
   shown?: boolean // false while the phone's switch hides the log; showing it again follows the newest row
   className?: string
 }
 
 /** "Live log": the run's events, Decisions or Verbose, filtered by stage. */
-export function ActivityLog({ events, view, onViewChange, running = false, slug, shown = true, className }: ActivityLogProps) {
+export function ActivityLog({ events, view, onViewChange, running = false, loading = false, slug, shown = true, className }: ActivityLogProps) {
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
   const region = useRef<HTMLDivElement>(null)
@@ -139,7 +140,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
         // Past EVENT_STEP rows the list drops rows at the top; a scroll anchor would then move the view up and unfollow.
         style={follow ? { overflowAnchor: 'none' } : undefined}
       >
-        {rows.length === 0 && (
+        {rows.length === 0 && !loading && (
           <p className="text-muted">
             {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : view === 'errors' ? 'No errors yet.' : 'No activity yet.'}
           </p>

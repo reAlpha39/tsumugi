@@ -243,3 +243,16 @@ test('the History count names entries, since a check that kept the text is no ch
   render(<Harness />)
   expect(await screen.findByText('2 entries')).toBeInTheDocument()
 })
+
+test('opening another line keeps the history count on screen, dimmed, until its own arrives', async () => {
+  let answer!: (value: { entries: ReturnType<typeof historyEntry>[] }) => void
+  vi.spyOn(api, 'getLineHistory')
+    .mockResolvedValueOnce({ entries: [historyEntry({ id: '1' }), historyEntry({ id: '2' })] })
+    .mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  const { rerender } = render(<Harness line={saved()} />)
+  expect(await screen.findByText('2 entries')).toBeInTheDocument()
+  rerender(<Harness line={saved({ id: 9356, ordinal: 2 })} />)
+  expect(screen.getByText('2 entries')).toHaveClass('opacity-55')
+  await act(async () => answer({ entries: [historyEntry({ id: '3' })] }))
+  expect(await screen.findByText('1 entry')).not.toHaveClass('opacity-55')
+})

@@ -101,8 +101,10 @@ export function useLinePages(slug: string, filters: LineFilters) {
   }, [cacheKey, fetchPage])
 
   const live = cache?.key === cacheKey ? cache : null
-  const livePages = live?.pages
-  const rows = useMemo(() => livePages ? [...livePages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page) : [], [livePages])
-  const rowAt = (index: number): LineOut | undefined => live?.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE]
-  return { rows, total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace, refetch }
+  // The rows of the filters before stay on screen (busy) until page 0 of the new ones lands.
+  const shown = live ?? cache
+  const shownPages = shown?.pages
+  const rows = useMemo(() => shownPages ? [...shownPages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page) : [], [shownPages])
+  const rowAt = (index: number): LineOut | undefined => shown?.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE]
+  return { rows, total: shown?.total ?? 0, loaded: live !== null, busy: live === null && cache !== null, failed, rowAt, ensure, replace, refetch }
 }

@@ -52,7 +52,7 @@ test('ignores stale counts and stale total callbacks', async () => {
   expect(screen.getByText(/Loading line count/)).toBeInTheDocument()
 })
 
-test('returning to a previous scope does not restore its filters or counts', async () => {
+test('returning to a previous scope does not restore its filters, and a stale answer never lands', async () => {
   let resolveB!: (value: typeof counts) => void
   let resolveA!: (value: typeof counts) => void
   vi.mocked(getLineCounts).mockResolvedValueOnce(counts)
@@ -65,11 +65,29 @@ test('returning to a previous scope does not restore its filters or counts', asy
   rerender(card())
   expect(screen.getByTestId('filters')).not.toHaveTextContent('drafted')
   expect(screen.getByTestId('filters')).not.toHaveTextContent('error')
-  expect(screen.queryByRole('button', { name: 'Drafted 3' })).not.toBeInTheDocument()
-  expect(screen.getByText('Loading filter counts…')).toBeInTheDocument()
   resolveB({ ...counts, total: 99 })
   resolveA({ ...counts, total: 20, status: { ...counts.status, drafted: 4 } })
   expect(await screen.findByRole('button', { name: 'Drafted 4' })).toBeInTheDocument()
+  expect(screen.queryByText(/99/)).not.toBeInTheDocument()
+})
+
+test('a new scope clears the chosen filters at once but keeps the chips and counts on screen until its own arrive', async () => {
+  let resolveNext!: (value: typeof counts) => void
+  const view = (fileId: number) => <LinesCard slug="game" scope={{ ...scope, fileId }} title="Scene" subtitle="" onClearSearch={vi.fn()}>{(filters, report) => <><output data-testid="filters">{JSON.stringify(filters)}</output><button onClick={() => report(7)}>Report seven</button></>}</LinesCard>
+  const { rerender } = render(view(4))
+  fireEvent.click(await screen.findByRole('button', { name: 'Drafted 3' }))
+  fireEvent.click(screen.getByText('Report seven'))
+  expect(screen.getByText('Showing 7 of 10 lines')).toBeInTheDocument()
+  vi.mocked(getLineCounts).mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve }))
+  const chips = screen.getByRole('button', { name: 'Drafted 3' }).closest('[data-layout-scroll]')
+  rerender(view(5))
+  expect(screen.getByTestId('filters')).toHaveTextContent('"file_id":5')
+  expect(screen.getByTestId('filters')).not.toHaveTextContent('drafted')
+  expect(screen.getByRole('button', { name: 'Drafted 3' }).closest('[data-layout-scroll]')).toBe(chips)
+  expect(screen.queryByText(/Loading/)).not.toBeInTheDocument()
+  expect(screen.getByText('Showing 7 of 10 lines')).toBeInTheDocument()
+  resolveNext({ ...counts, total: 4, status: { drafted: 1, accepted: 3 } })
+  expect(await screen.findByRole('button', { name: 'Drafted 1' })).toBeInTheDocument()
 })
 
 test('a new refresh key reads the counts again and keeps the chips', async () => {

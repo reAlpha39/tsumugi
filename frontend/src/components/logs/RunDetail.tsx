@@ -29,16 +29,22 @@ export interface RunDetailProps {
 }
 
 export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Element {
-  const { job, events, status, refreshing, refresh } = useRunDetail(slug, runId)
+  const { job, events, status, refreshing, stale, refresh } = useRunDetail(slug, runId)
 
   const [picked, setPicked] = useState<LogsView | null>(null)
-  const [prevRunId, setPrevRunId] = useState(runId)
-  if (prevRunId !== runId) {
-    setPrevRunId(runId)
-    setPicked(null)
-  }
-
   const [copyStatus, setCopyStatus] = useState<string | null>(null)
+  // Per-run choices reset when the next run arrives, not when it is clicked, so the run on screen keeps its own.
+  const shownRunId = job?.id ?? null
+  const [prevShownId, setPrevShownId] = useState(shownRunId)
+  if (prevShownId !== shownRunId) {
+    setPrevShownId(shownRunId)
+    setPicked(null)
+    setCopyStatus(null)
+  }
+  const entriesRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (entriesRef.current) entriesRef.current.scrollTop = 0
+  }, [shownRunId])
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -131,7 +137,12 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
   const decisionEvents = events.filter((e) => e.decision)
 
   return (
-    <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
+    <Card
+      as="section"
+      aria-label="Run detail"
+      aria-busy={stale}
+      className={`@container flex min-h-0 flex-col overflow-hidden${stale ? ' opacity-60' : ''}`}
+    >
       {/* Strip */}
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] border-b border-rule">
         <div className="border-r border-rule p-3">
@@ -218,7 +229,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           <button
             type="button"
             className={secondaryButton}
-            disabled={refreshing}
+            disabled={refreshing || stale}
             onClick={handleRefresh}
           >
             Refresh
@@ -226,6 +237,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           <button
             type="button"
             className={secondaryButton}
+            disabled={stale}
             onClick={handleCopy}
           >
             Copy log
@@ -248,7 +260,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
       )}
 
       {/* Entries */}
-      <ScrollRegion label="Run entries" className="@container flex-1 px-4 py-3">
+      <ScrollRegion label="Run entries" innerRef={entriesRef} className="@container flex-1 px-4 py-3">
         <div className="space-y-3">
           {job.finished_at !== null && events.length === 0 && (
             <p className="text-meta text-muted">Details of this run are no longer kept.</p>

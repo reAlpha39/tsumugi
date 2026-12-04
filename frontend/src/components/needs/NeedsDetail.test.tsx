@@ -457,3 +457,90 @@ describe('NeedsDetail Auto-fix', () => {
     expect(screen.queryByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes')).toBeNull()
   })
 })
+
+describe('NeedsDetail switching lines', () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((res) => (resolve = res))
+    return { promise, resolve }
+  }
+  const draw = (id: number, path: string) =>
+    detail(id, { line: line(id, { file_path: path, translation: `Hi ${id}`, qc_status: 'clean' }) })
+  const props = { slug: 's', onDone: vi.fn(), onDraft: vi.fn() }
+
+  beforeEach(() => {
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+  })
+
+  test('the approve, re-translate and auto-fix keys do nothing while the next line is still loading', async () => {
+    const next = deferred<ReturnType<typeof draw>>()
+    vi.spyOn(api, 'getLineDetail').mockImplementation((_s, id) =>
+      id === 1 ? Promise.resolve(draw(1, 'a.ks')) : next.promise,
+    )
+    const approve = vi.spyOn(api, 'approveLine')
+    const retranslate = vi.spyOn(api, 'retranslateLine')
+    const autofix = vi.spyOn(api, 'autofixLine')
+    const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
+    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+
+    rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
+    fireEvent.keyDown(window, { code: 'Enter', ctrlKey: true })
+    fireEvent.keyDown(window, { code: 'KeyR', altKey: true })
+    fireEvent.keyDown(window, { code: 'KeyQ', altKey: true })
+    expect(approve).not.toHaveBeenCalled()
+    expect(retranslate).not.toHaveBeenCalled()
+    expect(autofix).not.toHaveBeenCalled()
+
+    approve.mockResolvedValue(line(2, { status: 'approved' }))
+    await act(async () => next.resolve(draw(2, 'b.ks')))
+    await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })
+    fireEvent.keyDown(window, { code: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('s', 2))
+    expect(approve).not.toHaveBeenCalledWith('s', 1)
+  })
+
+  test('keeps the previous line on screen, busy and inert, until the next one arrives', async () => {
+    const next = deferred<ReturnType<typeof draw>>()
+    vi.spyOn(api, 'getLineDetail').mockImplementation((_s, id) =>
+      id === 1 ? Promise.resolve(draw(1, 'a.ks')) : next.promise,
+    )
+    const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
+    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+
+    rerender(<NeedsDetail {...props} lineId={2} draft="typed for two" />)
+    const pane = screen.getByRole('region', { name: 'Line detail' })
+    expect(screen.getByRole('heading', { level: 3, name: 'a.ks, line 1' })).toBeInTheDocument()
+    expect(pane).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hi 1')
+    expect(screen.getByRole('button', { name: 'Approve and next' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Re-translate' })).toBeDisabled()
+
+    await act(async () => next.resolve(draw(2, 'b.ks')))
+    expect(await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('typed for two')
+    expect(screen.getByRole('button', { name: 'Approve and next' })).toBeEnabled()
+  })
+
+  test('an error or message from the previous line does not carry over', async () => {
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => draw(id, `f${id}.ks`))
+    vi.spyOn(api, 'approveLine').mockRejectedValue(new Error('boom'))
+    const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
+    await screen.findByRole('heading', { level: 3, name: 'f2.ks, line 2' })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  test('a failed load of the next line says so instead of showing the previous one as current', async () => {
+    vi.spyOn(api, 'getLineDetail').mockImplementation((_s, id) =>
+      id === 1 ? Promise.resolve(draw(1, 'a.ks')) : Promise.reject(new Error('nope')),
+    )
+    const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
+    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+    rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
+    expect(await screen.findByText('Could not load the line.')).toBeInTheDocument()
+  })
+})
