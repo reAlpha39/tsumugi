@@ -40,6 +40,7 @@ from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
+from app.reference_counts import reference_waiting
 from app.semantic_macros import masking_context_key
 from app.style_guide_history import record_version
 from app.translation.studio_try import has_active_try
@@ -120,7 +121,7 @@ def _project(db: Session, ctx: ProjectContext) -> Project:
     return project
 
 
-def project_out(db: Session, project: Project) -> dict:
+def project_out(db: Session, project: Project, *, with_reference: bool = True) -> dict:
     job = latest_pipeline_job(db)
     columns = {c.key: getattr(project, c.key) for c in Project.__table__.columns if c.key not in _HIDDEN_COLUMNS}
     last_run = None
@@ -131,6 +132,7 @@ def project_out(db: Session, project: Project) -> dict:
         "progress": progress(db),
         "last_run": last_run,
         "pending_proposals": pending_proposal_count(db),
+        **({"reference_waiting": reference_waiting(db)} if with_reference else {}),
         "reads_ks": project.engine == "kirikiri"
         and db.query(ScriptFile.id).filter(~func.lower(ScriptFile.relative_path).endswith(".scn")).first() is not None,
     }
@@ -154,7 +156,7 @@ def list_all(request: Request) -> list[dict]:
     out = []
     for project in list_projects(settings):
         with open_project(settings, project.id).Session() as db:
-            out.append(project_out(db, project))
+            out.append(project_out(db, project, with_reference=False))
     return out
 
 

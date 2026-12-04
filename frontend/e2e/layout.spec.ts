@@ -351,11 +351,10 @@ test.describe('layout sweep', () => {
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
   })
 
-  test('Reference Forms and Glossary forms wrap long Japanese text and notes in both themes', async ({ page }) => {
+  test('Settings glossary forms wrap long Japanese text and notes in both themes', async ({ page }) => {
     const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
     const japanese = fixture.japanese as string
     const longNote = fixture.long_note as string
-    const longReason = fixture.long_reason as string
     const judgeReason = fixture.judge_reason as string
     const longHint = fixture.long_hint as string
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
@@ -411,85 +410,137 @@ test.describe('layout sweep', () => {
         expect(await formsCard.getByText(`Hint: ${longHint}`).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await formsCard.getByText(judgeReason).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
-        await page.screenshot({ path: `/tmp/task3-glossary-${theme}-${width}.png`, fullPage: true })
-      }
-    }
-
-    for (const theme of ['light', 'dark']) {
-      for (const width of [896, 1440]) {
-        await page.setViewportSize({ width, height: 900 })
-        await page.goto('/p/layout/reference')
-        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-        await page.getByRole('tab', { name: /forms/i }).click()
-        const card = page.getByRole('article', { name: `${japanese} glossary forms` })
-        await expect(card).toBeVisible()
-        await expect(card.getByText(longReason)).toBeVisible()
-        await expect(card.getByText(longNote).first()).toBeVisible()
-        await expect(card.getByText('Fluency', { exact: true })).toBeVisible()  // pending forms come from Fluency or Escalate
-        // The judge's form and hint: pill, reason, line link, Roll back and Remove stay inside the card.
-        await expect(card.getByText('Added by the judge')).toBeVisible()
-        await expect(card.getByText(judgeReason)).toBeVisible()
-        await expect(card.getByText(`Hint: ${longHint}`)).toBeVisible()
-        await expect(card.getByRole('button', { name: 'Roll back Hakarigoto rite' })).toBeVisible()
-        const judgeFit = await card.evaluate((article) => {
-          const box = article.getBoundingClientRect()
-          return [...article.querySelectorAll('li, li *')].every((el) => {
-            const rect = el.getBoundingClientRect()
-            return rect.left >= box.left - 1 && rect.right <= box.right + 1
-          })
-        })
-        expect(judgeFit, `judge rows stay inside the card at ${width}px in ${theme}`).toBe(true)
-        const measured = await card.evaluate((article) => {
-          const term = article.querySelector('h2[lang="ja"]')!.getBoundingClientRect()
-          const box = article.getBoundingClientRect()
-          return {
-            termInside: term.left >= box.left && term.right <= box.right + 1,
-            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-            cardOverflow: article.scrollWidth - article.clientWidth,
-          }
-        })
-        expect(measured.termInside, `Japanese source stays inside the card at ${width}px in ${theme}`).toBe(true)
-        expect(measured.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        expect(measured.cardOverflow, `card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        await page.screenshot({ path: `/tmp/task3-reference-${theme}-${width}.png`, fullPage: true })
-
-        // The judge's flags: a 300-character reason, a Japanese term and a long English form stay inside their cards.
-        await page.getByRole('tab', { name: /flagged/i }).click()
-        for (const name of [`${japanese} flagged proposal`, `${japanese} entry flag`]) {
-          const flagged = page.getByRole('article', { name })
-          await expect(flagged).toBeVisible()
-          await expect(flagged.getByText(longReason)).toBeVisible()
-          const fit = await flagged.evaluate((article) => {
-            const box = article.getBoundingClientRect()
-            const inside = [...article.querySelectorAll('h2, dd, p, a')].every((el) => {
-              const rect = el.getBoundingClientRect()
-              return rect.left >= box.left - 1 && rect.right <= box.right + 1
-            })
-            return { inside, cardOverflow: article.scrollWidth - article.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
-          })
-          expect(fit.inside, `${name} text stays inside the card at ${width}px in ${theme}`).toBe(true)
-          expect(fit.cardOverflow, `${name} overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-          expect(fit.overflow, `document overflow on Flagged at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        }
-        await expect(page.getByRole('link', { name: '#123456789012' })).toBeVisible()
-        // The editor is the full proposal detail inside the card; it must not widen the page either.
-        const proposalCard = page.getByRole('article', { name: `${japanese} flagged proposal` })
-        await proposalCard.getByRole('button', { name: 'Edit' }).click()
-        const detail = proposalCard.getByRole('region', { name: 'Proposal detail' })
-        await expect(detail).toBeVisible()
-        const editing = await proposalCard.evaluate((article) => ({
-          cardOverflow: article.scrollWidth - article.clientWidth,
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        }))
-        expect(editing.cardOverflow, `editor card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        expect(editing.overflow, `document overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `editor detail overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        await page.screenshot({ path: `/tmp/task2-flagged-edit-${theme}-${width}.png`, fullPage: true })
-        await proposalCard.getByRole('button', { name: 'Close editor' }).click()
-        await page.screenshot({ path: `/tmp/task2-flagged-${theme}-${width}.png`, fullPage: true })
       }
     }
   })
+
+  /** The Glossary tab's routes, mocked from layout-forms.json: one entry, a new form on it, an entry flag, a flagged proposal. */
+  async function mockGlossaryTab(page: import('@playwright/test').Page) {
+    const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
+    const japanese = fixture.japanese as string
+    const line = (id: number) => ({
+      id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'narration', speaker_raw: null, speaker_en: null,
+      last_stage: null, source: `${japanese}の儀式が始まった。`, translation: `The Hakarigoto ceremony began, line ${id}.`, status: 'accepted',
+      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+    })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const base = '**/api/projects/layout'
+    await page.route(`${base}/reference/state`, route => route.fulfill({
+      json: { job: null, audit_job: null, tabs: { glossary: 3, characters: 0, style_guide: 0, audit: 0 }, accept_all: 1, reject_all: 1, declined: 0 },
+    }))
+    await page.route(`${base}/glossary`, route => route.request().method() === 'GET' ? route.fulfill({ json: [fixture.glossary] }) : route.continue())
+    await page.route(`${base}/glossary/pending-forms`, route => route.fulfill({ json: fixture.pending_forms }))
+    await page.route(`${base}/glossary/flags`, route => route.fulfill({ json: fixture.flagged.entry_flags }))
+    await page.route(`${base}/proposals?*`, route => route.fulfill({ json: fixture.flagged.proposals }))
+    await page.route(`${base}/audit`, route => route.fulfill({ json: { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] } }))
+    await page.route(`${base}/lines?*`, route => route.fulfill({ json: { total: 7, items: Array.from({ length: 5 }, (_, i) => line(i + 1)) } }))
+    await page.route(`${base}/lines/*/detail`, route => route.fulfill({ json: { line: line(42), before: [], after: [], reasons: [], position: 0 } }))
+    return fixture as { japanese: string; long_reason: string }
+  }
+
+  test('Reference Glossary list and detail fit in both themes at 896 and 1440', async ({ page }) => {
+    const { japanese, long_reason: longReason } = await mockGlossaryTab(page)
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        const visit = async (item: string) => {
+          await page.goto(`/p/layout/reference?tab=glossary&item=${item}`)
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          const detail = page.getByRole('region', { name: 'Glossary detail' })
+          await expect(detail.locator('[lang="ja"]').first()).toBeVisible()
+          return detail
+        }
+        const inside = (detail: import('@playwright/test').Locator, box: import('@playwright/test').Locator) =>
+          Promise.all([detail.boundingBox(), box.boundingBox()]).then(([d, b]) => b!.x >= d!.x - 1 && b!.x + b!.width <= d!.x + d!.width + 1)
+        const check = async (detail: import('@playwright/test').Locator, what: string) => {
+          const label = `${what} at ${width}px in ${theme}`
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `document overflow, ${label}`).toBeLessThanOrEqual(2)
+          expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `detail overflow, ${label}`).toBeLessThanOrEqual(2)
+          const headword = await detail.locator('[lang="ja"]').first().evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            const card = el.closest('section')!.getBoundingClientRect()
+            return rect.left >= card.left && rect.right <= card.right + 1
+          })
+          expect(headword, `headword inside the card, ${label}`).toBe(true)
+          // A 20-character name with no ・ has no break but "anywhere", so it may take two lines in the 288 px list;
+          // what must hold is that the title and the pill stay inside the row and the pill label stays on one line.
+          const row = await page.getByRole('region', { name: 'Glossary list' }).locator('[aria-current]').first().evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            const titleEl = el.querySelector('.font-medium')!
+            // The flex item clamps its own rect to the row, so measure the glyphs: a Range over the name, and the item's scroll width.
+            const range = document.createRange()
+            range.selectNodeContents(titleEl)
+            const glyphs = range.getBoundingClientRect()
+            const pill = el.querySelector('.rounded-full')
+            return {
+              titleInside: glyphs.left >= box.left && glyphs.right <= box.right + 1 && titleEl.scrollWidth <= titleEl.clientWidth + 1,
+              pillLines: pill ? pill.getBoundingClientRect().height / parseFloat(getComputedStyle(pill).lineHeight) : 1,
+              pillInside: !pill || pill.getBoundingClientRect().right <= box.right + 1,
+            }
+          })
+          expect(row.titleInside, `list row title inside its row, ${label}`).toBe(true)
+          expect(row.pillInside, `list row pill inside its row, ${label}`).toBe(true)
+          expect(row.pillLines, `list row pill label on one line, ${label}`).toBeLessThan(1.5)
+        }
+
+        let detail = await visit('f92')
+        const formBox = detail.locator('li', { hasText: 'When should this form be used?' })
+        await expect(formBox).toBeVisible()
+        expect(await inside(detail, formBox), `new form box inside the card at ${width}px in ${theme}`).toBe(true)
+        await check(detail, 'new form')
+
+        detail = await visit('x93')
+        const flagBox = detail.getByText('Flagged by the judge').locator('xpath=..')
+        await expect(flagBox.getByText(longReason)).toBeVisible()
+        expect(await inside(detail, flagBox), `flag box inside the card at ${width}px in ${theme}`).toBe(true)
+        await check(detail, 'entry flag')
+
+        detail = await visit('p301')
+        const band = detail.getByText('Flagged by the judge').locator('xpath=../..')
+        await expect(band.getByText(longReason)).toBeVisible()
+        await expect(detail.getByRole('button', { name: 'Show more' })).toBeVisible()
+        expect(await inside(detail, band), `proposal band inside the card at ${width}px in ${theme}`).toBe(true)
+        expect(await inside(detail, detail.getByRole('button', { name: 'Show more' })), `Show more inside the card at ${width}px in ${theme}`).toBe(true)
+        await check(detail, 'flagged proposal')
+
+        detail = await visit('e1')
+        await check(detail, 'entry')
+        await detail.getByRole('button', { name: 'Edit', exact: true }).click()
+        for (const label of ['Japanese', 'English', 'Category', 'Kind', 'Note', 'Excluded phrases']) {
+          const field = detail.locator('label', { hasText: new RegExp(`^${label}`) }).locator('input, select, textarea').first()
+          await expect(field).toBeVisible()
+          expect(await inside(detail, field), `${label} field inside the card at ${width}px in ${theme}`).toBe(true)
+        }
+        await expect(detail.getByRole('region', { name: `Forms for ${japanese}` })).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `document overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `detail overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
+  for (const theme of ['light', 'dark']) {
+    test(`on a phone the Glossary list opens a detail with a back link in ${theme}`, async ({ page }) => {
+      await mockGlossaryTab(page)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto('/p/layout/reference?tab=glossary')
+      await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+      const list = page.getByRole('region', { name: 'Glossary list' })
+      const detail = page.getByRole('region', { name: 'Glossary detail' })
+      const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      await expect(list).toBeVisible()
+      await expect(detail).toBeHidden()
+      expect(await overflow(), 'overflow on the list').toBeLessThanOrEqual(2)
+      await list.getByRole('button', { name: /Flagged|Proposed|New form/ }).first().click()
+      await expect(detail).toBeVisible()
+      await expect(list).toBeHidden()
+      expect(await overflow(), 'overflow on the detail').toBeLessThanOrEqual(2)
+      await detail.getByRole('button', { name: 'Back to list' }).click()
+      await expect(list).toBeVisible()
+      await expect(detail).toBeHidden()
+      expect(new URL(page.url()).searchParams.has('item')).toBe(false)
+      expect(await overflow(), 'overflow back on the list').toBeLessThanOrEqual(2)
+    })
+  }
 
   test('Reference Audit tab fits in both themes at both widths', async ({ page }) => {
     const japanese = '秤事'.repeat(14)
@@ -599,61 +650,6 @@ test.describe('layout sweep', () => {
       await expect(page.getByRole('heading', { name: 'Reference' })).toBeInViewport()
       const gap = await last.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom)
       expect(gap, `space below the last row at ${width}px`).toBeGreaterThanOrEqual(16)
-    }
-  })
-
-  test('Reference detail shows the live glossary entry beside the proposal in both themes', async ({ page }) => {
-    const japanese = '秤事'.repeat(14)
-    const longNote = 'この語は儀式の場面でだけ使う。'.repeat(8) + ' Long English note without a break opportunity'.repeat(3)
-    const item = {
-      id: 1, kind: 'glossary', key: japanese, status: 'accepted', note: null, samples: [],
-      payload: {
-        english: 'Hakarigoto', category: 'concept', entry_note: longNote, kind: 'fixed', marker: '',
-        evidence: { form_lines: 1, term_lines: 1 }, sample_line_ids: [],
-        live: {
-          state: 'edited',
-          entry: {
-            id: 1, source_term: japanese, target_term: 'Weighing' + 'x'.repeat(60), category: 'item', notes: longNote + longNote, kind: 'flexible',
-            source_exclusions: [japanese + 'プリント'],
-            forms: [
-              { text: 'Weighing', when_note: longNote, status: 'listed', origin: 'owner' },
-              { text: 'Scales' + 'y'.repeat(60), when_note: longNote, status: 'pending', origin: 'fluency' },
-            ],
-          },
-        },
-      },
-    }
-    const out = {
-      job: null, counts: { pending: 0, flagged: 0, accepted: 1, rejected: 0 }, pending_by_kind: { glossary: 0, character: 0, style_guide: 0 },
-      flagged_by_kind: { glossary: 0, character: 0, style_guide: 0 }, total: 1, items: [item],
-    }
-    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.route('**/api/projects/layout/proposals?*', route => route.fulfill({ json: out }))
-    for (const theme of ['light', 'dark']) {
-      for (const width of [896, 1440]) {
-        await page.setViewportSize({ width, height: 900 })
-        await page.goto('/p/layout/reference')
-        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-        await page.getByRole('button', { name: /Edited since/ }).click()
-        const detail = page.getByRole('region', { name: 'Proposal detail' })
-        await expect(detail.getByRole('region', { name: 'In the glossary now' })).toBeVisible()
-        await expect(detail.getByRole('region', { name: 'In the glossary now' }).getByText('Excluded phrases')).toBeVisible()
-        await expect(detail.getByRole('region', { name: 'In the glossary now' })).toContainText(japanese + 'プリント')
-        await expect(detail.getByText('added by you')).toBeVisible()
-        await expect(detail.getByRole('button', { name: 'Roll back' })).toBeDisabled()
-        const measured = await detail.evaluate((el) => ({
-          detail: el.scrollWidth - el.clientWidth,
-          body: (el.querySelector('[aria-label="Proposal body"]') as HTMLElement).scrollWidth - (el.querySelector('[aria-label="Proposal body"]') as HTMLElement).clientWidth,
-          document: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        }))
-        expect(measured.detail, `detail overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        expect(measured.body, `body overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        expect(measured.document, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-        const panels = await detail.getByRole('region').evaluateAll((els) => els.filter((el) => /Proposed|glossary now/.test(el.getAttribute('aria-label') ?? '')).map((el) => el.getBoundingClientRect()))
-        expect(panels).toHaveLength(2)
-        if (width >= 1280) expect(panels[0].top).toBe(panels[1].top)
-        else expect(panels[1].top).toBeGreaterThan(panels[0].top)
-      }
     }
   })
 

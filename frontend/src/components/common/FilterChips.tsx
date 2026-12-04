@@ -3,7 +3,8 @@ import type { JSX } from 'react'
 export interface Chip {
   key: string
   label: string
-  count: number
+  /** Left out of the chip when absent. */
+  count?: number
   tone?: 'ochre' | 'crimson'
 }
 
@@ -43,16 +44,20 @@ export function FilterChips({
             ].join(' ')}
           >
             <span>{chip.label}</span>
-            {' '}
-            <span
-              className={
-                chip.tone === 'ochre' ? 'font-semibold text-ochre-ink'
-                  : chip.tone === 'crimson' ? 'font-semibold text-crimson'
-                    : isActive ? 'font-semibold text-indigo' : 'font-semibold text-ink'
-              }
-            >
-              {chip.count.toLocaleString('en-US')}
-            </span>
+            {chip.count !== undefined && (
+              <>
+                {' '}
+                <span
+                  className={
+                    chip.tone === 'ochre' ? 'font-semibold text-ochre-ink'
+                      : chip.tone === 'crimson' ? 'font-semibold text-crimson'
+                        : isActive ? 'font-semibold text-indigo' : 'font-semibold text-ink'
+                  }
+                >
+                  {chip.count.toLocaleString('en-US')}
+                </span>
+              </>
+            )}
           </button>
         )
       })}

@@ -14,6 +14,37 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Reference merge, Part B: page frame and Glossary tab (2026-12-05, branch `feat/reference-merge-b`, not merged, pushed or deployed):**
+- **What it is:** the new Reference page (plan `plans/2026-12-04-reference-merge-b-glossary.md`). The page has a header with a run line and a More menu, tabs with waiting counts, URL state `?tab=&filter=&item=` (item ids `e<entry>`, `p<proposal>`, `f<pending form>`, `x<entry flag>`), a 2 s poll while a Reference or Audit job runs, and a guard on unsaved edits. Its Glossary tab has a Waiting list and an "In the glossary" list. The entry view shows forms, Hints, flags, sample lines and History. Entries can be edited, added (Add term) and deleted. Proposal, flagged and rejected items have their own detail, with Accept/Reject and a leave motion. Characters, Style guide and Audit keep the interim queue until Parts C and D. The old SetupPage, SetupHeader, FlaggedItems and PendingForms are deleted.
+- **Server:** `GET /reference/state` (`job`, `audit_job`, `tabs`, `accept_all`, `reject_all`, `declined`, counted by `app/reference_counts.py`). `ProjectOut.reference_waiting` feeds the nav badge (left off `GET /projects`). Proposals carry `created_at` and `decided_at`, forms `created_at`.
+- **Calls (plan "Calls made in this plan"):**
+  - live entries are listed newest first;
+  - Keep on a new form needs a typed when-note (owner ruling 2026-12-05);
+  - entry flags are Waiting rows with Dismiss;
+  - judge hints show under "Hints" with Remove;
+  - Add term and the GlossaryForms editor in Edit are kept;
+  - the "Already in the glossary" box names the lowest-id overlapping entry.
+  - The Characters count (open proposals plus unnamed tags) differs from the interim queue it sits on until Part C.
+- **From the final review:**
+  - Poll replies are sequence-guarded (`useLatestReply`): a load slower than 2 s still lands, and a newer reply wins.
+  - After a write, the detail keeps the item acted on, with its buttons disabled, until the re-read lands. Keep, Dismiss and Roll back of a pending form open the entry.
+- **Open, for Part C or E:**
+  - Delete has no confirmation (as in Settings Glossary today). Add one before Part E removes the Settings editor.
+  - j/k in the list are ignored while any `role="dialog"` is open, including the non-modal assistant panel. Narrow the selector in Part C.
+  - The when-note typed in a new form's Keep box is not reported as unsaved, so leaving the page drops it. Wire it into the dirty guard in Part C.
+  - Watch poll cost in the dc5fl field check. `reference_counts` now runs in every `project_out`, and Pipeline and Triage poll that every 5 s. The Glossary tab also reads `getAudit` on every 2 s tick.
+- **Do not deploy before Part D**, with Part A.
+- **Tests:**
+  - backend: 6,467 passed, with the four known `...differently_spelled_record` Siglus failures;
+  - frontend: 2,245 passed; build clean; lint only the three existing warnings;
+  - e2e layout: 174 passed, with the known narrow-log failure.
+  - Each task was reviewed, then a whole-branch review and one fix wave.
+- **Field check (with Part D):** on `dc5fl` or `daunyasan`, in Light and Dark at 896 and 1440 px and on a phone:
+  - a Run Reference, with the run line through naming, batches and judge steps;
+  - accepting several proposals quickly while a run is going;
+  - Keep on a new form;
+  - an edit, with the guard on a tab switch.
+
 **Reference merge, Part A: server data (2026-12-04, merged to local `main` from `feat/reference-merge-a`, not pushed or deployed):**
 - **What it is:** the server side of the merged Reference page (spec `specs/2026-12-04-reference-merge-design.md`, plan `plans/2026-12-04-reference-merge-a-server.md`). Parts B to E (page frame and Glossary, Characters, Style guide and Audit, Settings and redirects) each get a plan after the part before merges.
 - **Style guide History:** a `style_guide_version` table (`app/style_guide_history.py`, labels from `app/style_guide_text.py`). The project PATCH (`style_guide_source` owner or assistant; "reference" is 422), Accept, Roll back and Restore all record a version; a guide saved before this build is seeded once on open as "Saved before History". Routes: `GET /style-guide/history`, `POST /style-guide/versions/{id}/restore`.

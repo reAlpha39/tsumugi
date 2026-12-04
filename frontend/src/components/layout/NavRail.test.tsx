@@ -101,6 +101,15 @@ describe('NavRail', () => {
     expect(screen.queryByText(/Kirikiri|[\d,]+ lines/)).toBeNull()
   })
 
+  test('Reference shows the reference_waiting count', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={{ ...project({ needs_you: 0 }), reference_waiting: 9 }} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: /^Reference\s*9$/ })).toBeInTheDocument()
+  })
+
   test('count pill is absent when needs_you is 0 and present with 29', async () => {
     const { unmount } = await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
