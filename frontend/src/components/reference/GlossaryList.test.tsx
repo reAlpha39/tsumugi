@@ -126,3 +126,15 @@ test('clicking a row selects it', () => {
   fireEvent.click(screen.getByRole('button', { name: /カフェ/ }))
   expect(props.onSelect).toHaveBeenCalledWith('e3')
 })
+
+test('j and k leave the selection alone while a dialog is open', async () => {
+  const props = setup()
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'alertdialog')
+  document.body.appendChild(dialog)
+  await userEvent.keyboard('j')
+  expect(props.onSelect).not.toHaveBeenCalled()
+  dialog.remove()
+  await userEvent.keyboard('j')
+  expect(props.onSelect).toHaveBeenCalled()
+})

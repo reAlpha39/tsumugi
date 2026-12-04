@@ -56,7 +56,7 @@ export function MoreMenu({ declined, rejectAll, askDisabled, rejectDisabled, onA
         aria-label="More"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls={menuId}
+        aria-controls={open ? menuId : undefined}
         className={`${secondaryButton} px-2!`}
         onClick={() => setOpen(!open)}
       >
