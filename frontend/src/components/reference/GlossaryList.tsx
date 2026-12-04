@@ -24,6 +24,8 @@ export interface GlossaryListProps {
   /** `j` and `k` pass `{ replace: true }`; a click pushes. */
   onSelect: (id: string, opts?: { replace?: boolean }) => void
   onAddTerm: () => void
+  /** An edit or a new term is open: Add term would replace its draft. */
+  addDisabled?: boolean
 }
 
 const CHIPS: Chip[] = [
@@ -82,7 +84,7 @@ function Row({ row, selected, leaving, arrived, onSelect }: {
 }
 
 export function GlossaryList({
-  rows, liveTotal, selectedId, leavingId, arrivedIds, query, onQuery, filter, onFilter, onSelect, onAddTerm,
+  rows, liveTotal, selectedId, leavingId, arrivedIds, query, onQuery, filter, onFilter, onSelect, onAddTerm, addDisabled,
 }: GlossaryListProps): JSX.Element {
   const search = useRef<HTMLInputElement>(null)
   const order = [...rows.waiting, ...rows.live, ...rows.rejected]
@@ -142,7 +144,7 @@ export function GlossaryList({
             onChange={(e) => onQuery(e.target.value)}
             className="min-w-0 flex-1 rounded-control border border-rule px-3 py-1.5 text-body"
           />
-          <button type="button" onClick={onAddTerm} className="shrink-0 rounded-control border border-rule px-2.5 py-1.5 text-meta font-medium text-ink hover:bg-paper">
+          <button type="button" onClick={onAddTerm} disabled={addDisabled} className="shrink-0 rounded-control border border-rule px-2.5 py-1.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
             Add term
           </button>
         </div>

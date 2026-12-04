@@ -307,3 +307,14 @@ test('Delete removes the entry and clears the selection', async () => {
   expect(del).toHaveBeenCalledWith('s', 1)
   await vi.waitFor(() => expect(router.state.location.search).toBe(''))
 })
+
+test('Add term is disabled while an edit is open, and the typed draft stays', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  renderEditable('/p/s/reference?item=e1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('English'), 'XYZ')
+  const add = screen.getByRole('button', { name: 'Add term' })
+  expect(add).toBeDisabled()
+  await userEvent.click(add)
+  expect(screen.getByLabelText('English')).toHaveValue('cafeXYZ')
+})
