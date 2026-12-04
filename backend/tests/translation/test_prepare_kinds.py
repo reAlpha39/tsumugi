@@ -1,7 +1,7 @@
 import time
 
 from app.characters import resolve_speakers
-from app.db.models import JobEvent
+from app.db.models import JobEvent, Proposal
 from app.translation.prepare_style import STYLE_GUIDE_CUT
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -180,6 +180,19 @@ def test_an_older_rejected_proposal_is_replaced_by_the_new_accepted_guide(projec
     run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
     row = proposals(project_ctx, "style_guide")["style_guide"]
     assert (row.status, row.payload["text"]) == ("accepted", "Guide A")  # one row; the old rejected text is no veto
+
+
+def test_a_rejected_addition_survives_a_new_one(project_ctx):
+    set_style_guide(project_ctx, "Narration\n- A.")
+    with project_ctx.Session() as db:
+        db.add(Proposal(kind="style_guide", key="style_guide", status="rejected", payload={"rules": ["- Old rule."]}))
+        db.commit()
+    runner = PrepareRunner(by_kind(style=lambda req: {1: Reply("- Another rule.", "why", {})}))
+    job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    rows = proposals(project_ctx, "style_guide")
+    assert rows["style_guide"].status == "rejected"
+    assert rows[f"style_guide:{job.id}"].status == "pending"
+    assert len(rows) == 2
 
 
 def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted(project_ctx):
