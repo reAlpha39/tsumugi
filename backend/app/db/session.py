@@ -12,6 +12,7 @@ from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
 from app.db.models import Base, Job, PromptTemplate
+from app.style_guide_history import seed_versions
 from app.translation.prompt import (
     DEFAULT_TEMPLATES,
     REVIEW_SYSTEM_M3A,
@@ -64,6 +65,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _add_missing_indexes(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
+    _migrate_style_guide(maker)
     _seed_template(maker, "autofix")
     _seed_template(maker, "review")
     _update_review_template(maker)
@@ -181,6 +183,13 @@ def _migrate_character_names(maker: sessionmaker[Session]) -> None:
     with maker() as db:
         fill_name_parts(db)
         clear_stale_speaker_names(db)
+        db.commit()
+
+
+def _migrate_style_guide(maker: sessionmaker[Session]) -> None:
+    """A guide an older build saved has no History: record it once as the first version."""
+    with maker() as db:
+        seed_versions(db)
         db.commit()
 
 
