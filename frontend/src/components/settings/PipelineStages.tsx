@@ -13,6 +13,8 @@ interface PipelineStagesProps {
   stageRunners: Record<string, string>
   /** The project's saved "protect standalone honorifics" switch as loaded; the saved answer takes over after a change. */
   standaloneHonorifics: boolean
+  /** The project's saved "check re-review restores" switch as loaded; the saved answer takes over after a change. */
+  checkRereviewRestores?: boolean
   quotaAction?: 'ask' | 'wait' | 'fallback'
   quotaMaxWaitMin?: number
   runners: RunnerView[]
@@ -106,7 +108,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -114,6 +116,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
     setCurrent(stageRunners)
   }
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
+  const [restoreCheck, setRestoreCheck] = useState(checkRereviewRestores)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
@@ -150,6 +153,18 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
     setError(null)
     try {
       setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics)
+    } catch (err) {
+      setError(detailMessage(err, 'Could not save the setting.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chooseRestoreCheck = async (checked: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores)
     } catch (err) {
       setError(detailMessage(err, 'Could not save the setting.'))
     } finally {
@@ -280,7 +295,27 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
         <StageRow
           name="Re-review"
           sub="Runs with Review"
-          description="Reviews again the lines Auto-fix repaired or Fluency rewrote, so neither can slip a change of meaning past Review. Only runs when there are such lines."
+          description={
+            <>
+              Reviews again the lines Auto-fix repaired or Fluency rewrote, so neither can slip a change of meaning past
+              Review. Only runs when there are such lines.
+              <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
+                <input
+                  type="checkbox"
+                  className="accent-indigo-solid"
+                  disabled={busy || escalate === ''}
+                  checked={restoreCheck}
+                  onChange={(e) => void chooseRestoreCheck(e.target.checked)}
+                />
+                Check re-review restores
+              </label>
+              <span className="mt-1 block text-meta text-muted">
+                {escalate === ''
+                  ? 'Set an Escalate runner to use this.'
+                  : "Uses the Escalate runner to keep Fluency's line unless it has a material error."}
+              </span>
+            </>
+          }
         >
           <span className="text-meta text-muted">Uses the Review runner</span>
         </StageRow>

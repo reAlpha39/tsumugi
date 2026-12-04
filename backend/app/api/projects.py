@@ -90,6 +90,7 @@ class ProjectPatch(BaseModel):
     stage_runners: dict[str, str] | None = None
     style_guide: str | None = None
     fluency_guard_standalone_honorifics: bool | None = None
+    check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
     quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
 
