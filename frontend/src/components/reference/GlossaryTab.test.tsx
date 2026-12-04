@@ -541,3 +541,33 @@ test('an older reply arriving after a newer one does not overwrite it', async ()
   await act(async () => pending[0]([entry(1, 'カフェ', 'cafe')]))
   expect(screen.getByRole('button', { name: /叔母さん/ })).toBeInTheDocument()
 })
+
+test('a poll load in flight when Accept succeeds does not end the re-read window or the leave motion', async () => {
+  reducedMotion(false)
+  const p = proposal(301, '主人', 'master')
+  const other = proposal(302, '常連', 'regular')
+  const get = mockApi([], [p, other])
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue(acceptedOf(p, 12))
+  const router = renderTab('/p/s/reference?item=p301')
+  await screen.findByRole('button', { name: 'Edit, then accept' })
+  let releasePoll!: (v: GlossaryOut[]) => void
+  let releaseAfter!: (v: GlossaryOut[]) => void
+  get.mockReturnValueOnce(new Promise<GlossaryOut[]>((r) => (releasePoll = r)))
+  await userEvent.click(screen.getByText('reload')) // the poll, issued before the write
+  get.mockReturnValue(new Promise<GlossaryOut[]>((r) => (releaseAfter = r)))
+  vi.mocked(api.getProposals).mockResolvedValue(proposalsOut([acceptedOf(p, 12), other]))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=e12'))
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3))
+  await act(async () => releasePoll([])) // pre-write data: the proposal still waits
+  const card = screen.getByRole('region', { name: 'Glossary detail' })
+  for (const name of ['Accept', 'Reject', 'Edit, then accept']) {
+    const button = within(card).queryByRole('button', { name })
+    if (button) expect(button).toBeDisabled()
+  }
+  expect(within(card).queryByText('常連')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /主人/ })).toHaveClass('ref-leaving')
+  await act(async () => releaseAfter([entry(12, '主人', 'master')]))
+  await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Category')).toBeInTheDocument())
+  vi.unstubAllGlobals()
+})

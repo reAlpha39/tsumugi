@@ -52,7 +52,7 @@ export function ProposalQueue({ slug, reloadKey, onChanged, kind }: TabProps & {
     itemsRef.current = items
   })
 
-  const issueLoad = useLatestReply(`${slug}:${kind}`)
+  const [issueLoad] = useLatestReply(`${slug}:${kind}`)
   useEffect(() => {
     const apply = issueLoad()
     getProposals(slug, kind).then(
