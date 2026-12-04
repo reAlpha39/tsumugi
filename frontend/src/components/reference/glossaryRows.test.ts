@@ -61,6 +61,9 @@ test('overlappingEntry finds a term that holds the key or sits inside it', () =>
   expect(overlappingEntry([entry(1, '飼い主くん')], '飼い主')?.id).toBe(1)
   expect(overlappingEntry([entry(1, '猫')], 'ご主人様')).toBeNull()
 })
+test('overlappingEntry picks the lowest id among the matches, whatever the order given', () => {
+  expect(overlappingEntry([entry(9, '飼い主くん'), entry(4, '飼い主')], '飼い主')?.id).toBe(4)
+})
 
 test('waiting rows put proposals first, then forms and flags by date; an audit proposal is an origin when no glossary one is', () => {
   const audit: AuditProposal = {

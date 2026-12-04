@@ -99,7 +99,8 @@ export function findRow(rows: GlossaryRows, id: string | null): GlossaryRow | nu
   return [...rows.waiting, ...rows.live, ...rows.rejected].find((r) => r.id === id) ?? null
 }
 
-/** The first live entry whose Japanese holds the key or sits inside it. */
+/** The live entry with the lowest id whose Japanese holds the key or sits inside it (the backend's order). */
 export function overlappingEntry(entries: GlossaryOut[], key: string): GlossaryOut | null {
-  return entries.find((e) => e.source_term && key && (e.source_term.includes(key) || key.includes(e.source_term))) ?? null
+  const hits = entries.filter((e) => e.source_term && key && (e.source_term.includes(key) || key.includes(e.source_term)))
+  return hits.reduce<GlossaryOut | null>((low, e) => (low && low.id < e.id ? low : e), null)
 }
