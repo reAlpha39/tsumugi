@@ -82,7 +82,7 @@ export function rowPill(row: GlossaryRow): { label: string; tone: 'ochre' | 'cri
   }
 }
 
-const stageName = (origin: string) => origin.charAt(0).toUpperCase() + origin.slice(1)
+export const stageName = (origin: string) => origin.charAt(0).toUpperCase() + origin.slice(1)
 
 export function rowSubline(row: GlossaryRow): string {
   switch (row.kind) {
