@@ -14,7 +14,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
-**Reference merge, Part A: server data (2026-12-04, branch `feat/reference-merge-a`, not merged, pushed or deployed):**
+**Reference merge, Part A: server data (2026-12-04, merged to local `main` from `feat/reference-merge-a`, not pushed or deployed):**
 - **What it is:** the server side of the merged Reference page (spec `specs/2026-12-04-reference-merge-design.md`, plan `plans/2026-12-04-reference-merge-a-server.md`). Parts B to E (page frame and Glossary, Characters, Style guide and Audit, Settings and redirects) each get a plan after the part before merges.
 - **Style guide History:** a `style_guide_version` table (`app/style_guide_history.py`, labels from `app/style_guide_text.py`). The project PATCH (`style_guide_source` owner or assistant; "reference" is 422), Accept, Roll back and Restore all record a version; a guide saved before this build is seeded once on open as "Saved before History". Routes: `GET /style-guide/history`, `POST /style-guide/versions/{id}/restore`.
 - **Additions are rule lines:** a waiting addition is `{"rules": [...]}`, placed under "Project rules" of the guide as it is at Accept (no `based_on` check); Accept refuses past 10,500 characters; old waiting whole-text additions convert on open. Rejected additions stay (`Proposal.decided_at`) and show in History; Restore is refused while another addition waits.
