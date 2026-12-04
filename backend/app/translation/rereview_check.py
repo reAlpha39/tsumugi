@@ -4,16 +4,27 @@ Pure builders; the request that uses them is built elsewhere."""
 
 import math
 import re
+from dataclasses import dataclass
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, ScriptFile
+from app.db.models import Line, Project, ScriptFile
+from app.projects import parser_config
+from app.translation.chunker import build_context
+from app.translation.earlier import earlier_text
+from app.translation.names import characters_block, glossary_block
+from app.translation.prompt import TemplateText, render
+from app.translation.response_schemas import review_item, typed
+from app.translation.runners import ChunkRequest, Reply, RunnerResult
 
 SCENE_BEFORE = 15
 SCENE_AFTER = 14
 RECALL_TOP = 4
 RECALL_POOL = 1500
+CHECK_STAGE = "rereview_check"
+_CHECKED_ACTIONS = ("restore", "flag", "rewrite")
+_DECISIONS = ("keep", "restore", "flag")
 
 _TAG = re.compile(r"\[[^\]]*\]|《[^》]*》")
 _WORD = re.compile(r"[぀-ヿ㐀-䶿一-鿿々ー]")
@@ -83,3 +94,63 @@ def recall_block(db: Session, line: Line, hidden: frozenset[int]) -> str:
         return "(none)"
     chosen = sorted((r for _, r in top), key=lambda r: (r.file_id, r.ordinal))
     return "\n".join(_entry(r, _NOT_SHOWN if r.id in hidden else r.translation or "") for r in chosen)
+
+
+@dataclass(frozen=True)
+class CheckCase:
+    line_id: int
+    earlier: str
+    rewrite: str
+
+
+def check_cases(db: Session, chunk: list[Line], replies: dict[int, Reply]) -> list[CheckCase]:
+    """The lines whose re-review answer was restore, flag or rewrite and whose only earlier change is Fluency's."""
+    cases = []
+    for line in chunk:
+        reply = replies.get(line.id)
+        if reply is None or reply.extra.get("action") not in _CHECKED_ACTIONS:
+            continue
+        earlier = earlier_text(db, line)
+        if earlier is not None and earlier.changed_by == "Fluency":
+            cases.append(CheckCase(line.id, earlier.text, line.translation or ""))
+    return cases
+
+
+def _line_block(line: Line, case: CheckCase) -> str:
+    return (
+        f"Line under review, id {line.id}:\n"
+        f"Speaker: {line.speaker_raw or '(narration)'}\n"
+        f"Japanese: {line.source_raw}\n"
+        f"Earlier English: {case.earlier}\n"
+        f"Fluency rewrite: {case.rewrite}"
+    )
+
+
+def build_check_request(
+    db: Session, project: Project, line: Line, case: CheckCase, hidden: frozenset[int], template: TemplateText
+) -> ChunkRequest:
+    context = build_context(db, [line], parser_config(project), engine=project.engine)
+    values = {
+        "characters": characters_block(db, context),
+        "glossary": glossary_block(db, context),
+        "recall": recall_block(db, line, hidden),
+        "scene": scene_block(db, line, hidden),
+        "lines": _line_block(line, case),
+    }
+    request = ChunkRequest(
+        system=render(template.system, values),
+        user=render(template.user, values),
+        line_ids=(line.id,),
+        review=True,
+        restore=True,
+    )
+    return typed(request, review_item(restore=True, judge_on=False))
+
+
+def check_decision(result: RunnerResult | None, line_id: int) -> tuple[str | None, str | None]:
+    """("keep" | "restore" | "flag", note) from the reply, or (None, None) when there is no valid entry."""
+    reply = result.replies.get(line_id) if result else None
+    action = reply.extra.get("action") if reply else None
+    if action not in _DECISIONS:
+        return None, None
+    return action, reply.note

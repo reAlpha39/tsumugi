@@ -6,16 +6,17 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule"}
 # Stable display order follows the builders' values dictionaries.
-_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule")
-_TRANSLATING = VARIABLES - {"evidence", "term_rule", "certainty_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only; certainty_rule is review only
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule")
+_TRANSLATING = VARIABLES - {"recall", "scene", "evidence", "term_rule", "certainty_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only; certainty_rule is review only
 STAGE_VARIABLES = {
     "draft": frozenset(_TRANSLATING - {"box"}),
     "review": frozenset(_TRANSLATING - {"box"} | {"term_rule", "certainty_rule"}),
     "fluency": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
     "autofix": frozenset(_TRANSLATING),
     "escalate": frozenset(_TRANSLATING | {"term_rule"}),
+    "rereview_check": frozenset({"characters", "glossary", "recall", "scene", "lines"}),
     "judge": frozenset({"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
 CHIP_VARIABLES = {
@@ -473,6 +474,41 @@ Reply with only a JSON object mapping each line id to {"text": "<one short reaso
 JUDGE_SYSTEM = JUDGE_SYSTEM_PRE_HONORIFICS + "Follow the style guide for honorifics and forms of address.\n"
 JUDGE_USER = "Style guide:\n{{style_guide}}\n\n" + JUDGE_USER_PRE_HONORIFICS
 
+REREVIEW_CHECK_SYSTEM = """You are a senior reviewer of an English localization of a Japanese visual novel. A Fluency editor rewrote one line of the English. You decide whether the rewrite stays.
+You see the whole scene in Japanese, with the current English of the other lines, and the line under review: its Japanese, its earlier English and the Fluency rewrite. Earlier lines of the story that share words with the line are also shown; use them to resolve callbacks and who or what the line refers to when the scene alone does not say.
+Rules:
+1. Judge both versions against the Japanese, in the context of the whole scene. Do not assume the earlier English is right. If the earlier English misread the Japanese and the rewrite fixes it, keep the rewrite.
+2. Answer "restore" (put the earlier English back) only when the rewrite has a material meaning error that the earlier English does not have:
+- a wrong speaker, actor, target, referent or gender (who does, says or feels what, to or about whom);
+- a flipped negation or polarity (yes and no, can and cannot, did and did not);
+- a changed fact, action, object, time, place or number;
+- a point of the Japanese missing from the rewrite that matters to the scene;
+- a fact added that the Japanese does not support.
+3. These are not meaning errors; answer "keep" for them:
+- choosing "I", "we" or "you" from who is present in the scene;
+- different wording, idiom or sentence order with the same meaning;
+- register, politeness, contractions and voice that fit the speaker and listener;
+- light connectives that add no fact;
+- a lost or added hedge, softener, tone or emphasis.
+4. Answer "flag" only when both versions have a material meaning error.
+Judge meaning only, not style."""
+
+REREVIEW_CHECK_USER = """Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Earlier lines of the story that share words with the line under review (for callbacks and referents):
+{{recall}}
+
+Scene (Japanese, with the current English of the other lines; ">>" marks the line under review):
+{{scene}}
+
+{{lines}}
+
+Reply with only a JSON object mapping the line id to {"action": "keep" | "restore" | "flag", "note": "..."}. For restore and flag, the note names the material error in one sentence."""
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
@@ -481,4 +517,5 @@ DEFAULT_TEMPLATES = {
     "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
     "escalate": ("Default escalate", ESCALATE_SYSTEM, ESCALATE_USER),
     "judge": ("Default judge", JUDGE_SYSTEM, JUDGE_USER),
+    "rereview_check": ("Default re-review check", REREVIEW_CHECK_SYSTEM, REREVIEW_CHECK_USER),
 }
