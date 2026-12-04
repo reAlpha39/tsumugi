@@ -508,10 +508,13 @@ def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult, samples: M
     )
     if parsed is None:
         return _Harvest(usable=False)
-    if parsed.text is None:
+    if parsed.text is None and not parsed.rules:
         return _Harvest(usable=True)
-    payload = {"text": parsed.text, "based_on": env.project.style_guide or "",
-               "sample_line_ids": list(dict.fromkeys(s.line_id for group in samples.values() for s in group))}
+    sample_line_ids = list(dict.fromkeys(s.line_id for group in samples.values() for s in group))
+    if parsed.rules:
+        payload = {"rules": list(parsed.rules), "sample_line_ids": sample_line_ids}
+    else:
+        payload = {"text": parsed.text, "based_on": env.project.style_guide or "", "sample_line_ids": sample_line_ids}
     guide = Proposal(
         kind=STYLE_GUIDE_KEY,
         key=STYLE_GUIDE_KEY,

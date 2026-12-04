@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Project, StyleGuideVersion
+from app.db.models import Project, Proposal, StyleGuideVersion
 from app.style_guide_text import PROJECT_RULES, change_label, line_changes, normalized
 
 _WHO = {"owner": "you", "reference": "Reference", "assistant": "Assistant"}
@@ -80,3 +80,18 @@ def history_items(db: Session) -> list[dict]:
             "restored_from_at": source.created_at.isoformat() if source else None,
         })
     return items[::-1]
+
+
+def migrate_style_proposals(db: Session) -> None:
+    """A waiting whole-text addition (the old guide plus "- " lines) becomes its lines, so Accept places them
+    under Project rules whatever the guide is by then. Any other row is left as it is."""
+    for proposal in db.scalars(select(Proposal).where(Proposal.kind == "style_guide",
+                                                      Proposal.status.in_(("pending", "flagged", "rejected")))):
+        payload = proposal.payload or {}
+        based_on, text = payload.get("based_on"), payload.get("text")
+        if "rules" in payload or not based_on or not isinstance(text, str) or not text.startswith(based_on):
+            continue
+        rest = [line.strip() for line in text[len(based_on):].splitlines() if line.strip()]
+        if rest and all(line.startswith("- ") for line in rest):
+            kept = {k: v for k, v in payload.items() if k not in ("text", "based_on")}
+            proposal.payload = {**kept, "rules": rest}

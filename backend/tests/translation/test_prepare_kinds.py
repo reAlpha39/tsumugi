@@ -224,3 +224,13 @@ def test_mixed_batches_run_at_once_and_a_second_run_only_reviews_the_guide(proje
     second = PrepareRunner(by_kind(style=lambda req: {1: Reply("-", "Already covered.", {})}), max_concurrency=4)
     again = run_prepare_job(project_ctx, rows_for(25), second, ask_style=True)
     assert (request_kinds(second), again.status, again.chunks_total) == (["style_guide"], "done", 1)
+
+
+def test_a_style_reply_for_a_saved_guide_is_stored_as_rule_lines(project_ctx):
+    set_style_guide(project_ctx, "Narration\n- A.")
+    runner = PrepareRunner(by_kind(style=lambda req: {1: Reply("- A new rule.", "why", {})}))
+    run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    prop = proposals(project_ctx, "style_guide")["style_guide"]
+    assert prop.status == "pending"
+    assert prop.payload["rules"] == ["- A new rule."]
+    assert "text" not in prop.payload

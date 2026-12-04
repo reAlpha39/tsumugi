@@ -12,7 +12,7 @@ from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
 from app.db.models import Base, Job, PromptTemplate
-from app.style_guide_history import seed_versions
+from app.style_guide_history import migrate_style_proposals, seed_versions
 from app.translation.prompt import (
     DEFAULT_TEMPLATES,
     REVIEW_SYSTEM_M3A,
@@ -189,6 +189,7 @@ def _migrate_character_names(maker: sessionmaker[Session]) -> None:
 def _migrate_style_guide(maker: sessionmaker[Session]) -> None:
     """A guide an older build saved has no History: record it once as the first version."""
     with maker() as db:
+        migrate_style_proposals(db)
         seed_versions(db)
         db.commit()
 

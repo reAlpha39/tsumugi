@@ -64,7 +64,8 @@ def test_saved_guide_gets_pending_additions_with_ordered_relationship_context(pr
     run_prepare_job(project_ctx, rows, runner, ask_style=True)
     prop = proposals(project_ctx, "style_guide")["style_guide"]
     assert prop.status == "pending"
-    assert prop.payload["text"].startswith(original + "\n\n")
+    assert prop.payload["rules"] == ["- Preserve a family-address misunderstanding until it is resolved."]
+    assert "text" not in prop.payload
     with project_ctx.Session() as db:
         assert db.get(Project, project_ctx.slug).style_guide == original
         ids = prop.payload["sample_line_ids"]
@@ -74,8 +75,10 @@ def test_saved_guide_gets_pending_additions_with_ordered_relationship_context(pr
         assert source.index("「おばあちゃん、困った？」") < source.index("「お孫さんですか？」")
         db.get(Project, project_ctx.slug).style_guide = "Later owner edit."
         db.flush()
-        with pytest.raises(ProposalConflict):
-            accept(db, db.get(Proposal, prop.id))
+        accept(db, db.get(Proposal, prop.id))  # the rule goes under Project rules of the guide as it is now
+        assert db.get(Project, project_ctx.slug).style_guide == (
+            "Later owner edit.\n\nProject rules\n- Preserve a family-address misunderstanding until it is resolved."
+        )
     # A pending addition must not be used by downstream glossary/character requests.
     later = [req for req in runner.requests if not req.system.startswith("You review the style guide")]
     assert all("Preserve a family-address misunderstanding" not in req.user for req in later)
