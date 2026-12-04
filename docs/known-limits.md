@@ -262,3 +262,11 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - `require_parameters` applies to every parameter in the body, so a runner with `reasoning` set may find no provider that honours both; the call then fails with OpenRouter's no-endpoints error, and the setting has to be turned off for that runner.
 - Draft's schema lists `term_notes` keys for every glossary entry the chunk mentions, fixed entries included, whose ids the prompt shows only for flexible entries.
 - Not measured: whether large schemas (30 or more required keys with nested maps) are refused by Gemini or slow a reply; the field check uses each runner's real `chunk_size`.
+
+## Re-review check
+
+- Safety was tested on 40 blatant and 40 subtle planted errors, and every one was caught where neon answered. Real subtle errors outside those classes are untested.
+- Recall is lexical: the check's help from earlier lines needs shared kanji or katakana. A callback with no shared kanji or katakana gets no help.
+- agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies re-review's reply, with a `fallback` line in the log.
+- The material-only rule lives in the check's prompt, not in re-review's. Re-review still restores hedges, and the check decides whether that stands.
+- Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
