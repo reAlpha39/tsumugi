@@ -260,7 +260,7 @@ def test_glossary_items_include_kind_forms_and_note_count(client, project_slug, 
     item = client.get(_url(project_slug)).json()[0]
     assert item["kind"] == "fixed" and item["note_count"] == 1
     assert item["forms"][0]["text"] == "the Grail"
-    assert set(item["forms"][0]) == {"id", "text", "when_note", "status", "origin", "line_id", "reason", "draft_note"}
+    assert set(item["forms"][0]) == {"id", "text", "when_note", "status", "origin", "line_id", "reason", "draft_note", "created_at"}
 
 
 def test_kind_is_validated_and_rechecking_sends_line_back(client, project_slug, db_for):
@@ -302,7 +302,7 @@ def test_owner_forms_have_conflicts_keep_patch_delete_and_pending_list(client, p
     entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
     form = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "the Grail", "when_note": "formal"})
     assert form.status_code == 201
-    assert form.json() == {"id": form.json()["id"], "text": "the Grail", "when_note": "formal", "status": "listed", "origin": "owner", "line_id": None, "reason": "", "draft_note": ""}
+    assert form.json() == {"id": form.json()["id"], "text": "the Grail", "when_note": "formal", "status": "listed", "origin": "owner", "line_id": None, "reason": "", "draft_note": "", "created_at": form.json()["created_at"]}
     duplicate = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "THE GRAIL"})
     assert duplicate.status_code == 409 and duplicate.json() == {"detail": "form already exists"}
     pending_id = None

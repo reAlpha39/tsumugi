@@ -1,0 +1,60 @@
+from app.db.models import GlossaryEntry, GlossaryForm, Line, Proposal, ScriptFile
+from app.reference_counts import reference_counts, reference_waiting
+
+
+def _proposal(db, kind, key, status):
+    db.add(Proposal(kind=kind, key=key, status=status, payload={}))
+    db.flush()
+
+
+def _entry(db, source):
+    entry = GlossaryEntry(source_term=source, target_term="x", category="other")
+    db.add(entry)
+    db.flush()
+    return entry
+
+
+def _form(db, entry, status):
+    db.add(GlossaryForm(entry_id=entry.id, text="y", status=status, origin="fluency"))
+    db.flush()
+
+
+def _lines(db, speakers):
+    file = ScriptFile(relative_path="a.ks", source_sha256="h")
+    db.add(file)
+    db.flush()
+    for i, speaker in enumerate(speakers):
+        db.add(Line(file_id=file.id, ordinal=i, line_type="dialogue", speaker_raw=speaker, source_raw="s", source_hash=f"h{i}"))
+    db.flush()
+
+
+def test_each_tab_counts_what_waits_on_it(db):
+    _proposal(db, "glossary", "常連", "pending"); _proposal(db, "glossary", "主", "flagged")
+    _proposal(db, "glossary", "猫", "accepted"); _proposal(db, "style_guide", "style_guide", "pending")
+    _proposal(db, "audit", "看板", "flagged"); _proposal(db, "audit", "店", "declined")
+    entry = _entry(db, "叔母さん"); _form(db, entry, "pending"); _form(db, entry, "flagged"); _form(db, entry, "listed")
+    counts = reference_counts(db)
+    assert (counts["glossary"], counts["style_guide"], counts["audit"]) == (4, 1, 1)
+
+
+def test_an_unnamed_tag_with_a_new_character_proposal_counts_once(db):
+    _lines(db, speakers=["店長", "店長", "客"])
+    _proposal(db, "character", "店長", "pending")
+    assert reference_counts(db)["characters"] == 2  # the proposal, and 客
+
+
+def test_accept_all_reject_all_and_declined(db):
+    _proposal(db, "glossary", "a", "pending"); _proposal(db, "glossary", "b", "flagged")
+    _proposal(db, "character", "c", "pending"); _proposal(db, "style_guide", "style_guide", "flagged")
+    _proposal(db, "glossary", "d", "declined"); _proposal(db, "character", "e", "declined"); _proposal(db, "audit", "f", "declined")
+    counts = reference_counts(db)
+    assert (counts["accept_all"], counts["reject_all"], counts["declined"]) == (2, 4, 2)
+
+
+def test_waiting_is_the_sum_of_the_tabs(db):
+    _proposal(db, "glossary", "a", "pending"); _proposal(db, "audit", "b", "pending")
+    assert reference_waiting(db) == 2
+
+
+def test_counts_have_exactly_the_documented_keys(db):
+    assert set(reference_counts(db)) == {"glossary", "characters", "style_guide", "audit", "accept_all", "reject_all", "declined"}

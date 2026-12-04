@@ -80,7 +80,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/pipeline`, label: 'Pipeline', icon: Play, runMark: true },
     { to: `/p/${slug}/triage`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
-    { to: `/p/${slug}/reference`, label: 'Reference', icon: SlidersHorizontal },
+    { to: `/p/${slug}/reference`, label: 'Reference', icon: SlidersHorizontal, count: project.reference_waiting ?? 0 },
     { to: `/p/${slug}/lines`, label: 'Scripts', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },

@@ -211,3 +211,35 @@
   background-clip: content-box;
 }
 
+
+/* Reference: a row leaving Waiting and a row that just landed. MOVE_MS in GlossaryList.tsx matches the 260ms. */
+@keyframes ref-leave {
+  from { max-height: 120px; }
+  to { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; }
+}
+
+@keyframes ref-arrive {
+  from { background-color: var(--moss-tint); }
+  to { background-color: transparent; }
+}
+
+.ref-leaving {
+  overflow: hidden;
+  animation: ref-leave 260ms ease-in forwards;
+}
+
+.ref-arrived {
+  animation: ref-arrive 1400ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ref-leaving,
+  .ref-arrived {
+    animation: none;
+  }
+}
+
+.ja-name {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
