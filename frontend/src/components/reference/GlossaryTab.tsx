@@ -14,6 +14,7 @@ import {
 } from './glossaryRows'
 import { ProposalView } from './ProposalView'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
+import { useLatestReply } from './useLatestReply'
 
 const ARRIVED_MS = 1400
 const FILTERS: GlossaryFilter[] = ['all', 'waiting', 'flexible', 'edited', 'rejected']
@@ -45,6 +46,9 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const [retryKey, setRetryKey] = useState(0)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
+  // A write succeeded and this tab's next load has not landed: the detail holds the item acted on, read-only.
+  const [rereading, setRereading] = useState(false)
+  const [held, setHeld] = useState<GlossaryRow | null>(null)
   // The message belongs to the ?item= it happened on, not to a row: a re-read may remove that row.
   const [writeError, setWriteError] = useState<{ item: string | null; text: string } | null>(null)
   if (writeError && writeError.item !== url.item) setWriteError(null)
@@ -68,11 +72,12 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     setLeavingId(null)
   }
 
+  const issueLoad = useLatestReply(slug)
   useEffect(() => {
-    let live = true
+    const apply = issueLoad()
     loadSources(slug).then(
       (next) => {
-        if (!live) return
+        if (!apply()) return
         const ids = allIds(buildGlossaryRows(next))
         const seen = seenIds.current
         seenIds.current = new Set(ids)
@@ -80,18 +85,17 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         markArrived(fresh)
         setSources(next)
         setFailed(false)
+        setRereading(false)
         endLeave()
       },
       () => {
-        if (!live) return
+        if (!apply()) return
         setFailed(true)
+        setRereading(false)
         endLeave()
       },
     )
-    return () => {
-      live = false
-    }
-  }, [slug, reloadKey, retryKey])
+  }, [slug, reloadKey, retryKey, issueLoad])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
   const rows = useMemo(() => (sources ? buildGlossaryRows(sources) : null), [sources])
@@ -99,8 +103,11 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   // A stale ?item= (a link, or Back after the item was settled) reads as no item; the URL is left alone.
   const linkedRow = rows ? findRow(rows, url.item) : null
   const fallbackId = shown?.waiting[0]?.id ?? shown?.live[0]?.id ?? null
-  const shownRow = linkedRow ?? (rows ? findRow(rows, fallbackId) : null)
+  // While re-reading, an item that no longer resolves keeps the row shown before the write, not a fallback.
+  const shownRow = rereading ? (linkedRow ?? held) : (linkedRow ?? (rows ? findRow(rows, fallbackId) : null))
+  if (!rereading && held !== shownRow) setHeld(shownRow)
   const shownId = shownRow?.id ?? null
+  const detailBusy = busy || rereading
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
 
   const detailError = writeError?.text ?? null
@@ -111,6 +118,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     setWriteError(null)
     try {
       const result = await call()
+      setRereading(true)
       then?.(result)
       onChanged()
       setRetryKey((k) => k + 1)
@@ -162,9 +170,17 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   }
   const restoreRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) =>
     act(() => restoreProposal(slug, row.proposal.id), (back) => url.setItem(`p${back.id}`))
-  const keepForm = (form: PendingForm, whenNote: string) => act(() => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }))
-  const removeForm = (form: GlossaryForm | PendingForm) => act(() => removeGlossaryForm(slug, form.id))
-  const dismissFlag = (flag: EntryFlag) => act(() => removeGlossaryForm(slug, flag.id))
+  /** The form or flag is gone after the write, so an ?item= naming it moves to its entry. */
+  const toEntry = (item: string, entryId: number) => () => {
+    if (url.item !== item) return
+    onDirtyChange(false) // before setItem: the page's guard reads this at once
+    url.setItem(`e${entryId}`)
+  }
+  const keepForm = (form: PendingForm, whenNote: string) =>
+    act(() => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }), toEntry(`f${form.id}`, form.entry_id))
+  const removeForm = (form: GlossaryForm | PendingForm) =>
+    act(() => removeGlossaryForm(slug, form.id), 'entry_id' in form ? toEntry(`f${form.id}`, form.entry_id) : undefined)
+  const dismissFlag = (flag: EntryFlag) => act(() => removeGlossaryForm(slug, flag.id), toEntry(`x${flag.id}`, flag.entry_id))
   const rollBack = (proposal: GlossaryProposal | AuditProposal) =>
     act(() => rollbackProposal(slug, proposal.id), (back) => proposal.kind === 'glossary' && url.setItem(`p${back.id}`))
 
@@ -224,7 +240,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               key={edit.id ?? 'new'}
               slug={slug}
               entry={editEntry ?? null}
-              busy={busy}
+              busy={detailBusy}
               error={detailError}
               onSave={saveEntry}
               onCancel={() => setEdit(null)}
@@ -239,7 +255,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               forms={sources.forms.filter((f) => f.entry_id === entryRow.entry.id)}
               flags={sources.flags.filter((f) => f.entry_id === entryRow.entry.id)}
               focus={shownRow?.kind === 'form' ? { form: shownRow.form.id } : shownRow?.kind === 'flag' ? { flag: shownRow.flag.id } : {}}
-              busy={busy}
+              busy={detailBusy}
               error={detailError}
               onKeep={keepForm}
               onRollBackForm={removeForm}
@@ -255,7 +271,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               slug={slug}
               proposal={shownRow.proposal}
               against={overlappingEntry(sources.entries, shownRow.proposal.key)}
-              busy={busy}
+              busy={detailBusy}
               error={detailError}
               onAccept={(e) => acceptRow(shownRow, e)}
               onReject={() => rejectRow(shownRow)}

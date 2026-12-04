@@ -5,6 +5,7 @@ import { GlossaryTab } from '../components/reference/GlossaryTab'
 import { ProposalQueue } from '../components/reference/ProposalQueue'
 import { ReferenceHeader } from '../components/reference/ReferenceHeader'
 import { isActive } from '../components/reference/runLine'
+import { useLatestReply } from '../components/reference/useLatestReply'
 import { TAB_COUNT, useReferenceUrl, type TabKey } from '../components/reference/referenceUrl'
 import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
 import { AuditPanel } from '../components/setup/AuditPanel'
@@ -46,20 +47,18 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
   // `reloadKey` also reloads the open tab; `stateKey` is for a write the tab already knows about.
   const [stateKey, setStateKey] = useState(0)
+  const issueState = useLatestReply(slug)
   useEffect(() => {
-    let live = true
+    const apply = issueState()
     getReferenceState(slug).then(
       (next) => {
-        if (!live) return
+        if (!apply()) return
         setState(next)
         setLoadFailed(false)
       },
-      () => live && setLoadFailed(true),
+      () => apply() && setLoadFailed(true),
     )
-    return () => {
-      live = false
-    }
-  }, [slug, reloadKey, stateKey])
+  }, [slug, reloadKey, stateKey, issueState])
 
   const polling = isActive(state?.job ?? null) || isActive(state?.audit_job ?? null)
   useEffect(() => {
