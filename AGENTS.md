@@ -14,6 +14,21 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Re-review check (2026-12-04, branch `feat/rereview-check`, not merged or pushed; field check outstanding):**
+- **What it is:** a second look at re-review's restores. When re-review restores or flags a line whose earlier English came from Fluency's rewrite, one call on the project's Escalate runner (`gemini-4-neon-medium` in every project) reads the whole scene, the Japanese and recalled earlier uses, and decides with a material-only rule. Keep: Fluency's line stays, with the History note "Re-review check kept Fluency's rewrite: ...". Confirm: re-review's reply applies, with the check's note added. A failed, blocked or unreadable call applies re-review's reply and logs a `fallback`.
+- **Scope:** only `restore` and `flag` replies on Fluency-changed lines (about 2-3% of all lines). `keep` and `rewrite` replies, Auto-fix lines and first Review are never checked.
+- **Records:** an `AiResponse` per check (stage `rereview_check`; action `kept`, `confirmed` or `failed`) and `job.summary["rereview_check"]` with `asked`, `kept_fluency`, `confirmed` and `failed`.
+- **Owner decisions (2026-12-04):** the runner is Escalate (Escalate Off turns the check off); on by default, with Settings > Pipeline "Check re-review restores" (`Project.check_rereview_restores`, disabled without an Escalate runner) to turn it off. Prompt Studio has a "Re-review check" tab (render on a Fluency-changed line; 422 otherwise).
+- **Tests:** backend 6,388 passed, 10 failed, 10 skipped under `-n auto`: the nine known Siglus failures (five extract-job tests that need `siglus-ssu`, and the four `...differently_spelled_record` cases) and `test_post_routes_honour_after`, which passes alone. Frontend 2,183 passed (152 files), build clean, lint only the three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`.
+- **Field check (owner's Windows box):**
+  - run the pipeline on one dracuriot or dc5fl file that has Fluency rewrites, and confirm the log shows the checks and the summary counts add up;
+  - read every line the check kept against its Japanese (no material error);
+  - confirm a confirmed restore carries both notes;
+  - check the Prompt Studio tab in Light and Dark at 896 and 1440 px;
+  - Codex `gpt-6-luna` checks every line the check kept: two assessors plus adjudication, the whole 30-line scene and the material-only rule. Any confirmed material error stops rollout.
+- **Limits:** `docs/known-limits.md`, "Re-review check".
+- **Records:** spec `specs/2026-12-04-rereview-check-design.md`, plan `plans/2026-12-04-rereview-check.md`.
+
 **Research session 2026-12-01 (experiments only, no product change):**
 - **The outside research agent's ranked plan** (`.superpowers/flow-check/research-next-prompt-result.md`) failed against our data:
   - its dual-draft gate: DeepSeek is rarely right where Gemini is wrong on the hard lines;
