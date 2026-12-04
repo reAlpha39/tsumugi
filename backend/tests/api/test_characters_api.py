@@ -449,3 +449,14 @@ def test_a_character_taking_a_tag_settles_its_open_new_speaker_proposal(client, 
     with db_for(project_slug) as db:
         prop = db.query(Proposal).one()
         assert (prop.key, prop.status, prop.payload["is_new"]) == (holder, "pending", False)
+
+
+def test_a_characters_line_count_leaves_out_orphaned_lines(client, project_slug, db_for):
+    mio = client.post(_url(project_slug), json={"name_jp": "澪"}).json()
+    with db_for(project_slug) as db:
+        first, second = db.query(Line).order_by(Line.id).limit(2).all()
+        first.character_id = second.character_id = mio["id"]
+        second.status = "orphaned"
+        db.commit()
+    listed = {c["id"]: c["lines"] for c in client.get(_url(project_slug)).json()}
+    assert listed[mio["id"]] == 1
