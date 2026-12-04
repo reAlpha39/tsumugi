@@ -300,3 +300,15 @@ def test_processes_opening_one_fresh_database_all_succeed(tmp_path):
                 p.kill()
         failures = [err for p, (_, err) in zip(procs, outputs, strict=True) if p.returncode != 0]
         assert failures == [], f"trial {trial}: {len(failures)} of {PROCESSES} processes failed\n{failures[0]}"
+
+
+def test_a_connection_waits_out_a_long_write_lock(tmp_path):
+    """A write waits for another writer up to BUSY_TIMEOUT_MS, not sqlite3's default 5 s: a box save re-checks every
+    translated line under the write lock, and a running pipeline's write must outlast it."""
+    open_db.cache_clear()
+    maker = open_db(tmp_path / "busy.db")
+
+    with maker() as db:
+        timeout = db.connection().exec_driver_sql("PRAGMA busy_timeout").scalar()
+
+    assert timeout == session_module.BUSY_TIMEOUT_MS

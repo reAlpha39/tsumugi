@@ -42,6 +42,10 @@ _makers: dict[Path, sessionmaker[Session]] = {}
 CREATE_ATTEMPTS = 8
 WAL_RETRY_SECONDS = 0.05
 WAL_DEADLINE_SECONDS = 10  # the open holds the per-path lock, so this is also the longest a request waits on it
+# How long a statement waits for another writer before "database is locked". sqlite3's default 5 s is shorter than
+# a box or parser save on a large project (it re-checks every translated line under the write lock), and a pipeline
+# run fails on its first locked write. Set after the WAL switch, whose retries assume the default.
+BUSY_TIMEOUT_MS = 30_000
 
 
 def _open_db(db_path: Path) -> sessionmaker[Session]:
@@ -51,6 +55,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     def _pragmas(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
         _enable_wal(cur)
+        cur.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
