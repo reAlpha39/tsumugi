@@ -1,5 +1,7 @@
 """The style guide's version history: one row per real change, with a label, who made it and the lines changed."""
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,7 +81,18 @@ def history_items(db: Session) -> list[dict]:
             "current": index == len(versions) - 1,
             "restored_from_at": source.created_at.isoformat() if source else None,
         })
-    return items[::-1]
+    items.reverse()
+    rejected = db.scalars(select(Proposal).where(Proposal.kind == "style_guide", Proposal.status == "rejected"))
+    for proposal in rejected:
+        rules = (proposal.payload or {}).get("rules")
+        if not rules:
+            continue
+        at = proposal.decided_at or proposal.created_at
+        label = f'Rejected "{rules[0]}"' if len(rules) == 1 else f"Rejected {len(rules)} rules"
+        items.insert(0, {"type": "rejected", "proposal_id": proposal.id, "label": label, "who": "you",
+                         "at": at.isoformat(), "rules": list(rules)})
+    # Stable sort: on an equal time the rejected items (inserted first) lead and versions keep their order.
+    return sorted(items, key=lambda item: datetime.fromisoformat(item["at"]), reverse=True)
 
 
 def migrate_style_proposals(db: Session) -> None:

@@ -197,6 +197,7 @@ class Proposal(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)  # when the owner rejected it
 
 
 class StyleGuideVersion(Base):

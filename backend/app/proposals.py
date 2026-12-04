@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -258,6 +259,7 @@ def reject(db: Session, proposal: Proposal) -> None:
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
     proposal.status = "rejected"
+    proposal.decided_at = datetime.now(UTC)
     db.flush()
 
 
@@ -274,6 +276,10 @@ def flag(db: Session, proposal: Proposal, reason: str, *, by: str = "the judge")
 def restore(db: Session, proposal: Proposal) -> None:
     if proposal.status != "rejected":
         raise ProposalConflict(f"proposal is not rejected (status is {proposal.status})")
+    if proposal.kind == STYLE_GUIDE_KEY and db.query(Proposal.id).filter(
+        Proposal.kind == STYLE_GUIDE_KEY, Proposal.status.in_(OPEN_STATUSES)
+    ).first():
+        raise ProposalConflict("another style guide addition is waiting")
     proposal.status = "pending"
     db.flush()
 

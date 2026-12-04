@@ -694,9 +694,13 @@ def _without_stale_guide(db: Session, harvest: _Harvest) -> _Harvest:
     if db.query(Proposal.id).filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "pending").first():
         kept = tuple(p for p in harvest.proposals if p.kind != STYLE_GUIDE_KEY)
         return _Harvest(kept, harvest.proposed - len(guides), harvest.declined, harvest.usable)
-    accepted = db.query(Proposal.id).filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "accepted").first()
-    db.execute(delete(Proposal).where(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status != "accepted"))
-    if accepted:
+    rows = db.query(Proposal).filter(Proposal.kind == STYLE_GUIDE_KEY).all()
+    # An accepted snapshot and a rejected addition (kept for History) stay; any other old row is replaced.
+    stale = [p for p in rows if p.status != "accepted" and not (p.status == "rejected" and "rules" in (p.payload or {}))]
+    for row in stale:
+        db.delete(row)
+    db.flush()
+    if len(stale) < len(rows):
         for guide in guides:
             guide.key = f"{STYLE_GUIDE_KEY}:{guide.job_id}"
     return harvest
