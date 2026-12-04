@@ -1,0 +1,65 @@
+import type { JSX } from 'react'
+import { Link } from 'react-router'
+import type { ReferenceState } from '../../types'
+import { BusyButton } from '../common/BusyButton'
+import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
+import { MoreMenu } from './MoreMenu'
+import { isActive, runLine } from './runLine'
+
+export interface ReferenceHeaderProps {
+  slug: string
+  state: ReferenceState | null
+  busy: boolean
+  onRun: (includeDeclined: boolean) => void
+  onStop: () => void
+  onAudit: () => void
+  onStopAudit: () => void
+  onAcceptAll: () => void
+  onRejectAll: () => void
+}
+
+export function ReferenceHeader({ slug, state, busy, onRun, onStop, onAudit, onStopAudit, onAcceptAll, onRejectAll }: ReferenceHeaderProps): JSX.Element {
+  const running = isActive(state?.job ?? null)
+  const auditing = isActive(state?.audit_job ?? null)
+  const line = state ? runLine(state.job, state.audit_job) : null
+
+  return (
+    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-rule pb-4">
+      <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {auditing ? (
+          <BusyButton className={dangerButton} disabled={busy} onClick={onStopAudit}>Stop</BusyButton>
+        ) : (
+          <BusyButton className={secondaryButton} disabled={busy || running} onClick={onAudit}>Audit terms</BusyButton>
+        )}
+        <BusyButton className={secondaryButton} disabled={busy || running || !state?.accept_all} onClick={onAcceptAll}>
+          Accept all waiting
+        </BusyButton>
+        {running ? (
+          <BusyButton className={dangerButton} disabled={busy} onClick={onStop}>Stop</BusyButton>
+        ) : (
+          <BusyButton className={primaryButton} disabled={busy || auditing} onClick={() => onRun(false)}>Run Reference</BusyButton>
+        )}
+        <MoreMenu
+          declined={state?.declined ?? 0}
+          rejectAll={state?.reject_all ?? 0}
+          askDisabled={busy || running || auditing}
+          rejectDisabled={busy || running || !state?.reject_all}
+          onAsk={() => onRun(true)}
+          onReject={onRejectAll}
+        />
+      </div>
+      {line && (
+        <p className="col-span-2 flex items-center gap-2 text-meta text-muted">
+          <span className={line.tone === 'crimson' ? 'text-crimson' : undefined}>{line.text}</span>
+          {line.logs && (
+            <>
+              <span aria-hidden="true">·</span>
+              <Link to={`/p/${slug}/logs`} className="text-indigo hover:underline">Logs</Link>
+            </>
+          )}
+        </p>
+      )}
+    </header>
+  )
+}
