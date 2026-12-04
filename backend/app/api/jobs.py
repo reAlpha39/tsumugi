@@ -98,7 +98,9 @@ def _files(db: Session, job: Job) -> list[dict]:
         processed = dict(answered.group_by(ScriptFile.relative_path))
         return [{"path": path, "total": total, "processed": processed.get(path, 0)} for path, total in totals.items()]
     processed = dict(
-        answered.filter(AiResponse.id > summary.get("stage_after", 0), AiResponse.stage != "judge")
+        answered.filter(
+            AiResponse.id > summary.get("stage_after", 0), AiResponse.stage.notin_(("judge", "rereview_check"))
+        )
         .group_by(ScriptFile.relative_path)
     )
     out = []
