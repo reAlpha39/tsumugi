@@ -72,12 +72,14 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     setLeavingId(null)
   }
 
-  const issueLoad = useLatestReply(slug)
+  const [issueLoad, lastIssued] = useLatestReply(slug)
+  const writeSeq = useRef(0) // the newest load issued when the last write succeeded: only a later one ends the re-read
   useEffect(() => {
     const apply = issueLoad()
     loadSources(slug).then(
       (next) => {
-        if (!apply()) return
+        const seq = apply()
+        if (!seq) return
         const ids = allIds(buildGlossaryRows(next))
         const seen = seenIds.current
         seenIds.current = new Set(ids)
@@ -85,14 +87,19 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         markArrived(fresh)
         setSources(next)
         setFailed(false)
-        setRereading(false)
-        endLeave()
+        if (seq > writeSeq.current) {
+          setRereading(false)
+          endLeave()
+        }
       },
       () => {
-        if (!apply()) return
+        const seq = apply()
+        if (!seq) return
         setFailed(true)
-        setRereading(false)
-        endLeave()
+        if (seq > writeSeq.current) {
+          setRereading(false)
+          endLeave()
+        }
       },
     )
   }, [slug, reloadKey, retryKey, issueLoad])
@@ -118,6 +125,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     setWriteError(null)
     try {
       const result = await call()
+      writeSeq.current = lastIssued()
       setRereading(true)
       then?.(result)
       onChanged()

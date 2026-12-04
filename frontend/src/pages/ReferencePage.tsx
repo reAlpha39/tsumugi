@@ -47,7 +47,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
   // `reloadKey` also reloads the open tab; `stateKey` is for a write the tab already knows about.
   const [stateKey, setStateKey] = useState(0)
-  const issueState = useLatestReply(slug)
+  const [issueState] = useLatestReply(slug)
   useEffect(() => {
     const apply = issueState()
     getReferenceState(slug).then(
