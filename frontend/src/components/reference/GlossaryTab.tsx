@@ -1,18 +1,18 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
+import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
-  ApiError, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, removeGlossaryForm, rollbackProposal, updateGlossaryEntry,
+  acceptProposal, ApiError, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, rejectProposal, removeGlossaryForm, restoreProposal, rollbackProposal, updateGlossaryEntry,
 } from '../../services/api'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { detailMessage } from '../common/errors'
 import { EntryDetail } from './EntryDetail'
 import { EntryEdit } from './EntryEdit'
-import { GlossaryList } from './GlossaryList'
-import { JaName } from './JaName'
+import { GlossaryList, MOVE_MS } from './GlossaryList'
 import {
-  buildGlossaryRows, filterGlossaryRows, findRow, type GlossaryFilter, type GlossaryRow, type GlossaryRows, type GlossarySources,
+  buildGlossaryRows, filterGlossaryRows, findRow, overlappingEntry, type GlossaryFilter, type GlossaryRow, type GlossaryRows, type GlossarySources,
 } from './glossaryRows'
+import { ProposalView } from './ProposalView'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 
 const ARRIVED_MS = 1400
@@ -45,13 +45,28 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const [retryKey, setRetryKey] = useState(0)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
-  const [writeError, setWriteError] = useState<{ rowId: string | null; text: string } | null>(null)
+  // The message belongs to the ?item= it happened on, not to a row: a re-read may remove that row.
+  const [writeError, setWriteError] = useState<{ item: string | null; text: string } | null>(null)
+  if (writeError && writeError.item !== url.item) setWriteError(null)
+  const [leavingId, setLeavingId] = useState<string | null>(null)
+  const settled = useRef(false) // the call succeeded: the leaving row stays collapsed until the re-read lands
   // `id` null is a new term; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
   const [arrivedIds, setArrivedIds] = useState<ReadonlySet<string>>(new Set())
   const seenIds = useRef<Set<string> | null>(null) // null until the first load lands
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  function markArrived(ids: string[]) {
+    if (ids.length === 0) return
+    setArrivedIds((prev) => new Set([...prev, ...ids]))
+    timers.current.push(setTimeout(() => setArrivedIds((prev) => new Set([...prev].filter((id) => !ids.includes(id)))), ARRIVED_MS))
+  }
+  function endLeave() {
+    if (!settled.current) return
+    settled.current = false
+    setLeavingId(null)
+  }
 
   useEffect(() => {
     let live = true
@@ -62,16 +77,16 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         const seen = seenIds.current
         seenIds.current = new Set(ids)
         const fresh = seen ? ids.filter((id) => !seen.has(id)) : []
-        if (fresh.length > 0) {
-          setArrivedIds((prev) => new Set([...prev, ...fresh]))
-          timers.current.push(
-            setTimeout(() => setArrivedIds((prev) => new Set([...prev].filter((id) => !fresh.includes(id)))), ARRIVED_MS),
-          )
-        }
+        markArrived(fresh)
         setSources(next)
         setFailed(false)
+        endLeave()
       },
-      () => live && setFailed(true),
+      () => {
+        if (!live) return
+        setFailed(true)
+        endLeave()
+      },
     )
     return () => {
       live = false
@@ -88,7 +103,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const shownId = shownRow?.id ?? null
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
 
-  const detailError = writeError && writeError.rowId === shownId ? writeError.text : null
+  const detailError = writeError?.text ?? null
 
   /** One write: busy, the call, then the page and this tab re-read. A 404 or 409 means someone settled it already. */
   async function act<T>(call: () => Promise<T>, then?: (result: T) => void) {
@@ -101,11 +116,52 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
       setRetryKey((k) => k + 1)
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) setRetryKey((k) => k + 1)
-      if (!(err instanceof ApiError && err.status === 404)) setWriteError({ rowId: shownId, text: detailMessage(err, 'Could not save the change.') })
+      if (!(err instanceof ApiError && err.status === 404)) setWriteError({ item: url.item, text: detailMessage(err, 'Could not save the change.') })
     } finally {
       setBusy(false)
     }
   }
+  /** The API call and the row's leave motion run together; a refused call puts the row back at once. */
+  async function leave<T>(rowId: string, call: () => Promise<T>): Promise<T> {
+    setLeavingId(rowId)
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    try {
+      const [result] = await Promise.all([call(), new Promise((r) => setTimeout(r, reduced ? 0 : MOVE_MS))])
+      settled.current = true
+      return result
+    } catch (err) {
+      setLeavingId(null)
+      throw err
+    }
+  }
+  /** The row to open once `row` leaves Waiting: the next waiting row, else the one before, else the first live row. */
+  function nextAfter(row: GlossaryRow): string | null {
+    const waiting = (shown?.waiting ?? []).filter((r) => r.id !== row.id)
+    const at = (shown?.waiting ?? []).findIndex((r) => r.id === row.id)
+    return (waiting[at] ?? waiting[at - 1] ?? shown?.live[0])?.id ?? null
+  }
+  const acceptRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>, edit?: ProposalEdit) => {
+    const next = nextAfter(row)
+    return act(
+      () => leave(row.id, () => acceptProposal(slug, row.proposal.id, edit)),
+      (out) => {
+        const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
+        onDirtyChange(false) // before setItem: the page's guard reads this at once
+        if (entryId === undefined) return url.setItem(next)
+        markArrived([`e${entryId}`])
+        url.setItem(`e${entryId}`)
+      },
+    )
+  }
+  const rejectRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) => {
+    const next = nextAfter(row)
+    return act(() => leave(row.id, () => rejectProposal(slug, row.proposal.id)), () => {
+      onDirtyChange(false)
+      url.setItem(next)
+    })
+  }
+  const restoreRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) =>
+    act(() => restoreProposal(slug, row.proposal.id), (back) => url.setItem(`p${back.id}`))
   const keepForm = (form: PendingForm, whenNote: string) => act(() => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }))
   const removeForm = (form: GlossaryForm | PendingForm) => act(() => removeGlossaryForm(slug, form.id))
   const dismissFlag = (flag: EntryFlag) => act(() => removeGlossaryForm(slug, flag.id))
@@ -147,7 +203,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
             rows={shown}
             liveTotal={shown.live.length}
             selectedId={edit ? null : shownId}
-            leavingId={null} // Task 8 sets it when an accept moves a row out of Waiting
+            leavingId={leavingId}
             arrivedIds={arrivedIds}
             query={query}
             onQuery={setQuery}
@@ -193,8 +249,22 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onEdit={() => setEdit({ id: entryRow.entry.id, item: url.item })}
               onDelete={() => deleteEntry(entryRow.entry)}
             />
+          ) : shownRow?.kind === 'proposal' ? (
+            <ProposalView
+              key={shownRow.proposal.id}
+              slug={slug}
+              proposal={shownRow.proposal}
+              against={overlappingEntry(sources.entries, shownRow.proposal.key)}
+              busy={busy}
+              error={detailError}
+              onAccept={(e) => acceptRow(shownRow, e)}
+              onReject={() => rejectRow(shownRow)}
+              onRestore={() => restoreRow(shownRow)}
+              onOpenEntry={(id) => url.setItem(`e${id}`)}
+              onDirtyChange={onDirtyChange}
+            />
           ) : (
-            shownRow && <h2 className="font-semibold text-ink"><JaName text={shownRow.japanese} /></h2> // Task 8 shows the proposal
+            detailError && <p role="alert" className="text-body text-crimson">{detailError}</p>
           )}
         </section>
       </div>
