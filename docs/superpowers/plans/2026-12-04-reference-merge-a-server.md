@@ -763,7 +763,7 @@ def test_character_filter_returns_the_characters_lines_and_skips_orphans(client,
     assert (body["total"], [i["id"] for i in body["items"]]) == (1, [ids[0]])
 ```
 
-Foreign keys are on (`PRAGMA foreign_keys=ON`), so the character must exist. Import `Character` and `Line` from `app.db.models`. If the sample game's lines already carry a character, assert on that character's other lines instead of a total of 1. Check this with one `GET /lines?character_id=` before writing the assertion.
+Foreign keys are on (`PRAGMA foreign_keys=ON`), so the character must exist. Import `Character` and `Line` from `app.db.models`. `scope_query` already leaves orphans out unless `include_orphans` is set, so both new filters inherit that and the list `total` matches the count.
 
 In `tests/api/test_characters_api.py`, a test named `test_a_characters_line_count_leaves_out_orphaned_lines`:
 - create a character through the API;
