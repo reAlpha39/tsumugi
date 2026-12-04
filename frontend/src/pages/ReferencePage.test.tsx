@@ -40,6 +40,8 @@ vi.mock('../components/reference/ProposalQueue', async () => {
   }
 })
 
+vi.mock('../components/reference/GlossaryTab', () => ({ GlossaryTab: () => <div /> }))
+
 const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
 
 function state(over: Partial<ReferenceState> = {}): ReferenceState {
