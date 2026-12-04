@@ -89,7 +89,7 @@
 ## Calls made in this plan (for the owner to check)
 
 **Counts and dates:**
-- **A new `GET /reference/state` route** feeds the header, the tabs and the poll. `ProjectOut.reference_waiting` feeds the nav badge. `pending_proposals` keeps its meaning (the Overview and Projects list read it).
+- **A new `GET /reference/state` route** feeds the header, the tabs and the poll. `ProjectOut.reference_waiting` feeds the nav badge. `pending_proposals` keeps its meaning (the Overview and Projects list read it). `GET /projects` leaves `reference_waiting` out, because the characters count groups every line by its trimmed speaker tag and the list opens all 36 projects.
 - **Characters waiting count** = open character proposals plus unnamed tags that no open character proposal is keyed on, so a tag with a "New character" proposal counts once. The Characters tab still shows today's queue until Part C, so its count and its list differ until then. Part B is not deployed alone.
 - **Pending forms and proposals get dates** (`created_at`), and proposals get `decided_at`, for "Fluency · date" and "Reference · date".
 
@@ -178,7 +178,7 @@
   - `reference_counts(db: Session) -> dict` with exactly these keys: `glossary`, `characters`, `style_guide`, `audit`, `accept_all`, `reject_all`, `declined`.
   - `reference_waiting(db: Session) -> int`: `glossary + characters + style_guide + audit`.
   - `GET /api/projects/{slug}/reference/state` → `{"job": <_job_out or null>, "audit_job": <_job_out or null>, "tabs": {glossary, characters, style_guide, audit}, "accept_all", "reject_all", "declined"}`.
-  - Project out gains `"reference_waiting": int`.
+  - `project_out(db, project, *, with_reference: bool = True)`; with it, project out gains `"reference_waiting": int`. `list_all` passes `with_reference=False`, so `GET /projects` has no `reference_waiting` key; every other caller keeps the default.
   - Each proposal out gains `"created_at": iso` and `"decided_at": iso | null`.
   - Each glossary form out gains `"created_at": iso`.
 
@@ -228,6 +228,9 @@ def test_state_route_returns_jobs_tabs_and_counts(client, project_slug):
 def test_project_out_carries_reference_waiting(client, project_slug):
     assert client.get(f"/api/projects/{project_slug}").json()["reference_waiting"] == 0
 
+def test_the_project_list_leaves_reference_waiting_out(client, project_slug):
+    assert all("reference_waiting" not in p for p in client.get("/api/projects").json())
+
 def test_proposals_carry_their_dates(client, project_slug, ctx_for):
     # seed one rejected glossary proposal with decided_at set, through ctx_for(project_slug)
     item = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()["items"][0]
@@ -274,7 +277,7 @@ git commit -m "feat: Reference state route, nav count and proposal and form date
 - Consumes: Task 1's JSON.
 - Produces, in `types.ts`:
   - `export interface ReferenceState { job: PrepareJob | null; audit_job: AuditJob | null; tabs: Record<'glossary' | 'characters' | 'style_guide' | 'audit', number>; accept_all: number; reject_all: number; declined: number }`
-  - `ProjectOut.reference_waiting: number`
+  - `ProjectOut.reference_waiting?: number` (absent on the Projects list; NavRail reads `?? 0`)
   - `created_at: string; decided_at: string | null` on `GlossaryProposal`, `CharacterProposal`, `StyleGuideProposal` and `AuditProposal`
   - `GlossaryForm.created_at: string`
   - `PrepareJob['summary'].step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles'; runner: string; count: number | null }`
@@ -502,7 +505,7 @@ git commit -m "feat: Reference header, More menu and run line"
 
 **Files:**
 - Create: `frontend/src/components/reference/referenceUrl.ts`, `frontend/src/components/reference/ProposalQueue.tsx`, `frontend/src/pages/ReferencePage.tsx`
-- Modify: `frontend/src/App.tsx` (route `reference` to `ReferencePage`), `frontend/src/components/layout/NavRail.tsx` (Reference `count: project.reference_waiting`)
+- Modify: `frontend/src/App.tsx` (route `reference` to `ReferencePage`), `frontend/src/components/layout/NavRail.tsx` (Reference `count: project.reference_waiting ?? 0`)
 - Delete: `pages/SetupPage.tsx`, `pages/SetupPage.test.tsx`, `components/setup/SetupHeader.tsx` and `.test.tsx`, `FlaggedItems.tsx` and `.test.tsx`, `PendingForms.tsx` and `.test.tsx`
 - Test: `frontend/src/components/reference/referenceUrl.test.tsx`, `ProposalQueue.test.tsx`, `frontend/src/pages/ReferencePage.test.tsx`, `NavRail.test.tsx` (one new test)
 
@@ -550,7 +553,9 @@ The page (`ReferencePage({ slug })`) does the following:
   - Style guide mounts `ProposalQueue kind="style_guide"`.
   - Audit mounts `AuditPanel`, with `refreshKey` bumped after an audit starts.
 - **Guard:** the page holds `dirty` from the tab's `onDirtyChange`.
-  - `useBlocker(({ currentLocation: a, nextLocation: b }) => dirty && (a.pathname !== b.pathname || a.search !== b.search))`.
+  - The tab's `onDirtyChange(v)` sets `dirtyRef.current = v` at once, as well as the state that renders the prompt.
+  - `useBlocker(({ currentLocation: a, nextLocation: b }) => dirtyRef.current && (a.pathname !== b.pathname || a.search !== b.search))`. The ref, not the rendered `dirty`, because a save calls `onDirtyChange(false)` and then navigates in the same handler, before a re-render.
+  - Rule for every tab: after a write succeeds, call `onDirtyChange(false)` before `setItem` or `setTab`.
   - It renders `UnsavedPrompt` (`components/settings/UnsavedPrompt`) while blocked.
 - **Assistant:** `useAssistantChanges` bumps `reloadKey`. Each tab calls `useAssistantFocus` for its own selection.
 - **`ProposalQueue`:** today's queue for one kind, cut down from `SetupPage`.
@@ -578,6 +583,8 @@ test('while a run is active the state is read again every 2 seconds and stops wh
 test('a write refreshes the shell so the nav badge follows', ...)  // spy on the ShellContext refresh
 test('with an open edit, switching tab asks before leaving; Stay keeps the tab, Discard switches', ...)
   // vi.mock('../components/reference/ProposalQueue') with a stub that calls onDirtyChange(true); open ?tab=characters
+test('a tab that clears dirty and navigates in the same handler is not asked', ...)
+  // the stub's button calls onDirtyChange(false) then navigates to ?tab=glossary in one handler; no alertdialog, tab switched
 
 // NavRail.test.tsx
 test('Reference shows the reference_waiting count', ...)  // project.reference_waiting 9 → badge 9 on the Reference link
@@ -845,7 +852,7 @@ export function exclusionsOf(text: string): string[]   // split on , and line br
 
 **`GlossaryTab`:**
 - **Edit** turns the detail into `EntryEdit`. Save calls `updateGlossaryEntry` and returns to the read view. A failure keeps the form open with the detail shown.
-- **Add term** selects nothing and shows `EntryEdit` with `entry: null`. Save calls `createGlossaryEntry`, then `setItem('e<id>')`.
+- **Add term** selects nothing and shows `EntryEdit` with `entry: null`. Save calls `createGlossaryEntry`, then `onDirtyChange(false)`, then `setItem('e<id>')`.
 - **Delete** calls `deleteGlossaryEntry`, then `setItem(null)`.
 - **Draft safety:**
   - The edit draft lives in `EntryEdit`, keyed by the entry id. A re-read (`reloadKey`) does not reset it.
@@ -859,7 +866,7 @@ test('Edit shows the six fields with the spec placeholder, and Cancel and Save e
 test('Save entry sends the edited body with exclusions split on commas', ...)
   // type '常連さんたち, 常連さん方' → updateGlossaryEntry(slug, 1, expect.objectContaining({ source_exclusions: ['常連さんたち', '常連さん方'] }))
 test('a flexible entry shows the forms editor under the fields', ...)  // getByLabelText('New form')
-test('Add term saves a new entry and opens it', ...)  // createGlossaryEntry → setItem('e9')
+test('Add term saves a new entry and opens it', ...)  // createGlossaryEntry → item=e9; onDirtyChange(false) was called before the URL changed
 test('a poll while editing keeps the typed text and still reports dirty', ...)  // Review Focus 3: bump reloadKey, value kept, onDirtyChange(true) last
 test('Delete removes the entry and clears the selection', ...)
 test('exclusionsOf trims, drops empties and dedupes', ...)
@@ -929,11 +936,11 @@ export function judgeSuggestion(p: GlossaryProposal): ProposalEdit | null  // mo
 **`GlossaryTab` settle:**
 - **Accept:**
   1. Set `leavingId` to the row.
-  2. Wait `MOVE_MS` (0 when `matchMedia('(prefers-reduced-motion: reduce)')` matches).
-  3. Call `acceptProposal`, then `onChanged()`, then re-read.
-  4. Put `e<payload.live.entry.id>` in `arrivedIds` and `setItem` it.
+  2. Run `acceptProposal` and the `MOVE_MS` wait together (`Promise.all`; the wait is 0 when `matchMedia('(prefers-reduced-motion: reduce)')` matches). Clear `leavingId` in `finally`, so a refused call puts the row back.
+  3. On success: `onChanged()`, then re-read.
+  4. Put `e<payload.live.entry.id>` in `arrivedIds`, call `onDirtyChange(false)` (an Edit, then accept was open), then `setItem` it.
   - If the reply carries no live entry, select the next waiting row.
-- **Reject:** the same leave motion, then select the next waiting row, else the first live row.
+- **Reject:** the same leave motion beside `rejectProposal`, then select the next waiting row, else the first live row.
 - **Restore:** `restoreProposal`, then select `p<id>`.
 - **Errors:** a 404 or 409 re-reads (Review Focus 2). A 409 shows its detail; a 404 shows nothing.
 
@@ -944,10 +951,10 @@ test('a pending proposal shows its band with Accept, Edit then accept and Reject
 test('a flagged proposal shows the judge reason, the clashing entry with Open entry, and Accept suggestion first', ...)
 test('a flagged proposal with no overlapping entry and no suggestion shows neither box and a primary Accept', ...)
 test('a rejected proposal offers only Restore', ...)
-test('Edit, then accept sends the edited fields', ...)  // acceptProposal(slug, 301, expect.objectContaining({ english: 'master' }))
+test('Edit, then accept sends the edited fields', ...)  // acceptProposal(slug, 301, expect.objectContaining({ english: 'master' })); onDirtyChange(false) was called before the URL changed
 test('accepting moves the row out of Waiting and selects the new entry with the arrive mark', ...)
   // reduced motion mocked to match → no wait; after accept, URL item=e12 and row e12 has class ref-arrived
-test('an accept answered 409 re-reads and shows the detail; a 404 re-reads silently', ...)  // Review Focus 2
+test('an accept answered 409 re-reads and shows the detail; a 404 re-reads silently', ...)  // Review Focus 2; after the 409 the row p301 has no ref-leaving class
 ```
 
 - [ ] **Step 2: Run them and see them fail**
