@@ -127,7 +127,7 @@ def test_parse_additions_preserves_the_existing_guide_and_line_breaks():
         Reply("- Rule two.\n- Rule three.\n", "Added tense.", {}),
         current="Rule one.",
     )
-    assert r == StyleReply("Rule one.\n\n- Rule two.\n- Rule three.", "Added tense.")
+    assert r == StyleReply(None, "Added tense.", ("- Rule two.", "- Rule three."))
 
 
 def test_nothing_to_add_is_a_reply_without_text():
@@ -135,8 +135,8 @@ def test_nothing_to_add_is_a_reply_without_text():
         assert (
             parse_style_reply(
                 Reply(text, "covered", {}), current="Same guide."
-            ).text
-            is None
+            )
+            == StyleReply(None, "covered")
         )
 
 
@@ -157,7 +157,7 @@ def test_note_is_flattened_and_cut_and_empty_reply_is_unusable():
         current="Old",
     )
     assert r is not None
-    assert r.text == "Old\n\n- New rule."
+    assert (r.text, r.rules) == (None, ("- New rule.",))
     assert "\n" not in r.note
     assert len(r.note) <= NOTES_CUT
 

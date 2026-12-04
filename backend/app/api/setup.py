@@ -61,6 +61,7 @@ class ProposalEditIn(BaseModel):
     name: str | None = None
     style: str | None = None
     text: str | None = None
+    rules: list[str] | None = None
 
 
 def _frequency_order(prop: Proposal) -> tuple[int, int]:

@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
+from app.style_guide_text import with_project_rules
 from app.translation.candidates import Candidate, SAMPLES_BLOCKED, Sample, pick_samples
 from app.translation.names import NOTES_CUT, _flat
 from app.translation.prompt import LANG_NAMES
@@ -130,6 +131,7 @@ def style_guide_request(
 class StyleReply:
     text: str | None
     note: str
+    rules: tuple[str, ...] = ()  # lines to add to a saved guide's Project rules; text is then None
 
 
 def parse_style_reply(
@@ -145,6 +147,7 @@ def parse_style_reply(
     if len(raw_text) > STYLE_GUIDE_CUT:
         return None
 
+    rules: tuple[str, ...] = ()
     if raw_text == "-" or raw_text == current.strip():
         text = None
     elif is_placeholder(raw_text):  # empty, no letter or digit, or n/a, none, null, tbd
@@ -157,11 +160,12 @@ def parse_style_reply(
             return None
         existing = {line.strip() for line in current.splitlines()}
         additions = list(dict.fromkeys(line for line in additions if line not in existing))
-        text = current + "\n\n" + "\n".join(additions) if additions else None
-        if text is not None and len(text) > STYLE_GUIDE_CUT:
+        text = None
+        rules = tuple(additions)
+        if rules and len(with_project_rules(current, rules)) > STYLE_GUIDE_CUT:
             return None
     else:
         text = raw_text
 
     note = _flat(reply.note)[:NOTES_CUT] if isinstance(reply.note, str) else ""
-    return StyleReply(text=text, note=note)
+    return StyleReply(text=text, note=note, rules=rules)

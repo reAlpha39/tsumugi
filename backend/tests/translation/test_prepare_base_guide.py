@@ -100,7 +100,8 @@ def test_a_guide_that_exists_is_reviewed_but_never_auto_replaced(project_ctx):
     assert guide_of(project_ctx) == "Keep honorifics."
     prop = proposals(project_ctx, "style_guide")["style_guide"]
     assert prop.status == "pending"
-    assert prop.payload["text"] == "Keep honorifics.\n\n- Preserve source wordplay."
+    assert prop.payload["rules"] == ["- Preserve source wordplay."]
+    assert "text" not in prop.payload
     assert not any("not asked" in m for m in events(project_ctx, job.id, "info"))
 
 
