@@ -169,11 +169,12 @@ def run_qc(
                     continue
                 if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
                     continue
-                forms = (term.target, *term.forms)
-                if any(target_mentioned(vis_lower, form) for form in forms):
+                # The source check first: it is a substring test that rules out most terms before any regex runs.
+                if not source_mentioned(source_plain, term.source, term.source_exclusions,
+                                        (other.source for other in env.glossary)):
                     continue
-                if source_mentioned(source_plain, term.source, term.source_exclusions,
-                                    (other.source for other in env.glossary)):
+                forms = (term.target, *term.forms)
+                if not any(target_mentioned(vis_lower, form) for form in forms):
                     expected = (
                         f"should be one of {', '.join(forms)}"
                         if term.forms

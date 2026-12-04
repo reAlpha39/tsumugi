@@ -1,6 +1,7 @@
 """Occurrence matching for glossary terms: `source_mentioned` is shared by prompts and QC, `target_mentioned` is QC only."""
 
 from collections.abc import Iterable
+from functools import lru_cache
 import re
 
 
@@ -73,9 +74,16 @@ def target_mentioned(text: str, target: str) -> bool:
     two or more space-separated words also matches across a coordination before its last word."""
     if not target:
         return False
+    return bool(_target_regex(target).search(text.casefold()))
+
+
+# QC checks every glossary form against every translated line; building the pattern each time took most of a
+# 30,000-line re-check (re's own cache only saves the compile, not the escaping).
+@lru_cache(maxsize=4096)
+def _target_regex(target: str) -> re.Pattern[str]:
     parts = re.split(r"([^\W\d_]+)", target.casefold())
     # Odd indexes are the letter runs; the rest is punctuation and spaces, kept literally.
     pattern = [_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts)]
     if len(parts) >= 5 and parts[-3].isspace():
         pattern[-3] = f"(?:{pattern[-3]}|{_COORDINATION})"
-    return bool(re.search(rf"(?<!\w){''.join(pattern)}(?!\w)", text.casefold()))
+    return re.compile(rf"(?<!\w){''.join(pattern)}(?!\w)")
