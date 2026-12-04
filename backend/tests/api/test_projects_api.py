@@ -141,7 +141,7 @@ def test_project_out_and_list(client, project_slug):
         db.get(Project, project_slug).dump_state = {"started_at": "x", "preexisting": [], "folder_existed": True}
         db.commit()
     (listed,) = client.get("/api/projects").json()
-    assert listed == client.get(f"/api/projects/{project_slug}").json()
+    assert listed == {k: v for k, v in client.get(f"/api/projects/{project_slug}").json().items() if k != "reference_waiting"}
     assert listed["id"] == "sample" and listed["game_exe"] == "game.exe" and listed["last_run"] is None
     assert "installed_patch_sha256" not in listed and listed["installed_patch_name"] is None
     assert "dump_state" not in listed

@@ -66,7 +66,8 @@ def _out(entry: GlossaryEntry) -> dict:
 
 def _form_out(form: GlossaryForm) -> dict:
     return {"id": form.id, "text": form.text, "when_note": form.when_note, "status": form.status,
-            "origin": form.origin, "line_id": form.line_id, "reason": form.reason, "draft_note": form.draft_note}
+            "origin": form.origin, "line_id": form.line_id, "reason": form.reason, "draft_note": form.draft_note,
+            "created_at": form.created_at.isoformat()}
 
 
 def _forms(entry: GlossaryEntry) -> list[GlossaryForm]:

@@ -32,6 +32,7 @@ from app.proposals import (
 )
 from app.qc.recheck import recheck_terms
 from app.queries import latest_audit_job, latest_prepare_job
+from app.reference_counts import reference_counts
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
 from app.translation.events import runner_record
@@ -186,6 +187,8 @@ def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> 
             "note": prop.note,
             "payload": payload,
             "samples": samples,
+            "created_at": prop.created_at.isoformat(),
+            "decided_at": prop.decided_at.isoformat() if prop.decided_at else None,
         })
     return outs
 
@@ -369,6 +372,21 @@ def get_proposals(
             "flagged_by_kind": flagged_by_kind,
             "total": total,
             "items": items,
+        }
+
+
+@router.get("/reference/state")
+def get_reference_state(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        job, audit_job = latest_prepare_job(db), latest_audit_job(db)
+        counts = reference_counts(db)
+        return {
+            "job": _job_out(job) if job is not None else None,
+            "audit_job": _job_out(audit_job) if audit_job is not None else None,
+            "tabs": {tab: counts[tab] for tab in ("glossary", "characters", "style_guide", "audit")},
+            "accept_all": counts["accept_all"],
+            "reject_all": counts["reject_all"],
+            "declined": counts["declined"],
         }
 
 
