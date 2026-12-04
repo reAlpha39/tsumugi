@@ -19,7 +19,8 @@ def latest_stage_subquery(db: Session):
 
 def scope_query(db: Session, *, file_id: int | None = None, speaker: str | None = None,
                 status: str | None = None, qc: str | None = None, q: str | None = None,
-                agent: bool = False, include_orphans: bool = False):
+                agent: bool = False, include_orphans: bool = False,
+                character_id: int | None = None, source: str | None = None):
     query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
     if not include_orphans and status != ORPHANED:
         query = query.filter(Line.status != ORPHANED)
@@ -27,6 +28,10 @@ def scope_query(db: Session, *, file_id: int | None = None, speaker: str | None 
         query = query.filter(Line.file_id == file_id)
     if speaker:
         query = query.filter(Line.speaker_raw == speaker)
+    if character_id is not None:
+        query = query.filter(Line.character_id == character_id)
+    if source:
+        query = query.filter(Line.source_raw.icontains(source, autoescape=True))
     if status:
         query = query.filter(Line.status == status)
     if qc:

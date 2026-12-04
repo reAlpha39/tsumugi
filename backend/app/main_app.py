@@ -20,6 +20,7 @@ from app.api import (
     session,
     settings as settings_api,
     setup,
+    style_guide,
     spot_check,
     vndb,
 )
@@ -49,6 +50,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(qc_api.router, dependencies=[Depends(require_session)])
     app.include_router(spot_check.router, dependencies=[Depends(require_session)])
     app.include_router(setup.router, dependencies=[Depends(require_session)])
+    app.include_router(style_guide.router, dependencies=[Depends(require_session)])
     app.include_router(characters.router, dependencies=[Depends(require_session)])
     app.include_router(glossary.router, dependencies=[Depends(require_session)])
     app.include_router(vndb.router, dependencies=[Depends(require_session)])

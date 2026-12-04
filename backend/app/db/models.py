@@ -197,6 +197,19 @@ class Proposal(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)  # when the owner rejected it
+
+
+class StyleGuideVersion(Base):
+    __tablename__ = "style_guide_version"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    event: Mapped[str] = mapped_column(String)  # seed | edit | addition | base | restore
+    source: Mapped[str | None] = mapped_column(String, default=None)  # owner | reference | assistant
+    restored_from: Mapped[int | None] = mapped_column(Integer, default=None)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 
 class Job(Base):

@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +18,8 @@ from app.characters import (
 )
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
 from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
+from app.style_guide_history import record_version, seed_versions
+from app.style_guide_text import with_project_rules
 
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
@@ -190,22 +193,46 @@ def _accept_character(
     return {"name": name, "style": style}
 
 
-def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
+def _edited_rules(raw: Any) -> list[str]:
+    """The owner's rule lines: stripped, empty ones dropped, each one a "- " line."""
+    lines = (line.strip() for line in raw or ())
+    bodies = (line[2:].strip() if line.startswith("- ") else line.lstrip("-").strip() for line in lines)
+    rules = [f"- {body}" for body in bodies if body]
+    if not rules:
+        raise ProposalInvalid("the rule must not be empty")
+    return rules
+
+
+def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     edits_map = dict(edits or {})
+    from app.translation.prepare_style import STYLE_GUIDE_CUT  # prepare_style reaches this module through speakers
 
     project = db.query(Project).one()
-    based_on = payload.get("based_on", "")
-    if (project.style_guide or "") != (based_on or ""):
-        raise ProposalConflict("the style guide changed since this was proposed")
+    before = project.style_guide or ""
 
-    raw_text = edits_map["text"] if "text" in edits_map else payload.get("text")
-    text = (raw_text or "").strip()
-    if not text:
-        raise ProposalInvalid("style guide text must not be empty")
+    if "rules" in payload:  # an addition: its lines go under Project rules of the guide as it is now
+        rules = _edited_rules(edits_map["rules"] if "rules" in edits_map else payload["rules"])
+        text = with_project_rules(before, rules)
+        if len(text) > STYLE_GUIDE_CUT:
+            raise ProposalConflict(f"the style guide would pass {STYLE_GUIDE_CUT:,} characters")
+        event, owner_edited = "addition", "rules" in edits_map
+        merged: dict[str, Any] = {"rules": rules, "text": text, "based_on": before}
+    else:
+        based_on = payload.get("based_on", "")
+        if before != (based_on or ""):
+            raise ProposalConflict("the style guide changed since this was proposed")
+        raw_text = edits_map["text"] if "text" in edits_map else payload.get("text")
+        text = (raw_text or "").strip()
+        if not text:
+            raise ProposalInvalid("style guide text must not be empty")
+        event, owner_edited = ("base" if not before else "edit"), "text" in edits_map
+        merged = {"text": text}
 
+    seed_versions(db)  # a guide saved before History is its first version, so the change below has something to diff
     project.style_guide = text
-    return {"text": text}
+    record_version(db, text, event=event, source="owner" if owner_edited else "reference")
+    return merged
 
 
 def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None, mark_owner: bool = True) -> None:
@@ -233,6 +260,7 @@ def reject(db: Session, proposal: Proposal) -> None:
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
     proposal.status = "rejected"
+    proposal.decided_at = datetime.now(UTC)
     db.flush()
 
 
@@ -249,6 +277,10 @@ def flag(db: Session, proposal: Proposal, reason: str, *, by: str = "the judge")
 def restore(db: Session, proposal: Proposal) -> None:
     if proposal.status != "rejected":
         raise ProposalConflict(f"proposal is not rejected (status is {proposal.status})")
+    if proposal.kind == STYLE_GUIDE_KEY and db.query(Proposal.id).filter(
+        Proposal.kind == STYLE_GUIDE_KEY, Proposal.status.in_(OPEN_STATUSES)
+    ).first():
+        raise ProposalConflict("another style guide addition is waiting")
     proposal.status = "pending"
     db.flush()
 
@@ -319,6 +351,7 @@ def _rollback_style_guide(db: Session, proposal: Proposal) -> None:
     if (project.style_guide or "") != payload.get("text"):
         raise _changed_since_accepted("the style guide")
     project.style_guide = payload.get("based_on", "")
+    record_version(db, project.style_guide, event="edit", source="owner")
 
 
 def rollback(db: Session, proposal: Proposal) -> None:
