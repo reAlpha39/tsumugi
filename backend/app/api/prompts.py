@@ -13,7 +13,7 @@ from app.projects import ProjectContext
 from app.queries import refuse_if_pipeline_running
 from app.translation.pipeline import prompt_limit, runner_named
 from app.translation.prompt import CHIP_VARIABLES, DEFAULT_TEMPLATES, TemplateError, TemplateText, active_template, check_template
-from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_request, random_line_ids
+from app.translation.studio import STUDIO_STAGES, NeedsFluencyChange, NotRenderable, build_studio_request, random_line_ids
 from app.translation.studio_try import get_try, start_try, stop_try, try_belongs_to
 
 router = APIRouter(prefix="/api/projects/{slug}/prompts")
@@ -85,6 +85,8 @@ def render_prompt(stage: str, body: RenderBody, request: Request, ctx: ProjectCo
             raise HTTPException(status_code=404, detail="line not found")
         try:
             result = build_studio_request(db, _project(db, ctx), stage, line, TemplateText(body.system, body.user))
+        except NeedsFluencyChange as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except NotRenderable as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"system": result.system, "user": result.user, "chars": result.prompt_chars, "limit": limit}

@@ -5,7 +5,7 @@ from app.db.models import Job, Line, Project
 def test_read_save_validation(client, project_slug):
     url = f"/api/projects/{project_slug}/prompts"
     stages = client.get(url).json()["stages"]
-    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "judge"}
+    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "judge", "rereview_check"}
     assert all(x["is_default"] for x in stages.values())
     body = {"system": "edited", "user": "{{lines}}"}
     assert not client.put(f"{url}/review", json=body).json()["is_default"]
@@ -88,3 +88,26 @@ def test_render_leaves_session_clean_and_never_calls_runner(client, project_slug
 def test_render_refuses_an_id_outside_the_line_range(client, project_slug, line_id):
     body = {"line_id": line_id, "system": "x", "user": "{{lines}}"}
     assert client.post(f"/api/projects/{project_slug}/prompts/draft/render", json=body).status_code == 422
+
+
+def test_studio_lists_and_renders_rereview_check(client, project_slug, db_for):
+    from app.db.models import Revision
+
+    url = f"/api/projects/{project_slug}/prompts"
+    stage = client.get(url).json()["stages"]["rereview_check"]
+    assert stage["variables"] == ["characters", "glossary", "recall", "scene", "lines"]
+    with db_for(project_slug) as db:
+        plain, changed = db.query(Line).order_by(Line.id).limit(2).all()
+        plain.translation = "Plain."
+        changed.translation = "My aunt arrived."
+        db.add_all([Revision(line_id=changed.id, stage="draft", author="test", text="Aunt came."),
+                    Revision(line_id=changed.id, stage="fluency", author="test", text="My aunt arrived.")])
+        db.commit()
+        plain_id, changed_id = plain.id, changed.id
+    body = {"system": stage["system"], "user": stage["user"], "runner": None}
+    ok = client.post(f"{url}/rereview_check/render", json={**body, "line_id": changed_id})
+    assert ok.status_code == 200
+    assert "Earlier English: Aunt came." in ok.json()["user"] and "Fluency rewrite: My aunt arrived." in ok.json()["user"]
+    refused = client.post(f"{url}/rereview_check/render", json={**body, "line_id": plain_id})
+    assert refused.status_code == 422 and "Fluency-changed line" in refused.json()["detail"]
+    assert client.get(f"{url}/rereview_check/random-lines").json() == {"line_ids": [changed_id]}

@@ -12,14 +12,14 @@ afterEach(() => { fixture.stageRunners = {}; vi.useRealTimers() })
 test('shows stage tabs, selects Review and marks changed templates', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
   vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: {
-    draft: entry, review: { ...entry, is_default: false }, fluency: entry, autofix: entry, escalate: entry, judge: entry,
+    draft: entry, review: { ...entry, is_default: false }, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry,
   } })
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes>
     <Route path="/p/:slug/settings/prompts" element={<PromptsPage />} />
   </Routes></MemoryRouter>)
   expect(screen.getByRole('heading', { name: 'Prompts' })).toBeInTheDocument()
   const tabs = await screen.findAllByRole('tab')
-  expect(tabs.map((tab) => tab.textContent?.replace('changed from default', ''))).toEqual(['Draft', 'Review', 'Fluency', 'Auto-fix', 'Escalate', 'Judge'])
+  expect(tabs.map((tab) => tab.textContent?.replace('changed from default', ''))).toEqual(['Draft', 'Review', 'Fluency', 'Auto-fix', 'Escalate', 'Re-review check', 'Judge'])
   expect(within(tabs[1]).getByText('changed from default')).toHaveClass('sr-only')
   expect(tabs[1].querySelector('.bg-ochre')).toHaveAttribute('aria-hidden', 'true')
   expect(tabs[0].querySelector('.bg-ochre')).toBeNull()
@@ -29,7 +29,7 @@ test('shows stage tabs, selects Review and marks changed templates', async () =>
 
 test('edits survive tab switches, reset and discard, and save errors are shown', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'default system', default_user: 'default user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   const save = vi.spyOn(api, 'savePrompt').mockRejectedValueOnce(new api.ApiError(422, { detail: 'unknown variable for review: box' })).mockRejectedValueOnce(new api.ApiError(409, { detail: 'a run is in progress; wait for it to finish' })).mockResolvedValue({ ...entry, system: 'edited', is_default: false })
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
   await userEvent.click(await screen.findByRole('tab', { name: 'Review' }))
@@ -59,7 +59,7 @@ test('edits survive tab switches, reset and discard, and save errors are shown',
 
 test('real Settings blocker catches an edit on an inactive stage', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getGlossary').mockResolvedValue([])
   const router = createMemoryRouter([{ path: '/p/:slug/settings', element: <SettingsPage />, children: [
@@ -78,7 +78,7 @@ test('real Settings blocker catches an edit on an inactive stage', async () => {
 
 test('a save finishing after a tab switch and another edit preserves that edit', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   let resolve!: (value: typeof entry) => void
   vi.spyOn(api, 'savePrompt').mockReturnValue(new Promise(r => { resolve = r }))
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
@@ -96,7 +96,7 @@ test('a save finishing after a tab switch and another edit preserves that edit',
 
 test('try survives a tab switch, selects a line and promotes the edit on save', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [
     { line_id: 1, column: 0, status: 'done', action: 'keep', text: 'old', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null },
@@ -124,7 +124,7 @@ test('try survives a tab switch, selects a line and promotes the edit on save', 
 
 test('random lines fill the input and a saved-only try polls until stopped once', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'randomLines').mockResolvedValue({ line_ids: [1, 2] })
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: false, cells: [] })
@@ -146,7 +146,7 @@ test('random lines fill the input and a saved-only try polls until stopped once'
 
 test('polls a hidden stage until done and rebases answers after saving during the try', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   const poll = vi.spyOn(api, 'getTry').mockResolvedValueOnce({ id: 'try', stage: 'draft', done: false, cells: [] }).mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [{ line_id: 1, column: 1, status: 'done', action: 'rewrite', text: 'new', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }] })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '日本語', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
@@ -171,7 +171,7 @@ test('polls a hidden stage until done and rebases answers after saving during th
 
 test('empty random selection preserves entered ids and reports the empty pool', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'randomLines').mockResolvedValue({ line_ids: [] })
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
   await userEvent.type(await screen.findByLabelText('Lines to try'), '42')
@@ -182,7 +182,7 @@ test('empty random selection preserves entered ids and reports the empty pool', 
 
 test.each([false, true])('stop during preparation never stops a prior try (rerun: %s)', async rerun => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   const detail = { line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>
   let resolveDetail!: (value: typeof detail) => void
   const getDetail = vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail)
@@ -202,7 +202,7 @@ test.each([false, true])('stop during preparation never stops a prior try (rerun
 
 test.each([false, true])('stop during start waits for the new id once (rerun: %s)', async rerun => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   let resolveStart!: (value: { id: string }) => void
   const start = vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'old' })
@@ -223,7 +223,7 @@ test.each([false, true])('stop during start waits for the new id once (rerun: %s
 
 test('random errors are shown and input remains unchanged', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'randomLines').mockRejectedValue(new api.ApiError(500, { detail: 'Random failed' }))
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
   await userEvent.type(await screen.findByLabelText('Lines to try'), '42')
@@ -234,7 +234,7 @@ test('random errors are shown and input remains unchanged', async () => {
 
 test('unmount clears pending polling timer', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   const poll = vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: false, cells: [] })
@@ -252,7 +252,7 @@ test('unmount clears pending polling timer', async () => {
 test('runner defaults, selections, and prompt preview follow each stage', async () => {
   fixture.stageRunners = { draft: 'other', review: 'runner' }
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   const preview = vi.spyOn(api, 'renderPrompt').mockResolvedValue({ system: '', user: '', chars: 0, limit: null })
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
   expect(await screen.findByLabelText('Runner')).toHaveValue('other')
@@ -269,7 +269,7 @@ test('runner defaults, selections, and prompt preview follow each stage', async 
 
 test('editing after a try labels the older edit and saving does not promote it', async () => {
   const entry = { system: 'system', user: '', default_system: 'system', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [{ line_id: 1, column: 1, status: 'no_answer', action: null, text: null, note: null, detail: 'raw', reason: null, tokens_in: null, tokens_out: null }] })
@@ -288,7 +288,7 @@ test('editing after a try labels the older edit and saving does not promote it',
 
 test('a failed start after Stop reports the error and permits another try', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   let rejectStart!: (reason: unknown) => void
   vi.spyOn(api, 'startTry').mockReturnValueOnce(new Promise((_, reject) => { rejectStart = reject })).mockReturnValue(new Promise(() => {}))
@@ -306,7 +306,7 @@ test('a failed start after Stop reports the error and permits another try', asyn
 
 test('poll and stop errors are visible and a failed stop can be retried', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
   const poll = vi.spyOn(api, 'getTry').mockResolvedValueOnce({ id: 'try', stage: 'draft', done: false, cells: [] }).mockRejectedValue(new api.ApiError(500, { detail: 'Poll failed' }))
@@ -327,7 +327,7 @@ test('poll and stop errors are visible and a failed stop can be retried', async 
 
 test.each(['save', 'discard'] as const)('%s during pending start does not resurrect old columns', async operation => {
   const entry = { system: 'A', user: '', default_system: 'A', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: 'source', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   let resolveStart!: (value: { id: string }) => void
   vi.spyOn(api, 'startTry').mockReturnValue(new Promise(resolve => { resolveStart = resolve }))
@@ -362,7 +362,7 @@ test.each(['save', 'discard'] as const)('%s during pending start does not resurr
 
 test('saving the captured edit during pending start promotes its answers', async () => {
   const entry = { system: 'A', user: '', default_system: 'A', default_user: '', is_default: true, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
   let resolveStart!: (value: { id: string }) => void
   vi.spyOn(api, 'startTry').mockReturnValue(new Promise(resolve => { resolveStart = resolve }))
@@ -384,7 +384,7 @@ const tryEntry = { system: 'system', user: 'user', default_system: 'system', def
 const keepCell = { line_id: 1, column: 0, status: 'done' as const, action: 'keep', text: 'old', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }
 const lineDetail = { line: { id: 1, source: '日本語', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>
 function renderTryPage() {
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: tryEntry, review: tryEntry, fluency: tryEntry, autofix: tryEntry, escalate: tryEntry, judge: tryEntry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: tryEntry, review: tryEntry, fluency: tryEntry, autofix: tryEntry, escalate: tryEntry, judge: tryEntry, rereview_check: tryEntry } })
   return render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
 }
 
@@ -510,7 +510,7 @@ test('leaving the section while a try is starting stops it once it has an id', a
 
 test('the Judge tab edits the judge prompt, resets it to the default and reads its runner without a fallback', async () => {
   const entry = { system: 'edited judge', user: 'user', default_system: 'default judge', default_user: 'default user', is_default: false, variables: [] }
-  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry } })
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes>
     <Route path="/p/:slug/settings/prompts" element={<PromptsPage />} />
   </Routes></MemoryRouter>)

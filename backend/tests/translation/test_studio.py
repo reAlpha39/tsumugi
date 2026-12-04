@@ -14,7 +14,7 @@ def template():
     return TemplateText('system', '{{lines}}')
 
 
-@pytest.mark.parametrize('stage', STUDIO_STAGES)
+@pytest.mark.parametrize('stage', STUDIO_STAGES[:-1])
 def test_one_line_and_no_pending_changes(stage, db, project, imported_lines, template):
     line = imported_lines[0]
     line.translation = 'Hello'
@@ -37,6 +37,31 @@ def test_missing_source_is_refused(stage, db, project, imported_lines, template)
 def test_missing_translation_is_refused(stage, db, project, imported_lines, template):
     with pytest.raises(NotRenderable, match='line has no translation'):
         build_studio_request(db, project, stage, imported_lines[0], template)
+
+
+def _fluency_changed(db, line):
+    t = datetime(2026, 1, 1)
+    line.translation = 'B'
+    db.add_all([Revision(line_id=line.id, stage='draft', author='test', text='A', created_at=t),
+                Revision(line_id=line.id, stage='fluency', author='test', text='B', created_at=t + timedelta(seconds=1)),
+                AiResponse(line_id=line.id, stage='review', author='test', action='kept', created_at=t + timedelta(seconds=2))])
+    db.flush()
+
+
+def test_the_check_renders_a_fluency_changed_line_even_after_a_review_answer(db, project, imported_lines):
+    line = imported_lines[0]
+    _fluency_changed(db, line)
+    request = build_studio_request(db, project, 'rereview_check', line, TemplateText('system', '{{lines}}'))
+    assert 'Earlier English: A' in request.user and 'Fluency rewrite: B' in request.user
+    assert not db.dirty and not db.new
+    assert random_line_ids(db, 'rereview_check', count=20) == [line.id]
+
+
+def test_the_check_refuses_a_line_fluency_did_not_change(db, project, imported_lines):
+    imported_lines[0].translation = 'Hello'
+    db.flush()
+    with pytest.raises(NotRenderable, match='Fluency-changed line'):
+        build_studio_request(db, project, 'rereview_check', imported_lines[0], TemplateText('system', '{{lines}}'))
 
 
 def test_draft_allows_missing_translation(db, project, imported_lines, template):
