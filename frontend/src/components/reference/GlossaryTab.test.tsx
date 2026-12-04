@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { AuditOut, GlossaryOut, GlossaryProposal, ProposalsOut } from '../../types'
+import type { AuditOut, EntryFlag, GlossaryOut, GlossaryProposal, LinesPage, PendingForm, ProposalsOut } from '../../types'
+import { flag, listed, pendingForm } from './entryFixtures'
 import { GlossaryTab } from './GlossaryTab'
 
 const entry = (id: number, source: string, target: string): GlossaryOut => ({
@@ -20,11 +21,13 @@ const proposal = (id: number, key: string, english: string): GlossaryProposal =>
 const proposalsOut = (items: GlossaryProposal[]) => ({ items }) as unknown as ProposalsOut
 const auditOut = { items: [] } as unknown as AuditOut
 
-function mockApi(entries: GlossaryOut[], proposals: GlossaryProposal[]) {
+function mockApi(entries: GlossaryOut[], proposals: GlossaryProposal[], forms: PendingForm[] = [], flags: EntryFlag[] = []) {
   const getGlossary = vi.spyOn(api, 'getGlossary').mockResolvedValue(entries)
   vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut(proposals))
-  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
-  vi.spyOn(api, 'getEntryFlags').mockResolvedValue([])
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue(forms)
+  vi.spyOn(api, 'getEntryFlags').mockResolvedValue(flags)
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as unknown as LinesPage)
+  vi.spyOn(api, 'getLineDetail').mockRejectedValue(new Error('none'))
   vi.spyOn(api, 'getAudit').mockResolvedValue(auditOut)
   return getGlossary
 }
@@ -122,4 +125,81 @@ test('the detail back link clears the item', async () => {
   const router = renderTab('/p/s/reference?item=e1')
   await userEvent.click(await screen.findByRole('button', { name: 'Back to list' }))
   expect(router.state.location.search).toBe('')
+})
+
+test('a live entry opens its detail card with the pair and facts', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  renderTab('/p/s/reference?item=e1')
+  const card = await screen.findByRole('region', { name: 'Glossary detail' })
+  expect(within(card).getByText('Category')).toBeInTheDocument()
+  expect(within(card).getByText('cafe')).toBeInTheDocument()
+})
+
+test('a stale ?item= falls back to the first waiting row without touching the URL', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [proposal(5, '常連さん', 'regular')])
+  const router = renderTab('/p/s/reference?item=e99')
+  expect(await screen.findByRole('button', { name: /常連さん/ })).toHaveAttribute('aria-current', 'true')
+  expect(router.state.location.search).toBe('?item=e99')
+})
+
+test('a stale ?item= with nothing waiting falls back to the first live entry', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  renderTab('/p/s/reference?item=p99')
+  expect(await screen.findByRole('button', { name: /カフェ/ })).toHaveAttribute('aria-current', 'true')
+  const card = screen.getByRole('region', { name: 'Glossary detail' })
+  expect(within(card).getByText('Category')).toBeInTheDocument()
+})
+
+test('one entry with a new form and a flag: each row opens the entry with its own box focused', async () => {
+  const live = { ...entry(7, '常連さん', 'regular'), kind: 'flexible' as const }
+  mockApi([live], [], [pendingForm(92, 'patron')], [flag(5, 'guest')])
+  window.HTMLElement.prototype.scrollIntoView = vi.fn()
+  const router = renderTab('/p/s/reference?item=f92')
+  const card = await screen.findByRole('region', { name: 'Glossary detail' })
+  expect(within(card).getByText('Flagged by the judge').closest('div')).not.toHaveClass('ref-arrived')
+  expect(within(card).getAllByRole('listitem').at(-1)).toHaveClass('ref-arrived')
+  router.navigate('/p/s/reference?item=x5')
+  await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Flagged by the judge').closest('div')).toHaveClass('ref-arrived'))
+})
+
+test('Keep saves the typed when-note trimmed, re-reads and tells the page', async () => {
+  const live = entry(7, '常連さん', 'regular')
+  const get = mockApi([live], [], [pendingForm(92, 'patron')])
+  const keep = vi.spyOn(api, 'keepGlossaryForm').mockResolvedValue(listed(92, 'patron'))
+  const onChanged = vi.fn()
+  const router = createMemoryRouter(
+    [{ path: '/p/:slug/reference', element: <GlossaryTab slug="s" reloadKey={0} onChanged={onChanged} onDirtyChange={() => {}} /> }],
+    { initialEntries: ['/p/s/reference?item=f92'] },
+  )
+  render(<RouterProvider router={router} />)
+  await userEvent.type(await screen.findByLabelText('When should this form be used?'), '  When Ria teases her ')
+  const reads = get.mock.calls.length
+  await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(keep).toHaveBeenCalledWith('s', 92, { when_note: 'When Ria teases her' })
+  await vi.waitFor(() => expect(get.mock.calls.length).toBe(reads + 1))
+  expect(onChanged).toHaveBeenCalled()
+})
+
+test('a 404 on a write re-reads and shows no message; another error shows its detail', async () => {
+  const get = mockApi([entry(7, '常連さん', 'regular')], [], [], [flag(5, 'guest')])
+  const remove = vi.spyOn(api, 'removeGlossaryForm').mockRejectedValueOnce(new api.ApiError(404, { detail: 'Not found' }))
+  renderTab('/p/s/reference?item=x5')
+  await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  remove.mockRejectedValueOnce(new api.ApiError(409, { detail: 'The entry was changed.' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The entry was changed.')
+})
+
+test('rolling back an accepted entry selects the proposal it returns', async () => {
+  const accepted = {
+    ...proposal(3, 'カフェ', 'cafe'), status: 'accepted' as const,
+    payload: { ...proposal(3, 'カフェ', 'cafe').payload, live: { state: 'same' as const, entry: { id: 1 } } },
+  } as unknown as GlossaryProposal
+  mockApi([entry(1, 'カフェ', 'cafe')], [accepted])
+  vi.spyOn(api, 'rollbackProposal').mockResolvedValue({ ...accepted, status: 'pending' })
+  const router = renderTab('/p/s/reference?item=e1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Roll back' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=p3'))
 })
