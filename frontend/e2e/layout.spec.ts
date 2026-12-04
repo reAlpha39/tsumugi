@@ -410,7 +410,6 @@ test.describe('layout sweep', () => {
         expect(await formsCard.getByText(`Hint: ${longHint}`).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await formsCard.getByText(judgeReason).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
-        await page.screenshot({ path: `/tmp/task3-glossary-${theme}-${width}.png`, fullPage: true })
       }
     }
   })
@@ -467,10 +466,14 @@ test.describe('layout sweep', () => {
           // what must hold is that the title and the pill stay inside the row and the pill label stays on one line.
           const row = await page.getByRole('region', { name: 'Glossary list' }).locator('[aria-current]').first().evaluate((el) => {
             const box = el.getBoundingClientRect()
-            const title = el.querySelector('.font-medium')!.getBoundingClientRect()
+            const titleEl = el.querySelector('.font-medium')!
+            // The flex item clamps its own rect to the row, so measure the glyphs: a Range over the name, and the item's scroll width.
+            const range = document.createRange()
+            range.selectNodeContents(titleEl)
+            const glyphs = range.getBoundingClientRect()
             const pill = el.querySelector('.rounded-full')
             return {
-              titleInside: title.left >= box.left && title.right <= box.right + 1,
+              titleInside: glyphs.left >= box.left && glyphs.right <= box.right + 1 && titleEl.scrollWidth <= titleEl.clientWidth + 1,
               pillLines: pill ? pill.getBoundingClientRect().height / parseFloat(getComputedStyle(pill).lineHeight) : 1,
               pillInside: !pill || pill.getBoundingClientRect().right <= box.right + 1,
             }
