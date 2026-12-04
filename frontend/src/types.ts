@@ -50,6 +50,8 @@ export interface ProjectOut {
   progress: Progress
   last_run: LastRun | null
   pending_proposals: number
+  /** Waiting count for the Reference nav badge; the Projects list leaves it out. */
+  reference_waiting?: number
   last_qc_recheck: QcRecheckRecord | null
 }
 
@@ -192,6 +194,7 @@ export interface LinesParams {
   needs_you?: boolean
   agent?: boolean
   reason?: string
+  source?: string
 }
 
 export interface LineCounts {
@@ -475,6 +478,7 @@ export interface GlossaryForm {
   line_id: number | null
   reason: string | null
   draft_note: string | null
+  created_at: string
 }
 
 export interface PendingForm extends GlossaryForm {
@@ -618,6 +622,8 @@ export interface GlossaryProposal {
   note: string | null
   payload: GlossaryPayload
   samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
 }
 
 export interface CharacterProposal {
@@ -628,6 +634,8 @@ export interface CharacterProposal {
   note: string | null
   payload: CharacterPayload
   samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
 }
 
 export interface StyleGuideProposal {
@@ -638,6 +646,8 @@ export interface StyleGuideProposal {
   note: string | null
   payload: StyleGuidePayload
   samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
 }
 
 export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal
@@ -658,6 +668,8 @@ export interface PrepareJob {
     declined?: number
     /** Set when the Judge slot ran in this scan: asked, accepted, edited, flagged, failed. */
     judge?: Record<string, number>
+    /** What the run is doing now; only worth showing while the job is queued, running or paused. */
+    step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles'; runner: string; count: number | null }
   }
   errors: number
   error: string | null
@@ -694,6 +706,8 @@ export interface AuditProposal {
   note: string | null
   payload: AuditPayload
   samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
 }
 export type AuditSummary = Record<'checked' | 'accepted' | 'judged' | 'declined' | 'waiting' | 'sent_back', number>
 export interface AuditJob extends Omit<PrepareJob, 'summary'> {
@@ -703,6 +717,15 @@ export interface AuditOut {
   job: AuditJob | null
   counts: { waiting: number; accepted: number; declined: number; rejected: number }
   items: AuditProposal[]
+}
+
+export interface ReferenceState {
+  job: PrepareJob | null
+  audit_job: AuditJob | null
+  tabs: Record<'glossary' | 'characters' | 'style_guide' | 'audit', number>
+  accept_all: number
+  reject_all: number
+  declined: number
 }
 
 export interface ProposalsOut {
