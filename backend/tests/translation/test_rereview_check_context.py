@@ -23,6 +23,7 @@ def test_bigrams_keep_kanji_katakana_pairs_only():
     tagged = bigrams("[r]女の手《て》")
     assert "女の" in tagged
     assert not any("r" in g or "て" in g for g in tagged)
+    assert "噛み" in bigrams("噛[x]み")  # a tag in the middle of text is removed, joining its neighbours
 
 
 def test_scene_marks_target_and_hides_listed_english(db):
@@ -59,12 +60,24 @@ def test_recall_in_first_file_has_no_previous_pool(db):
 
 
 def test_recall_reaches_previous_file_and_ranks_rare_shared_words(db):
-    prev = ["俺は女の手に噛みついた。"] + [f"その時は{i}" for i in range(20)] + ["別の話"] * 3
-    _file(db, "a.ks", prev)
+    # every filler shares the common bigram 時か with the target; only the last line of the file shares the rare 噛み
+    prev = [f"その時か{i}" for i in range(20)] + ["俺は女の手に噛みついた。"]
+    first = _file(db, "a.ks", prev)
     target = _file(db, "b.ks", ["あの噛みついた時か。"])[0]
-    block = recall_block(db, target, frozenset())
-    assert block.startswith("俺は女の手に噛みついた。\n      EN: en a.ks 0")
-    assert len(block.split("\n")) <= 8  # at most 4 entries of two lines
+    rows = recall_block(db, target, frozenset()).split("\n")
+    # exactly 4 entries (top-4 cut); the rare line made it in although 20 common ones come before it; and it is
+    # listed last because the order is story order, not score order
+    assert len(rows) == 8
+    assert rows[0::2] == ["その時か0", "その時か1", "その時か2", "俺は女の手に噛みついた。"]
+    assert rows[1::2] == [f"      EN: en a.ks {i}" for i in (0, 1, 2, 20)]
+    assert first[20].source_raw == rows[6]
+
+
+def test_recall_orders_previous_file_before_current_file(db):
+    _file(db, "a.ks", ["噛みつく話"])
+    cur = _file(db, "b.ks", ["噛みつく話その二"] + ["無関係"] * 20 + ["噛みつく話か"])
+    rows = recall_block(db, cur[-1], frozenset()).split("\n")
+    assert rows[0::2] == ["噛みつく話", "噛みつく話その二"]
 
 
 def test_recall_hides_listed_english_and_keeps_story_order(db):
