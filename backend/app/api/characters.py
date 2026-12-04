@@ -24,6 +24,7 @@ from app.characters import (
     unassigned_speakers,
 )
 from app.db.models import Character, Line
+from app.importer import ORPHANED
 from app.projects import ProjectContext
 from app.translation.speaker_merge import merge_held_speakers
 
@@ -84,7 +85,8 @@ class CharacterPatch(BaseModel):
 
 
 def _line_counts(db: Session, ids: list[int]) -> dict[int, int]:
-    rows = db.query(Line.character_id, func.count()).filter(Line.character_id.in_(ids)).group_by(Line.character_id)
+    rows = (db.query(Line.character_id, func.count())
+            .filter(Line.character_id.in_(ids), Line.status != ORPHANED).group_by(Line.character_id))
     return dict(rows.all())
 
 

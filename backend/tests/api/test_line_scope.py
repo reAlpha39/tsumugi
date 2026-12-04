@@ -1,4 +1,4 @@
-from app.db.models import Line, Revision, ScriptFile
+from app.db.models import Character, Line, Revision, ScriptFile
 
 
 def test_agent_filter_keeps_lines_whose_latest_revision_is_an_agent_stage(client, project_slug, db_for):
@@ -91,3 +91,32 @@ def test_scope_can_include_orphans(client, project_slug, db_for):
         db.commit()
         assert scope_query(db, q=f"#{first['id']}").count() == 0
         assert [line.id for line in scope_query(db, q=f"#{first['id']}", include_orphans=True)] == [first["id"]]
+
+
+def test_source_filter_matches_only_the_japanese(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/lines"
+    ids = [item["id"] for item in client.get(url).json()["items"][:3]]
+    with db_for(project_slug) as db:
+        in_source, in_translation, in_speaker = [db.get(Line, i) for i in ids]
+        in_source.source_raw = "「常連さんだ」"
+        in_translation.translation = "常連さん"
+        in_speaker.speaker_raw = "常連さん"
+        db.commit()
+    body = client.get(url, params={"source": "常連さん"}).json()
+    assert (body["total"], [i["id"] for i in body["items"]]) == (1, [ids[0]])
+
+
+def test_character_filter_returns_the_characters_lines_and_skips_orphans(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/lines"
+    ids = [item["id"] for item in client.get(url).json()["items"][:3]]
+    with db_for(project_slug) as db:
+        mio = Character(name_jp="澪")
+        db.add(mio)
+        db.flush()
+        for line_id in ids[:2]:
+            db.get(Line, line_id).character_id = mio.id
+        db.get(Line, ids[1]).status = "orphaned"
+        db.commit()
+        mio_id = mio.id
+    body = client.get(url, params={"character_id": mio_id}).json()
+    assert (body["total"], [i["id"] for i in body["items"]]) == (1, [ids[0]])
