@@ -30,6 +30,7 @@ from app.translation.prepare import (
     _finish,
     _is_stopped,
     _judge_all,
+    _put_step,
     _run_batches,
     _scan_flag_line,
     _scan_verdict_line,
@@ -69,6 +70,7 @@ def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: st
         job.started_at = job.started_at or datetime.now(UTC)
         job.chunks_total = len(fits)
         job.chunks_done = 0
+        _put_step(job, "batches", runner.name)
         job.summary = {**job.summary, "candidates": total, "asked": sum(len(batch) for batch in fits)}
         record(db, job_id, PREPARE_STAGE, "info", "Term audit started")
         for term in alone:

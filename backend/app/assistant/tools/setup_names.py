@@ -153,7 +153,7 @@ def _style_text(args):
 
 def _edit_style_guide(env, args):
     text = _style_text(args)
-    call_route(projects.update, body=projects.ProjectPatch(style_guide=text), ctx=env.ctx)
+    call_route(projects.update, body=projects.ProjectPatch(style_guide=text, style_guide_source='assistant'), ctx=env.ctx)
     return ToolResult(f'Saved the style guide ({len(text)} characters)', {'characters': len(text)})
 
 

@@ -94,7 +94,7 @@ def test_scan_and_naming_jobs_and_in_run_naming_have_their_own_rows(db, make_job
     db.flush()
     rows = _rows(db)
     assert list(rows) == ["runner:a:api", "scan", "naming"]
-    assert (rows["scan"]["label"], rows["scan"]["detail"], rows["scan"]["kind"], rows["scan"]["calls"]) == ("Scan", "b", "agy", 4)
+    assert (rows["scan"]["label"], rows["scan"]["detail"], rows["scan"]["kind"], rows["scan"]["calls"]) == ("Reference", "b", "agy", 4)
     assert rows["scan"]["stages"] == []
     naming = rows["naming"]
     assert (naming["label"], naming["detail"], naming["kind"], naming["calls"], naming["tokens_in"]) == ("Speaker naming", "a, b", None, 2, 57)

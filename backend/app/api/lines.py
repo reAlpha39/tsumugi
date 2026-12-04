@@ -206,6 +206,8 @@ def window(
     qc: str | None = None,
     q: str | None = None,
     agent: bool = False,
+    character_id: int | None = None,
+    source: str | None = None,
     needs_you: bool = False,
     reason: str | None = None,
     ctx: ProjectContext = Depends(project_ctx),
@@ -219,12 +221,13 @@ def window(
         project = _project(db, ctx)
         if needs_you:
             query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q,
-                                include_orphans=True).filter(needs_you_filter(db))
+                                character_id=character_id, source=source, include_orphans=True).filter(needs_you_filter(db))
             if reason is not None:
                 matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
                 query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
         else:
-            query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent)
+            query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent,
+                                character_id=character_id, source=source)
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
 

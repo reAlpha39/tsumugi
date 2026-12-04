@@ -1,7 +1,7 @@
 import time
 
 from app.characters import resolve_speakers
-from app.db.models import JobEvent
+from app.db.models import JobEvent, Proposal
 from app.translation.prepare_style import STYLE_GUIDE_CUT
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -22,6 +22,12 @@ from tests.prepare_helpers import (
     stop_running,
     term,
 )
+
+
+def test_a_run_without_a_judge_ends_on_the_batches_step(project_ctx):
+    runner = PrepareRunner(by_kind())
+    job = run_prepare_job(project_ctx, rows_for(1), runner)
+    assert job.summary["step"] == {"kind": "batches", "runner": runner.name, "count": None}
 
 
 def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_ctx):
@@ -182,6 +188,19 @@ def test_an_older_rejected_proposal_is_replaced_by_the_new_accepted_guide(projec
     assert (row.status, row.payload["text"]) == ("accepted", "Guide A")  # one row; the old rejected text is no veto
 
 
+def test_a_rejected_addition_survives_a_new_one(project_ctx):
+    set_style_guide(project_ctx, "Narration\n- A.")
+    with project_ctx.Session() as db:
+        db.add(Proposal(kind="style_guide", key="style_guide", status="rejected", payload={"rules": ["- Old rule."]}))
+        db.commit()
+    runner = PrepareRunner(by_kind(style=lambda req: {1: Reply("- Another rule.", "why", {})}))
+    job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    rows = proposals(project_ctx, "style_guide")
+    assert rows["style_guide"].status == "rejected"
+    assert rows[f"style_guide:{job.id}"].status == "pending"
+    assert len(rows) == 2
+
+
 def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted(project_ctx):
     run_prepare_job(
         project_ctx, rows_for(1), PrepareRunner(by_kind(style=lambda req: {1: Reply("Guide A", "n", {})})), ask_style=True
@@ -224,3 +243,13 @@ def test_mixed_batches_run_at_once_and_a_second_run_only_reviews_the_guide(proje
     second = PrepareRunner(by_kind(style=lambda req: {1: Reply("-", "Already covered.", {})}), max_concurrency=4)
     again = run_prepare_job(project_ctx, rows_for(25), second, ask_style=True)
     assert (request_kinds(second), again.status, again.chunks_total) == (["style_guide"], "done", 1)
+
+
+def test_a_style_reply_for_a_saved_guide_is_stored_as_rule_lines(project_ctx):
+    set_style_guide(project_ctx, "Narration\n- A.")
+    runner = PrepareRunner(by_kind(style=lambda req: {1: Reply("- A new rule.", "why", {})}))
+    run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    prop = proposals(project_ctx, "style_guide")["style_guide"]
+    assert prop.status == "pending"
+    assert prop.payload["rules"] == ["- A new rule."]
+    assert "text" not in prop.payload

@@ -41,6 +41,7 @@ from app.projects import ProjectContext, check_inputs, create_project, list_proj
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
 from app.semantic_macros import masking_context_key
+from app.style_guide_history import record_version
 from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
@@ -89,6 +90,7 @@ class ProjectPatch(BaseModel):
     parser_config: dict | None = None
     stage_runners: dict[str, str] | None = None
     style_guide: str | None = None
+    style_guide_source: Literal["owner", "assistant"] | None = None
     fluency_guard_standalone_honorifics: bool | None = None
     check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
@@ -260,6 +262,7 @@ def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx))
 @router.patch("/{slug}")
 def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     changes = body.model_dump(exclude_none=True)
+    guide_source = changes.pop("style_guide_source", None)
     if "parser_config" in changes:
         try:
             ParserConfig.from_dict(changes["parser_config"])
@@ -285,6 +288,8 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
         old_lpb = project.lines_per_box
         for key, value in changes.items():
             setattr(project, key, value)
+        if "style_guide" in changes:
+            record_version(db, project.style_guide, event="edit", source=guide_source or "owner")
         box_changed = (
             ("chars_per_line" in changes and project.chars_per_line != old_cpl)
             or ("lines_per_box" in changes and project.lines_per_box != old_lpb)

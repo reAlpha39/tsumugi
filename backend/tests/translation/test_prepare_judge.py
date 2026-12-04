@@ -64,6 +64,12 @@ def run(ctx, rows, runner, judge, **kw):
     return run_prepare_job(ctx, rows, runner, judge=judge, **kw)
 
 
+def test_the_judge_step_names_the_judge_and_its_count(project_ctx):
+    judge = judge_of({term(0): {"text": "a setting term", "verdict": "accept"}})
+    job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert job.summary["step"] == {"kind": "judge_terms", "runner": "judge", "count": 1}
+
+
 def test_the_judge_accepts_a_proposal(project_ctx):
     judge = judge_of({term(0): {"text": "a setting term", "verdict": "accept"}})
     job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
