@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useBlocker } from 'react-router'
+import { useAssistantChanges } from '../components/assistant/assistantContext'
+import { ProposalQueue } from '../components/reference/ProposalQueue'
+import { ReferenceHeader } from '../components/reference/ReferenceHeader'
+import { isActive } from '../components/reference/runLine'
+import { TAB_COUNT, useReferenceUrl, type TabKey } from '../components/reference/referenceUrl'
+import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
+import { AuditPanel } from '../components/setup/AuditPanel'
+import { useShellRefresh } from '../context'
+import {
+  acceptAllProposals, ApiError, getReferenceState, rejectRemaining, startAudit, startPrepare, stopJob,
+} from '../services/api'
+import type { ReferenceState } from '../types'
+
+const POLL_MS = 2000
+const PANEL_ID = 'reference-tabpanel'
+const tabId = (key: TabKey) => `reference-tab-${key}`
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'glossary', label: 'Glossary' },
+  { key: 'characters', label: 'Characters' },
+  { key: 'style-guide', label: 'Style guide' },
+  { key: 'audit', label: 'Audit' },
+]
+
+const errorMessage = (err: unknown, fallback: string) =>
+  err instanceof ApiError && err.detail ? err.detail : err instanceof Error ? err.message : fallback
+
+export function ReferencePage({ slug }: { slug: string }): JSX.Element {
+  const { tab, setTab } = useReferenceUrl()
+  const [state, setState] = useState<ReferenceState | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [auditKey, setAuditKey] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+
+  const refreshShell = useShellRefresh()
+  const refreshRef = useRef(refreshShell)
+  useEffect(() => {
+    refreshRef.current = refreshShell
+  })
+
+  // `reloadKey` also reloads the open tab; `stateKey` is for a write the tab already knows about.
+  const [stateKey, setStateKey] = useState(0)
+  useEffect(() => {
+    let live = true
+    getReferenceState(slug).then(
+      (next) => {
+        if (!live) return
+        setState(next)
+        setLoadFailed(false)
+      },
+      () => live && setLoadFailed(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [slug, reloadKey, stateKey])
+
+  const polling = isActive(state?.job ?? null) || isActive(state?.audit_job ?? null)
+  useEffect(() => {
+    if (!polling) return
+    const timer = setInterval(() => setReloadKey((k) => k + 1), POLL_MS)
+    return () => clearInterval(timer)
+  }, [polling])
+
+  // The nav badge follows the tab counts.
+  const tabsKey = state ? JSON.stringify(state.tabs) : null
+  useEffect(() => {
+    if (tabsKey !== null) refreshRef.current()
+  }, [tabsKey])
+
+  useAssistantChanges(() => setReloadKey((k) => k + 1))
+
+  const onChanged = useCallback(() => {
+    setStateKey((k) => k + 1)
+    refreshRef.current()
+  }, [])
+
+  // The ref, not `dirty`: a save clears it and navigates in one handler, before a render.
+  const dirtyRef = useRef(false)
+  const onDirtyChange = useCallback((value: boolean) => {
+    dirtyRef.current = value
+    setDirty(value)
+  }, [])
+  const blocker = useBlocker(
+    ({ currentLocation: a, nextLocation: b }) => dirtyRef.current && (a.pathname !== b.pathname || a.search !== b.search),
+  )
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
+
+  async function act(call: () => Promise<void>, fallback: string) {
+    if (busy) return
+    setBusy(true)
+    setActionError(null)
+    setStatusMessage(null)
+    try {
+      await call()
+      setReloadKey((k) => k + 1)
+      refreshRef.current()
+    } catch (err) {
+      setActionError(errorMessage(err, fallback))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleTab = (next: TabKey) => {
+    if (next !== tab) setTab(next)
+  }
+
+  const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const last = TABS.length - 1
+    const target =
+      e.key === 'ArrowRight' ? (index + 1) % TABS.length
+      : e.key === 'ArrowLeft' ? (index + last) % TABS.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : null
+    if (target === null) return
+    e.preventDefault()
+    handleTab(TABS[target].key)
+    document.getElementById(tabId(TABS[target].key))?.focus()
+  }
+
+  const tabProps = { slug, reloadKey, onChanged, onDirtyChange }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+      <ReferenceHeader
+        slug={slug}
+        state={state}
+        busy={busy}
+        onRun={(includeDeclined) => act(async () => void (await startPrepare(slug, includeDeclined)), 'Could not start Reference.')}
+        onStop={() => state?.job && act(async () => void (await stopJob(slug, state.job!.id)), 'Could not stop Reference.')}
+        onAudit={() =>
+          act(async () => {
+            await startAudit(slug)
+            setAuditKey((k) => k + 1)
+            setTab('audit')
+          }, 'Could not start the term audit.')
+        }
+        onStopAudit={() => state?.audit_job && act(async () => void (await stopJob(slug, state.audit_job!.id)), 'Could not stop the term audit.')}
+        onAcceptAll={() =>
+          act(async () => {
+            const res = await acceptAllProposals(slug)
+            setStatusMessage(`${res.accepted} accepted, ${res.skipped} skipped`)
+          }, 'Could not accept all proposals.')
+        }
+        onRejectAll={() => act(async () => void (await rejectRemaining(slug)), 'Could not reject all proposals.')}
+      />
+
+      {actionError && <p role="alert" className="text-body text-crimson">{actionError}</p>}
+      {loadFailed && !state && <p role="alert" className="text-body text-crimson">Could not load Reference.</p>}
+      {statusMessage && (
+        <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>
+      )}
+
+      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
+        {TABS.map(({ key, label }, index) => {
+          const active = tab === key
+          const waiting = state?.tabs[TAB_COUNT[key]] ?? 0
+          return (
+            <button
+              key={key}
+              id={tabId(key)}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              aria-controls={PANEL_ID}
+              tabIndex={active ? 0 : -1}
+              className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${active ? 'border-indigo-solid text-indigo' : 'border-transparent text-muted hover:text-ink'}`}
+              onClick={() => handleTab(key)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
+            >
+              <span>{label}</span>
+              <span className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${waiting > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'}`}>
+                {waiting}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(tab)} className="flex min-h-0 flex-1 flex-col">
+        {tab === 'glossary' && <div />}
+        {tab === 'characters' && <ProposalQueue key="character" {...tabProps} kind="character" />}
+        {tab === 'style-guide' && <ProposalQueue key="style_guide" {...tabProps} kind="style_guide" />}
+        {tab === 'audit' && (
+          <div className="min-h-0 overflow-y-auto">
+            <AuditPanel key={slug} slug={slug} refreshKey={auditKey} />
+          </div>
+        )}
+      </div>
+
+      {blocker.state === 'blocked' && (
+        <UnsavedPrompt
+          onStay={() => blocker.reset()}
+          onDiscard={() => {
+            dirtyRef.current = false
+            setDirty(false)
+            blocker.proceed()
+          }}
+        />
+      )}
+    </div>
+  )
+}
