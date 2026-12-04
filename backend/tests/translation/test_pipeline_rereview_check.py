@@ -260,4 +260,61 @@ def test_stop_skips_remaining_checks(ctx_with_lines, make_job_ctx):
     assert check.requests == []
     with ctx.Session() as db:
         assert "rereview_check" not in db.get(Job, job_id).summary
-        assert db.get(Line, lid).translation == EARLIER  # re-review's decision applied
+        assert db.get(Line, lid).translation == FLUENCY  # unchecked restores are not applied
+
+
+def _cancel(ctx, job_id):
+    with ctx.Session() as db:
+        db.get(Job, job_id).status = "cancelled"
+        db.commit()
+
+
+def _two_restores(ctx, lines, make_job_ctx):
+    job_id, first = _setup(ctx, lines, make_job_ctx)
+    second = lines[2].id
+    _fluent(ctx, second, job_id)
+    review = FakeReviewRunner({i: {"action": "restore", "note": "n"} for i in (first, second)})
+    return job_id, first, second, review
+
+
+def _assert_untouched_and_unrecorded(ctx, job_id, line_ids):
+    with ctx.Session() as db:
+        summary = db.get(Job, job_id).summary
+        assert "rereview_check" not in summary
+        assert [db.get(Line, i).translation for i in line_ids] == [FLUENCY] * len(line_ids)
+        assert db.query(AiResponse).filter_by(stage=CHECK_STAGE, action="failed").count() == 0
+        assert db.query(JobEvent).filter_by(job_id=job_id, stage=CHECK_STAGE, kind="fallback").count() == 0
+
+
+def test_stop_between_checks_leaves_the_chunk_unrestored(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, first, second, review = _two_restores(ctx, lines, make_job_ctx)
+
+    class StopsAfterTheFirst(FakeCheckRunner):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            _cancel(ctx, job_id)
+            return result
+
+    check = StopsAfterTheFirst({first: {"action": "restore", "note": "n"}, second: {"action": "restore", "note": "n"}})
+    _rereview(ctx, job_id, first, check=check, review=review)
+
+    assert len(check.check_requests()) == 1
+    _assert_untouched_and_unrecorded(ctx, job_id, [first, second])
+
+
+def test_stop_killing_the_check_call_is_no_failed_check(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, first, second, review = _two_restores(ctx, lines, make_job_ctx)
+
+    class StopKillsTheCall(FakeCheckRunner):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            _cancel(ctx, job_id)
+            raise RunnerError("agy was killed")
+
+    check = StopKillsTheCall()
+    _rereview(ctx, job_id, first, check=check, review=review)
+
+    assert len(check.requests) == 1
+    _assert_untouched_and_unrecorded(ctx, job_id, [first, second])

@@ -1361,7 +1361,8 @@ def _apply_judge(
 
 
 def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tuple[RunnerResult | None, str]:
-    """One check request to the check runner, under the run's quota gate: its result, or None and why."""
+    """One check request to the check runner, under the run's quota gate: its result, or None and why.
+    Raises `_Stopped` when Stop ended the call or its quota wait."""
     runner = run.check
     try:
         result = _with_quota(
@@ -1369,20 +1370,21 @@ def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tupl
             lambda: runner.translate(request, _retry_hook(db, run.job_id, CHECK_STAGE, runner, run.chunk_index)),
         )
     except RunnerError as e:
+        db.refresh(job)
+        if job.status == "cancelled" or procs.is_cancelled():
+            raise _Stopped() from e
         return None, str(e)
-    except _Stopped:
-        return None, "Run stopped while the check waited for its quota"
     if result is None:
         return None, f"{runner.name} is out of quota"
     return result, ""
 
 
 def _check_rereview(
-    db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], config: ParserConfig,
-    results: list[RunnerResult],
+    db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], results: list[RunnerResult],
 ) -> Checks:
     """Re-review only, after its reply and before the save holds any write lock: one check call per line it wants
-    to restore or flag that only Fluency changed. A failed call is (None, None), so re-review's answer applies."""
+    to restore or flag that only Fluency changed. A failed call is (None, None), so re-review's answer applies.
+    Raises `_Stopped` on Stop, so the chunk saves nothing, as a Stop in the stage's own call does."""
     if run.check is None or run.stage != "review" or not run.repairs_only:
         return {}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
@@ -1397,7 +1399,7 @@ def _check_rereview(
         with run.check_gate or nullcontext():
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
-                break
+                raise _Stopped()
             request = build_check_request(db, project, by_id[case.line_id], case, hidden, template)
             result, error = _check_call(db, run, job, request)
         if result is not None:
@@ -1545,8 +1547,13 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
             failures += retry_failures
     judged = (_ask_judge(db, run, job, project, chunk, config, results)
               if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
-    checks = (_check_rereview(db, run, job, project, chunk, config, results)
-              if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
+    checks = None
+    if run.check is not None and all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()):
+        try:
+            checks = _check_rereview(db, run, job, project, chunk, results)
+        except _Stopped:  # unchecked restores must not apply: the lines wait for the next run, as on a Stop in the call
+            _save(db, run, job, chunk, config, [], [], None, policies, None)
+            return
     _save(db, run, job, chunk, config, results, failures, judged, policies, checks)
 
 

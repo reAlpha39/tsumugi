@@ -45,7 +45,7 @@ The re-review check adds one step, only where re-review wants to restore or flag
 
 - Calls go only to lines re-review restores or flags among Fluency rewrites: about 6–11% of Fluency rewrites, or 2–3% of all lines.
 - Each call is one neon request of about 5–14k characters, taking about 20–60 s.
-- The calls run in parallel up to the runner's `max_concurrency`. They are not batched, as tested.
+- The calls run one at a time within a chunk, with files in parallel. They are not batched, as tested.
 
 ## Known limits (to `docs/known-limits.md`)
 
@@ -57,8 +57,8 @@ The re-review check adds one step, only where re-review wants to restore or flag
 ## Tests (TDD)
 
 - **The gate:**
-  - only `restore`/`flag` replies on Fluency-changed lines are checked;
-  - `keep` and `rewrite` replies, Auto-fix lines and first Review are never checked.
+  - `restore`, `flag` and `rewrite` replies on Fluency-changed lines are checked (a re-review `rewrite` on a changed line is already a flag);
+  - `keep` replies, Auto-fix lines and first Review are never checked.
 - **Outcomes:**
   - a check `keep` turns into a kept line with a History note;
   - a `restore` or `flag` applies re-review's reply;

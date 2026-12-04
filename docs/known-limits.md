@@ -270,3 +270,5 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies re-review's reply, with a `fallback` line in the log.
 - The material-only rule lives in the check's prompt, not in re-review's. Re-review still restores hedges, and the check decides whether that stands.
 - Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
+- A check prompt over the runner's limit (agy refuses prompts over 30,000 characters) fails once and falls back to re-review's answer.
+- Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop leaves the chunk's re-review unsaved; its lines keep Fluency's text and are re-reviewed and checked on the next run.
