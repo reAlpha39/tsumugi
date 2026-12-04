@@ -450,3 +450,94 @@ test('a write error is cleared when another row is opened', async () => {
   expect(screen.queryByText('Already decided.')).not.toBeInTheDocument()
   vi.unstubAllGlobals()
 })
+
+// Item 1: after a write the detail stays on the item acted on until the re-read lands.
+test('Keep on a pending form opened as ?item=f<id> lands on its entry, not the first waiting row', async () => {
+  const live = { ...entry(7, '常連さん', 'regular'), kind: 'flexible' as const }
+  mockApi([live], [proposal(5, '先輩', 'senior')], [pendingForm(92, 'patron')])
+  vi.spyOn(api, 'keepGlossaryForm').mockResolvedValue(listed(92, 'patron'))
+  const router = renderTab('/p/s/reference?item=f92')
+  await userEvent.type(await screen.findByLabelText('When should this form be used?'), 'When Ria teases her')
+  const keep = screen.getByRole('button', { name: 'Keep' })
+  vi.mocked(api.getPendingForms).mockResolvedValue([])
+  await userEvent.click(keep)
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=e7'))
+  const card = await screen.findByRole('region', { name: 'Glossary detail' })
+  await vi.waitFor(() => expect(within(card).getByText('Category')).toBeInTheDocument())
+  expect(within(card).queryByText('senior')).not.toBeInTheDocument()
+  expect(router.state.location.search).toBe('?item=e7')
+})
+
+test('Dismiss on a flag opened as ?item=x<id> lands on its entry', async () => {
+  mockApi([entry(7, '常連さん', 'regular')], [proposal(5, '先輩', 'senior')], [], [flag(5, 'guest')])
+  vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue(undefined)
+  const router = renderTab('/p/s/reference?item=x5')
+  const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+  vi.mocked(api.getEntryFlags).mockResolvedValue([])
+  await userEvent.click(dismiss)
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=e7'))
+  const card = screen.getByRole('region', { name: 'Glossary detail' })
+  await vi.waitFor(() => expect(within(card).getByText('Category')).toBeInTheDocument())
+  expect(within(card).queryByText('senior')).not.toBeInTheDocument()
+})
+
+test('while the re-read after an Accept is pending the detail keeps the accepted proposal with no live buttons', async () => {
+  reducedMotion(true)
+  const p = proposal(301, '主人', 'master')
+  const other = proposal(302, '常連', 'regular')
+  const get = mockApi([], [p, other])
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue(acceptedOf(p, 12))
+  const router = renderTab('/p/s/reference?item=p301')
+  await screen.findByRole('button', { name: 'Edit, then accept' })
+  let release!: (v: GlossaryOut[]) => void
+  get.mockReturnValue(new Promise<GlossaryOut[]>((r) => (release = r)))
+  vi.mocked(api.getProposals).mockResolvedValue(proposalsOut([acceptedOf(p, 12), other]))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?item=e12'))
+  const card = screen.getByRole('region', { name: 'Glossary detail' })
+  for (const name of ['Accept', 'Reject', 'Edit, then accept']) {
+    const button = within(card).queryByRole('button', { name })
+    if (button) expect(button).toBeDisabled()
+  }
+  expect(within(card).queryByText('常連')).not.toBeInTheDocument()
+  expect(within(card).queryByText('regular')).not.toBeInTheDocument()
+  await act(async () => release([entry(12, '主人', 'master')]))
+  await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Category')).toBeInTheDocument())
+  vi.unstubAllGlobals()
+})
+
+// Item 2: a slow reply is not thrown away by the next reload tick.
+function deferredGlossary() {
+  const get = vi.spyOn(api, 'getGlossary')
+  const pending: ((v: GlossaryOut[]) => void)[] = []
+  get.mockImplementation(() => new Promise<GlossaryOut[]>((r) => pending.push(r)))
+  vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([]))
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getEntryFlags').mockResolvedValue([])
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as unknown as LinesPage)
+  vi.spyOn(api, 'getLineDetail').mockRejectedValue(new Error('none'))
+  vi.spyOn(api, 'getAudit').mockResolvedValue(auditOut)
+  return pending
+}
+
+test('a first load slower than two reload ticks still lands', async () => {
+  const pending = deferredGlossary()
+  renderTab()
+  await act(async () => {})
+  await userEvent.click(screen.getByText('reload'))
+  await userEvent.click(screen.getByText('reload'))
+  expect(pending).toHaveLength(3)
+  await act(async () => pending[0]([entry(1, 'カフェ', 'cafe')]))
+  expect(await screen.findByRole('button', { name: /カフェ/ })).toBeInTheDocument()
+})
+
+test('an older reply arriving after a newer one does not overwrite it', async () => {
+  const pending = deferredGlossary()
+  renderTab()
+  await act(async () => {})
+  await userEvent.click(screen.getByText('reload'))
+  await act(async () => pending[1]([entry(1, 'カフェ', 'cafe'), entry(2, '叔母さん', 'aunt')]))
+  expect(await screen.findByRole('button', { name: /叔母さん/ })).toBeInTheDocument()
+  await act(async () => pending[0]([entry(1, 'カフェ', 'cafe')]))
+  expect(screen.getByRole('button', { name: /叔母さん/ })).toBeInTheDocument()
+})

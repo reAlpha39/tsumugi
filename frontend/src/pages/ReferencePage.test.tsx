@@ -132,6 +132,25 @@ describe('ReferencePage', () => {
     expect(get).toHaveBeenCalledTimes(3)
   })
 
+  test('a state read slower than two poll ticks still lands; an older reply does not overwrite a newer one', async () => {
+    vi.useFakeTimers()
+    const running = (glossary: number) => state({ job: prepareJob({ status: 'running' }), tabs: { glossary, characters: 0, style_guide: 1, audit: 3 } })
+    const replies: ((s: ReferenceState) => void)[] = []
+    vi.spyOn(api, 'getReferenceState').mockImplementation(() => new Promise((r) => replies.push(r)))
+    renderPage()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(async () => replies[0](running(4)))
+    for (let i = 0; i < 3; i++) await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(replies).toHaveLength(4)
+    const count = () => within(screen.getByRole('tab', { name: /Glossary/ })).getByText(/^\d+$/).textContent
+    await act(async () => replies[1](running(7)))
+    expect(count()).toBe('7')
+    await act(async () => replies[3](running(9)))
+    expect(count()).toBe('9')
+    await act(async () => replies[2](running(5)))
+    expect(count()).toBe('9')
+  })
+
   test('a write refreshes the shell so the nav badge follows', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
     vi.spyOn(api, 'rejectRemaining').mockResolvedValue({ rejected: 2 } as never)

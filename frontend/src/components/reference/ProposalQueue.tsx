@@ -8,6 +8,7 @@ import { isEditedSince } from '../setup/live'
 import { ProposalDetail } from '../setup/ProposalDetail'
 import { ProposalList } from '../setup/ProposalList'
 import type { TabProps } from './referenceUrl'
+import { useLatestReply } from './useLatestReply'
 
 // 'edited' is a view over accepted proposals, not a status of its own.
 type QueueFilter = ProposalStatus | 'edited'
@@ -51,11 +52,12 @@ export function ProposalQueue({ slug, reloadKey, onChanged, kind }: TabProps & {
     itemsRef.current = items
   })
 
+  const issueLoad = useLatestReply(`${slug}:${kind}`)
   useEffect(() => {
-    let live = true
+    const apply = issueLoad()
     getProposals(slug, kind).then(
       (data) => {
-        if (!live) return
+        if (!apply()) return
         setItems(data.items)
         setSelectedId((prev) => {
           const f = filterRef.current
@@ -65,12 +67,9 @@ export function ProposalQueue({ slug, reloadKey, onChanged, kind }: TabProps & {
         setLoaded(true)
         setFailed(false)
       },
-      () => live && setFailed(true),
+      () => apply() && setFailed(true),
     )
-    return () => {
-      live = false
-    }
-  }, [slug, kind, reloadKey])
+  }, [slug, kind, reloadKey, issueLoad])
 
   const filtered = items.filter((i) => inFilter(i, filter))
   const selected = filtered.find((i) => i.id === selectedId) ?? null
