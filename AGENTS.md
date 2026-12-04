@@ -14,7 +14,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
-**Reference merge, Part B: page frame and Glossary tab (2026-12-05, branch `feat/reference-merge-b`, not merged, pushed or deployed):**
+**Reference merge, Part B: page frame and Glossary tab (2026-12-05, merged to local `main` `e1b85c5e` from `feat/reference-merge-b`, not pushed or deployed):**
 - **What it is:** the new Reference page (plan `plans/2026-12-04-reference-merge-b-glossary.md`). The page has a header with a run line and a More menu, tabs with waiting counts, URL state `?tab=&filter=&item=` (item ids `e<entry>`, `p<proposal>`, `f<pending form>`, `x<entry flag>`), a 2 s poll while a Reference or Audit job runs, and a guard on unsaved edits. Its Glossary tab has a Waiting list and an "In the glossary" list. The entry view shows forms, Hints, flags, sample lines and History. Entries can be edited, added (Add term) and deleted. Proposal, flagged and rejected items have their own detail, with Accept/Reject and a leave motion. Characters, Style guide and Audit keep the interim queue until Parts C and D. The old SetupPage, SetupHeader, FlaggedItems and PendingForms are deleted.
 - **Server:** `GET /reference/state` (`job`, `audit_job`, `tabs`, `accept_all`, `reject_all`, `declined`, counted by `app/reference_counts.py`). `ProjectOut.reference_waiting` feeds the nav badge (left off `GET /projects`). Proposals carry `created_at` and `decided_at`, forms `created_at`.
 - **Calls (plan "Calls made in this plan"):**
