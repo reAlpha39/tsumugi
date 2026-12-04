@@ -36,22 +36,37 @@ interface NeedsDetailProps {
 
 /** One queue line in full: context, the message window, why it is here, and what to do about it. */
 export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDraft }: NeedsDetailProps) {
-  const [data, setData] = useState<LineDetail | null>(null)
+  // The last detail that arrived stays on screen, inert, while the next line loads; `ready` says it is the asked-for line.
+  const [loaded, setLoaded] = useState<{ slug: string; detail: LineDetail } | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [reads, setReads] = useState(0)
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busyOn, setBusyOn] = useState<{ scope: string; name: string } | null>(null)
   const [qcCalls, setQcCalls] = useState(0) // Fix and Dismiss calls in flight, which hold Approve and Re-translate too
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const busyRef = useRef<string | null>(null)
+  const busyRef = useRef<{ scope: string; name: string } | null>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const textareaId = useId()
+
+  // Nothing of the previous line (an error, a message, a failed read) belongs to the next one.
+  const scope = `${slug}:${lineId}`
+  const [seenScope, setSeenScope] = useState(scope)
+  if (seenScope !== scope) {
+    setSeenScope(scope)
+    setError(null)
+    setMessage(null)
+    setLoadFailed(false)
+  }
+  const busy = busyOn?.scope === scope ? busyOn.name : null
+  const data = loaded?.detail ?? null
+  const ready = loaded !== null && loaded.slug === slug && loaded.detail.line.id === lineId
 
   useEffect(() => {
     let current = true
     getLineDetail(slug, lineId).then(
-      (loaded) => {
+      (next) => {
         if (!current) return
-        setData(loaded)
+        setLoaded({ slug, detail: next })
         setLoadFailed(false)
       },
       () => current && setLoadFailed(true),
@@ -62,9 +77,10 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   }, [slug, lineId, reads])
 
   async function act(name: string, failure: string, run: () => Promise<void>) {
-    if (busyRef.current !== null) return
-    busyRef.current = name
-    setBusy(name)
+    if (busyRef.current?.scope === scope) return
+    const mine = { scope, name }
+    busyRef.current = mine
+    setBusyOn(mine)
     setError(null)
     setMessage(null)
     try {
@@ -73,23 +89,24 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       const detail = err instanceof ApiError ? err.detail : undefined
       setError(detail ? `${failure} ${detail}` : failure)
     } finally {
-      busyRef.current = null
-      setBusy(null)
+      if (busyRef.current === mine) busyRef.current = null
+      setBusyOn((prev) => (prev === mine ? null : prev))
     }
   }
 
-  const shownText = draft ?? data?.line.translation ?? ''
-  const edited = draft !== null && draft !== (data?.line.translation ?? '')
+  const savedText = data?.line.translation ?? ''
+  const shownText = ready ? (draft ?? savedText) : savedText
+  const edited = ready && draft !== null && draft !== savedText
   const orphaned = data?.line.status === 'orphaned'
   const working = busy !== null || qcCalls > 0
   const canApprove =
-    data !== null &&
+    ready &&
     !orphaned &&
     !working &&
     shownText.trim().length > 0 &&
-    !(data.line.qc_status === 'error' && !edited)
-  const canRetranslate = data !== null && !orphaned && !working
-  const canAutofix = canRetranslate && data.line.qc_status !== 'clean'
+    !(data?.line.qc_status === 'error' && !edited)
+  const canRetranslate = ready && !orphaned && !working
+  const canAutofix = canRetranslate && data?.line.qc_status !== 'clean'
 
   const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
@@ -135,6 +152,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     })
 
   const latestRef = useRef({
+    scope,
     data,
     canApprove,
     canRetranslate,
@@ -145,6 +163,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   })
   useEffect(() => {
     latestRef.current = {
+      scope,
       data,
       canApprove,
       canRetranslate,
@@ -159,21 +178,22 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     const onKey = (e: KeyboardEvent) => {
       const latest = latestRef.current
       if (!latest.data) return
+      const idle = () => busyRef.current?.scope !== latest.scope
 
       if (e.ctrlKey && e.code === 'Enter') {
         e.preventDefault()
-        if (latest.canApprove && busyRef.current === null) {
+        if (latest.canApprove && idle()) {
           latest.approveAndNext()
         }
       } else if (e.altKey && e.code === 'KeyR') {
         e.preventDefault()
-        if (latest.canRetranslate && busyRef.current === null) {
+        if (latest.canRetranslate && idle()) {
           latest.retranslate()
         }
       } else if (e.altKey && e.code === 'KeyQ') {
         e.preventDefault()
         // a held key repeats keydown; each one would start a paid call as soon as the last ends
-        if (!e.repeat && latest.canAutofix && busyRef.current === null) {
+        if (!e.repeat && latest.canAutofix && idle()) {
           latest.autofix()
         }
       }
@@ -182,16 +202,26 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  if (loadFailed && !data) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
-  if (!data) return null
-  const { line, before, after, reasons } = data
+  const shownId = data?.line.id
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
+  }, [shownId])
+
+  if (loadFailed && !ready) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
+  if (!loaded) return null
+  const { line, before, after, reasons } = loaded.detail
   const title = orphaned ? line.file_path : `${line.file_path}, line ${line.ordinal}`
   const lineTypeCap = line.line_type.charAt(0).toUpperCase() + line.line_type.slice(1)
   const subtitle = line.speaker_raw ? `${lineTypeCap}, ${line.speaker_raw}` : lineTypeCap
   const firstReason = reasons[0]
 
   return (
-    <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
+    <Card
+      as="section"
+      aria-label="Line detail"
+      aria-busy={!ready}
+      className={`flex min-h-0 flex-col overflow-hidden${ready ? '' : ' opacity-60'}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
           <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
@@ -200,13 +230,13 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
         {firstReason && <Pill tone={reasonTone(firstReason.label)}>{firstReason.label}</Pill>}
       </div>
 
-      <ScrollRegion label="Detail body" className="@container flex-1 flex flex-col gap-6 px-5 py-4">
+      <ScrollRegion label="Detail body" innerRef={bodyRef} className="@container flex-1 flex flex-col gap-6 px-5 py-4">
         <div>
           <Heading>Why it&apos;s here</Heading>
           <ul className="flex flex-col gap-1">
             {reasons.map((reason, i) => (
               <li
-                key={reason.rule ? `${reason.rule}:${reason.key || i}` : `${reason.kind}-${i}`}
+                key={`${line.id}:${reason.rule ? `${reason.rule}:${reason.key || i}` : `${reason.kind}-${i}`}`}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
               >
                 <div>
@@ -214,8 +244,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 </div>
                 {reason.kind === 'qc' && reason.rule && !orphaned && (
                   <QcIssueActions
-                    slug={slug}
-                    lineId={lineId}
+                    slug={loaded.slug}
+                    lineId={line.id}
                     rule={reason.rule}
                     issueKey={reason.key}
                     message={reason.message}
@@ -253,6 +283,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 rows={4}
                 className="w-full rounded-control border border-rule bg-input p-2 text-body"
                 value={shownText}
+                readOnly={!ready}
                 onChange={(e) => onDraft(e.target.value)}
               />
             </div>
@@ -261,7 +292,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
 
         <div>
           <Heading>History</Heading>
-          <LineHistory slug={slug} lineId={lineId} refresh={reads} />
+          <LineHistory slug={loaded.slug} lineId={line.id} refresh={reads} />
         </div>
       </ScrollRegion>
 

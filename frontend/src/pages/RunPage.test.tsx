@@ -646,3 +646,21 @@ describe('on a phone', () => {
     expect(status).toHaveClass('hidden', 'max-[720px]:flex')
   })
 })
+
+test('the header and status show before the log history arrives, with no false "nothing yet"', async () => {
+  vi.spyOn(api, 'getProject').mockResolvedValue(project())
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  let release: (events: ReturnType<typeof ev>[]) => void = () => {}
+  vi.spyOn(api, 'getJobLog').mockReturnValue(new Promise((resolve) => (release = resolve)))
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Live log' })).toBeInTheDocument()
+  expect(screen.queryByText(/No decisions yet/)).toBeNull()
+  await act(async () => release([]))
+  expect(await screen.findByText(/No decisions yet/)).toBeInTheDocument()
+})

@@ -334,7 +334,6 @@ export function PromptsPage(): JSX.Element {
       )}
       {data && stages && states && (
         <TemplateCard
-          key={active}
           stage={active}
           state={states[active]}
           part={part}

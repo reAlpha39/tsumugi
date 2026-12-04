@@ -134,6 +134,25 @@ describe('LogsPage', () => {
     expect(buttons[0]).not.toHaveAttribute('aria-current')
   })
 
+  it('picking another run keeps the shown run, busy, until the next one has loaded', async () => {
+    mockRuns([runItem({ id: 7, status: 'done' }), runItem({ id: 6, status: 'done' })])
+    const slow = deferred<JobOut>()
+    vi.spyOn(api, 'getJob').mockImplementation((_, id) =>
+      id === 7 ? Promise.resolve(job({ id, runner: { name: 'runner-7' } })) : slow.promise,
+    )
+    renderPage()
+    await screen.findByText('runner-7')
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Draft, 1 file/ })[1])
+    expect(screen.getByText('runner-7')).toBeInTheDocument()
+    expect(screen.queryByText('Loading the run.')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Run detail' })).toHaveAttribute('aria-busy', 'true')
+
+    await act(async () => slow.resolve(job({ id: 6, runner: { name: 'runner-6' } })))
+    expect(await screen.findByText('runner-6')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Run detail' })).toHaveAttribute('aria-busy', 'false')
+  })
+
   it('a chip keeps the selection when it is still listed, else selects the first', async () => {
     mockRuns([
       runItem({ id: 7, status: 'done' }),

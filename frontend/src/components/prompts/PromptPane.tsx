@@ -5,6 +5,12 @@ import type { PromptStage, RenderOut, TemplateText } from '../../types'
 import { PROMPT_BOX_HEIGHT } from './layout'
 import { promptMarks } from './promptMarks'
 
+interface Response {
+  stamp: string
+  result: { saved: RenderOut; edit: RenderOut | null } | null
+  error: string | null
+}
+
 export function PromptPane({
   slug,
   stage,
@@ -30,12 +36,9 @@ export function PromptPane({
   const editUser = edit?.user
   const scope = JSON.stringify([slug, stage])
   const stamp = JSON.stringify([slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser])
-  const [response, setResponse] = useState<{
-    scope: string
-    stamp: string
-    result: { saved: RenderOut; edit: RenderOut | null } | null
-    error: string | null
-  } | null>(null)
+  // The last render of each stage, so a stage tab shows its own prompt at once when it is opened again.
+  const [responses, setResponses] = useState<Record<string, Response>>({})
+  const response = responses[scope]
   useEffect(() => {
     let active = true
     if (!/^\d{1,15}$/.test(lineId)) return () => { active = false }
@@ -47,10 +50,10 @@ export function PromptPane({
       }
       Promise.all(renders).then(
         ([savedRender, editRender]) => {
-          if (active) setResponse({ scope, stamp, result: { saved: savedRender, edit: editRender ?? null }, error: null })
+          if (active) setResponses((all) => ({ ...all, [scope]: { stamp, result: { saved: savedRender, edit: editRender ?? null }, error: null } }))
         },
         (failure) => {
-          if (active) setResponse({ scope, stamp, result: null, error: detailMessage(failure, 'Could not render prompt.') })
+          if (active) setResponses((all) => ({ ...all, [scope]: { stamp, result: null, error: detailMessage(failure, 'Could not render prompt.') } }))
         },
       )
     }, 300)
@@ -59,9 +62,9 @@ export function PromptPane({
       clearTimeout(timer)
     }
   }, [slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser, scope, stamp])
-  // The last render stays on screen, dimmed, while the next one is pending, so typing does not blank
-  // the pane; a render for another project or stage, or no usable line id, shows nothing.
-  const shown = response?.scope === scope && /^\d{1,15}$/.test(lineId) ? response : null
+  // This stage's last render stays on screen, dimmed, while the next one is pending, so typing or a tab switch
+  // does not blank the pane; another stage's render is never shown, and no usable line id shows nothing.
+  const shown = response && /^\d{1,15}$/.test(lineId) ? response : null
   const result = shown?.result ?? null
   const error = shown?.error ?? null
   const pending = shown !== null && shown.stamp !== stamp

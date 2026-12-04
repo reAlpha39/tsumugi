@@ -61,7 +61,6 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
           />
           {selectedId !== null ? (
             <RunDetail
-              key={`${slug}:${selectedId}`}
               slug={slug}
               runId={selectedId}
               onRefresh={reload}

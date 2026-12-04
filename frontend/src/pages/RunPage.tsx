@@ -99,6 +99,7 @@ export function RunPage({ slug }: { slug: string }) {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3 max-[720px]:flex max-[720px]:flex-col">
         <ActivityLog
           events={run.events}
+          loading={!run.historyLoaded}
           view={view}
           onViewChange={setView}
           running={run.job?.status === 'running'}

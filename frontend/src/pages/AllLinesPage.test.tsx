@@ -165,6 +165,162 @@ test('a link to a line in the open scene clears the chips so the line shows', as
   await waitFor(() => expect(lastLinesCall()).not.toHaveProperty('status'))
 })
 
+test('switching lines keeps the card on screen, with no frame without it', async () => {
+  renderPage()
+  await userEvent.click(await row(10))
+  const shown = card()
+  let removed = false
+  const watch = new MutationObserver((records) => {
+    if (records.some((r) => [...r.removedNodes].some((node) => node.contains(shown)))) removed = true
+  })
+  watch.observe(document.body, { childList: true, subtree: true })
+  await userEvent.click(await row(11))
+  await waitFor(() => expect(english()).toHaveValue('Two.'))
+  watch.disconnect()
+  expect(removed).toBe(false)
+})
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+type Page = { total: number; items: LineOut[] }
+/** Reports whether the node was ever taken out of the document while the observer ran. */
+const watchRemoval = (shown: Element) => {
+  let removed = false
+  const watch = new MutationObserver((records) => {
+    if (records.some((r) => [...r.removedNodes].some((node) => node.contains(shown)))) removed = true
+  })
+  watch.observe(document.body, { childList: true, subtree: true })
+  return { stop: () => { watch.disconnect(); return removed } }
+}
+const linesRegion = () => screen.getByRole('region', { name: 'Lines' })
+
+test('picking a scene keeps the old scene, chips and counts on screen until the new ones arrive', async () => {
+  renderPage('/?file=1')
+  await row(10)
+  await within(linesRegion()).findByRole('button', { name: 'Drafted 1' })
+  const rows = deferred<Page>()
+  const stats = deferred<LineCounts>()
+  vi.mocked(api.getLines).mockReturnValueOnce(rows.promise)
+  vi.mocked(api.getLineCounts).mockReturnValueOnce(stats.promise)
+  const watch = watchRemoval(linesRegion())
+  await userEvent.click(screen.getByRole('button', { name: /^b\.ks/ }))
+  expect(await row(10)).toBeInTheDocument()
+  expect(linesRegion().querySelectorAll('[aria-busy="true"]').length).toBe(2) // the rows and the chips, until theirs arrive
+  expect(within(linesRegion()).getByRole('button', { name: 'Drafted 1' })).toBeInTheDocument()
+  expect(within(linesRegion()).queryByText(/Loading/)).not.toBeInTheDocument()
+  await act(async () => { rows.resolve({ total: 1, items: LINES[2] }); stats.resolve(counts({ total: 1, status: { accepted: 1 } })) })
+  await row(20)
+  expect(screen.queryByRole('button', { name: /\(#10\)$/ })).not.toBeInTheDocument()
+  expect(await within(linesRegion()).findByRole('button', { name: 'Accepted 1' })).toBeInTheDocument()
+  expect(watch.stop()).toBe(false) // the card was never taken out and put back
+  expect(linesRegion().querySelector('[aria-busy="true"]')).toBeNull()
+})
+
+test('picking a status chip keeps the rows and the line count on screen until the filtered rows arrive', async () => {
+  renderPage('/?file=1')
+  await row(10)
+  await within(linesRegion()).findByRole('button', { name: 'Drafted 1' })
+  await screen.findByText('Showing 2 of 2 lines')
+  const rows = deferred<Page>()
+  vi.mocked(api.getLines).mockReturnValueOnce(rows.promise)
+  await userEvent.click(within(linesRegion()).getByRole('button', { name: 'Drafted 1' }))
+  expect(await row(10)).toBeInTheDocument()
+  expect(await row(11)).toBeInTheDocument()
+  expect(within(linesRegion()).queryByText(/Loading line count/)).not.toBeInTheDocument()
+  expect(screen.getByText('Showing 2 of 2 lines')).toBeInTheDocument()
+  await act(async () => rows.resolve({ total: 1, items: [LINES[1][0]] }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: /\(#11\)$/ })).not.toBeInTheDocument())
+  expect(screen.getByText('Showing 1 of 2 lines')).toBeInTheDocument()
+})
+
+test('a new search keeps the previous matches in the scene list until its counts arrive', async () => {
+  vi.mocked(api.getLineCounts).mockImplementation(async (_s, params: { q?: string } = {}) => {
+    if (params.q === 'ex') return stats.promise
+    return searchCounts('s', params)
+  })
+  const stats = deferred<LineCounts>()
+  renderPage()
+  await row(10)
+  await userEvent.type(search(), 'e')
+  expect(await screen.findByText('3 lines in 2 scenes')).toBeInTheDocument()
+  await userEvent.type(search(), 'x')
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('q=ex'))
+  expect(screen.getByRole('button', { name: /All matching scenes/ })).toHaveTextContent('3')
+  expect(screen.getByText('3 lines in 2 scenes')).toBeInTheDocument()
+  expect(screen.queryByText('No lines match')).not.toBeInTheDocument()
+  await act(async () => stats.resolve(counts({ total: 1, files: { 2: 1 } })))
+  expect(await screen.findByText('1 line in 1 scene')).toBeInTheDocument()
+})
+
+test('a cleared search does not bring back the old matches on the next search', async () => {
+  vi.mocked(api.getLineCounts).mockImplementation(async (_s, params: { q?: string } = {}) => {
+    if (params.q === 'ex') return stats.promise
+    return searchCounts('s', params)
+  })
+  const stats = deferred<LineCounts>()
+  renderPage()
+  await row(10)
+  await userEvent.type(search(), 'e')
+  expect(await screen.findByText('3 lines in 2 scenes')).toBeInTheDocument()
+  fireEvent.keyDown(search(), { key: 'Escape' })
+  await waitFor(() => expect(screen.getByTestId('where')).not.toHaveTextContent('q='))
+  await userEvent.type(search(), 'ex')
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('q=ex'))
+  expect(screen.queryByText('3 lines in 2 scenes')).not.toBeInTheDocument()
+})
+
+test('browser Back to another line keeps the card on screen until that line is looked up', async () => {
+  const lookup = deferred<ReturnType<typeof detail>>()
+  vi.spyOn(api, 'getLineDetail').mockReturnValue(lookup.promise)
+  const { router } = renderPage('/?file=1')
+  await userEvent.click(await row(10))
+  const shown = card()
+  const watch = watchRemoval(shown)
+  await act(() => router.navigate('/?file=1&line=11'))
+  expect(card()).toBe(shown)
+  expect(card()).toHaveAccessibleName('Line 1')
+  await act(async () => lookup.resolve(detail(11, { line: LINES[1][1], position: 1 })))
+  await waitFor(() => expect(card()).toHaveAccessibleName('Line 2'))
+  expect(watch.stop()).toBe(false)
+})
+
+test('a line link whose lookup fails closes the card and says so', async () => {
+  const lookup = deferred<ReturnType<typeof detail>>()
+  vi.spyOn(api, 'getLineDetail').mockReturnValue(lookup.promise)
+  const { router } = renderPage('/?file=1')
+  await userEvent.click(await row(10))
+  await act(() => router.navigate('/?file=1&line=99'))
+  expect(card()).toHaveAccessibleName('Line 1')
+  await act(async () => { lookup.reject(new api.ApiError(404, { detail: 'not found' })) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Line #99 was not found.')
+  noCard()
+})
+
+test('a URL that drops the line closes the card at once', async () => {
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(10, { line: LINES[1][0], position: 0 }))
+  const { router } = renderPage('/?file=1&line=10')
+  expect(await screen.findByRole('complementary', { name: 'Line 1' })).toBeInTheDocument()
+  await act(() => router.navigate('/?file=1'))
+  noCard()
+})
+
+test('clicking a scene while an orphan link is open leaves the scene it is in with one change of filters', async () => {
+  const orphan = { ...LINES[1][1], status: 'orphaned' as const }
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(11, { line: orphan, position: 1 }))
+  renderPage('/?file=1&line=11')
+  await waitFor(() => expect(lastLinesCall()).toMatchObject({ file_id: 1, status: 'orphaned' }))
+  const before = vi.mocked(api.getLines).mock.calls.length
+  await userEvent.click(screen.getByRole('button', { name: /^b\.ks/ }))
+  await row(20)
+  const after = vi.mocked(api.getLines).mock.calls.slice(before).map(([, params]) => params)
+  expect(after.length).toBeGreaterThan(0)
+  expect(after.every((params) => params?.file_id === 2)).toBe(true)
+})
+
 test('Esc closes the card and focuses its row', async () => {
   renderPage()
   await userEvent.click(await row(11))
@@ -198,7 +354,7 @@ test('Ctrl+Enter approves and opens the next visible line', async () => {
   fireEvent.keyDown(english(), { key: 'Enter', ctrlKey: true })
   expect(await screen.findByRole('complementary', { name: 'Line 2' })).toBeInTheDocument()
   expect(api.approveLine).toHaveBeenCalledWith('s', 10)
-  expect(screen.getByTestId('where')).toHaveTextContent('line=11')
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('line=11'))
 })
 
 test('a save reads the chip counts again', async () => {

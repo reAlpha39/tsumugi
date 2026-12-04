@@ -1313,3 +1313,38 @@ describe('QC actions in the detail', () => {
     expect(within(pane).queryByRole('button', { name: 'Fix punctuation' })).not.toBeInTheDocument()
   })
 })
+
+describe('switching without a blink', () => {
+  test('selecting another row keeps the previous line on screen until the next detail arrives', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    let finish!: (value: ReturnType<typeof detail>) => void
+    vi.spyOn(api, 'getLineDetail').mockImplementation((_s, id) =>
+      id === 1
+        ? Promise.resolve(detail(1, { line: line(1, { file_path: 'a.ks' }) }))
+        : new Promise((resolve) => (finish = resolve)),
+    )
+    page()
+    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
+    expect(screen.getByRole('heading', { level: 3, name: 'a.ks, line 1' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'true')
+
+    await act(async () => finish(detail(2, { line: line(2, { file_path: 'b.ks' }) })))
+    expect(await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'false')
+  })
+
+  test('the Re-check QC result survives the queue running empty', async () => {
+    const reads = vi.spyOn(api, 'getLines')
+    reads.mockResolvedValueOnce({ total: 1, items: [line(1)] }).mockResolvedValue({ total: 0, items: [] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 10, would_send_back: 0, by_reason: {}, samples: [] })
+    vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({ checked: 10, sent_back: 0, by_reason: {} } as never)
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-check QC' }))
+    expect(await screen.findByText(/Nothing to triage/)).toBeInTheDocument()
+    expect(screen.getByText(/none sent back/)).toBeInTheDocument()
+  })
+})

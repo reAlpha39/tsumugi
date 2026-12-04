@@ -16,15 +16,19 @@ export function LineHistory({
   /** Told the number of entries each time they load. */
   onCount?: (count: number) => void
 }): JSX.Element | null {
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
-  const [loadFailed, setLoadFailed] = useState(false)
-
   const scope = `${slug}:${lineId}`
+  // What was read, and for which line. The entries of the line before stay on screen (busy) until this line's arrive.
+  const [loaded, setLoaded] = useState<{ scope: string; entries: HistoryEntry[] } | null>(null)
+  const [failedScope, setFailedScope] = useState<string | null>(null)
+  const entries = loaded?.entries ?? null
+  const busy = loaded !== null && loaded.scope !== scope
+
+  const shownScope = loaded?.scope ?? scope
   const [toggled, setToggled] = useState({ scope, open: {} as Record<string, boolean> })
-  const choices = toggled.scope === scope ? toggled.open : {}
+  const choices = toggled.scope === shownScope ? toggled.open : {}
   const isOpen = (id: string, index: number) => choices[id] ?? index === 0
   const toggle = (id: string, index: number) =>
-    setToggled({ scope, open: { ...choices, [id]: !isOpen(id, index) } })
+    setToggled({ scope: shownScope, open: { ...choices, [id]: !isOpen(id, index) } })
 
   const onCountRef = useRef(onCount)
   useEffect(() => { onCountRef.current = onCount })
@@ -36,21 +40,21 @@ export function LineHistory({
     getLineHistory(slug, lineId).then(
       (data) => {
         if (!current) return
-        setEntries(data.entries)
-        setLoadFailed(false)
+        setLoaded({ scope, entries: data.entries })
+        setFailedScope(null)
         onCountRef.current?.(data.entries.length)
       },
       () => {
         if (!current) return
-        setLoadFailed(true)
+        setFailedScope(scope)
       },
     )
     return () => {
       current = false
     }
-  }, [slug, lineId, refresh])
+  }, [slug, lineId, scope, refresh])
 
-  if (loadFailed) {
+  if (failedScope === scope) {
     return <p className="text-body text-crimson">Could not load the history.</p>
   }
 
@@ -59,11 +63,11 @@ export function LineHistory({
   }
 
   if (entries.length === 0) {
-    return <p className="text-body text-muted">No history yet</p>
+    return <p aria-busy={busy || undefined} className={`text-body text-muted ${busy ? 'opacity-55' : ''}`}>No history yet</p>
   }
 
   return (
-    <ol aria-label="History" className="flex flex-col">
+    <ol aria-label="History" aria-busy={busy || undefined} className={`flex flex-col ${busy ? 'opacity-55' : ''}`}>
       {views.map((view, i) => (
         <HistoryEntryItem
           key={view.entry.id}

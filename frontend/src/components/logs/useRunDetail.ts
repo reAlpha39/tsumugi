@@ -9,6 +9,8 @@ export interface RunDetailState {
   events: EventOut[]
   status: ReadStatus
   refreshing: boolean
+  /** The job and events are the previous run's, kept on screen until the asked-for run arrives. */
+  stale: boolean
   refresh: () => void
 }
 
@@ -69,10 +71,11 @@ export function useRunDetail(slug: string, id: number): RunDetailState {
   const isCurrent = snapshot.slug === slug && snapshot.id === id
 
   return {
-    job: isCurrent ? snapshot.job : null,
-    events: isCurrent ? snapshot.events : [],
+    job: snapshot.job,
+    events: snapshot.events,
     status: isCurrent ? snapshot.status : 'loading',
     refreshing: isCurrent ? refreshing : false,
+    stale: !isCurrent,
     refresh,
   }
 }

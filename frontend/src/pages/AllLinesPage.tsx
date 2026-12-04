@@ -48,7 +48,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [files, setFiles] = useState<FileOut[] | null>(null)
   const [filesFailed, setFilesFailed] = useState(false)
   const [fileReads, setFileReads] = useState(0)
-  const [matches, setMatches] = useState<{ q: string; files: Record<string, number> } | null>(null)
+  const [matches, setMatches] = useState<{ files: Record<string, number> } | null>(null)
   const [narrow, setNarrow] = useState<{ q: string; id: number | null }>({ q: '', id: null })
   const narrowId = narrow.q === url.q ? narrow.id : null
   const [active, setActive] = useState<LineOut | null>(null)
@@ -67,7 +67,15 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
   const [autofixNotes, setAutofixNotes] = useState<AutofixNotes>({})
-  const shownId = url.lineId !== null && active?.id === url.lineId ? active.id : null
+  // The router moves the URL in a transition, a frame after a click opens a line; until it does, the clicked line stays
+  // shown, so the card is never dropped and mounted again between two lines.
+  const [opening, setOpening] = useState<{ id: number; from: number | null } | null>(null)
+  if (opening && opening.from !== url.lineId) setOpening(null)
+  // A line the URL names that is not the one shown is being looked up: the card shows the line it has until that arrives
+  // (a failed or impossible lookup closes it), so Back and a log link swap the line without a frame of no card.
+  const lookingUp =
+    url.lineId !== null && active !== null && active.id !== url.lineId && LINE_NUMBER.test(String(url.lineId)) && lookupFailure?.param !== String(url.lineId)
+  const shownId = active !== null && (active.id === url.lineId || active.id === opening?.id || lookingUp) ? active.id : null
   const [notesFor, setNotesFor] = useState(shownId)
   if (notesFor !== shownId) {
     setNotesFor(shownId)
@@ -78,6 +86,13 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const sorted = files ? [...files].sort((a, b) => a.relative_path.localeCompare(b.relative_path)) : null
   const fileId = url.fileId ?? sorted?.[0]?.id ?? null
   const file = files?.find((f) => f.id === fileId) ?? null
+  // A link to an orphan applies to the scene it opened; once another scene is the one shown it is forgotten, in the same
+  // render the scene changes in, so the lines card starts the new scene once.
+  const [fileSeen, setFileSeen] = useState(fileId)
+  if (fileSeen !== fileId) {
+    setFileSeen(fileId)
+    if (orphanLink !== null && orphanLink !== fileId) setOrphanLink(null)
+  }
   const searching = url.q !== ''
   const open = shownId !== null ? active : null
   // A line opened any way (a link, a #id search, a click at desktop width) closes back to the lines, never the scenes.
@@ -99,12 +114,14 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     if (!url.q) return
     let current = true
     getLineCounts(slug, { q: url.q }).then(
-      (counts) => { if (current) setMatches({ q: url.q, files: counts.files }) },
-      () => { if (current) setMatches({ q: url.q, files: {} }) },
+      (counts) => { if (current) setMatches({ files: counts.files }) },
+      () => { if (current) setMatches({ files: {} }) },
     )
     return () => { current = false }
   }, [slug, url.q, fileReads])
-  const sceneMatches = searching ? (matches?.q === url.q ? matches.files : {}) : null
+  // The matches of the search before stay in the list until the counts of the new one land; a cleared search drops them.
+  if (!searching && matches) setMatches(null)
+  const sceneMatches = searching ? matches?.files ?? {} : null
 
   // A line named in the URL (a log's #id link, a reload, Ctrl+Enter's next line) is looked up unless it is the one shown.
   useEffect(() => {
@@ -156,7 +173,9 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   function openLine(line: LineOut, editor: boolean) {
     setActive(line)
     setFocusEditor(editor)
-    if (url.lineId !== line.id) url.setLine(line.id)
+    if (url.lineId === line.id) return
+    setOpening({ id: line.id, from: url.lineId })
+    url.setLine(line.id)
   }
 
   function closeLine() {
@@ -219,7 +238,6 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   function selectScene(id: number) {
     setListView('lines')
     if (id === fileId) return
-    setOrphanLink(null)
     url.setFile(id)
     url.setLine(null) // the open line belongs to the scene left behind
   }
@@ -247,9 +265,11 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const shownMatches = narrowId !== null ? sceneMatches?.[String(narrowId)] ?? 0 : matchTotal
   const title = searching ? `"${url.q}" in ${narrowFile ? narrowFile.relative_path : 'all scenes'}` : file?.relative_path ?? 'Scenes'
   const subtitle = searching
-    ? shownMatches === 0
-      ? 'No lines match'
-      : `${n(shownMatches)} ${shownMatches === 1 ? 'line' : 'lines'} in ${narrowFile ? 1 : n(matchScenes)} ${narrowFile || matchScenes === 1 ? 'scene' : 'scenes'}`
+    ? matches === null
+      ? ''
+      : shownMatches === 0
+        ? 'No lines match'
+        : `${n(shownMatches)} ${shownMatches === 1 ? 'line' : 'lines'} in ${narrowFile ? 1 : n(matchScenes)} ${narrowFile || matchScenes === 1 ? 'scene' : 'scenes'}`
     : file
       ? `${n(sceneProgress(file).accepted)} of ${n(file.lines)} accepted, ${n(file.triage)} in Triage`
       : ''

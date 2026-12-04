@@ -95,8 +95,9 @@ export function LineCard({
   const editor = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ id: number; text: string } | null>(null)
-  const [history, setHistory] = useState({ id: line.id, open: isAgentChange(line.last_stage), count: null as number | null })
-  if (history.id !== line.id) setHistory({ id: line.id, open: isAgentChange(line.last_stage), count: null })
+  // The count of the line before stays (dimmed) until this line's history arrives.
+  const [history, setHistory] = useState({ id: line.id, open: isAgentChange(line.last_stage), count: null as number | null, countId: null as number | null })
+  if (history.id !== line.id) setHistory({ ...history, id: line.id, open: isAgentChange(line.last_stage) })
 
   useEffect(() => {
     if (focusEditor) editor.current?.focus()
@@ -276,7 +277,7 @@ export function LineCard({
           <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control text-body font-semibold [&::-webkit-details-marker]:hidden">
             <span className="mr-auto">History</span>
             {history.count !== null && (
-              <span className="text-meta font-normal text-muted">{history.count === 1 ? '1 entry' : `${history.count} entries`}</span>
+              <span className={`text-meta font-normal text-muted ${history.countId === line.id ? '' : 'opacity-55'}`}>{history.count === 1 ? '1 entry' : `${history.count} entries`}</span>
             )}
             {history.open
               ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted" />
@@ -287,7 +288,7 @@ export function LineCard({
               slug={slug}
               lineId={line.id}
               refresh={line}
-              onCount={(count) => setHistory((prev) => (prev.id === line.id ? { ...prev, count } : prev))}
+              onCount={(count) => setHistory((prev) => (prev.id === line.id ? { ...prev, count, countId: line.id } : prev))}
             />
           </div>
         </details>

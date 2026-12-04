@@ -15,18 +15,26 @@ test('useLinePages fetches page 0 on mount, then pages of 200 on demand, cached'
   expect(get).toHaveBeenCalledTimes(2)
 })
 
-test('a changed filter clears the cache and starts again at page 0', async () => {
-  const get = vi.spyOn(api, 'getLines').mockImplementation(async (_s, params) => ({
-    total: params?.status ? 1 : 3,
-    items: params?.status ? [line(9)] : [line(0), line(1), line(2)],
-  }))
+test('a changed filter reads page 0 again and keeps the old rows until it lands', async () => {
+  let answer!: (value: { total: number; items: ReturnType<typeof line>[] }) => void
+  const get = vi.spyOn(api, 'getLines').mockImplementation(async (_s, params) =>
+    params?.status
+      ? new Promise((resolve) => { answer = resolve })
+      : { total: 3, items: [line(0), line(1), line(2)] })
   const { result, rerender } = renderHook(({ filters }) => useLinePages('s', filters), { initialProps: { filters: {} } })
   await waitFor(() => expect(result.current.rowAt(2)).toBeDefined())
   rerender({ filters: { status: 'approved' } })
-  expect(result.current.rowAt(0)).toBeUndefined() // the old filter's rows are gone at once
-  await waitFor(() => expect(result.current.total).toBe(1))
-  expect(get).toHaveBeenLastCalledWith('s', { status: 'approved', offset: 0, limit: 200 })
+  expect(result.current.rowAt(2)?.id).toBe(2) // the old rows stay while the new ones load
+  expect(result.current.total).toBe(3)
+  expect(result.current.loaded).toBe(false)
+  expect(result.current.busy).toBe(true)
+  await act(async () => answer({ total: 1, items: [line(9)] }))
+  expect(result.current.total).toBe(1)
   expect(result.current.rowAt(0)?.id).toBe(9)
+  expect(result.current.rowAt(2)).toBeUndefined()
+  expect(result.current.loaded).toBe(true)
+  expect(result.current.busy).toBe(false)
+  expect(get).toHaveBeenLastCalledWith('s', { status: 'approved', offset: 0, limit: 200 })
 })
 
 test('replace swaps one cached row and leaves the others', async () => {
