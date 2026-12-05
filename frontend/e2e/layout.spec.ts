@@ -783,116 +783,288 @@ test.describe('layout sweep', () => {
     expect(await insideBox(detail, detail.getByLabel('Given name')), 'a form field inside the card on a phone').toBe(true)
   })
 
-  test('Reference Audit tab fits in both themes at both widths', async ({ page }) => {
-    const japanese = '秤事'.repeat(14)
-    const longWord = 'Hakarigoto'.repeat(12)
-    const longText = 'The audit saw this name rendered three ways, ' + 'and the model was unsure which one the story means. '.repeat(5)
-    const longNote = longText.slice(0, 300)
-    const lineIds = [123456789012, ...Array.from({ length: 39 }, (_, i) => 1000 + i)]
-    const base = { category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 60, sample_line_ids: [] as number[] }
-    const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
-    const item = (id: number, key: string, status: string, note: string | null, payload: object) =>
-      ({ id, kind: 'audit', key, status, note, samples: [], payload: { ...base, english: '', decision: 'no_majority', groups: [], not_found: [], ...payload } })
-    const out = {
-      job: null,
-      counts: { waiting: 2, accepted: 1, declined: 1, rejected: 0 },
-      items: [
-        item(1, japanese, 'pending', longNote, {
-          groups: [group(longWord, lineIds), group('Weighing', [201, 202]), group('Scales', [203]), group('Balance of ' + 'x'.repeat(40), [204, 205, 206])],
-          not_found: [301, 302, 303],
-        }),
-        item(2, japanese + '二', 'flagged', null, {
-          groups: [group('Weighing', [201, 202]), group('Scales', [203])],
-          judged: { verdict: 'flag', reason: longText.slice(0, 300), gate: 'Two renderings tie.' },
-        }),
-        item(3, japanese + '三', 'accepted', null, {
-          english: 'Weighing', kind: 'flexible', forms: ['Scales'], decision: 'majority', accepted_by: 'audit',
-          groups: [group('Weighing', [201, 202]), group('Scales', [203])],
-          live: { state: 'edited' },
-        }),
-        item(4, japanese + '四', 'declined', null, { decision: 'not_term', groups: [group('Weighing', [201])] }),
-      ],
+  /** The Style guide tab's reads, mocked: a guide of about 9,000 characters, four History entries and one waiting addition. */
+  const guideFixture = () => {
+    const rules = Array.from({ length: 78 }, (_, i) => `- Rule ${i + 1}: keep the speaker's register and never invent a name for a minor character.`)
+    const style_guide = [
+      'Project rules',
+      ...rules,
+      '- Keep the example 「先輩、また明日ね」 as "See you tomorrow, senior." and 先輩 as senior throughout.',
+    ].join('\n\n')
+    const rule = (text: string) => `- ${text}`
+    const items = [
+      { type: 'version', id: 4, event: 'restore', label: '', who: 'you', at: '2026-12-05T09:00:00Z', added: [rule('Keep 先輩 as senior throughout.')], removed: [], current: true, restored_from_at: '2026-12-03T10:00:00Z' },
+      { type: 'version', id: 3, event: 'edit', label: 'Edited by you', who: 'you', at: '2026-12-04T09:00:00Z', added: [rule('Narration stays in the present tense, as the base guide says, except inside a memory the speaker is telling.'), rule('Keep 先輩 as senior.')], removed: [rule('Narration is past tense.')], current: false, restored_from_at: null },
+      { type: 'rejected', proposal_id: 7, label: 'Addition rejected', who: 'you', at: '2026-12-03T09:00:00Z', rules: [rule('Never use contractions in narration.')] },
+      { type: 'version', id: 1, event: 'seed', label: 'Saved before History', who: null, at: '2026-12-01T09:00:00Z', added: [], removed: [], current: false, restored_from_at: null },
+    ]
+    const addition = {
+      id: 9, kind: 'style_guide', key: 'style', status: 'pending', created_at: '2026-12-05T00:00:00Z', decided_at: null,
+      note: 'Three scenes address the heroine as 先輩 and the draft shifted between senior and sempai; one rule would settle it.',
+      payload: { rules: [rule('Address the heroine as "senior" in every scene, even when the Japanese drops 先輩 for her name, to keep the line consistent across the whole game.')], sample_line_ids: [101, 102] },
+      samples: [1, 2].map((n) => ({ line_id: 100 + n, file_path: 'scenario/first.ks', ordinal: n, source: `先輩、その${n}。`, translation: `Senior, number ${n}.` })),
     }
+    return { style_guide, cut: 10500, items, addition }
+  }
+
+  async function mockStyleGuideTab(page: PwPage, data = guideFixture()) {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.route('**/api/projects/layout/audit', route => route.fulfill({ json: out }))
-    for (const theme of ['light', 'dark']) {
+    const base = '**/api/projects/layout'
+    await page.route(`${base}/reference/state`, route => route.fulfill({
+      json: { job: null, audit_job: null, tabs: { glossary: 0, characters: 0, style_guide: 1, audit: 0 }, accept_all: 0, reject_all: 0, declined: 0 },
+    }))
+    await page.route(`${base}/style-guide/history`, route => route.fulfill({ json: { style_guide: data.style_guide, cut: data.cut, items: data.items } }))
+    await page.route(`${base}/proposals?*`, route => route.fulfill({
+      json: {
+        job: null, counts: { pending: 1, flagged: 0, accepted: 0, rejected: 0 }, pending_by_kind: { glossary: 0, character: 0, style_guide: 1 },
+        flagged_by_kind: { glossary: 0, character: 0, style_guide: 0 }, total: 1, items: [data.addition],
+      },
+    }))
+    return data
+  }
+
+  const guideTab = (page: PwPage) => ({
+    guide: page.getByRole('region', { name: 'Style guide' }),
+    history: page.getByRole('complementary', { name: 'History' }),
+  })
+
+  for (const theme of ['light', 'dark']) {
+    test(`style guide: History sits beside the guide at 1440 and under it at 896, no sideways scroll, in ${theme}`, async ({ page }) => {
+      await mockStyleGuideTab(page)
       for (const width of [896, 1440]) {
         await page.setViewportSize({ width, height: 900 })
-        await page.goto('/p/layout/reference')
-        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-        await page.getByRole('tab', { name: /^Audit/ }).click()
-        const panel = page.getByRole('region', { name: 'Term audit' })
-        await expect(panel.getByRole('article')).toHaveCount(2)
-        for (const label of ['Accepted (1)', 'Declined (1)']) await panel.getByText(label).click()
-        await expect(panel.getByRole('article')).toHaveCount(4)
-        await expect(panel.getByRole('link', { name: '#123456789012' })).toBeVisible()
-        await expect(panel.getByText('and 28 more')).toBeVisible()
-        await expect(panel.getByRole('button', { name: 'Roll back' })).toBeDisabled()
-        const articles = await panel.getByRole('article').all()
-        for (const article of articles) {
-          const label = await article.getAttribute('aria-label')
-          const fit = await article.evaluate((el) => {
-            const box = el.getBoundingClientRect()
-            const outside = [...el.querySelectorAll('h2, p, dd, a, button, label')].filter((child) => {
-              const rect = child.getBoundingClientRect()
-              return rect.left < box.left - 1 || rect.right > box.right + 1
-            }).length
-            return { outside, cardOverflow: el.scrollWidth - el.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
-          })
-          expect(fit.outside, `${label} children inside the card at ${width}px in ${theme}`).toBe(0)
-          expect(fit.cardOverflow, `${label} overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-          expect(fit.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.goto('/p/layout/reference?tab=style-guide')
+        await setTheme(page, theme)
+        const { guide, history } = guideTab(page)
+        await expect(history.getByRole('listitem')).toHaveCount(4)
+        const label = `at ${width}px in ${theme}`
+        const [text, aside, card] = await Promise.all([
+          guide.locator('p.whitespace-pre-wrap').last().boundingBox(),
+          history.boundingBox(),
+          guide.boundingBox(),
+        ])
+        if (width === 1440) {
+          expect(aside!.x, `History starts right of the guide text, ${label}`).toBeGreaterThanOrEqual(text!.x + text!.width)
+          expect(aside!.y, `History is level with the top of the guide, ${label}`).toBeLessThan(card!.y + 100)
+          expect(await history.evaluate((el) => getComputedStyle(el).position), `History sticks, ${label}`).toBe('sticky')
+        } else {
+          expect(aside!.y, `History sits under the guide text, ${label}`).toBeGreaterThanOrEqual(text!.y + text!.height)
+          expect(await history.evaluate((el) => getComputedStyle(el).position), `History does not stick, ${label}`).toBe('static')
         }
-        await page.screenshot({ path: `/tmp/term-audit-${theme}-${width}.png`, fullPage: true })
+        expect(aside!.x + aside!.width, `History inside the card, ${label}`).toBeLessThanOrEqual(card!.x + card!.width + 1)
+        expect(await guide.evaluate((el) => el.scrollWidth - el.clientWidth), `guide card overflow, ${label}`).toBeLessThanOrEqual(2)
+        expect(await pageOverflow(page), `document overflow, ${label}`).toBeLessThanOrEqual(2)
+        expect(await page.evaluate(() => { const m = document.querySelector('main')!; return m.scrollHeight - m.clientHeight }), `the page frame does not scroll, ${label}`).toBeLessThanOrEqual(1)
       }
+    })
+  }
+
+  test('style guide: an open History entry and the Edit text box (capped at 640 px) fit', async ({ page }) => {
+    await mockStyleGuideTab(page)
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/p/layout/reference?tab=style-guide')
+      const { guide, history } = guideTab(page)
+      await history.getByRole('button', { name: /Edited by you/ }).click()
+      await expect(history.getByText('Keep 先輩 as senior.')).toBeVisible()
+      for (const line of await history.locator('li p').all()) {
+        expect(await insideBox(history, line), `an open History line inside History at ${width}px`).toBe(true)
+      }
+      expect(await guide.evaluate((el) => el.scrollWidth - el.clientWidth), `guide card overflow with an open entry at ${width}px`).toBeLessThanOrEqual(2)
+
+      await guide.getByRole('button', { name: 'Edit', exact: true }).click()
+      const box = guide.getByRole('textbox', { name: 'Style guide' })
+      await expect(box).toBeVisible()
+      const size = await box.evaluate((el) => ({ height: el.getBoundingClientRect().height, scroll: el.scrollHeight, client: el.clientHeight }))
+      expect(size.height, `Edit box capped at 640 px at ${width}px`).toBeLessThanOrEqual(641)
+      expect(size.height, `Edit box fills its cap at ${width}px`).toBeGreaterThanOrEqual(600)
+      expect(size.scroll, `the 9,000-character guide scrolls inside the Edit box at ${width}px`).toBeGreaterThan(size.client)
+      expect(await insideBox(guide, box), `Edit box inside the card at ${width}px`).toBe(true)
+      expect(await insideBox(guide, guide.getByRole('button', { name: 'Save', exact: true })), `Save inside the card at ${width}px`).toBe(true)
+      await expect(history.getByRole('button', { name: 'Restore', exact: true }).first()).toBeDisabled()
+      expect(await pageOverflow(page), `document overflow in Edit at ${width}px`).toBeLessThanOrEqual(2)
     }
   })
 
-  test('a long Audit tab scrolls inside the panel, keeping the header and the bottom padding', async ({ page }) => {
-    // dc5fl (2026-11-15): with proposals on the page the Audit tab outgrew the frame, the header scrolled away and the
-    // last collapsed list sat on the window's bottom edge.
-    const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
-    const item = (id: number, status: string, payload: object) => ({
-      id, kind: 'audit', key: `用語${id}`, status, note: 'A school club; one line spells it another way.', samples: [],
-      payload: {
-        category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 3, sample_line_ids: [], english: 'Drama Club',
-        decision: 'no_majority', groups: [group('Drama Club', [1, 2]), group('drama club', [3])], not_found: [], ...payload,
-      },
-    })
-    const audit = {
-      job: null,
-      counts: { waiting: 6, accepted: 0, declined: 1, rejected: 1 },
-      items: [...Array.from({ length: 6 }, (_, i) => item(i + 1, 'pending', {})), item(20, 'declined', { decision: 'not_term' }), item(30, 'rejected', {})],
-    }
-    const proposals = {
-      job: null, counts: { pending: 1, accepted: 0, rejected: 0, declined: 0, flagged: 0 },
-      pending_by_kind: { glossary: 1, character: 0, style_guide: 0 }, flagged_by_kind: {}, total: 1,
-      items: [{
-        id: 900, kind: 'glossary', key: '秤事', status: 'pending', note: null, samples: [], job_id: null,
-        payload: { english: 'Hakarigoto', category: 'concept', entry_note: '', kind: 'fixed', marker: '', evidence: { form_lines: 3, term_lines: 4 }, sample_line_ids: [] },
-      }],
-    }
-    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.route('**/api/projects/layout/audit', route => route.fulfill({ json: audit }))
-    await page.route('**/api/projects/layout/proposals**', route => route.request().method() === 'GET' ? route.fulfill({ json: proposals }) : route.continue())
-    for (const width of [896, 1440]) {
-      await page.setViewportSize({ width, height: 900 })
-      await page.goto('/p/layout/reference')
-      await page.getByRole('tab', { name: /^Audit/ }).click()
-      const panel = page.getByRole('region', { name: 'Term audit' })
-      await expect(panel.getByRole('article')).toHaveCount(6)
-      const frame = await page.evaluate(() => {
-        const main = document.querySelector('main')!
-        return main.scrollHeight - main.clientHeight
-      })
-      expect(frame, `the page frame does not scroll at ${width}px`).toBeLessThanOrEqual(1)
-      const last = panel.getByText('Rejected (1)')
-      await last.scrollIntoViewIfNeeded()
-      await expect(page.getByRole('heading', { name: 'Reference' })).toBeInViewport()
-      const gap = await last.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom)
-      expect(gap, `space below the last row at ${width}px`).toBeGreaterThanOrEqual(16)
+  test('style guide: the waiting addition box fits at 896 and on a 390 px phone', async ({ page }) => {
+    await mockStyleGuideTab(page)
+    for (const width of [896, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      await page.goto('/p/layout/reference?tab=style-guide')
+      const { guide } = guideTab(page)
+      const addition = guide.locator('div.border-need-line')
+      await expect(addition.getByRole('button', { name: 'Add to guide' })).toBeVisible()
+      const fits = async (what: string) => {
+        const box = await addition.boundingBox()
+        const card = await guide.boundingBox()
+        expect(box!.x + box!.width, `addition box inside the card, ${what} at ${width}px`).toBeLessThanOrEqual(card!.x + card!.width + 1)
+        const outside = await addition.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return [...el.querySelectorAll('p, a, button, textarea')].filter((child) => {
+            const r = child.getBoundingClientRect()
+            return r.left < rect.left - 1 || r.right > rect.right + 1
+          }).length
+        })
+        expect(outside, `addition children inside the box, ${what} at ${width}px`).toBe(0)
+        expect(await pageOverflow(page), `document overflow, ${what} at ${width}px`).toBeLessThanOrEqual(2)
+      }
+      await expect(addition.getByText(/Reference's note/)).toBeVisible()
+      await expect(addition.getByRole('link', { name: '#101' })).toBeVisible()
+      for (const name of ['Add to guide', 'Edit, then add', 'Reject']) await expect(addition.getByRole('button', { name })).toBeVisible()
+      await fits('waiting')
+      await addition.getByRole('button', { name: 'Edit, then add' }).click()
+      await expect(addition.getByRole('textbox', { name: 'Rule' })).toBeVisible()
+      await fits('editing')
     }
   })
+
+  /** The Audit tab's reads, mocked: one term each for waiting (with a Not found), flagged, accepted, edited, declined and rejected. */
+  const AUDIT_IDS = { waiting: 1, flagged: 2, accepted: 3, edited: 4, declined: 5, rejected: 6 }
+  const auditFixture = () => {
+    const japanese = '秤事'.repeat(14)
+    const longWord = 'Hakarigoto'.repeat(4)
+    const longText = 'The audit saw this name rendered three ways, ' + 'and the model was unsure which one the story means. '.repeat(5)
+    const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
+    const base = { category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 60, sample_line_ids: [] as number[] }
+    const item = (id: number, key: string, status: string, note: string | null, payload: object) => ({
+      id, kind: 'audit', key, status, note, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null,
+      payload: { ...base, english: '', decision: 'no_majority', groups: [], not_found: [], ...payload },
+    })
+    const items = [
+      item(AUDIT_IDS.waiting, japanese, 'pending', null, {
+        groups: [group(longWord, [123456789012, 1000, 1001]), group('Weighing', [201, 202]), group('Scales', [203]), group('Balance of ' + 'x'.repeat(40), [204, 205, 206])],
+        not_found: [301, 302, 303],
+      }),
+      item(AUDIT_IDS.flagged, japanese + '二', 'flagged', null, {
+        groups: [group('Weighing', [201, 202]), group('Scales', [203])],
+        judged: { verdict: 'flag', reason: longText.slice(0, 300), gate: 'Two renderings tie.' },
+      }),
+      item(AUDIT_IDS.accepted, japanese + '三', 'accepted', null, {
+        english: 'Weighing', kind: 'flexible', forms: ['Scales'], decision: 'majority', accepted_by: 'audit',
+        groups: [group('Weighing', [201, 202]), group('Scales', [203])], live: { state: 'same', entry: { id: 5 } },
+      }),
+      item(AUDIT_IDS.edited, japanese + '四', 'accepted', null, {
+        english: 'Weighing', kind: 'fixed', decision: 'majority', accepted_by: 'judge', groups: [group('Weighing', [201, 202])], live: { state: 'edited' },
+      }),
+      item(AUDIT_IDS.declined, japanese + '五', 'declined', longText.slice(0, 200), { decision: 'not_term', groups: [group('Weighing', [201])] }),
+      item(AUDIT_IDS.rejected, japanese + '六', 'rejected', longText.slice(0, 200), { groups: [group('Weighing', [201]), group('Scales', [203])] }),
+    ]
+    return { japanese, items }
+  }
+
+  async function mockAuditTab(page: PwPage, data = auditFixture()) {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const base = '**/api/projects/layout'
+    await page.route(`${base}/reference/state`, route => route.fulfill({
+      json: { job: null, audit_job: null, tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 2 }, accept_all: 0, reject_all: 0, declined: 0 },
+    }))
+    await page.route(`${base}/audit`, route => route.fulfill({
+      json: { job: null, counts: { waiting: 2, accepted: 2, declined: 1, rejected: 1 }, items: data.items },
+    }))
+    await page.route(`${base}/lines?*`, route => {
+      const ids = (new URL(route.request().url()).searchParams.get('ids') ?? '').split(',').filter(Boolean).map(Number)
+      const line = (id: number) => ({
+        id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'narration', speaker_raw: null, speaker_en: null,
+        last_stage: null, source: `${data.japanese}の儀式が始まった。`, translation: `The Weighing, Scales and Hakarigoto ceremony began, line ${id}.`,
+        status: 'accepted', qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [],
+        preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+      })
+      return route.fulfill({ json: { total: ids.length, items: ids.map(line) } })
+    })
+    return data
+  }
+
+  for (const theme of ['light', 'dark']) {
+    test(`audit: each detail state fits at 896 and 1440 in ${theme}, with no sideways scroll`, async ({ page }) => {
+      await mockAuditTab(page)
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        for (const [state, id] of Object.entries(AUDIT_IDS)) {
+          const label = `${state} term at ${width}px in ${theme}`
+          await page.goto(`/p/layout/reference?tab=audit&item=a${id}`)
+          await setTheme(page, theme)
+          const detail = page.getByRole('region', { name: 'Audit detail' })
+          await expect(detail.locator('[lang="ja"]').first()).toBeVisible()
+          await expect(detail.locator('li[data-row] [lang="ja"]').first()).toBeVisible() // an example line arrived
+          if (state === 'waiting') {
+            await expect(detail.locator('li[data-row]').filter({ hasText: 'Not found' })).toBeVisible()
+            await expect(detail.getByRole('link', { name: '#123456789012' })).toBeVisible()
+          }
+          const fit = await detail.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            const outside = [...el.querySelectorAll('h2, h3, p, dd, a, button, label, input, [lang="ja"]')].filter((child) => {
+              const rect = child.getBoundingClientRect()
+              return rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1)
+            }).map((child) => child.textContent?.slice(0, 30))
+            const wide = [...el.querySelectorAll('*')].filter((child) => child.getBoundingClientRect().right > box.right + 1).map((child) => `${child.tagName}.${child.className}`.slice(0, 80))
+            return { outside, overflow: el.scrollWidth - el.clientWidth, wide }
+          })
+          expect(fit.outside, `children inside the detail card, ${label}`).toEqual([])
+          expect(fit.overflow, `detail card overflow, ${label}: ${fit.wide.join(' | ')}`).toBeLessThanOrEqual(2)
+          expect(await pageOverflow(page), `document overflow, ${label}`).toBeLessThanOrEqual(2)
+          expect(await page.getByRole('region', { name: 'Audit list' }).evaluate((el) => el.scrollWidth - el.clientWidth), `list overflow, ${label}`).toBeLessThanOrEqual(2)
+        }
+      }
+    })
+  }
+
+  test('audit: on a 390 px phone the list shows first and Back to list returns to it', async ({ page }) => {
+    await mockAuditTab(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/p/layout/reference?tab=audit')
+    const list = page.getByRole('region', { name: 'Audit list' })
+    const detail = page.getByRole('region', { name: 'Audit detail' })
+    await expect(list).toBeVisible()
+    await expect(detail).toBeHidden()
+    expect(await pageOverflow(page), 'overflow on the list').toBeLessThanOrEqual(2)
+    await list.getByRole('button', { name: /Flagged/ }).click()
+    await expect(detail).toBeVisible()
+    await expect(list).toBeHidden()
+    expect(await pageOverflow(page), 'overflow on the detail').toBeLessThanOrEqual(2)
+    await detail.getByRole('button', { name: 'Back to list' }).click()
+    await expect(list).toBeVisible()
+    await expect(detail).toBeHidden()
+    expect(new URL(page.url()).searchParams.has('item')).toBe(false)
+    expect(await pageOverflow(page), 'overflow back on the list').toBeLessThanOrEqual(2)
+  })
+
+  for (const theme of ['light', 'dark']) {
+    test(`audit: the flagged band is crimson-outlined in ${theme}`, async ({ page }) => {
+      await mockAuditTab(page)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const outline = async (item: number) => {
+        await page.goto(`/p/layout/reference?tab=audit&item=a${item}`)
+        await setTheme(page, theme)
+        const detail = page.getByRole('region', { name: 'Audit detail' })
+        await expect(detail.locator('[lang="ja"]').first()).toBeVisible()
+        return detail
+      }
+      const flagged = await outline(AUDIT_IDS.flagged)
+      const heading = flagged.getByText('Flagged by the judge')
+      await expect(heading).toBeVisible()
+      const band = heading.locator('xpath=..')
+      const style = await band.evaluate((el) => {
+        const probe = document.createElement('div')
+        document.body.append(probe)
+        const resolve = (name: string) => {
+          probe.style.borderColor = `var(${name})`
+          return getComputedStyle(probe).borderTopColor
+        }
+        const cs = getComputedStyle(el)
+        const result = { color: cs.borderTopColor, width: cs.borderTopWidth, bad: resolve('--bad-line'), rule: resolve('--rule') }
+        probe.remove()
+        return result
+      })
+      expect(style.width, `band outline width in ${theme}`).toBe('1px')
+      expect(style.color, `band outline is the crimson line in ${theme}`).toBe(style.bad)
+      expect(style.color, `band outline is not the plain rule in ${theme}`).not.toBe(style.rule)
+      expect(await flagged.getByText('Two renderings tie.').evaluate((el, b) => b.contains(el), await band.elementHandle())).toBe(true)
+      // A waiting term has no band.
+      const waiting = await outline(AUDIT_IDS.waiting)
+      await expect(waiting.getByText('Flagged by the judge')).toHaveCount(0)
+      await expect(waiting.locator('.border-bad-line')).toHaveCount(0)
+    })
+  }
 
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
     let rowLength = 52
