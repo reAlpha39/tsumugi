@@ -32,13 +32,13 @@ SHA-256 of the release zip (`shasum -a 256`):
 
 The source of our build is `VNTextPatch/patches/`: seven `git format-patch` files, one per change below, in order.
 They apply to upstream commit `36fbe90`, and live on the owner's fork
-[`reAlpha39/VNTranslationTools`](https://github.com/reAlpha39/VNTranslationTools), branch `tsumugi/bgi-opcodes-ona`
-`9754c8b`, which carries all seven as commits and is what our DLL was built from (`upstream` is kept as a remote for
-fetching newer releases). Either:
+[`reAlpha39/VNTranslationTools`](https://github.com/reAlpha39/VNTranslationTools), where `main` `119244d` carries all
+seven as commits (merged from branch `tsumugi/bgi-opcodes-ona` `9754c8b`, which is what our DLL was built from;
+`upstream` stays a remote for fetching newer releases). Either:
 
 ```
 git clone https://github.com/reAlpha39/VNTranslationTools.git && cd VNTranslationTools
-git checkout tsumugi/bgi-opcodes-ona && git submodule update --init --recursive
+git checkout main && git submodule update --init --recursive
 ```
 
 or, from upstream:
@@ -91,7 +91,7 @@ diff --git a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs b/V
 
 Rebuild steps (Windows, .NET Framework 4.8 + MSBuild; the `external/FreeMote` submodule is required):
 
-1. `git clone https://github.com/reAlpha39/VNTranslationTools.git && git checkout tsumugi/bgi-opcodes-ona`
+1. `git clone https://github.com/reAlpha39/VNTranslationTools.git` (its `main` holds the patches)
    (or `git clone https://github.com/arcusmaximus/VNTranslationTools.git` and apply the patches)
 2. `git checkout v0.0.41 && git submodule update --init --recursive` (skip the checkout on the fork)
 3. Apply the diff above, if building from upstream.
