@@ -12,8 +12,6 @@ function Where() {
 
 beforeEach(() => {
   vi.spyOn(api, 'getProject').mockResolvedValue(project())
-  vi.spyOn(api, 'getCharacters').mockResolvedValue([])
-  vi.spyOn(api, 'getGlossary').mockResolvedValue([])
 })
 
 function renderAt(entries: string | string[]) {
