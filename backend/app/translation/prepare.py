@@ -919,7 +919,7 @@ def _accept_written_guide(env: _Env) -> str | None:
             return None
         record(
             db, env.job_id, PREPARE_STAGE, "info",
-            "Style guide written from the base guide and accepted. Roll it back on Reference.",
+            "Style guide written from the base guide.",
         )
         db.commit()
         return proposal.payload["text"]
