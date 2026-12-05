@@ -922,7 +922,7 @@ test.describe('layout sweep', () => {
   const AUDIT_IDS = { waiting: 1, flagged: 2, accepted: 3, edited: 4, declined: 5, rejected: 6 }
   const auditFixture = () => {
     const japanese = '秤事'.repeat(14)
-    const longWord = 'Hakarigoto'.repeat(4)
+    const longWord = 'Hakarigoto'.repeat(12)
     const longText = 'The audit saw this name rendered three ways, ' + 'and the model was unsure which one the story means. '.repeat(5)
     const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
     const base = { category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 60, sample_line_ids: [] as number[] }

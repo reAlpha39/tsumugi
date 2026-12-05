@@ -82,12 +82,12 @@ export function Renderings({ slug, item, picked, onPick, disabled }: RenderingsP
                     onChange={() => onPick?.(row.label)}
                   />
                 )}
-                <span className="font-medium">{row.label}</span>
-                <span className="text-muted">{row.count} lines</span>
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{row.label}</span>
+                <span className="shrink-0 text-muted">{row.count} lines</span>
               </div>
               {shown.map((line) => (
                 <div key={line.id} className="mt-1 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <div lang="ja" className="text-muted">{line.source}</div>
                     <div>{line.translation ? markTerms(line.translation, row.terms) : null}</div>
                   </div>
