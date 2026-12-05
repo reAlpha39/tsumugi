@@ -128,12 +128,20 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   )
   if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
   const showEmpty = sources.characters.length === 0 && !shownRow
+  const formOpen = compose !== null || edit !== null
+  /** Back from a form closes it (its draft goes with it); otherwise it leaves the item. */
+  const back = () => {
+    if (!formOpen) return url.setItem(null)
+    onDirtyChange(false)
+    setCompose(null)
+    setEdit(null)
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
-        <div className={`flex min-h-0 flex-col gap-2 ${url.item ? 'max-[720px]:hidden' : ''}`}>
+        <div className={`flex min-h-0 flex-col gap-2 ${url.item || formOpen ? 'max-[720px]:hidden' : ''}`}>
           {importNote && <p role="status" className="text-body text-ink">{importNote}</p>}
           <CharactersList
             rows={shown}
@@ -148,13 +156,13 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
-            addDisabled={compose !== null || edit !== null}
+            addDisabled={formOpen}
             footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
           />
         </div>
-        <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty ? '' : 'max-[720px]:hidden'}`}>
-          {url.item && (
-            <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
+        <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
+          {(url.item || formOpen) && (
+            <button type="button" aria-label="Back to list" onClick={back} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
               <ChevronLeft size={14} aria-hidden="true" />List
             </button>
           )}
