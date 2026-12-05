@@ -1008,6 +1008,32 @@ test.describe('layout sweep', () => {
     })
   }
 
+  test('reference: the tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
+    await mockAuditTab(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/p/layout/reference?tab=audit')
+    const tabs = page.getByRole('tablist', { name: 'Reference tabs' })
+    await expect(tabs.getByRole('tab', { name: /Audit/ })).toBeVisible()
+    const heights = await tabs.getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(new Set(heights).size, `tab heights ${heights.join(', ')}`).toBe(1)
+    expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth), 'main sideways scroll').toBeLessThanOrEqual(2)
+  })
+
+  test('reference: a long detail scrolls inside its card and keeps the page padding', async ({ page }) => {
+    await mockAuditTab(page)
+    await page.setViewportSize({ width: 1440, height: 600 })
+    await page.goto(`/p/layout/reference?tab=audit&item=a${AUDIT_IDS.waiting}`)
+    const detail = page.getByRole('region', { name: 'Audit detail' })
+    await expect(detail.locator('li[data-row] [lang="ja"]').first()).toBeVisible()
+    const fit = await detail.evaluate((el) => ({
+      inside: el.getBoundingClientRect().bottom - el.parentElement!.getBoundingClientRect().bottom,
+      scrolls: el.scrollHeight - el.clientHeight,
+    }))
+    expect(fit.scrolls, 'the detail is long enough to need scrolling').toBeGreaterThan(0)
+    expect(fit.inside, 'detail bottom inside its grid').toBeLessThanOrEqual(1)
+    expect(await page.locator('main').evaluate((el) => el.scrollHeight - el.clientHeight), 'main does not scroll').toBeLessThanOrEqual(1)
+  })
+
   test('audit: on a 390 px phone the list shows first and Back to list returns to it', async ({ page }) => {
     await mockAuditTab(page)
     await page.setViewportSize({ width: 390, height: 844 })
