@@ -62,6 +62,16 @@ def test_solve_offers_the_shape_that_walks_clean(tmp_path):
     assert found[0] == ""
 
 
+def test_the_committed_table_holds_every_opcode_we_patched():
+    """`tools/bgi_opcodes_table.json` is what the tool walks with when no checkout is around, so a table change that
+    is not written back into it would have the tool report an opcode the shipped DLL already reads."""
+    table = bgi_opcodes.load_snapshot()
+    for opcode in (0x0462, 0x0463, 0x0464, 0x0468, 0x0469, 0x04B0,  # 2026-11-01, Happy Weekend and Triple Pairing
+                   0x017B, 0x020D, 0x04B8):                          # 2026-12-05, ONE NIGHT AFTER
+        assert table[opcode] == "", hex(opcode)
+    assert table[0x0003] == "m" and table[0x0140] == "" and len(table) > 500
+
+
 def _table(tmp_path: Path) -> Path:
     source = tmp_path / "EthronellV1Disassembler.cs"
     source.write_text(TABLE, encoding="utf-8")

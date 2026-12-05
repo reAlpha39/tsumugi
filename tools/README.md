@@ -204,10 +204,18 @@ the DLL no longer throws on a script holding the three opcodes; it does not test
 The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes, not text) come back as `?` from
 `insertlocal`; they are translated anyway, and no other script in this game has them.
 
-`tools/bgi_opcodes.py` is the finder used here: it walks `.bgi` scripts with the table read from
-`EthornellV1Disassembler.cs` (so point `--source` at the checkout, not the DLL) and prints the first opcode the table
-lacks with its offset; `--solve` suggests operand shapes, which is a lead rather than proof. It reports all 118 scripts
-of this game clean against the patched source and the four above against the previous one.
+`tools/bgi_opcodes.py` is the finder used here: it walks `.bgi` scripts and prints the first opcode the table lacks
+with its offset; `--solve` suggests operand shapes, which is a lead rather than proof. It reports all 118 scripts of
+this game clean, and the four above as unknown against the table before this change.
+
+It walks with `bgi_opcodes_table.json` beside it, which is the table the shipped `VNTextPatch.Shared.dll` was built
+from, so no VNTranslationTools checkout is needed to use it (only `--update` reads the C# source):
+
+    python tools/bgi_opcodes.py <script or dump folder> [--solve]
+    python tools/bgi_opcodes.py --update --source D:/Code/oss/VNTranslationTools
+
+Run the `--update` line after editing the table, or the tool reports opcodes the DLL already reads;
+`backend/tests/test_bgi_opcodes_tool.py` pins the nine opcodes we added.
 
 A rebuild trap: the fork checkout `tsumugi/advhd-pinned-reader` did not contain the `0x30` change below (the branch
 ends at `52784d4`), so a plain rebuild silently drops it. It was applied from `patches/0005` before this build; the
