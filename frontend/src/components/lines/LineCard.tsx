@@ -234,7 +234,7 @@ export function LineCard({
           {line.speaker_raw && !line.speaker_en && (
             <p className="text-meta text-ochre-ink">
               The game will show {line.speaker_raw} in the name box.{' '}
-              <Link to={`/p/${slug}/settings/characters`} className="text-indigo hover:underline">Name this speaker in Characters</Link>
+              <Link to={`/p/${slug}/reference?${new URLSearchParams({ tab: 'characters', item: `t${line.speaker_raw.trim()}` })}`} className="text-indigo hover:underline">Name this speaker in Characters</Link>
             </p>
           )}
           <textarea

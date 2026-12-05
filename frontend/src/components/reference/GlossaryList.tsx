@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import type { Chip } from '../common/FilterChips'
 import { rowPill, rowSubline, type GlossaryFilter, type GlossaryRow, type GlossaryRows } from './glossaryRows'
 import { RefList, type RefListRow } from './RefList'
+import { RefPill } from './RefPill'
 
 export { MOVE_MS } from './RefList'
 
@@ -33,13 +34,6 @@ const CHIPS: Chip[] = [
   { key: 'rejected', label: 'Rejected' },
 ]
 
-const PILL_TONE = {
-  ochre: 'bg-ochre-tint text-ochre-ink',
-  crimson: 'bg-crimson-tint text-crimson',
-  indigo: 'bg-indigo-tint text-indigo',
-  neutral: 'bg-paper text-muted',
-} as const
-
 const KEY = 'rounded-control border border-rule px-1.5 font-sans text-meta'
 
 const toRow = (row: GlossaryRow): RefListRow => {
@@ -48,9 +42,7 @@ const toRow = (row: GlossaryRow): RefListRow => {
     id: row.id,
     title: row.japanese,
     subline: rowSubline(row),
-    right: pill && (
-      <span className={`shrink-0 whitespace-nowrap rounded-full px-2 text-meta font-medium ${PILL_TONE[pill.tone]}`}>{pill.label}</span>
-    ),
+    right: pill && <RefPill label={pill.label} tone={pill.tone} />,
   }
 }
 

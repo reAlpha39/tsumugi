@@ -17,7 +17,7 @@ vi.mock('../components/reference/ProposalQueue', async () => {
       return (
         <div>
           <button onClick={() => onDirtyChange(true)}>Make dirty</button>
-          <button onClick={() => url.setTab('style-guide')}>Go to style guide</button>
+          <button onClick={() => url.setTab('characters')}>Go to characters</button>
           <button
             onClick={() => {
               onDirtyChange(false)
@@ -41,6 +41,7 @@ vi.mock('../components/reference/ProposalQueue', async () => {
 })
 
 vi.mock('../components/reference/GlossaryTab', () => ({ GlossaryTab: () => <div /> }))
+vi.mock('../components/reference/CharactersTab', () => ({ CharactersTab: () => <div data-testid="characters-tab" /> }))
 
 const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
 
@@ -98,6 +99,13 @@ describe('ReferencePage', () => {
     await userEvent.click(screen.getByRole('tab', { name: /Characters/ }))
     expect(router.state.location.search).toBe('?tab=characters')
     expect(screen.getByRole('tab', { name: /Characters/, selected: true })).toBeInTheDocument()
+  })
+
+  test('the Characters tab renders the Characters list, not the proposal queue', async () => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    renderPage('/p/s/reference?tab=characters')
+    expect(await screen.findByTestId('characters-tab')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make dirty' })).not.toBeInTheDocument()
   })
 
   test('arrow, Home and End keys move between tabs', async () => {
@@ -178,33 +186,33 @@ describe('ReferencePage', () => {
 
   test('with an open edit, switching tab asks before leaving; Stay keeps the tab, Discard switches', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
-    const router = renderPage('/p/s/reference?tab=characters')
+    const router = renderPage('/p/s/reference?tab=style-guide')
     await userEvent.click(await screen.findByRole('button', { name: 'Make dirty' }))
-    await userEvent.click(screen.getByRole('tab', { name: /Style guide/ }))
+    await userEvent.click(screen.getByRole('tab', { name: /Characters/ }))
     const dialog = await screen.findByRole('alertdialog')
-    expect(router.state.location.search).toBe('?tab=characters')
+    expect(router.state.location.search).toBe('?tab=style-guide')
     await userEvent.click(within(dialog).getByRole('button', { name: /Stay/ }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(router.state.location.search).toBe('?tab=characters')
-
-    await userEvent.click(screen.getByRole('tab', { name: /Style guide/ }))
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Discard/ }))
     expect(router.state.location.search).toBe('?tab=style-guide')
+
+    await userEvent.click(screen.getByRole('tab', { name: /Characters/ }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Discard/ }))
+    expect(router.state.location.search).toBe('?tab=characters')
   })
 
   test('after Stay, a later item write keeps the tab the user stayed on', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
-    const router = renderPage('/p/s/reference?tab=characters')
+    const router = renderPage('/p/s/reference?tab=style-guide')
     await userEvent.click(await screen.findByRole('button', { name: 'Make dirty' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Go to style guide' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Go to characters' }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Stay/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Save and pick' }))
-    expect(router.state.location.search).toBe('?tab=characters&item=x')
+    expect(router.state.location.search).toBe('?tab=style-guide&item=x')
   })
 
   test('a tab that clears dirty and navigates in the same handler is not asked', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
-    const router = renderPage('/p/s/reference?tab=characters')
+    const router = renderPage('/p/s/reference?tab=style-guide')
     await userEvent.click(await screen.findByRole('button', { name: 'Make dirty' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save and leave' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
