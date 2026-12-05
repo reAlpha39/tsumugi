@@ -22,10 +22,17 @@ function RollBack({ busy, onClick }: { busy: boolean; onClick: () => void }): JS
   )
 }
 
+/** Who made the current state, as Scripts colors it: green for you, blue for an agent (the judge or the term audit). */
+function acceptedByAgent(origin: EntryOrigin): boolean {
+  if (origin.by === 'audit') return Boolean((origin.proposal as AuditProposal).payload.accepted_by)
+  const verdict = (origin.proposal as GlossaryProposal).payload.judged?.verdict
+  return verdict === 'accept' || verdict === 'edit'
+}
+
 function CurrentStep({ entry, origin, busy, onRollBack }: Pick<Props, 'entry' | 'busy' | 'onRollBack'> & { origin: EntryOrigin }): JSX.Element {
   if (!origin.edited) {
     return (
-      <TimelineItem tone="indigo" current title="As accepted" meta={<><span>Now</span><RollBack busy={busy} onClick={() => onRollBack(origin.proposal)} /></>} />
+      <TimelineItem tone={acceptedByAgent(origin) ? 'indigo' : 'moss'} current title="As accepted" meta={<><span>Now</span><RollBack busy={busy} onClick={() => onRollBack(origin.proposal)} /></>} />
     )
   }
   const count = 1 + entry.forms.filter((f) => f.status === 'listed').length
@@ -33,7 +40,7 @@ function CurrentStep({ entry, origin, busy, onRollBack }: Pick<Props, 'entry' | 
     ? `Edited: now flexible with ${count} ${count === 1 ? 'form' : 'forms'}`
     : <>Edited: now <b className="font-semibold">{entry.target_term}</b>, {entry.kind}</>
   return (
-    <TimelineItem tone="indigo" current title={title} meta="After it was accepted">
+    <TimelineItem tone="moss" current title={title} meta="After it was accepted">
       <p className="text-meta text-muted">Roll back is off while the entry differs from what was accepted.</p>
     </TimelineItem>
   )

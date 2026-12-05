@@ -81,3 +81,25 @@ test('the steps are timeline items: an ochre new form, the filled current state,
   expect(dots[2]).toHaveClass('border-muted', 'bg-surface')
   expect(screen.getAllByRole('listitem')[0]).toHaveClass('last:before:hidden')
 })
+
+test('the current state is green when you accepted or edited the entry, blue when the judge or the audit accepted it', () => {
+  const current = (o: Parameters<typeof origin>[0]) => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <EntryHistory slug="s" entry={entry()} origin={origin(o)} forms={[]} busy={false} onRollBack={() => {}} />
+      </MemoryRouter>,
+    )
+    const cls = screen.getAllByTestId('history-dot')[0].className
+    unmount()
+    return cls.includes('border-moss') ? 'moss' : cls.includes('border-indigo-solid') ? 'indigo' : cls
+  }
+  const judged = (verdict: string) => accepted({ payload: { ...accepted().payload, judged: { verdict, reason: 'fits' } } })
+  expect(current({})).toBe('moss') // you accepted it
+  expect(current({ edited: true })).toBe('moss')
+  expect(current({ proposal: judged('accept') })).toBe('indigo')
+  expect(current({ proposal: judged('edit') })).toBe('indigo')
+  expect(current({ proposal: judged('flag') })).toBe('moss') // flagged, then you accepted it
+  expect(current({ by: 'audit', proposal: audited('audit') })).toBe('indigo')
+  expect(current({ by: 'audit', proposal: audited('judge') })).toBe('indigo')
+  expect(current({ by: 'audit', proposal: { ...audited('audit'), payload: { ...audited('audit').payload, accepted_by: undefined } } })).toBe('moss')
+})
