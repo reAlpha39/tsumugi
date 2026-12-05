@@ -164,6 +164,11 @@ test('the Characters link carries the trimmed speaker tag', () => {
   expect(screen.getByRole('link', { name: 'Name this speaker in Characters' })).toHaveAttribute('href', '/p/s/reference?tab=characters&item=t%E5%BA%97%E9%95%B7')
 })
 
+test('a whitespace-only speaker tag gets no Characters link', () => {
+  render(<Harness line={saved({ speaker_raw: '　 ', speaker_en: null })} />)
+  expect(screen.queryByRole('link', { name: 'Name this speaker in Characters' })).not.toBeInTheDocument()
+})
+
 test('History opens by default after an agent change', () => {
   const { unmount } = render(<Harness line={saved({ last_stage: 'fluency' })} />)
   expect(screen.getByText('History').closest('details')).toHaveAttribute('open')
