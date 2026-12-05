@@ -162,7 +162,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
           />
         </div>
-        <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
+        <section aria-label="Characters detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
           {(url.item || formOpen) && (
             <button type="button" aria-label="Back to list" onClick={back} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
               <ChevronLeft size={14} aria-hidden="true" />List
