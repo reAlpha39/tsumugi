@@ -112,6 +112,17 @@ test.each(SECTIONS)('shows each section\'s title at its own route: %s', async (i
   expect(link).toHaveAttribute('aria-current', 'page')
 })
 
+test('Settings reads neither the characters nor the glossary', async () => {
+  renderSettings('game')
+  const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
+
+  expect(api.getCharacters).not.toHaveBeenCalled()
+  expect(api.getGlossary).not.toHaveBeenCalled()
+  for (const link of within(nav).getAllByRole('link')) {
+    expect(link.textContent).not.toMatch(/\d$/)
+  }
+})
+
 test('/settings redirects to game and keeps the hash', async () => {
   const { router } = renderSettings('#reimport')
   await screen.findByRole('heading', { level: 2, name: 'Game and raw scripts' })

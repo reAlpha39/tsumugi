@@ -7,12 +7,9 @@ export type SectionId =
   | 'base-style-guide'
   | 'access'
 
-export type CountKey = 'characters' | 'glossary'
-
 export interface SectionItem {
   id: SectionId
   label: string
-  count?: CountKey
 }
 
 export interface SectionGroup {

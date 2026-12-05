@@ -7,7 +7,7 @@ import { SettingsNav } from './SettingsNav'
 test('the section select groups the configuration sections and follows the route', async () => {
   const { router } = renderWithDataRouter(
     <Routes>
-      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" counts={{}} />} />
+      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" />} />
     </Routes>,
     '/p/x/settings/prompts',
   )
@@ -32,7 +32,7 @@ test('the section select groups the configuration sections and follows the route
 test('the section select follows a route with a trailing slash', () => {
   renderWithDataRouter(
     <Routes>
-      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" counts={{}} />} />
+      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" />} />
     </Routes>,
     '/p/x/settings/prompts/',
   )
