@@ -2,6 +2,11 @@
 
 ONE NIGHT AFTER's `setup` and click-scene scripts use them; without the table entries `extractlocal` prints
 "The given key was not present in the dictionary." and writes no JSON, so the whole script goes untranslated.
+
+The script below places the three opcodes with no operands, which is the reading the table ships with (inferred from
+one night after's own scripts, see tools/README.md). So this pins "the tool no longer throws on a script holding them",
+not their operand counts: it would still pass if an opcode needed operands, as long as the bytes after it read as a
+message.
 """
 
 import json
