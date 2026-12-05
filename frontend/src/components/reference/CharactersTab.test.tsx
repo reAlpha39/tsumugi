@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { CharacterOut, CharacterProposal, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
+import type { CharacterOut, CharacterProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
 import { character, characterProposal, speakerTag } from './characterFixtures'
 import { CharactersTab } from './CharactersTab'
 
@@ -14,6 +15,7 @@ function mockApi(characters: CharacterOut[], proposals: CharacterProposal[], spe
   const getCharacters = vi.spyOn(api, 'getCharacters').mockResolvedValue(characters)
   vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut(proposals))
   vi.spyOn(api, 'getSpeakers').mockResolvedValue(speakers)
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as unknown as LinesPage)
   const getProject = vi.spyOn(api, 'getProject').mockResolvedValue(project(vndbId))
   return { getCharacters, getProject }
 }
@@ -111,4 +113,136 @@ test('a failed project read leaves the footer unsaid, not "VNDB not linked", unt
   await screen.findByText('In this game 1')
   expect(screen.queryByText('VNDB not linked')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Import names again' })).not.toBeInTheDocument()
+})
+
+// Part C task 6: the read view and its writes.
+function renderWith(entry: string, dirty: (d: boolean) => void = () => {}) {
+  function Harness() {
+    const [key, setKey] = useState(0)
+    return (
+      <>
+        <button onClick={() => setKey((k) => k + 1)}>reload</button>
+        <CharactersTab slug="s" reloadKey={key} onChanged={() => {}} onDirtyChange={dirty} />
+      </>
+    )
+  }
+  const router = createMemoryRouter([{ path: '/p/:slug/reference', element: <Harness /> }], { initialEntries: [entry] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+const styleProposal = (id = 7) => characterProposal({ id, key: '莉亜' }, { style: 'Warmer.', line_count: 412 })
+
+test('accepting a style lands on the character with no live buttons until the re-read', async () => {
+  const { getCharacters } = mockApi([ria], [styleProposal()], [])
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...styleProposal(), status: 'accepted' })
+  const router = renderWith('/p/s/reference?tab=characters&item=p7')
+  await screen.findByRole('button', { name: 'Edit, then accept' })
+  let release!: (v: CharacterOut[]) => void
+  getCharacters.mockReturnValue(new Promise<CharacterOut[]>((r) => (release = r)))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
+  expect(api.acceptProposal).toHaveBeenCalledWith('s', 7, undefined)
+  const card = screen.getByRole('region', { name: 'Characters detail' })
+  for (const name of ['Accept', 'Reject', 'Edit, then accept', 'Edit', 'Delete']) expect(within(card).getByRole('button', { name })).toBeDisabled()
+  await act(async () => release([{ ...ria, personality_prompt: 'Warmer.' }]))
+  await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Characters detail' })).getByRole('button', { name: 'Edit' })).toBeEnabled())
+})
+
+test('Edit, then accept sends the edited style', async () => {
+  mockApi([ria], [styleProposal()], [])
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...styleProposal(), status: 'accepted' })
+  const dirty = vi.fn()
+  renderWith('/p/s/reference?tab=characters&item=p7', dirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Speaking style' }), '!')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(accept).toHaveBeenCalledWith('s', 7, { style: 'Warmer.!' })
+  await vi.waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false))
+})
+
+test('Reject moves to the next waiting row', async () => {
+  mockApi([ria, ken], [styleProposal(7), characterProposal({ id: 8, key: '健' }, { style: 'Gruff.' })], [])
+  vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...styleProposal(), status: 'rejected' })
+  const router = renderWith('/p/s/reference?tab=characters&item=p7')
+  await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=p8'))
+})
+
+test('a rejected style restores to its proposal', async () => {
+  mockApi([ria], [characterProposal({ id: 7, key: '莉亜', status: 'rejected' }, { style: 'Warmer.' })], [])
+  vi.spyOn(api, 'restoreProposal').mockResolvedValue({ ...styleProposal(), status: 'pending' })
+  const router = renderWith('/p/s/reference?tab=characters&filter=rejected&item=p7')
+  await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&filter=rejected&item=p7'))
+  expect(api.restoreProposal).toHaveBeenCalledWith('s', 7)
+})
+
+test('a character row shows the open style change keyed by its Japanese name', async () => {
+  mockApi([ria], [styleProposal()], [])
+  renderWith('/p/s/reference?tab=characters&item=c1')
+  expect((await screen.findByText('Warmer.')).closest('ins')).not.toBeNull()
+})
+
+test('a 409 on accept shows the server text', async () => {
+  mockApi([ria], [styleProposal()], [])
+  vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'Ria already has a style.' }))
+  renderWith('/p/s/reference?tab=characters&item=p7')
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ria already has a style.')
+})
+
+test('Edit then Save sends the PATCH body and closes the form', async () => {
+  mockApi([ria], [], [])
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ria, given_en: 'Ria' })
+  const dirty = vi.fn()
+  renderWith('/p/s/reference?tab=characters&item=c1', dirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Ria')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(update).toHaveBeenCalledWith('s', 1, { name_jp: '莉亜', family_en: '', given_en: 'Ria', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '' })
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('the poll keeps a typed edit', async () => {
+  mockApi([ria], [], [])
+  const dirty = vi.fn()
+  renderWith('/p/s/reference?tab=characters&item=c1', dirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'XYZ')
+  await userEvent.click(screen.getByText('reload'))
+  await act(async () => {})
+  expect(screen.getByLabelText('Given name')).toHaveValue('XYZ')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+})
+
+test('the form closes when another item opens', async () => {
+  mockApi([ria, ken], [], [])
+  renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'Characters list' })).getByRole('button', { name: /健/ }))
+  expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
+})
+
+test('Delete needs Confirm delete, then clears the item', async () => {
+  mockApi([ria], [], [])
+  const del = vi.spyOn(api, 'deleteCharacter').mockResolvedValue(undefined)
+  const router = renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  expect(del).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+  expect(del).toHaveBeenCalledWith('s', 1)
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters'))
+})
+
+test('a style proposal whose character is gone shows the style block with Accept sent anyway', async () => {
+  mockApi([], [characterProposal({ id: 7, key: '莉亜' }, { style: 'Warmer.', held: { name_en: 'Ria', gender: '', notes: '' } })], [])
+  vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'No character holds 莉亜.' }))
+  renderWith('/p/s/reference?tab=characters&item=p7')
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('No character holds 莉亜.')
+  expect(api.acceptProposal).toHaveBeenCalled()
 })

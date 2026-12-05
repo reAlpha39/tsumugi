@@ -1,11 +1,13 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { getCharacters, getProject, getProposals, getSpeakers, importVndb } from '../../services/api'
-import type { CharacterProposal } from '../../types'
+import { acceptProposal, deleteCharacter, getCharacters, getProject, getProposals, getSpeakers, importVndb, rejectProposal, restoreProposal, updateCharacter } from '../../services/api'
+import type { CharacterBody, CharacterProposal } from '../../types'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { importSummary } from '../settings/vndbSummary'
-import { buildCharacterRows, filterCharacterRows, findCharacterRow, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
+import { bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
+import { CharacterDetail } from './CharacterDetail'
+import { CharacterForm } from './CharacterForm'
 import { CharactersList } from './CharactersList'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 import { useHeldRow, useTabData } from './useTabData'
@@ -68,11 +70,14 @@ function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId
   )
 }
 
-export function CharactersTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element {
+export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
   const url = useReferenceUrl()
   const filter: CharacterFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
-  const { sources, failed, retry, rereading, leavingId, arrivedIds } = useTabData({
+  // `id` is the character being edited; `item` is the ?item= it was opened on, so moving elsewhere closes it.
+  const [edit, setEdit] = useState<{ id: number; item: string | null } | null>(null)
+  if (edit && edit.item !== url.item) setEdit(null)
+  const { sources, failed, retry, busy: detailBusy, rereading, error: detailError, leavingId, arrivedIds, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
@@ -85,6 +90,46 @@ export function CharactersTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
   const fallbackId = shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null
   const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
+
+  // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
+  const character = shownRow?.kind === 'character' || shownRow?.kind === 'proposal' ? shownRow.character : null
+  const style = shownRow?.kind === 'proposal' && !shownRow.proposal.payload.is_new
+    ? shownRow.proposal
+    : shownRow?.kind === 'character'
+      ? (sources?.proposals.find((p) => !p.payload.is_new && (p.status === 'pending' || p.status === 'flagged') && p.key === shownRow.character.name_jp) ?? null)
+      : null
+
+  /** The row to open once the style row leaves Waiting: the next waiting row, else the one before, else the first game row. */
+  function nextAfter(rowId: string): string | null {
+    const waiting = (shown?.waiting ?? []).filter((r) => r.id !== rowId)
+    const at = (shown?.waiting ?? []).findIndex((r) => r.id === rowId)
+    return (waiting[at] ?? waiting[at - 1] ?? shown?.game[0])?.id ?? null
+  }
+  const acceptStyle = (proposal: CharacterProposal, text?: string) => {
+    const rowId = `p${proposal.id}`
+    const next = character ? `c${character.id}` : nextAfter(rowId)
+    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, text === undefined ? undefined : { style: text })), () => {
+      onDirtyChange(false) // before setItem: the page's guard reads this at once
+      url.setItem(next)
+    })
+  }
+  const rejectStyle = (proposal: CharacterProposal) => {
+    const rowId = `p${proposal.id}`
+    const next = nextAfter(rowId)
+    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+      onDirtyChange(false)
+      url.setItem(next)
+    })
+  }
+  const restoreStyle = (proposal: CharacterProposal) =>
+    act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`p${back.id}`))
+  const editing = edit ? sources?.characters.find((c) => c.id === edit.id) : undefined
+  const saveCharacter = (body: CharacterBody) =>
+    act(() => updateCharacter(slug, edit!.id, body), () => {
+      onDirtyChange(false)
+      setEdit(null)
+    })
+  const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => url.setItem(null))
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
@@ -120,6 +165,37 @@ export function CharactersTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
           <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
+          {edit && !editing ? (
+            <p role="alert" className="text-body text-crimson">This character was deleted.</p>
+          ) : edit && editing ? (
+            <CharacterForm
+              key={`e${editing.id}`}
+              mode="edit"
+              initial={bodyOf(editing)}
+              busy={detailBusy}
+              error={detailError}
+              onSave={saveCharacter}
+              onCancel={() => setEdit(null)}
+              onDirtyChange={onDirtyChange}
+            />
+          ) : (character || style) ? (
+            <CharacterDetail
+              slug={slug}
+              character={character}
+              style={style}
+              focusStyle={shownRow?.kind === 'proposal'}
+              busy={detailBusy}
+              error={detailError}
+              onAcceptStyle={(text) => style && acceptStyle(style, text)}
+              onRejectStyle={() => style && rejectStyle(style)}
+              onRestoreStyle={() => style && restoreStyle(style)}
+              onEdit={() => character && setEdit({ id: character.id, item: url.item })}
+              onDelete={() => character && removeCharacter(character)}
+              onDirtyChange={onDirtyChange}
+            />
+          ) : (
+            detailError && <p role="alert" className="text-body text-crimson">{detailError}</p>
+          )}
         </section>
       </div>
     </div>
