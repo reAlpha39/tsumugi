@@ -14,6 +14,31 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Reference merge, Part D: Style guide and Audit tabs (2026-12-05, branch `feat/reference-merge-d`, not merged, pushed or deployed):**
+- **What it is:** the Style guide and Audit tabs on Reference (plan `plans/2026-12-05-reference-merge-d-style-audit.md`). The interim proposal queue and the old audit panel are gone.
+  - **Style guide:** one card with a meter (`8,926 of 10,500 characters`, code points, crimson at the limit), the guide as stored text, and History beside it at 1280 px and up (under it below). History is a timeline with Restore on versions and on rejected additions; an entry opens only when it has added or removed lines. A waiting addition sits above the guide with Add to guide, Edit then add, and Reject; added rule lines get the green highlight. Edit opens the whole guide in one text box (up to 640 px).
+  - **Audit:** a list (Waiting for you, Accepted, Declined, Rejected; row ids `a<proposal>`) and a detail per state: facts strip, one waiting reason, a crimson band for a flagged term, renderings with one example line each and Show more, then Use as fixed, Keep as flexible (2 to 4 ticks) or Not a term; Roll back on an accepted term (disabled once edited) with Open in Glossary; Restore on a rejected one.
+- **Server:** `GET /lines?ids=` (comma-separated, at most 50, orphans left out); `GET /style-guide/history` also returns `style_guide` and `cut`, so the tab never reads the project; the prepare log reads "Style guide written from the base guide."; the Judge description says "Reference" instead of "Scan".
+- **Calls (plan "Calls made in this plan"):**
+  - while the whole guide is in Edit, Add to guide, Edit then add, Reject and every Restore are disabled; Save overwrites a guide that changed during Edit (History keeps both);
+  - "Current" is the server's flag; a restore reads "Restored the <date> version" or "Restored an earlier version";
+  - when several additions wait, the oldest shows; a legacy whole-text addition reads "Will replace the guide.";
+  - one tick sends a fixed term, two to four a flexible one with the first in list order as the main form; a term the owner accepted reads "by you";
+  - the old audit job line (spinner, progress, Stop, "Last audit") is gone: the header's run line covers a running audit.
+- **Also:** errors from the addition show in its box, from a History Restore under the meter row, from Save under the editor; the meter follows the draft while editing; Cancel is disabled while a Save runs; a long audit spelling wraps inside the detail.
+- **Ready to deploy together with Parts A, B and C** (push and deploy only with the owner's OK).
+- **Tests:**
+  - backend: 6,476 passed, with the four known `...differently_spelled_record` Siglus failures;
+  - frontend: 2,427 passed; build clean; lint only the three existing warnings;
+  - e2e layout: 185 passed, with the known narrow-log failure.
+  - Each task was reviewed, then a whole-branch review and one fix wave.
+- **Combined field check for Parts A to D** on `dc5fl` or `daunyasan`, in Light and Dark at 896 and 1440 px and on a phone:
+  - Part B's and Part C's lists below;
+  - a Run Reference that proposes a style addition, then Add to guide, Edit then add, and Reject then Restore from History;
+  - an Edit and Save of the guide (watch for a scroll jump while typing in a long guide), and a Restore of an older version;
+  - an Audit terms run, then Use as fixed, Keep as flexible with two ticks, Not a term, and a Roll back;
+  - on `dc5fl` at 1440 px, a long audit detail keeps the header reachable and the bottom padding (the old panel's scroll check was not carried over to e2e).
+
 **Reference merge, Part C: Characters tab (2026-12-05, merged to local `main` `64e92093` from `feat/reference-merge-c`, not pushed or deployed):**
 - **What it is:** the Characters tab on Reference (plan `plans/2026-12-05-reference-merge-c-characters.md`). One list (Waiting, In this game, No lines in this game, Rejected; row ids `c<character>`, `p<proposal>`, `t<tag>`) and one detail that reads first and edits on Edit: a character with a waiting style change, a proposed new character, an unnamed speaker tag, the character form (edit, edit then accept, new from a tag, by hand), and an empty state with VNDB search and import. The interim queue stays for Style guide only.
 - **Shared pieces:** Glossary's list shell and tab state were lifted into `RefList`, `useTabData` and `useHeldRow`, and Glossary moved onto them. `ConfirmDelete` asks once before Delete on Characters and Glossary.
@@ -27,7 +52,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - an Add character button sits in the list header; the VNDB id is read on open and after an import, not on each poll.
 - **Closed from Part B:** j/k and `/` are ignored only while an alert dialog, a modal dialog or an open `<dialog>` (the phone drawer) is shown, not behind the assistant panel; a when-note typed in a new form's Keep box counts as unsaved and is reset per entry; Delete asks for a confirm.
 - **From the final review:** Delete clears the unsaved flag first; Edit is disabled while a style edit is unsaved; the import note clears on the next selection; a character gone between Accept and the PATCH shows a message and keeps the form.
-- **Do not deploy before Part D**, with Parts A and B.
+- **Deploy with Parts A, B and D** (see Part D).
 - **Tests:**
   - backend: 6,471 passed, with the four known `...differently_spelled_record` Siglus failures;
   - frontend: 2,398 passed; build clean; lint only the three existing warnings;
@@ -51,7 +76,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
   - After a write, the detail keeps the item acted on, with its buttons disabled, until the re-read lands. Keep, Dismiss and Roll back of a pending form open the entry.
 - **Open, for Part E** (Delete confirm, j/k selector and when-note closed in Part C):
   - Watch poll cost in the dc5fl field check. `reference_counts` now runs in every `project_out`, and Pipeline and Triage poll that every 5 s. The Glossary tab also reads `getAudit` on every 2 s tick.
-- **Do not deploy before Part D**, with Part A.
+- **Deploy with Parts A, C and D** (see Part D).
 - **Tests:**
   - backend: 6,467 passed, with the four known `...differently_spelled_record` Siglus failures;
   - frontend: 2,245 passed; build clean; lint only the three existing warnings;
