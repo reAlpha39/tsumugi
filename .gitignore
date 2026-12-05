@@ -6,3 +6,7 @@ frontend/node_modules/
 frontend/dist/
 *.db
 node_modules
+# isolated worktrees (superpowers:using-git-worktrees)
+.worktrees/
+# machine-local paths (see tools/README.md)
+local.env
