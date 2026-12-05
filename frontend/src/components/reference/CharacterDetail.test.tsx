@@ -106,3 +106,14 @@ test('a gone character shows the key and the held English with the style block o
   expect(screen.queryByText('Speaking style')).not.toBeInTheDocument()
   expect(api.getLines).not.toHaveBeenCalled()
 })
+
+test('Edit is disabled while the style edit holds unsaved text, and enabled again after Cancel', async () => {
+  show({ style: characterProposal({ id: 7, key: '莉亜' }, { style: 'Warmer.' }) })
+  const edit = screen.getByRole('button', { name: 'Edit', exact: true })
+  expect(edit).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Speaking style' }), '!')
+  expect(edit).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(edit).toBeEnabled()
+})

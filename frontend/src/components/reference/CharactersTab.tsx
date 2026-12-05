@@ -89,7 +89,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
-  const [importNote, setImportNote] = useState<string | null>(null) // what an import from the empty state did
+  // What an import from the empty state did; `item` is the ?item= it happened on, so the next selection drops it.
+  const [importNote, setImportNote] = useState<{ text: string; item: string | null } | null>(null)
+  if (importNote && importNote.item !== url.item) setImportNote(null)
 
   const rows = useMemo(() => (sources ? buildCharacterRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterCharacterRows(rows, filter, query) : null), [rows, filter, query])
@@ -142,7 +144,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
         <div className={`flex min-h-0 flex-col gap-2 ${url.item || formOpen ? 'max-[720px]:hidden' : ''}`}>
-          {importNote && <p role="status" className="text-body text-ink">{importNote}</p>}
+          {importNote && <p role="status" className="text-body text-ink">{importNote.text}</p>}
           <CharactersList
             rows={shown}
             hasCharacters={sources.characters.length > 0}
@@ -234,7 +236,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
           ) : showEmpty ? (
             <CharactersEmpty
               slug={slug}
-              onImported={(result) => { setImportNote(importSummary(result)); onChanged(); retry(); void reread() }}
+              onImported={(result) => { setImportNote({ text: importSummary(result), item: url.item }); onChanged(); retry(); void reread() }}
               onAddByHand={() => setCompose({ mode: 'blank', item: url.item })}
             />
           ) : (

@@ -63,6 +63,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
       <EntryFlags slug={p.slug} flags={p.flags} focusFlag={p.focus.flag} busy={p.busy} onDismiss={p.onDismissFlag} />
       {entry.kind === 'flexible' || p.forms.length > 0 ? (
         <EntryForms
+          key={entry.id} // typed when-notes belong to one entry
           slug={p.slug} entry={entry} forms={p.forms} focusForm={p.focus.form} busy={p.busy}
           onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm} onDirtyChange={p.onDirtyChange}
         />

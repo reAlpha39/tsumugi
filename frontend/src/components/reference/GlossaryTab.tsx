@@ -109,7 +109,10 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         if (!editEntry) url.setItem(`e${saved.id}`)
       },
     )
-  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => url.setItem(null))
+  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => {
+    onDirtyChange(false) // before setItem: the page's guard reads this at once
+    url.setItem(null)
+  })
   const formsChanged = () => {
     onChanged()
     retry()

@@ -85,3 +85,11 @@ test('busy in edit disables the textarea, Accept and Cancel', async () => {
   expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
 })
+
+test('Edit, then accept sends the trimmed text', async () => {
+  const p = show(make())
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByRole('textbox'), '  ')
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(p.onAccept).toHaveBeenCalledWith('Calm and dry.')
+})

@@ -620,3 +620,48 @@ test('Back to list closes an open edit form instead of leaving the item', async 
   expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
   expect(router.state.location.search).toBe('?tab=characters&item=c1')
 })
+
+test('Delete with a dirty style edit leaves nothing reported unsaved', async () => {
+  mockApi([ria], [styleProposal()], [])
+  vi.spyOn(api, 'deleteCharacter').mockResolvedValue(undefined)
+  const calls: string[] = []
+  const router = renderWith('/p/s/reference?tab=characters&item=c1', (d) => calls.push(`dirty:${d}`))
+  router.subscribe((s) => calls.push(`url:${s.location.search}`))
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Speaking style' }), '!')
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters'))
+  const urlAt = calls.indexOf('url:?tab=characters')
+  const lastTrue = calls.lastIndexOf('dirty:true', urlAt)
+  expect(calls.indexOf('dirty:false', lastTrue)).toBeGreaterThan(-1)
+  expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
+})
+
+test('the import note clears when another item is picked', async () => {
+  mockApi([], [], [speakerTag('客', 2)], null)
+  vi.spyOn(api, 'searchVndb').mockResolvedValue([{ id: 'v24519', title: 'Dracu-Riot!', alttitle: null, released: null }])
+  vi.spyOn(api, 'importVndb').mockResolvedValue({ vndb_id: 'v24519', added: 2, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 })
+  renderWith(emptyEntry)
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Title or v id' }), 'Dracu')
+  await userEvent.click(screen.getByRole('button', { name: 'Search VNDB' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import characters' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Added 2, updated 0')
+  await userEvent.click(within(screen.getByRole('region', { name: 'Characters list' })).getByRole('button', { name: /客/ }))
+  await vi.waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+})
+
+test('Edit, then accept: a character deleted between the accept and the PATCH says so and keeps the typed form', async () => {
+  const { getCharacters } = mockApi([], [newProposal()], [])
+  vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長' })])
+    return { ...newProposal(), status: 'accepted' }
+  })
+  vi.spyOn(api, 'updateCharacter').mockRejectedValue(new api.ApiError(404, { detail: 'Not found.' }))
+  renderWith('/p/s/reference?tab=characters&item=p8')
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByLabelText('Family name'), 'Asa')
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/no longer exists/i)
+  expect(screen.getByLabelText('Family name')).toHaveValue('Asa')
+})
