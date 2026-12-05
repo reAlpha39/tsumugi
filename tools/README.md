@@ -343,10 +343,23 @@ d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/S
 
 ## xp3-brute
 
-[xp3-brute](https://github.com/xmoezzz/xp3-brute), commit `c82cb14302138125640478556723705aa720007b`, is MIT
+[xp3-brute](https://github.com/xmoezzz/xp3-brute), commit `7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c`, is MIT
 licensed according to its Cargo.toml; see `xp3-brute/LICENSE-xp3-brute.txt`. Cargo.toml has no authors field;
 the notice names xmoezzz, the author of the pinned commit. The executable statically links
 [Unicorn](https://github.com/unicorn-engine/unicorn), GPL-2.0. The project's third-party notices are included.
+
+**Pinned at `7547afd`, not at master (`0bc162e`, 2026-12-05).** The next commit, `f2892d5` "Support host-backed
+initialization for legacy Kirikiri x86 TPMs" (`src/x86_filter.rs`, `src/win32_host.rs`), regresses the extraction of
+`rearo`'s `patch.xp3`: `summary total=7 solved=2 unresolved=5` and 2 of 8 files, against `solved=7` and all 8 with
+`7547afd` and with the previous pin `c82cb14`. Checked by staging that game the way `attempt_xp3brute` does
+(`*.exe`/`*.dll`/`*.tpm` plus `plugin/`, one archive) and running
+`xp3brute unpack patch.xp3 <out> --exe reaero.exe --filter-exe <staged> --no-hx-name-bootstrap --no-progress`; it
+reproduces, `--compute cpu` does not change it, and nor does pointing `--filter-exe` at the real game folder
+instead of the staged copy (`solved=2` either way), so it is not our staging. The commit is the merge of upstream
+PR #9 (`work/legacy-kirikiri-plugin-host`), which rewrote the emulator's initialization, thread-context and
+`QueryFunctions` handling. Re-check `rearo` before moving past `7547afd`. The seven commits
+between `c82cb14` and `7547afd` are name recovery for Nana, Yakimochi, MadoCrypt and HXV4 sprites, and change nothing
+on `rearo` (byte-identical) or on `dc5`'s `patch.xp3`.
 
 Built on the owner's Windows box with `cargo build --release`, using libclang and CMake from a local venv under Visual
 Studio 2022's `vcvars64` environment; that per-machine setup is not part of this repository. The executable is one
@@ -355,7 +368,7 @@ file.
 SHA-256 (`shasum -a 256`):
 
 ```
-ec8fa086fc5b2cb9de05f1e84e0b5855dc5a15058a680cf0394f76a0fb6524fa  tools/xp3-brute/xp3brute.exe
+7e4587225aca2c87f27b66b1f33fdb4f230981c6fee6b56206e428a9d3cc25d2  tools/xp3-brute/xp3brute.exe
 e2d76f4b40867dc3c3923c3194e8f84cc1f22c415d028f74557bc961f18ea0bc  tools/xp3-brute/LICENSE-xp3-brute.txt
 58618dae61708c6aef9d5a1b41a124a2f85fd8bfcd9654d02a05c70ed86022f9  tools/xp3-brute/THIRD_PARTY_NOTICES.md
 
