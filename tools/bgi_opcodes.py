@@ -5,15 +5,16 @@ VNTextPatch's BGI disassembler throws `The given key was not present in the dict
 and the import reports it as unreadable. This says which opcode, and in which script, so the table can be extended
 (see the changelog in `tools/README.md` and the patches in `tools/VNTextPatch/patches/`).
 
-The table is read from the C# source, because a missing opcode is not in the shipped DLL by definition:
+The table it walks with is `bgi_opcodes_table.json` beside this file: the opcodes the shipped `VNTextPatch.Shared.dll`
+was built from, so no VNTranslationTools checkout is needed. Regenerate it after changing a table (or after taking a
+newer VNTextPatch), from a source tree built the way `tools/README.md` describes:
 
-    git clone https://github.com/arcusmaximus/VNTranslationTools.git && cd VNTranslationTools
-    git checkout v0.0.41 && git am --keep-cr <tsumugi>/tools/VNTextPatch/patches/*.patch
+    python tools/bgi_opcodes.py --update --source D:/Code/oss/VNTranslationTools
 
 Usage (from the repo root):
 
     python tools/bgi_opcodes.py path/to/script.bgi
-    python tools/bgi_opcodes.py path/to/dump-folder --source D:/Code/oss/VNTranslationTools
+    python tools/bgi_opcodes.py path/to/dump-folder
     python tools/bgi_opcodes.py path/to/script.bgi --solve
 
 `solve` also searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
@@ -23,13 +24,15 @@ script back with `extractlocal` and `insertlocal`.
 
 import argparse
 import itertools
+import json
 import re
 import struct
 import sys
 from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
-DEFAULT_SOURCE = Path("D:/Code/oss/VNTranslationTools/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs")
+TABLE_PATH = Path(__file__).with_name("bgi_opcodes_table.json")
+DEFAULT_SOURCE = Path("D:/Code/oss/VNTranslationTools")
 TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')
 # opcodes with a reader of their own: 0x0003 reads a string address; the rest read nothing
 SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
@@ -37,11 +40,20 @@ SIZES = {"h": 2, "i": 4, "c": 4, "m": 4}
 
 
 def load_templates(source: Path) -> dict[int, str]:
-    text = source.read_text(encoding="utf-8-sig", errors="replace")
+    """The table as a C# source tree's `EthornellV1Disassembler.cs` holds it."""
     try:
-        return {int(op, 16): template for op, template in TABLE.findall(text)}
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as e:
         raise SystemExit(f"cannot read the opcode table from {source}: {e}") from e
+    return {int(op, 16): template for op, template in TABLE.findall(text)}
+
+
+def load_snapshot(path: Path = TABLE_PATH) -> dict[int, str]:
+    """The committed table, so the tool needs no VNTranslationTools checkout."""
+    try:
+        return {int(op, 16): template for op, template in json.loads(path.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"cannot read {path}: {e}; run this tool with --update and --source once") from e
 
 
 def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = None) -> dict:
@@ -164,13 +176,22 @@ def report(path: Path, templates: dict[int, str], search: bool) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Walk BGI scripts and report opcodes the VNTextPatch table lacks.")
-    parser.add_argument("scripts", type=Path, help="a .bgi script or a folder of them")
+    parser.add_argument("scripts", type=Path, nargs="?", help="a .bgi script or a folder of them")
     parser.add_argument("--source", default=str(DEFAULT_SOURCE),
-                        help="EthornellV1Disassembler.cs, or the checkout holding it")
+                        help="EthornellV1Disassembler.cs, or the checkout holding it (only for --update)")
+    parser.add_argument("--update", action="store_true", help=f"rewrite {TABLE_PATH.name} from --source")
     parser.add_argument("--solve", action="store_true", help="also search operand shapes for an unknown opcode")
     args = parser.parse_args(argv)
 
-    templates = load_templates(resolve(args.source))
+    if args.update:
+        templates = load_templates(resolve(args.source))
+        TABLE_PATH.write_text(json.dumps({f"{code:#06x}": template for code, template in sorted(templates.items())},
+                                         indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {len(templates)} opcodes to {TABLE_PATH}")
+        return 0
+    if args.scripts is None:
+        parser.error("a .bgi script or folder is needed (or --update)")
+    templates = load_snapshot()
     paths = [args.scripts] if args.scripts.is_file() else sorted(args.scripts.glob("*.bgi"))
     if not paths:
         raise SystemExit(f"no .bgi scripts in {args.scripts}")
