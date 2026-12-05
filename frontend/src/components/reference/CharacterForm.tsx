@@ -50,7 +50,7 @@ export function CharacterForm({ mode, initial, tagOf, busy, error, onSave, onCan
   return (
     <div>
       <div className="flex items-start justify-between gap-4">
-        <h2 className="grid min-w-0 gap-x-6 gap-y-1 text-[20px] font-semibold leading-[1.3] text-ink [overflow-wrap:anywhere]">
+        <h2 className="grid min-w-0 gap-y-1 text-[20px] font-semibold leading-[1.3] text-ink [overflow-wrap:anywhere]">
           <span className="flex flex-col"><span className={`${fieldLabel} font-normal`}>Japanese</span>{name ? <JaName text={name} /> : <span className="text-muted">none</span>}</span>
           <span className="flex flex-col"><span className={`${fieldLabel} font-normal`}>English</span>{english ? <span>{english}</span> : <span className="text-muted">none</span>}</span>
         </h2>

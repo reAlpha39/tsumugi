@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CharacterBody } from '../../types'
@@ -162,6 +162,23 @@ test('editing reports dirty; a parent re-render with the same initial keeps the 
   expect(p.onDirtyChange).toHaveBeenLastCalledWith(true)
   rerender(<CharacterForm {...p} initial={{ ...initial, aliases: [] }} />)
   expect(screen.getByLabelText('Notes')).toHaveValue('typed')
+  expect(p.onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('Enter that confirms an IME composition adds no tag', async () => {
+  setup()
+  const input = screen.getByLabelText('Add a speaker tag')
+  await userEvent.type(input, 'ゆ')
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(screen.getAllByTestId('tag-chip')).toHaveLength(1)
+  expect(input).toHaveValue('ゆ')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(screen.getAllByTestId('tag-chip')).toHaveLength(2)
+})
+
+test('alias chips carry lang ja', () => {
+  setup({ initial: { ...blank, name_jp: '朝倉', aliases: ['ゆめ'] } })
+  expect(screen.getAllByTestId('tag-chip')[1]).toHaveAttribute('lang', 'ja')
 })
 
 test('the error shows in crimson', () => {
