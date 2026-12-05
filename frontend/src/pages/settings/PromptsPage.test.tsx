@@ -60,16 +60,14 @@ test('edits survive tab switches, reset and discard, and save errors are shown',
 test('real Settings blocker catches an edit on an inactive stage', async () => {
   const entry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
   vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, judge: entry, rereview_check: entry } })
-  vi.spyOn(api, 'getCharacters').mockResolvedValue([])
-  vi.spyOn(api, 'getGlossary').mockResolvedValue([])
   const router = createMemoryRouter([{ path: '/p/:slug/settings', element: <SettingsPage />, children: [
-    { path: 'prompts', element: <PromptsPage /> }, { path: 'style-guide', element: <div>Style page</div> },
+    { path: 'prompts', element: <PromptsPage /> }, { path: 'game', element: <div>Game page</div> },
   ] }, { path: '/outside', element: <div>Outside</div> }], { initialEntries: ['/p/s/settings/prompts'] })
   render(<RouterProvider router={router} />)
   await userEvent.click(await screen.findByRole('tab', { name: 'Review' }))
   await userEvent.type(screen.getByLabelText('System prompt'), ' edit')
   await userEvent.click(screen.getByRole('tab', { name: 'Draft' }))
-  await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+  await userEvent.click(screen.getByRole('link', { name: 'Game and raw scripts' }))
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('Discard unsaved changes?')
   await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
   await router.navigate('/outside')

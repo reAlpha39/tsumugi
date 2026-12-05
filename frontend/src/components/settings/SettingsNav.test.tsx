@@ -3,36 +3,38 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { renderWithDataRouter } from '../../test/dataRouter'
 import { SettingsNav } from './SettingsNav'
-import { SECTION_GROUPS } from './sections'
 
-test('the section select groups all sections, shows counts, and follows the route', async () => {
+test('the section select groups the configuration sections and follows the route', async () => {
   const { router } = renderWithDataRouter(
     <Routes>
-      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" counts={{ characters: 3 }} />} />
+      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" />} />
     </Routes>,
-    '/p/x/settings/characters',
+    '/p/x/settings/prompts',
   )
   const select = screen.getByRole('combobox', { name: 'Settings section' })
-  expect(select).toHaveValue('characters')
+  expect(select).toHaveValue('prompts')
   const groups = within(select).getAllByRole('group')
-  expect(groups).toHaveLength(SECTION_GROUPS.length)
-  SECTION_GROUPS.forEach((group, index) => {
-    expect(groups[index]).toHaveAttribute('label', group.name)
-    expect(within(groups[index]).getAllByRole('option').map((option) => [option.getAttribute('value'), option.textContent])).toEqual(
-      group.items.map((item) => [item.id, item.id === 'characters' ? 'Characters (3)' : item.label]),
-    )
-  })
-  await userEvent.selectOptions(select, 'glossary')
-  expect(router.state.location.pathname).toBe('/p/x/settings/glossary')
-  expect(select).toHaveValue('glossary')
+  expect(groups.map((group) => group.getAttribute('label'))).toEqual(['Project', 'Translation', 'App'])
+  expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Game and raw scripts',
+    'Text box and parser',
+    'Pipeline and runners',
+    'Prompts',
+    'Assistant',
+    'Base style guide',
+    'Host and access',
+  ])
+  await userEvent.selectOptions(select, 'assistant')
+  expect(router.state.location.pathname).toBe('/p/x/settings/assistant')
+  expect(select).toHaveValue('assistant')
 })
 
 test('the section select follows a route with a trailing slash', () => {
   renderWithDataRouter(
     <Routes>
-      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" counts={{}} />} />
+      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" />} />
     </Routes>,
-    '/p/x/settings/glossary/',
+    '/p/x/settings/prompts/',
   )
-  expect(screen.getByRole('combobox', { name: 'Settings section' })).toHaveValue('glossary')
+  expect(screen.getByRole('combobox', { name: 'Settings section' })).toHaveValue('prompts')
 })
