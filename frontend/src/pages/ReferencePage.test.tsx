@@ -42,6 +42,7 @@ vi.mock('../components/reference/StyleGuideTab', async () => {
 
 vi.mock('../components/reference/GlossaryTab', () => ({ GlossaryTab: () => <div /> }))
 vi.mock('../components/reference/CharactersTab', () => ({ CharactersTab: () => <div data-testid="characters-tab" /> }))
+vi.mock('../components/reference/AuditTab', () => ({ AuditTab: () => <div data-testid="audit-tab" /> }))
 
 const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
 
@@ -114,6 +115,18 @@ describe('ReferencePage', () => {
     expect(await screen.findByTestId('style-guide-tab')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: /Characters/ }))
     expect(screen.queryByTestId('style-guide-tab')).toBeNull()
+  })
+
+  test('the Audit tab renders the Audit tab, and Audit terms starts the audit and opens it', async () => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    vi.spyOn(api, 'startAudit').mockResolvedValue({ id: 1 } as Awaited<ReturnType<typeof api.startAudit>>)
+    const router = renderPage()
+    await screen.findByRole('tab', { name: /Glossary/, selected: true })
+    expect(screen.queryByTestId('audit-tab')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Audit terms' }))
+    expect(await screen.findByTestId('audit-tab')).toBeInTheDocument()
+    expect(api.startAudit).toHaveBeenCalledWith('s')
+    expect(router.state.location.search).toBe('?tab=audit')
   })
 
   test('arrow, Home and End keys move between tabs', async () => {
