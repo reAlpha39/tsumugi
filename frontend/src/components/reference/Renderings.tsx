@@ -41,7 +41,7 @@ export function Renderings({ slug, item, picked, onPick, disabled }: RenderingsP
     const first = rows.flatMap((r) => r.ids.slice(0, 1))
     if (first.length === 0) return
     getLines(slug, { ids: first.join(','), limit: first.length }).then(
-      (page) => live && setLines(Object.fromEntries(page.items.map((l) => [l.id, l]))),
+      (page) => live && setLines((prev) => ({ ...prev, ...Object.fromEntries(page.items.map((l) => [l.id, l])) })),
       () => live && setError(true),
     )
     return () => {

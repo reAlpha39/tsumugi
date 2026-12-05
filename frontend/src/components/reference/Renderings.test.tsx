@@ -80,6 +80,9 @@ test('Show more keeps going past ids that return nothing', async () => {
   await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   await userEvent.click(await screen.findByRole('button', { name: 'Show more' }))
   expect(await screen.findByText('羽休山21')).toBeInTheDocument()
+  expect(get).toHaveBeenNthCalledWith(1, 's', { ids: '1', limit: 1 })
+  expect(get).toHaveBeenNthCalledWith(2, 's', { ids: ids(2, 10).join(','), limit: 10 })
+  expect(get).toHaveBeenNthCalledWith(3, 's', { ids: ids(12, 10).join(','), limit: 10 })
   expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
 })
 
@@ -117,4 +120,19 @@ test('a failed fetch shows Could not load lines.', async () => {
   show(two)
   expect(await screen.findByText('Could not load lines.')).toHaveClass('text-crimson')
   expect(screen.getAllByText('Could not load lines.')).toHaveLength(1)
+})
+
+test('a slow first fetch does not wipe lines a Show more already loaded', async () => {
+  let release: (p: LinesPage) => void = () => {}
+  const get = vi.spyOn(api, 'getLines')
+    .mockReturnValueOnce(new Promise<LinesPage>((r) => { release = r }))
+    .mockResolvedValueOnce(pageOf(2, 3))
+  show(item([{ spelling: 'Haneyasumi', spellings: ['Haneyasumi'], count: 3, line_ids: [1, 2, 3] }]))
+  await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(await screen.findByText('羽休山3')).toBeInTheDocument()
+  release(pageOf(1))
+  expect(await screen.findByText('羽休山1')).toBeInTheDocument()
+  expect(screen.getByText('羽休山2')).toBeInTheDocument()
+  expect(screen.getByText('羽休山3')).toBeInTheDocument()
+  expect(get).toHaveBeenCalledTimes(2)
 })
