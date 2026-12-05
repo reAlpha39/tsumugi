@@ -49,7 +49,7 @@ function renderSiglus(parserConfig: Record<string, unknown> = SIGLUS_CONFIG, set
     <EngineContext.Provider value="siglus">
       <MemoryRouter initialEntries={['/p/s/settings/text-box']}>
         <Routes>
-          <Route element={<Outlet context={{ refresh: () => {}, setDirty, setCount: () => {} }} />}>
+          <Route element={<Outlet context={{ refresh: () => {}, setDirty }} />}>
             <Route path="/p/s/settings/text-box" element={<TextBoxPage />} />
           </Route>
         </Routes>
