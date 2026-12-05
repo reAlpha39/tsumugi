@@ -354,7 +354,10 @@ initialization for legacy Kirikiri x86 TPMs" (`src/x86_filter.rs`, `src/win32_ho
 `7547afd` and with the previous pin `c82cb14`. Checked by staging that game the way `attempt_xp3brute` does
 (`*.exe`/`*.dll`/`*.tpm` plus `plugin/`, one archive) and running
 `xp3brute unpack patch.xp3 <out> --exe reaero.exe --filter-exe <staged> --no-hx-name-bootstrap --no-progress`; it
-reproduces, and `--compute cpu` does not change it. Re-check `rearo` before moving past `7547afd`. The seven commits
+reproduces, `--compute cpu` does not change it, and nor does pointing `--filter-exe` at the real game folder
+instead of the staged copy (`solved=2` either way), so it is not our staging. The commit is the merge of upstream
+PR #9 (`work/legacy-kirikiri-plugin-host`), which rewrote the emulator's initialization, thread-context and
+`QueryFunctions` handling. Re-check `rearo` before moving past `7547afd`. The seven commits
 between `c82cb14` and `7547afd` are name recovery for Nana, Yakimochi, MadoCrypt and HXV4 sprites, and change nothing
 on `rearo` (byte-identical) or on `dc5`'s `patch.xp3`.
 
