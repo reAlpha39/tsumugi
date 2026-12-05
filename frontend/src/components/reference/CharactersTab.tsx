@@ -20,9 +20,9 @@ async function loadSources(slug: string): Promise<CharacterSources> {
   return { characters, proposals: proposals.items.filter((p): p is CharacterProposal => p.kind === 'character'), speakers }
 }
 
-/** The project's VNDB id: read when the tab opens and again after an import, not on every poll tick. */
-function useVndbId(slug: string): { vndbId: string | null; reread: () => Promise<void> } {
-  const [vndbId, setVndbId] = useState<string | null>(null)
+/** The project's VNDB id: read when the tab opens and again after an import, not on every poll tick. `undefined` is not known yet, or the read failed. */
+function useVndbId(slug: string): { vndbId: string | null | undefined; reread: () => Promise<void> } {
+  const [vndbId, setVndbId] = useState<string | null | undefined>(undefined)
   const reread = () => getProject(slug).then((p) => setVndbId(p.vndb_id), () => undefined)
   useEffect(() => {
     let live = true
@@ -34,7 +34,7 @@ function useVndbId(slug: string): { vndbId: string | null; reread: () => Promise
   return { vndbId, reread }
 }
 
-function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId: string | null; reread: () => Promise<void>; onImported: () => void }): JSX.Element {
+function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId: string | null | undefined; reread: () => Promise<void>; onImported: () => void }): JSX.Element {
   const [importing, setImporting] = useState(false)
   const [message, setMessage] = useState<{ tone: 'status' | 'alert'; text: string } | null>(null)
   async function run() {
@@ -54,7 +54,7 @@ function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span>{vndbId ? `VNDB ${vndbId}` : 'VNDB not linked'}</span>
+        {vndbId !== undefined && <span>{vndbId ? `VNDB ${vndbId}` : 'VNDB not linked'}</span>}
         {vndbId && (
           <button type="button" disabled={importing} onClick={() => void run()} className="rounded-control border border-rule px-2 py-0.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
             Import names again
@@ -113,7 +113,7 @@ export function CharactersTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => undefined}
             addDisabled={false}
-            footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={retry} />}
+            footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
           />
         </div>
         <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item ? '' : 'max-[720px]:hidden'}`}>

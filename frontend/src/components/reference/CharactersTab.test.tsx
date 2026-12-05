@@ -18,9 +18,9 @@ function mockApi(characters: CharacterOut[], proposals: CharacterProposal[], spe
   return { getCharacters, getProject }
 }
 
-function renderTab(entry = '/p/s/reference?tab=characters') {
+function renderTab(entry = '/p/s/reference?tab=characters', onChanged: () => void = () => {}) {
   const router = createMemoryRouter(
-    [{ path: '/p/:slug/reference', element: <CharactersTab slug="s" reloadKey={0} onChanged={() => {}} onDirtyChange={() => {}} /> }],
+    [{ path: '/p/:slug/reference', element: <CharactersTab slug="s" reloadKey={0} onChanged={onChanged} onDirtyChange={() => {}} /> }],
     { initialEntries: [entry] },
   )
   render(<RouterProvider router={router} />)
@@ -69,12 +69,14 @@ test('Import names again shows the summary and re-reads the tab and the VNDB id'
   const { getCharacters, getProject } = mockApi([ria], [], [])
   const result: VndbImportOut = { vndb_id: 'v24519', added: 2, updated: 1, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 }
   const run = vi.spyOn(api, 'importVndb').mockResolvedValue(result)
-  renderTab()
+  const onChanged = vi.fn()
+  renderTab('/p/s/reference?tab=characters', onChanged)
   await userEvent.click(await screen.findByRole('button', { name: 'Import names again' }))
   expect(run).toHaveBeenCalledWith('s')
   expect(await screen.findByRole('status')).toHaveTextContent('Added 2, updated 1')
   expect(getCharacters).toHaveBeenCalledTimes(2)
   expect(getProject).toHaveBeenCalledTimes(2)
+  expect(onChanged).toHaveBeenCalled()
 })
 
 test('a failed import shows the server message in the footer', async () => {
@@ -100,4 +102,13 @@ test('the filter chip writes ?filter=no-lines and shows only that group', async 
   expect(router.state.location.search).toBe('?tab=characters&filter=no-lines')
   expect(screen.queryByText('In this game 1')).not.toBeInTheDocument()
   expect(screen.getByText('No lines in this game 1')).toBeInTheDocument()
+})
+
+test('a failed project read leaves the footer unsaid, not "VNDB not linked", until a read succeeds', async () => {
+  mockApi([ria], [], [])
+  vi.spyOn(api, 'getProject').mockRejectedValue(new api.ApiError(500, { detail: 'down' }))
+  renderTab()
+  await screen.findByText('In this game 1')
+  expect(screen.queryByText('VNDB not linked')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Import names again' })).not.toBeInTheDocument()
 })
