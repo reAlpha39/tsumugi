@@ -271,3 +271,135 @@ test('when the character being edited is gone, the alert has a Cancel that close
   expect(screen.queryByText('This character was deleted.')).not.toBeInTheDocument()
   expect(dirty).toHaveBeenLastCalledWith(false)
 })
+
+// Part C task 7: a proposed new character and an unnamed speaker tag.
+const newProposal = (id = 8, key = '店長') => characterProposal({ id, key }, { is_new: true, name: 'Manager', style: 'Brisk.', line_count: 12 })
+const detail = () => within(screen.getByRole('region', { name: 'Characters detail' }))
+const findDetail = async () => within(await screen.findByRole('region', { name: 'Characters detail' }))
+
+test('Accept on a new character moves to t<key> and then shows the character', async () => {
+  const { getCharacters } = mockApi([], [newProposal()], [])
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...newProposal(), status: 'accepted' })
+  const router = renderWith('/p/s/reference?tab=characters&item=p8')
+  await (await findDetail()).findByRole('button', { name: 'Edit, then accept' })
+  const made = character({ id: 5, name_jp: '店長', name_en: 'Manager', lines: 12 })
+  getCharacters.mockResolvedValue([made])
+  vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([]))
+  await userEvent.click(detail().getByRole('button', { name: 'Accept' }))
+  expect(accept).toHaveBeenCalledWith('s', 8)
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=t%E5%BA%97%E9%95%B7'))
+  expect(await (await findDetail()).findByRole('button', { name: 'Delete' })).toBeEnabled()
+})
+
+test('Edit, then accept sends name and style to accept, then the rest to the character PATCH', async () => {
+  const { getCharacters } = mockApi([], [newProposal()], [])
+  const accept = vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長', name_en: 'Asa Manager' })])
+    return { ...newProposal(), status: 'accepted' }
+  })
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue(character({ id: 5 }))
+  const dirty = vi.fn()
+  const router = renderWith('/p/s/reference?tab=characters&item=p8', dirty)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
+  expect(screen.getByLabelText('Japanese name')).toHaveValue('店長')
+  expect(screen.getByLabelText('Given name')).toHaveValue('Manager')
+  expect(screen.getByLabelText('Speaking style')).toHaveValue('Brisk.')
+  await userEvent.type(screen.getByLabelText('Family name'), 'Asa')
+  await userEvent.selectOptions(screen.getByLabelText('Gender'), 'female')
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalled())
+  expect(accept).toHaveBeenCalledWith('s', 8, { name: 'Asa Manager', style: 'Brisk.' })
+  expect(update).toHaveBeenCalledWith('s', 5, { name_jp: '店長', family_en: 'Asa', given_en: 'Manager', speaker_en: '', aliases: [], gender: 'female', notes: '', personality_prompt: 'Brisk.' })
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=t%E5%BA%97%E9%95%B7'))
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a failed PATCH after Edit, then accept shows its error and a retry only sends the PATCH', async () => {
+  const { getCharacters } = mockApi([], [newProposal()], [])
+  const accept = vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長' })])
+    return { ...newProposal(), status: 'accepted' }
+  })
+  const update = vi.spyOn(api, 'updateCharacter').mockRejectedValueOnce(new api.ApiError(422, { detail: 'Bad gender.' })).mockResolvedValue(character({ id: 5 }))
+  renderWith('/p/s/reference?tab=characters&item=p8')
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Bad gender.')
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(accept).toHaveBeenCalledTimes(1)
+})
+
+const tagRow = '/p/s/reference?tab=characters&item=t%E5%AE%A2'
+test('Add character from a tag creates it and opens it with the arrived highlight', async () => {
+  const { getCharacters } = mockApi([ria], [], [speakerTag('客', 2)])
+  const made = character({ id: 9, name_jp: '客', name_en: 'Guest', given_en: 'Guest', aliases: [], lines: 2 })
+  const create = vi.spyOn(api, 'createCharacter').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([ria, made])
+    return made
+  })
+  const dirty = vi.fn()
+  const router = renderWith(tagRow, dirty)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  expect(screen.getByLabelText('Japanese name')).toHaveValue('客')
+  expect(screen.getByRole('combobox', { name: 'Choose a character' })).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Given name'), 'Guest')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  expect(create).toHaveBeenCalledWith('s', { name_jp: '客', family_en: '', given_en: 'Guest', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '' })
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c9'))
+  expect(dirty).toHaveBeenLastCalledWith(false)
+  const row = await within(screen.getByRole('region', { name: 'Characters list' })).findByRole('button', { name: /Guest/ })
+  expect(row).toHaveClass('ref-arrived')
+})
+
+test('Add tag adds the alias and opens that character', async () => {
+  mockApi([ria, ken], [], [speakerTag('客', 2)])
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ken, aliases: ['店長', '客'] })
+  const router = renderWith(tagRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  expect(screen.getByRole('button', { name: 'Add tag' })).toBeDisabled()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Choose a character' }), '2')
+  await userEvent.click(screen.getByRole('button', { name: 'Add tag' }))
+  expect(update).toHaveBeenCalledWith('s', 2, { aliases: ['店長', '客'] })
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c2'))
+})
+
+test('a 409 on Add character keeps the form and shows "…is already held by…"', async () => {
+  mockApi([ria], [], [speakerTag('客', 2)])
+  vi.spyOn(api, 'createCharacter').mockRejectedValue(new api.ApiError(409, { detail: '客 is already held by 莉亜.' }))
+  const router = renderWith(tagRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Guest')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('客 is already held by 莉亜.')
+  expect(screen.getByLabelText('Given name')).toHaveValue('Guest')
+  expect(router.state.location.search).toBe('?tab=characters&item=t%E5%AE%A2')
+  const row = within(screen.getByRole('region', { name: 'Characters list' })).getAllByRole('button', { name: /客/ })[0]
+  expect(row).not.toHaveClass('ref-leaving')
+})
+
+test('Add character after renaming the Japanese name sends the tag as an alias, and the tag row leaves Waiting', async () => {
+  const { getCharacters } = mockApi([ria], [], [speakerTag('客', 2)])
+  const made = character({ id: 9, name_jp: '来客', aliases: ['客'] })
+  const create = vi.spyOn(api, 'createCharacter').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([ria, made])
+    vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+    return made
+  })
+  renderWith(tagRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.clear(screen.getByLabelText('Japanese name'))
+  await userEvent.type(screen.getByLabelText('Japanese name'), '来客')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  expect(create).toHaveBeenCalledWith('s', expect.objectContaining({ name_jp: '来客', aliases: ['客'] }))
+  const list = screen.getByRole('region', { name: 'Characters list' })
+  await vi.waitFor(() => expect(within(list).queryByText(/No character holds this tag/)).not.toBeInTheDocument())
+})
+
+test('a tag stored with a trailing space opens the character holding it', async () => {
+  mockApi([ria, character({ id: 2, name_jp: '健', name_en: 'Ken', aliases: ['客　'], lines: 3 })], [], [])
+  renderWith(tagRow)
+  expect(await screen.findByRole('button', { name: /健/ })).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByRole('button', { name: /莉亜/ })).not.toHaveAttribute('aria-current')
+})

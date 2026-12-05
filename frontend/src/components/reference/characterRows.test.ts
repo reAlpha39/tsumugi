@@ -166,3 +166,22 @@ describe('labels', () => {
     expect(nameBoxOf(character({ id: 1 }))).toBe('')
   })
 })
+
+describe('speaker tags with surrounding whitespace', () => {
+  const holder = character({ id: 9, name_jp: '店長', aliases: ['客　'] }) // U+3000 after the alias
+  it('a tag row finds the character holding the tag with trailing space', () => {
+    const rows = buildCharacterRows({ characters: [holder], proposals: [], speakers: [] })
+    expect(findCharacterRow(rows, 't客')).toMatchObject({ kind: 'character', id: 'c9' })
+    expect(findCharacterRow(rows, 't 客 ')).toMatchObject({ kind: 'character', id: 'c9' })
+  })
+  it('a style proposal keyed with the spaced tag finds its holder', () => {
+    const p = proposal({ id: 3, key: ' 客' })
+    const rows = buildCharacterRows({ characters: [holder], proposals: [p], speakers: [] })
+    expect(rows.waiting[0]).toMatchObject({ kind: 'proposal', character: holder })
+  })
+  it('an open proposal keyed with the spaced tag hides the plain tag row', () => {
+    const open = proposal({ id: 4, key: '客 ' }, { is_new: true })
+    const rows = buildCharacterRows({ characters: [], proposals: [open], speakers: [tag('客', 2)] })
+    expect(ids(rows.waiting)).toEqual(['p4'])
+  })
+})

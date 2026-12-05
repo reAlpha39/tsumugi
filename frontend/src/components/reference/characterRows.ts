@@ -12,6 +12,9 @@ export type CharacterFilter = 'all' | 'waiting' | 'unnamed' | 'no-lines' | 'reje
 const MIN_BAR_PERCENT = 3
 
 export const tagsOf = (c: CharacterOut): string[] => [c.name_jp, ...c.aliases]
+/** A speaker tag as the server compares it: ASCII space, tab and U+3000 trimmed from both ends (`TAG_TRIM`). */
+export const trimTag = (tag: string): string => tag.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g, '')
+export const holdsTag = (c: CharacterOut, tag: string): boolean => tagsOf(c).some((t) => trimTag(t) === trimTag(tag))
 export const nameBoxOf = (c: CharacterOut): string => c.speaker_en || c.given_en || c.name_en || ''
 /** The editable fields of a character, for the form's `initial`. */
 export const bodyOf = (c: CharacterOut): CharacterBody => ({
@@ -33,13 +36,13 @@ export function barWidth(lines: number, most: number): string {
 const isOpen = (p: CharacterProposal) => p.status === 'pending' || p.status === 'flagged'
 
 export function buildCharacterRows({ characters, proposals, speakers }: CharacterSources): CharacterRows {
-  const holder = (tag: string) => characters.find((c) => tagsOf(c).includes(tag)) ?? null
+  const holder = (tag: string) => characters.find((c) => holdsTag(c, tag)) ?? null
   const proposalRow = (proposal: CharacterProposal): CharacterRow =>
     ({ kind: 'proposal', id: `p${proposal.id}`, proposal, character: proposal.payload.is_new ? null : holder(proposal.key) })
   const open = proposals.filter(isOpen)
-  const openKeys = new Set(open.map((p) => p.key))
+  const openKeys = new Set(open.map((p) => trimTag(p.key)))
   const tags = speakers
-    .filter((s) => !openKeys.has(s.speaker))
+    .filter((s) => !openKeys.has(trimTag(s.speaker)))
     .map((s): CharacterRow => ({ kind: 'tag', id: `t${s.speaker}`, tag: s.speaker, lines: s.lines }))
   const row = (character: CharacterOut): CharacterRow => ({ kind: 'character', id: `c${character.id}`, character })
   const byId = [...characters].sort((a, b) => a.id - b.id)
@@ -82,9 +85,9 @@ export function findCharacterRow(rows: CharacterRows, id: string | null): Charac
   const all = [...rows.waiting, ...rows.game, ...rows.noLines, ...rows.rejected]
   const exact = all.find((r) => r.id === id)
   if (exact || !id.startsWith('t')) return exact ?? null
-  const tag = id.slice(1)
-  const keyed = (list: CharacterRow[]) => list.find((r) => r.kind === 'proposal' && r.proposal.key === tag)
-  const holder = [...rows.game, ...rows.noLines].find((r) => r.kind === 'character' && tagsOf(r.character).includes(tag))
+  const tag = trimTag(id.slice(1))
+  const keyed = (list: CharacterRow[]) => list.find((r) => r.kind === 'proposal' && trimTag(r.proposal.key) === tag)
+  const holder = [...rows.game, ...rows.noLines].find((r) => r.kind === 'character' && holdsTag(r.character, tag))
   return keyed(rows.waiting) ?? holder ?? keyed(rows.rejected) ?? null
 }
 
