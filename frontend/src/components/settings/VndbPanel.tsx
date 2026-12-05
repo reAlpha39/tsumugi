@@ -6,15 +6,10 @@ import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
 import * as fieldStyles from './fieldStyles'
+import { importSummary } from './vndbSummary'
 
 /** VNDB ids are `v` and digits; anything else is shown as text, never put into a link. */
 const VNDB_ID = /^v[0-9]+$/
-
-const names = (n: number) => (n === 1 ? '1 name' : `${n} names`)
-const lines = (n: number) => (n === 1 ? '1 line now has' : `${n} lines now have`)
-
-const summaryOf = (r: VndbImportOut) =>
-  `Added ${r.added}, updated ${r.updated}, linked ${r.linked}, skipped ${r.skipped}, ${names(r.ambiguous_keys)} left out as ambiguous, ${lines(r.lines_resolved)} a character.`
 
 export interface VndbPanelProps {
   slug: string
@@ -58,7 +53,7 @@ export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelPr
     setError(null)
     try {
       const result = id === undefined ? await importVndb(slug) : await importVndb(slug, id)
-      setSummary(summaryOf(result))
+      setSummary(importSummary(result))
       setHits(null)
       onImported(result)
     } catch (err) {
