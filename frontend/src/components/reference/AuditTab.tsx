@@ -1,11 +1,11 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useState, type JSX } from 'react'
-import { getAudit } from '../../services/api'
-import type { AuditProposal } from '../../types'
+import { acceptProposal, getAudit, rejectProposal, restoreProposal, rollbackProposal } from '../../services/api'
+import type { AuditProposal, ProposalEdit } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
-import { buildAuditRows, filterAuditRows, findAuditRow, type AuditFilter } from './auditRows'
+import { buildAuditRows, filterAuditRows, findAuditRow, type AuditFilter, type AuditRow } from './auditRows'
+import { AuditDetail } from './AuditDetail'
 import { AuditList } from './AuditList'
-import { Pair } from './CharacterFacts'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 import { useHeldRow, useTabData } from './useTabData'
 
@@ -19,7 +19,7 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   const url = useReferenceUrl()
   const filter: AuditFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
-  const { sources, failed, retry, rereading, leavingId, arrivedIds } = useTabData({
+  const { sources, failed, retry, busy, rereading, error, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load, idsOf, onChanged,
   })
 
@@ -30,6 +30,27 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   const fallbackId = shown?.waiting[0]?.id ?? shown?.accepted[0]?.id ?? shown?.declined[0]?.id ?? shown?.rejected[0]?.id ?? null
   const shownRow = useHeldRow(linkedRow, rows ? findAuditRow(rows, fallbackId) : null, rereading)
   useAssistantFocus({ proposal_id: shownRow?.item.id })
+
+  /** The waiting row to open once `row` leaves Waiting: the next one, else the one before, else none. */
+  function nextAfter(row: AuditRow): string | null {
+    const list = shown?.waiting ?? []
+    const rest = list.filter((r) => r.id !== row.id)
+    const at = list.findIndex((r) => r.id === row.id)
+    return (rest[at] ?? rest[at - 1])?.id ?? null
+  }
+  const acceptRow = (row: AuditRow, edit: ProposalEdit) => {
+    const next = nextAfter(row)
+    return act(() => leave(row.id, () => acceptProposal(slug, row.item.id, edit)), () => {
+      markArrived([row.id])
+      url.setItem(next)
+    })
+  }
+  const rejectRow = (row: AuditRow) => {
+    const next = nextAfter(row)
+    return act(() => leave(row.id, () => rejectProposal(slug, row.item.id)), () => url.setItem(next))
+  }
+  const rollBackRow = (row: AuditRow) => act(() => rollbackProposal(slug, row.item.id), () => markArrived([row.id]))
+  const restoreRow = (row: AuditRow) => act(() => restoreProposal(slug, row.item.id), () => markArrived([row.id]))
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
@@ -62,9 +83,17 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
           {shownRow && (
-            <dl>
-              <Pair label="Japanese"><span lang="ja">{shownRow.item.key}</span></Pair>
-            </dl>
+            <AuditDetail
+              key={shownRow.item.id}
+              slug={slug}
+              item={shownRow.item}
+              busy={busy}
+              error={error}
+              onAccept={(edit) => acceptRow(shownRow, edit)}
+              onReject={() => rejectRow(shownRow)}
+              onRollback={() => rollBackRow(shownRow)}
+              onRestore={() => restoreRow(shownRow)}
+            />
           )}
         </section>
       </div>
