@@ -1,4 +1,5 @@
 import type { AuditProposal, EntryFlag, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
+import { fold } from './fold'
 
 export type RowId = `e${number}` | `p${number}` | `f${number}` | `x${number}`
 export type EntryOrigin = { by: 'reference' | 'audit'; proposal: GlossaryProposal | AuditProposal; edited: boolean }
@@ -47,8 +48,6 @@ export function buildGlossaryRows(src: GlossarySources): GlossaryRows {
   const rejected = src.proposals.filter((p) => p.status === 'rejected').map(proposalRow)
   return { waiting, live, rejected }
 }
-
-const fold = (s: string) => s.normalize('NFKC').toLowerCase()
 
 function matches(row: GlossaryRow, needle: string): boolean {
   const forms = row.kind === 'entry' ? row.entry.forms.map((f) => f.text) : []
