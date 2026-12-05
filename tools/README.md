@@ -221,7 +221,10 @@ It walks with `bgi_opcodes_table.json` beside it, which is the table the shipped
 from, so no VNTranslationTools checkout is needed to use it (only `--update` reads the C# source):
 
     python tools/bgi_opcodes.py <script or dump folder> [--solve]
-    python tools/bgi_opcodes.py --update --source D:/Code/oss/VNTranslationTools
+    python tools/bgi_opcodes.py --update --source VNTranslationTools
+
+The second line needs a checkout of [reAlpha39/VNTranslationTools](https://github.com/reAlpha39/VNTranslationTools)
+(its `main` carries the patches); `--source` also takes the `EthornellV1Disassembler.cs` file itself.
 
 Run the `--update` line after editing the table, or the tool reports opcodes the DLL already reads;
 `backend/tests/test_bgi_opcodes_tool.py` pins the nine opcodes we added.

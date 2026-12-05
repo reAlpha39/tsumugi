@@ -7,15 +7,19 @@ and the import reports it as unreadable. This says which opcode, and in which sc
 
 The table it walks with is `bgi_opcodes_table.json` beside this file: the opcodes the shipped `VNTextPatch.Shared.dll`
 was built from, so no VNTranslationTools checkout is needed. Regenerate it after changing a table (or after taking a
-newer VNTextPatch), from a source tree built the way `tools/README.md` describes:
+newer VNTextPatch), from a checkout of https://github.com/reAlpha39/VNTranslationTools built the way
+`tools/README.md` describes:
 
-    python tools/bgi_opcodes.py --update --source D:/Code/oss/VNTranslationTools
+    python tools/bgi_opcodes.py --update --source VNTranslationTools
 
 Usage (from the repo root):
 
     python tools/bgi_opcodes.py path/to/script.bgi
     python tools/bgi_opcodes.py path/to/dump-folder
     python tools/bgi_opcodes.py path/to/script.bgi --solve
+
+`--update --source` needs a checkout of https://github.com/reAlpha39/VNTranslationTools (its `main` holds the
+patches), or the `EthornellV1Disassembler.cs` file itself; `--source` defaults to that checkout's usual local path.
 
 `solve` also searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
 terminator. That is a lead, not proof: several shapes often walk clean, so pick one, extend the table, and read the
@@ -32,7 +36,7 @@ from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
 TABLE_PATH = Path(__file__).with_name("bgi_opcodes_table.json")
-DEFAULT_SOURCE = Path("D:/Code/oss/VNTranslationTools")
+DEFAULT_SOURCE = Path("D:/Code/oss/VNTranslationTools")  # a local clone of reAlpha39/VNTranslationTools
 TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')
 # opcodes with a reader of their own: 0x0003 reads a string address; the rest read nothing
 SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
