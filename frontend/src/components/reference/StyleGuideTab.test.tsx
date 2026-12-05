@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { styleGuideProposal } from '../../test/factories'
-import type { ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut } from '../../types'
+import type { ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
 
 const history = (style_guide: string, cut = 10500): StyleGuideHistoryOut => ({ style_guide, cut, items: [] })
@@ -125,4 +125,100 @@ test("a 409 on a rejected restore shows the server's detail and History is uncha
   expect(await screen.findByRole('alert')).toHaveTextContent('Another addition is waiting.')
   expect(screen.getByText('Addition rejected')).toBeInTheDocument()
   expect(screen.getByText('Version 1')).toBeInTheDocument()
+})
+
+const addition = (id: number, over: Partial<StyleGuideProposal> = {}) =>
+  styleGuideProposal(id, { payload: { rules: ['- Keep honorifics.'], sample_line_ids: [38] }, ...over })
+const withProposals = (...items: StyleGuideProposal[]) => ({ items }) as unknown as ProposalsOut
+
+test('Add to guide accepts, the box leaves and the added line is highlighted', async () => {
+  const { getHistory, getProposals } = mockApi(history('Project rules\n- Use present tense.'), withProposals(addition(4)))
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to guide' }))
+  expect(accept).toHaveBeenCalledWith('s', 4, undefined)
+  getHistory.mockResolvedValue(history('Project rules\n- Use present tense.\n- Keep honorifics.'))
+  getProposals.mockResolvedValue(withProposals())
+  const added = await screen.findByText('- Keep honorifics.', { selector: '.ref-arrived' })
+  expect(added).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add to guide' })).toBeNull()
+})
+
+test('the highlight shows even when the re-read lands after the highlight time', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const { getHistory, getProposals } = mockApi(history('Project rules'), withProposals(addition(4)))
+    vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+    let land: (h: StyleGuideHistoryOut) => void = () => {}
+    renderTab()
+    const add = await screen.findByRole('button', { name: 'Add to guide' })
+    getHistory.mockImplementationOnce(() => new Promise((resolve) => { land = resolve }))
+    getProposals.mockResolvedValue(withProposals())
+    await user.click(add)
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2))
+    land(history('Project rules\n- Keep honorifics.'))
+    expect(await screen.findByText('- Keep honorifics.', { selector: '.ref-arrived' })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("a 409 over the limit keeps the box and shows the server's text", async () => {
+  mockApi(history('Guide'), withProposals(addition(4)))
+  vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'The guide would pass 10,500 characters.' }))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to guide' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('The guide would pass 10,500 characters.')
+  expect(alert.closest('.ref-leaving')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Add to guide' })).toBeEnabled()
+  expect(screen.getByText('- Keep honorifics.')).toBeInTheDocument()
+})
+
+test('a refused Edit then add keeps the typed draft', async () => {
+  mockApi(history('Guide'), withProposals(addition(4)))
+  vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(422, { detail: 'Too long.' }))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit, then add' }))
+  const box = screen.getByRole('textbox', { name: 'Rule' })
+  await userEvent.type(box, '{enter}- Never explain jokes.')
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too long.')
+  expect(screen.getByRole('textbox', { name: 'Rule' })).toHaveValue('- Keep honorifics.\n- Never explain jokes.')
+})
+
+test('Reject rejects and the box leaves', async () => {
+  const { getProposals } = mockApi(history('Guide'), withProposals(addition(4)))
+  const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+  expect(reject).toHaveBeenCalledWith('s', 4)
+  getProposals.mockResolvedValue(withProposals())
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull())
+})
+
+test('with two waiting additions the lower id shows', async () => {
+  mockApi(history('Guide'), withProposals(
+    addition(9, { payload: { rules: ['- Nine.'], sample_line_ids: [] } }),
+    addition(5, { status: 'flagged', payload: { rules: ['- Five.'], sample_line_ids: [] } }),
+    addition(2, { status: 'accepted', payload: { rules: ['- Two.'], sample_line_ids: [] } }),
+  ))
+  renderTab()
+  expect(await screen.findByText('- Five.')).toBeInTheDocument()
+  expect(screen.queryByText('- Nine.')).toBeNull()
+  expect(screen.queryByText('- Two.')).toBeNull()
+})
+
+test('a failed History Restore shows its error under the top row, not in the addition', async () => {
+  mockApi(withItems([versionItem(2, { current: true }), versionItem(1)]), withProposals(addition(4)))
+  vi.spyOn(api, 'restoreStyleGuideVersion').mockRejectedValue(new api.ApiError(422, { detail: 'Nope.' }))
+  renderTab()
+  const row = (await screen.findByText('Version 1')).closest('li') as HTMLElement
+  await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Nope.')
+  expect(screen.getByRole('region', { name: 'Style guide' })).toContainElement(alert)
+  expect(alert.closest('.border-need-line')).toBeNull()
 })
