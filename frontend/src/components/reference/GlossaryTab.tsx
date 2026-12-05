@@ -1,22 +1,20 @@
 import { ChevronLeft } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { useMemo, useState, type JSX } from 'react'
 import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
-  acceptProposal, ApiError, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, rejectProposal, removeGlossaryForm, restoreProposal, rollbackProposal, updateGlossaryEntry,
+  acceptProposal, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, rejectProposal, removeGlossaryForm, restoreProposal, rollbackProposal, updateGlossaryEntry,
 } from '../../services/api'
 import { useAssistantFocus } from '../assistant/assistantContext'
-import { detailMessage } from '../common/errors'
 import { EntryDetail } from './EntryDetail'
 import { EntryEdit } from './EntryEdit'
-import { GlossaryList, MOVE_MS } from './GlossaryList'
+import { GlossaryList } from './GlossaryList'
 import {
   buildGlossaryRows, filterGlossaryRows, findRow, overlappingEntry, type GlossaryFilter, type GlossaryRow, type GlossaryRows, type GlossarySources,
 } from './glossaryRows'
 import { ProposalView } from './ProposalView'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
-import { useLatestReply } from './useLatestReply'
+import { useHeldRow, useTabData } from './useTabData'
 
-const ARRIVED_MS = 1400
 const FILTERS: GlossaryFilter[] = ['all', 'waiting', 'flexible', 'edited', 'rejected']
 const isFilter = (value: string | null): value is GlossaryFilter => FILTERS.some((f) => f === value)
 
@@ -41,115 +39,23 @@ async function loadSources(slug: string): Promise<GlossarySources> {
 export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
   const url = useReferenceUrl()
   const filter: GlossaryFilter = isFilter(url.filter) ? url.filter : 'all'
-  const [sources, setSources] = useState<GlossarySources | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [retryKey, setRetryKey] = useState(0)
   const [query, setQuery] = useState('')
-  const [busy, setBusy] = useState(false)
-  // A write succeeded and this tab's next load has not landed: the detail holds the item acted on, read-only.
-  const [rereading, setRereading] = useState(false)
-  const [held, setHeld] = useState<GlossaryRow | null>(null)
-  // The message belongs to the ?item= it happened on, not to a row: a re-read may remove that row.
-  const [writeError, setWriteError] = useState<{ item: string | null; text: string } | null>(null)
-  if (writeError && writeError.item !== url.item) setWriteError(null)
-  const [leavingId, setLeavingId] = useState<string | null>(null)
-  const settled = useRef(false) // the call succeeded: the leaving row stays collapsed until the re-read lands
   // `id` null is a new term; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
-  const [arrivedIds, setArrivedIds] = useState<ReadonlySet<string>>(new Set())
-  const seenIds = useRef<Set<string> | null>(null) // null until the first load lands
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
-
-  function markArrived(ids: string[]) {
-    if (ids.length === 0) return
-    setArrivedIds((prev) => new Set([...prev, ...ids]))
-    timers.current.push(setTimeout(() => setArrivedIds((prev) => new Set([...prev].filter((id) => !ids.includes(id)))), ARRIVED_MS))
-  }
-  function endLeave() {
-    if (!settled.current) return
-    settled.current = false
-    setLeavingId(null)
-  }
-
-  const [issueLoad, lastIssued] = useLatestReply(slug)
-  const writeSeq = useRef(0) // the newest load issued when the last write succeeded: only a later one ends the re-read
-  useEffect(() => {
-    const apply = issueLoad()
-    loadSources(slug).then(
-      (next) => {
-        const seq = apply()
-        if (!seq) return
-        const ids = allIds(buildGlossaryRows(next))
-        const seen = seenIds.current
-        seenIds.current = new Set(ids)
-        const fresh = seen ? ids.filter((id) => !seen.has(id)) : []
-        markArrived(fresh)
-        setSources(next)
-        setFailed(false)
-        if (seq > writeSeq.current) {
-          setRereading(false)
-          endLeave()
-        }
-      },
-      () => {
-        const seq = apply()
-        if (!seq) return
-        setFailed(true)
-        if (seq > writeSeq.current) {
-          setRereading(false)
-          endLeave()
-        }
-      },
-    )
-  }, [slug, reloadKey, retryKey, issueLoad])
-  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  const { sources, failed, retry, busy: detailBusy, rereading, error: detailError, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
+    slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildGlossaryRows(next)), onChanged,
+  })
 
   const rows = useMemo(() => (sources ? buildGlossaryRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterGlossaryRows(rows, filter, query) : null), [rows, filter, query])
   // A stale ?item= (a link, or Back after the item was settled) reads as no item; the URL is left alone.
   const linkedRow = rows ? findRow(rows, url.item) : null
   const fallbackId = shown?.waiting[0]?.id ?? shown?.live[0]?.id ?? null
-  // While re-reading, an item that no longer resolves keeps the row shown before the write, not a fallback.
-  const shownRow = rereading ? (linkedRow ?? held) : (linkedRow ?? (rows ? findRow(rows, fallbackId) : null))
-  if (!rereading && held !== shownRow) setHeld(shownRow)
+  const shownRow = useHeldRow(linkedRow, rows ? findRow(rows, fallbackId) : null, rereading)
   const shownId = shownRow?.id ?? null
-  const detailBusy = busy || rereading
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
 
-  const detailError = writeError?.text ?? null
-
-  /** One write: busy, the call, then the page and this tab re-read. A 404 or 409 means someone settled it already. */
-  async function act<T>(call: () => Promise<T>, then?: (result: T) => void) {
-    setBusy(true)
-    setWriteError(null)
-    try {
-      const result = await call()
-      writeSeq.current = lastIssued()
-      setRereading(true)
-      then?.(result)
-      onChanged()
-      setRetryKey((k) => k + 1)
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) setRetryKey((k) => k + 1)
-      if (!(err instanceof ApiError && err.status === 404)) setWriteError({ item: url.item, text: detailMessage(err, 'Could not save the change.') })
-    } finally {
-      setBusy(false)
-    }
-  }
-  /** The API call and the row's leave motion run together; a refused call puts the row back at once. */
-  async function leave<T>(rowId: string, call: () => Promise<T>): Promise<T> {
-    setLeavingId(rowId)
-    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    try {
-      const [result] = await Promise.all([call(), new Promise((r) => setTimeout(r, reduced ? 0 : MOVE_MS))])
-      settled.current = true
-      return result
-    } catch (err) {
-      setLeavingId(null)
-      throw err
-    }
-  }
   /** The row to open once `row` leaves Waiting: the next waiting row, else the one before, else the first live row. */
   function nextAfter(row: GlossaryRow): string | null {
     const waiting = (shown?.waiting ?? []).filter((r) => r.id !== row.id)
@@ -203,16 +109,19 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         if (!editEntry) url.setItem(`e${saved.id}`)
       },
     )
-  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => url.setItem(null))
+  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => {
+    onDirtyChange(false) // before setItem: the page's guard reads this at once
+    url.setItem(null)
+  })
   const formsChanged = () => {
     onChanged()
-    setRetryKey((k) => k + 1)
+    retry()
   }
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
       Could not load the glossary.
-      <button type="button" onClick={() => setRetryKey((k) => k + 1)} className="rounded-control border border-rule px-2.5 py-1 text-meta text-ink">Retry</button>
+      <button type="button" onClick={retry} className="rounded-control border border-rule px-2.5 py-1 text-meta text-ink">Retry</button>
     </div>
   )
   const entryRow = shownRow && rows && sources ? entryRowOf(shownRow, rows) : null
@@ -272,6 +181,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onRollBack={rollBack}
               onEdit={() => setEdit({ id: entryRow.entry.id, item: url.item })}
               onDelete={() => deleteEntry(entryRow.entry)}
+              onDirtyChange={onDirtyChange}
             />
           ) : shownRow?.kind === 'proposal' ? (
             <ProposalView

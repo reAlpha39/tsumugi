@@ -43,6 +43,13 @@ def test_an_unnamed_tag_with_a_new_character_proposal_counts_once(db):
     assert reference_counts(db)["characters"] == 2  # the proposal, and 客
 
 
+def test_reference_counts_skip_a_tag_with_only_orphaned_lines(db):
+    _lines(db, speakers=["店長", "客"])
+    db.query(Line).filter(Line.speaker_raw == "店長").one().status = "orphaned"
+    db.flush()
+    assert reference_counts(db)["characters"] == 1  # 客 only
+
+
 def test_accept_all_reject_all_and_declined(db):
     _proposal(db, "glossary", "a", "pending"); _proposal(db, "glossary", "b", "flagged")
     _proposal(db, "character", "c", "pending"); _proposal(db, "style_guide", "style_guide", "flagged")

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent 
 import { useBlocker } from 'react-router'
 import { useAssistantChanges } from '../components/assistant/assistantContext'
 import { GlossaryTab } from '../components/reference/GlossaryTab'
+import { CharactersTab } from '../components/reference/CharactersTab'
 import { ProposalQueue } from '../components/reference/ProposalQueue'
 import { ReferenceHeader } from '../components/reference/ReferenceHeader'
 import { isActive } from '../components/reference/runLine'
@@ -195,7 +196,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
       <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(tab)} className="flex min-h-0 flex-1 flex-col">
         {tab === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
-        {tab === 'characters' && <ProposalQueue key="character" {...tabProps} kind="character" />}
+        {tab === 'characters' && <CharactersTab key={slug} {...tabProps} />}
         {tab === 'style-guide' && <ProposalQueue key="style_guide" {...tabProps} kind="style_guide" />}
         {tab === 'audit' && (
           <div className="min-h-0 overflow-y-auto">

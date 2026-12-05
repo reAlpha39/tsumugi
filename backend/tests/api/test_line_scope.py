@@ -120,3 +120,16 @@ def test_character_filter_returns_the_characters_lines_and_skips_orphans(client,
         mio_id = mio.id
     body = client.get(url, params={"character_id": mio_id}).json()
     assert (body["total"], [i["id"] for i in body["items"]]) == (1, [ids[0]])
+
+
+def test_speaker_filter_matches_a_tag_with_spaces_around_it(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/lines"
+    ids = [item["id"] for item in client.get(url).json()["items"][:3]]
+    with db_for(project_slug) as db:
+        db.get(Line, ids[0]).speaker_raw = " 店長\u3000"
+        db.get(Line, ids[1]).speaker_raw = "店長"
+        db.get(Line, ids[2]).speaker_raw = "店長代理"
+        db.commit()
+    for speaker in ("店長", " 店長"):
+        body = client.get(url, params={"speaker": speaker}).json()
+        assert sorted(i["id"] for i in body["items"]) == sorted(ids[:2])

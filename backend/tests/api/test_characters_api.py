@@ -389,6 +389,18 @@ def test_speakers_lists_unheld_tags_with_counts(client, project_slug):
     assert {"speaker": "セイバー", "lines": 1} in after
 
 
+def test_speakers_skip_orphaned_lines(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/speakers"
+    with db_for(project_slug) as db:
+        saber, rin = (db.query(Line).filter(Line.speaker_raw == t).one() for t in ("セイバー", "リン"))
+        saber.status = "orphaned"
+        db.add(Line(file_id=rin.file_id, ordinal=9999, line_type=rin.line_type, speaker_raw="リン", source_raw="s", source_hash="orph", status="orphaned"))
+        db.commit()
+    speakers = client.get(url).json()
+    assert {"speaker": "セイバー", "lines": 1} not in speakers and not any(s["speaker"] == "セイバー" for s in speakers)
+    assert {"speaker": "リン", "lines": 1} in speakers
+
+
 def test_a_speaker_tag_with_a_trailing_ideographic_space_can_be_given_a_character(client, project_slug, db_for):
     with db_for(project_slug) as db:
         db.query(Line).filter(Line.speaker_raw == "セイバー").one().speaker_raw = "セイバー\u3000"  # 【セイバー　】

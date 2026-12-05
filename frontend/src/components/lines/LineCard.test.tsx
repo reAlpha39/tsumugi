@@ -156,7 +156,17 @@ test('a speaker without English shows the Characters hint', () => {
   render(<Harness line={saved({ speaker_raw: '謎の声', speaker_en: null })} />)
   expect(screen.getByText('No English name')).toBeInTheDocument()
   expect(screen.getByText(/The game will show 謎の声 in the name box/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Name this speaker in Characters' })).toHaveAttribute('href', '/p/s/settings/characters')
+  expect(screen.getByRole('link', { name: 'Name this speaker in Characters' })).toHaveAttribute('href', '/p/s/reference?tab=characters&item=t%E8%AC%8E%E3%81%AE%E5%A3%B0')
+})
+
+test('the Characters link carries the trimmed speaker tag', () => {
+  render(<Harness line={saved({ speaker_raw: '店長 ', speaker_en: null })} />)
+  expect(screen.getByRole('link', { name: 'Name this speaker in Characters' })).toHaveAttribute('href', '/p/s/reference?tab=characters&item=t%E5%BA%97%E9%95%B7')
+})
+
+test('a whitespace-only speaker tag gets no Characters link', () => {
+  render(<Harness line={saved({ speaker_raw: '　 ', speaker_en: null })} />)
+  expect(screen.queryByRole('link', { name: 'Name this speaker in Characters' })).not.toBeInTheDocument()
 })
 
 test('History opens by default after an agent change', () => {

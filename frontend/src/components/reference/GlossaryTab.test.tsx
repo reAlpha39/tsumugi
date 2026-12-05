@@ -304,6 +304,7 @@ test('Delete removes the entry and clears the selection', async () => {
   const del = vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
   const router = renderEditable('/p/s/reference?item=e1')
   await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   expect(del).toHaveBeenCalledWith('s', 1)
   await vi.waitFor(() => expect(router.state.location.search).toBe(''))
 })
@@ -570,4 +571,38 @@ test('a poll load in flight when Accept succeeds does not end the re-read window
   await act(async () => releaseAfter([entry(12, '主人', 'master')]))
   await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Category')).toBeInTheDocument())
   vi.unstubAllGlobals()
+})
+
+test('a when-note typed on one entry does not come back after moving to another entry and back', async () => {
+  const flexible = (id: number, source: string, target: string): GlossaryOut => ({ ...entry(id, source, target), kind: 'flexible' })
+  mockApi(
+    [flexible(1, 'カフェ', 'cafe'), flexible(2, '叔母さん', 'aunt')], [],
+    [pendingForm(11, 'coffee shop', { entry_id: 1, source_term: 'カフェ', main_form: 'cafe' }), pendingForm(12, 'auntie', { entry_id: 2, source_term: '叔母さん', main_form: 'aunt' })],
+  )
+  const dirty = vi.fn()
+  renderEditable('/p/s/reference?item=e1', dirty)
+  await userEvent.type(await screen.findByLabelText('When should this form be used?'), 'a cosy one')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getAllByRole('button', { name: /叔母さん/ }).at(-1)!) // the live row, after the Waiting one
+  expect(await screen.findByText('auntie')).toBeInTheDocument()
+  await userEvent.click(screen.getAllByRole('button', { name: /カフェ/ }).at(-1)!)
+  expect(await screen.findByLabelText('When should this form be used?')).toHaveValue('')
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('Delete with a typed when-note leaves nothing reported unsaved', async () => {
+  const flexible: GlossaryOut = { ...entry(1, 'カフェ', 'cafe'), kind: 'flexible' }
+  mockApi([flexible], [], [pendingForm(11, 'coffee shop', { entry_id: 1, source_term: 'カフェ', main_form: 'cafe' })])
+  vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
+  const calls: string[] = []
+  const router = renderEditable('/p/s/reference?item=e1', (d) => calls.push(`dirty:${d}`))
+  router.subscribe((s) => calls.push(`url:${s.location.search}`))
+  await userEvent.type(await screen.findByLabelText('When should this form be used?'), 'note')
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe(''))
+  const urlAt = calls.indexOf('url:')
+  const lastTrue = calls.lastIndexOf('dirty:true', urlAt)
+  expect(calls.indexOf('dirty:false', lastTrue)).toBeGreaterThan(-1)
+  expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
 })

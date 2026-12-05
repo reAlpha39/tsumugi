@@ -20,7 +20,7 @@ function show(over: Partial<EntryDetailProps> = {}) {
   const props: EntryDetailProps = {
     slug: 's', entry: entry(), origin: null, forms: [], flags: [], focus: {}, busy: false, error: null,
     onKeep: vi.fn(), onRollBackForm: vi.fn(), onRemoveForm: vi.fn(), onDismissFlag: vi.fn(), onRollBack: vi.fn(),
-    onEdit: vi.fn(), onDelete: vi.fn(), ...over,
+    onEdit: vi.fn(), onDelete: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
   render(<MemoryRouter><EntryDetail {...props} /></MemoryRouter>)
   return props
@@ -44,6 +44,7 @@ test('a fixed entry with a note shows it, and Edit and Delete call their handler
   expect(screen.getByText('The cafe usual')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   expect(p.onEdit).toHaveBeenCalled()
   expect(p.onDelete).toHaveBeenCalled()
 })
@@ -100,4 +101,13 @@ test('an error shows its text in the card, and the History section follows the o
   show({ error: 'The entry was changed elsewhere.', origin: origin() })
   expect(screen.getByRole('alert')).toHaveTextContent('The entry was changed elsewhere.')
   expect(screen.getByText('History')).toBeInTheDocument()
+})
+
+test('Delete asks for a confirm before deleting', async () => {
+  const p = show()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(p.onDelete).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+  expect(p.onDelete).not.toHaveBeenCalled()
 })

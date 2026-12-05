@@ -126,10 +126,13 @@ def check_keys(db: Session, keys: list[str], exclude_id: int | None = None) -> N
             raise KeyConflict(key, owners[key].name_jp)
 
 
+TAG_TRIM = " \t　"  # space, tab and U+3000
+
+
 def _tag():
     """The speaker tag as the keys see it: the editor trims keys, so a tag compares without the space, tab or
     U+3000 around it (spec 2.2). NULL stays NULL. Line.speaker_raw itself is never changed."""
-    return func.trim(Line.speaker_raw, " \t　")
+    return func.trim(Line.speaker_raw, TAG_TRIM)
 
 
 def resolve_speakers(db: Session) -> int:
@@ -150,16 +153,15 @@ def resolve_speakers(db: Session) -> int:
     return changed + result.rowcount
 
 
-def unassigned_speakers(db: Session) -> list[tuple[str, int]]:
-    """Each trimmed speaker tag no character holds, with its line count: most lines first, then by name."""
+def unassigned_speakers(db: Session, *, skip_orphans: bool = False) -> list[tuple[str, int]]:
+    """Each trimmed speaker tag no character holds, with its line count: most lines first, then by name.
+    skip_orphans leaves out orphaned lines, so a tag that only orphans carry is not listed."""
     held = _key_owners(db).keys()
     tag, count = _tag(), func.count()
-    rows = (
-        db.query(tag, count)
-        .filter(Line.speaker_raw.is_not(None))
-        .group_by(tag)
-        .order_by(count.desc(), tag)
-    )
+    query = db.query(tag, count).filter(Line.speaker_raw.is_not(None))
+    if skip_orphans:
+        query = query.filter(Line.status != "orphaned")  # importer.ORPHANED; importing it here is circular
+    rows = query.group_by(tag).order_by(count.desc(), tag)
     return [(speaker, n) for speaker, n in rows if speaker not in held]
 
 
