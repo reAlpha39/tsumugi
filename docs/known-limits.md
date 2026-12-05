@@ -198,7 +198,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Lines accepted before a form was added are not revisited; only a later run, a re-check from a glossary change, or the owner's edit picks the form up.
 - A pending form is usable at once and a line is never held for it; rolling it back sends the lines using it back through the re-check.
 - A flexible form matches in any case (its capital may only mark where it was first used); a fixed term starting with a capital still matches case-sensitively. QC's glossary check matches a form inside a longer word ("Ms. K" in "Ms. Kat") where the Fluency guard needs a whole word, so such a rewrite is refused by the guard.
-- Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still show on Reference > Forms.
+- Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still wait on Reference > Glossary.
 - With the Judge Off, a line whose flexible entry has forms of equal fit gets whichever form the runner picks.
 - e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.
 
