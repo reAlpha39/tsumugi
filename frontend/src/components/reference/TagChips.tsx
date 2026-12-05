@@ -19,7 +19,7 @@ export function TagChips({ name, aliases, input, onInput, onAdd, onRemove }: Tag
       <div className="flex flex-wrap gap-1.5">
         {name && <span data-testid="tag-chip" lang="ja" className={chip}>{name}</span>}
         {aliases.map((tag) => (
-          <span key={tag} data-testid="tag-chip" className={chip}>
+          <span key={tag} data-testid="tag-chip" lang="ja" className={chip}>
             {tag}
             <button type="button" aria-label={`Remove ${tag}`} onClick={() => onRemove(tag)} className="text-muted hover:text-crimson">×</button>
           </span>
@@ -29,7 +29,7 @@ export function TagChips({ name, aliases, input, onInput, onAdd, onRemove }: Tag
         aria-label="Add a speaker tag" placeholder="Add a tag" className={`${control} w-full`} value={input}
         onChange={(e) => onInput(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
           e.preventDefault()
           onAdd()
         }}
