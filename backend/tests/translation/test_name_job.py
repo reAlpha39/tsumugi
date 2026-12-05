@@ -253,8 +253,8 @@ def test_nothing_left_to_name_ends_done_with_no_call(project_ctx):
 @pytest.mark.parametrize(
     ("extra", "note"),
     [
-        (2, "2 more speakers have no character; add them in Settings."),
-        (1, "1 more speaker has no character; add it in Settings."),
+        (2, "2 more speakers have no character; add them on Reference."),
+        (1, "1 more speaker has no character; add it on Reference."),
     ],
 )
 def test_more_than_the_cap_leaves_a_note(project_ctx, extra, note):

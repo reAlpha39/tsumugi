@@ -1,14 +1,8 @@
 import type { JSX } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
-import { SECTION_GROUPS, type CountKey } from './sections'
+import { SECTION_GROUPS } from './sections'
 
-export function SettingsNav({
-  slug,
-  counts,
-}: {
-  slug: string
-  counts: Partial<Record<CountKey, number>>
-}): JSX.Element {
+export function SettingsNav({ slug }: { slug: string }): JSX.Element {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const section = pathname.replace(/\/+$/, '').split('/').pop()
@@ -23,10 +17,9 @@ export function SettingsNav({
       >
         {SECTION_GROUPS.map((group) => (
           <optgroup key={group.name} label={group.name}>
-            {group.items.map((item) => {
-              const count = item.count !== undefined ? counts[item.count] : undefined
-              return <option key={item.id} value={item.id}>{item.label}{typeof count === 'number' ? ` (${count})` : ''}</option>
-            })}
+            {group.items.map((item) => (
+              <option key={item.id} value={item.id}>{item.label}</option>
+            ))}
           </optgroup>
         ))}
       </select>
@@ -37,32 +30,22 @@ export function SettingsNav({
               {group.name}
             </div>
             <div className="flex flex-col gap-0.5">
-              {group.items.map((item) => {
-                const count = item.count !== undefined ? counts[item.count] : undefined
-                const hasCount = typeof count === 'number'
-                return (
-                  <NavLink
-                    key={item.id}
-                    to={`/p/${slug}/settings/${item.id}`}
-                    className={({ isActive }) =>
-                      [
-                        'flex h-8 items-center justify-between rounded-control border px-2.5 text-body',
-                        isActive
-                          ? 'border-rule bg-surface font-medium text-indigo'
-                          : 'border-transparent text-ink hover:bg-surface',
-                      ].join(' ')
-                    }
-                  >
-                    <span>{item.label}</span>
-                    {hasCount && (
-                      <>
-                        {' '}
-                        <span className="text-meta text-muted">{count}</span>
-                      </>
-                    )}
-                  </NavLink>
-                )
-              })}
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.id}
+                  to={`/p/${slug}/settings/${item.id}`}
+                  className={({ isActive }) =>
+                    [
+                      'flex h-8 items-center rounded-control border px-2.5 text-body',
+                      isActive
+                        ? 'border-rule bg-surface font-medium text-indigo'
+                        : 'border-transparent text-ink hover:bg-surface',
+                    ].join(' ')
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
             </div>
           </div>
         ))}

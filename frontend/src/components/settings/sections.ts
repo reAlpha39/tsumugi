@@ -2,21 +2,14 @@ export type SectionId =
   | 'game'
   | 'text-box'
   | 'pipeline'
-  | 'style-guide'
   | 'prompts'
-  | 'characters'
-  | 'glossary'
-  | 'speakers'
   | 'assistant'
   | 'base-style-guide'
   | 'access'
 
-export type CountKey = 'characters' | 'glossary'
-
 export interface SectionItem {
   id: SectionId
   label: string
-  count?: CountKey
 }
 
 export interface SectionGroup {
@@ -36,16 +29,7 @@ export const SECTION_GROUPS: SectionGroup[] = [
     name: 'Translation',
     items: [
       { id: 'pipeline', label: 'Pipeline and runners' },
-      { id: 'style-guide', label: 'Style guide' },
       { id: 'prompts', label: 'Prompts' },
-    ],
-  },
-  {
-    name: 'Assistance',
-    items: [
-      { id: 'characters', label: 'Characters', count: 'characters' },
-      { id: 'glossary', label: 'Glossary', count: 'glossary' },
-      { id: 'speakers', label: 'Speaker names' },
     ],
   },
   {
