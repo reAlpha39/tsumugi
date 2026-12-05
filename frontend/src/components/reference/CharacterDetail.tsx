@@ -44,6 +44,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }): JSX.
   )
 }
 
+/** The Japanese name first, then each alias once: an alias equal to the name (trimmed) is the name. */
+const uniqueTags = (c: CharacterOut): string[] => [...new Set(tagsOf(c).map((t) => t.trim()).filter(Boolean))]
+
 function Facts({ c }: { c: CharacterOut }): JSX.Element {
   return (
     <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-y border-rule py-2">
@@ -53,7 +56,7 @@ function Facts({ c }: { c: CharacterOut }): JSX.Element {
       <Fact label="Gender">{c.gender || none}</Fact>
       <Fact label="Speaker tags">
         <span className="flex flex-wrap gap-1.5">
-          {tagsOf(c).map((tag) => (
+          {uniqueTags(c).map((tag) => (
             <span key={tag} data-testid="tag-chip" lang="ja" className="rounded-pill border border-rule bg-paper px-2 py-0.5 font-mono text-meta">{tag}</span>
           ))}
         </span>

@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { acceptProposal, deleteCharacter, getCharacters, getProject, getProposals, getSpeakers, importVndb, rejectProposal, restoreProposal, updateCharacter } from '../../services/api'
 import type { CharacterBody, CharacterProposal } from '../../types'
+import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { importSummary } from '../settings/vndbSummary'
@@ -115,7 +116,8 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }
   const rejectStyle = (proposal: CharacterProposal) => {
     const rowId = `p${proposal.id}`
-    const next = nextAfter(rowId)
+    // From a character's own row, stay on the character (as Accept does); from a proposal row, go to the next waiting row.
+    const next = shownRow?.kind === 'character' ? shownRow.id : nextAfter(rowId)
     return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
       onDirtyChange(false)
       url.setItem(next)
@@ -166,7 +168,10 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
           {edit && !editing ? (
-            <p role="alert" className="text-body text-crimson">This character was deleted.</p>
+            <div className="flex items-center gap-3">
+              <p role="alert" className="text-body text-crimson">This character was deleted.</p>
+              <button type="button" onClick={() => { onDirtyChange(false); setEdit(null) }} className={secondaryButton}>Cancel</button>
+            </div>
           ) : edit && editing ? (
             <CharacterForm
               key={`e${editing.id}`}

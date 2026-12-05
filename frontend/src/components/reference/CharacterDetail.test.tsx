@@ -41,6 +41,11 @@ test('with facts present, tags list the name first then the aliases and Lines gr
   expect(fact('Gender')).toHaveTextContent('female')
 })
 
+test('an alias equal to the Japanese name shows once', () => {
+  show({ character: character({ id: 4, name_jp: '莉亜', aliases: ['莉亜 ', '店長', '店長'] }) })
+  expect(within(fact('Speaker tags')).getAllByTestId('tag-chip').map((c) => c.textContent)).toEqual(['莉亜', '店長'])
+})
+
 test('Name box falls back to the given name, then the English name', () => {
   show({ character: character({ id: 4, name_jp: '莉亜', name_en: 'Ria', given_en: 'Ria', speaker_en: '' }) })
   expect(fact('Name box')).toHaveTextContent('Ria')

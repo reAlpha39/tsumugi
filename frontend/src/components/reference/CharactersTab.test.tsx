@@ -169,6 +169,15 @@ test('Reject moves to the next waiting row', async () => {
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=p8'))
 })
 
+test('Reject from a character row stays on the character', async () => {
+  const { getCharacters } = mockApi([ria, ken], [styleProposal(7), characterProposal({ id: 8, key: '健' }, { style: 'Gruff.' })], [])
+  vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...styleProposal(), status: 'rejected' })
+  const router = renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+  await vi.waitFor(() => expect(getCharacters).toHaveBeenCalledTimes(2)) // the write finished and re-read
+  expect(router.state.location.search).toBe('?tab=characters&item=c1')
+})
+
 test('a rejected style restores to its proposal', async () => {
   mockApi([ria], [characterProposal({ id: 7, key: '莉亜', status: 'rejected' }, { style: 'Warmer.' })], [])
   vi.spyOn(api, 'restoreProposal').mockResolvedValue({ ...styleProposal(), status: 'pending' })
@@ -208,12 +217,14 @@ test('Edit then Save sends the PATCH body and closes the form', async () => {
 })
 
 test('the poll keeps a typed edit', async () => {
-  mockApi([ria], [], [])
+  const { getCharacters } = mockApi([ria], [], [])
   const dirty = vi.fn()
   renderWith('/p/s/reference?tab=characters&item=c1', dirty)
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByLabelText('Given name'), 'XYZ')
+  const reads = getCharacters.mock.calls.length
   await userEvent.click(screen.getByText('reload'))
+  await vi.waitFor(() => expect(getCharacters.mock.calls.length).toBe(reads + 1))
   await act(async () => {})
   expect(screen.getByLabelText('Given name')).toHaveValue('XYZ')
   expect(dirty).toHaveBeenLastCalledWith(true)
@@ -245,4 +256,18 @@ test('a style proposal whose character is gone shows the style block with Accept
   await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('No character holds 莉亜.')
   expect(api.acceptProposal).toHaveBeenCalled()
+})
+
+test('when the character being edited is gone, the alert has a Cancel that closes the form', async () => {
+  const { getCharacters } = mockApi([ria, ken], [], [])
+  const dirty = vi.fn()
+  renderWith('/p/s/reference?tab=characters&item=c1', dirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'X')
+  getCharacters.mockResolvedValue([ken])
+  await userEvent.click(screen.getByText('reload'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This character was deleted.')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByText('This character was deleted.')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
 })

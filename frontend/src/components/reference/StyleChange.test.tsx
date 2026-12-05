@@ -63,3 +63,25 @@ test('busy disables every button', () => {
   show(make(), { busy: true })
   for (const name of ['Accept', 'Edit, then accept', 'Reject']) expect(screen.getByRole('button', { name })).toBeDisabled()
 })
+
+test('in edit, Accept is disabled while the text is blank', async () => {
+  show(make())
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.clear(screen.getByRole('textbox'))
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox'), '   ')
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox'), 'x')
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled()
+})
+
+test('busy in edit disables the textarea, Accept and Cancel', async () => {
+  const proposal = make()
+  const props = { slug: 's', proposal, busy: false, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), onDirtyChange: vi.fn(), focused: false }
+  const { rerender } = render(<MemoryRouter><StyleChange {...props} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  rerender(<MemoryRouter><StyleChange {...props} busy /></MemoryRouter>)
+  expect(screen.getByRole('textbox')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+})
