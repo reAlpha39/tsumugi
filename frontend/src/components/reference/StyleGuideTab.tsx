@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import {
-  acceptProposal, getProposals, getStyleGuideHistory, rejectProposal, restoreProposal, restoreStyleGuideVersion,
+  acceptProposal, getProposals, getStyleGuideHistory, rejectProposal, restoreProposal, restoreStyleGuideVersion, updateProject,
 } from '../../services/api'
 import type { ProposalEdit, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
+import { secondaryButton } from '../common/buttons'
 import { useReportDirty } from '../settings/useDirty'
 import { GuideAddition } from './GuideAddition'
+import { GuideEditor } from './GuideEditor'
 import { GuideHistory } from './GuideHistory'
 import { GuideText } from './GuideText'
 import type { TabProps } from './referenceUrl'
@@ -49,9 +51,12 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const waiting = useMemo(() => (sources ? waitingOf(sources.proposals) : null), [sources])
   useAssistantFocus({ proposal_id: waiting?.id })
   // Which control the last write came from: its error shows there.
-  const [errorAt, setErrorAt] = useState<'addition' | 'history'>('addition')
+  const [errorAt, setErrorAt] = useState<'addition' | 'history' | 'editor' | null>('addition')
   const [additionDirty, setAdditionDirty] = useState(false)
-  useReportDirty(additionDirty, onDirtyChange)
+  const [editorDirty, setEditorDirty] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draftCount, setDraftCount] = useState(0) // the meter counts the draft while editing
+  useReportDirty(additionDirty || editorDirty, onDirtyChange)
   // The rules just added, with the guide as it was: they flash once a different guide text is shown.
   const [added, setAdded] = useState<{ rules: string[]; before: string } | null>(null)
   const guide = sources?.history.style_guide ?? ''
@@ -75,6 +80,7 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
 
   function addRules(proposal: StyleGuideProposal, edit?: ProposalEdit) {
     const rules = edit?.rules ?? proposal.payload.rules ?? []
+    setAdded(null)
     setErrorAt('addition')
     act(() => leave('addition', () => acceptProposal(slug, proposal.id, edit)), () => {
       setAdditionDirty(false)
@@ -82,12 +88,32 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     })
   }
   function reject(proposal: StyleGuideProposal) {
+    setAdded(null)
     setErrorAt('addition')
     act(() => leave('addition', () => rejectProposal(slug, proposal.id)))
   }
   function restore(call: () => Promise<unknown>) {
+    setAdded(null)
     setErrorAt('history')
     act(call)
+  }
+  function startEdit() {
+    setErrorAt(null)
+    setDraftCount(charCount(guide))
+    setEditing(true)
+  }
+  function cancelEdit() {
+    setErrorAt(null)
+    setEditorDirty(false)
+    setEditing(false)
+  }
+  function save(text: string) {
+    setAdded(null)
+    setErrorAt('editor')
+    act(() => updateProject(slug, { style_guide: text }), () => {
+      setEditorDirty(false)
+      setEditing(false)
+    })
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -98,8 +124,8 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       >
         <div className="min-w-0">
           <div className="mb-5 flex items-center justify-between gap-3">
-            <Meter count={charCount(guide)} cut={cut} />
-            {/* Edit joins here (Task 5) */}
+            <Meter count={editing ? draftCount : charCount(guide)} cut={cut} />
+            {!editing && <button type="button" onClick={startEdit} className={secondaryButton}>Edit</button>}
           </div>
           {errorAt === 'history' && errorLine}
           {waiting && (
@@ -109,19 +135,31 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               proposal={waiting}
               leaving={leavingId === 'addition'}
               busy={busy}
-              locked={false}
+              locked={editing}
               error={errorAt === 'addition' ? error : null}
               onAdd={(edit) => addRules(waiting, edit)}
               onReject={() => reject(waiting)}
               onDirtyChange={setAdditionDirty}
             />
           )}
-          <GuideText text={guide} highlight={arrived ? added.rules : []} />
+          {editing ? (
+            <GuideEditor
+              initial={guide}
+              busy={busy}
+              error={errorAt === 'editor' ? error : null}
+              onSave={save}
+              onCancel={cancelEdit}
+              onDirtyChange={setEditorDirty}
+              onDraftChange={(text) => setDraftCount(charCount(text))}
+            />
+          ) : (
+            <GuideText text={guide} highlight={arrived ? added.rules : []} />
+          )}
         </div>
         <GuideHistory
           items={sources.history.items}
           busy={busy}
-          locked={false}
+          locked={editing}
           onRestoreVersion={(id) => restore(() => restoreStyleGuideVersion(slug, id))}
           onRestoreRejected={(proposalId) => restore(() => restoreProposal(slug, proposalId))}
         />

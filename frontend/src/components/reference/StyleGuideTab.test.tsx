@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { useRef, useState } from 'react'
+import { createMemoryRouter, RouterProvider, useBlocker } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { styleGuideProposal } from '../../test/factories'
@@ -221,4 +221,156 @@ test('a failed History Restore shows its error under the top row, not in the add
   expect(alert).toHaveTextContent('Nope.')
   expect(screen.getByRole('region', { name: 'Style guide' })).toContainElement(alert)
   expect(alert.closest('.border-need-line')).toBeNull()
+})
+
+const editBox = () => screen.getByRole('textbox', { name: 'Style guide' })
+
+test('Edit hides the Edit button and shows the text box', async () => {
+  mockApi(history('Guide'))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  expect(editBox()).toHaveValue('Guide')
+})
+
+test('Save patches the project, leaves Edit and re-reads', async () => {
+  const { getHistory } = mockApi(history('Guide'))
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), ' More.')
+  getHistory.mockResolvedValue(history('Guide More.'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(update).toHaveBeenCalledWith('s', { style_guide: 'Guide More.' })
+  expect(await screen.findByText('Guide More.')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Style guide' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(getHistory).toHaveBeenCalledTimes(2)
+})
+
+test('Cancel leaves Edit without saving', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
+  mockApi(history('Guide'))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('textbox', { name: 'Style guide' })).toBeNull()
+  expect(screen.getByText('Guide')).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('a failed save keeps the draft in Edit and shows the error under the buttons', async () => {
+  mockApi(history('Guide'))
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'Not saved.' }))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), ' More.')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Not saved.')
+  expect(screen.getByRole('button', { name: 'Cancel' }).parentElement?.parentElement).toContainElement(alert)
+  expect(editBox()).toHaveValue('Guide More.')
+})
+
+test('a poll tick while editing keeps the draft', async () => {
+  const { getHistory } = mockApi(history('Guide'))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), ' More.')
+  getHistory.mockResolvedValue(history('Guide changed elsewhere'))
+  await userEvent.click(screen.getByRole('button', { name: 'tick' }))
+  await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2))
+  expect(editBox()).toHaveValue('Guide More.')
+})
+
+test("while editing, the addition's buttons and every Restore are disabled", async () => {
+  mockApi(withItems([versionItem(2, { current: true }), versionItem(1)]), withProposals(addition(4)))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  for (const name of ['Add to guide', 'Edit, then add', 'Reject']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  const row = screen.getByText('Version 1').closest('li') as HTMLElement
+  expect(within(row).getByRole('button', { name: 'Restore' })).toBeDisabled()
+})
+
+test("an open Edit, then add draft stays as typed while the guide is edited", async () => {
+  mockApi(history('Guide'), withProposals(addition(4)))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit, then add' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Rule' }), ' Extra.')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.getByRole('textbox', { name: 'Rule' })).toHaveValue('- Keep honorifics. Extra.')
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+})
+
+test('while editing, the meter counts the draft and turns crimson past the limit; Save stays allowed', async () => {
+  mockApi(history('x'.repeat(10), 12))
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  expect(screen.getByText('10 of 12 characters')).not.toHaveClass('text-crimson')
+  await userEvent.type(editBox(), 'yyy')
+  expect(screen.getByText('13 of 12 characters')).toHaveClass('text-crimson')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+test('a highlight left by an earlier Accept does not flash after a later Save', async () => {
+  const { getHistory, getProposals } = mockApi(history('Project rules\n- Keep honorifics.'), withProposals(addition(4)))
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+  vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to guide' }))
+  getProposals.mockResolvedValue(withProposals())
+  await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2)) // same text: no highlight yet
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Add to guide' })).toBeNull())
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), '{enter}- New.')
+  getHistory.mockResolvedValue(history('Project rules\n- Keep honorifics.\n- New.'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('- New.')).toBeInTheDocument()
+  expect(document.querySelector('.ref-arrived')).toBeNull()
+})
+
+function GuardedRoot() {
+  const dirty = useRef(false)
+  const blocker = useBlocker(({ currentLocation: x, nextLocation: y }) => dirty.current && x.search !== y.search)
+  const onDirtyChange = (d: boolean) => {
+    dirty.current = d
+  }
+  return (
+    <>
+      {blocker.state === 'blocked' && <p role="alertdialog">Leave?</p>}
+      <StyleGuideTab slug="s" reloadKey={0} onChanged={() => {}} onDirtyChange={onDirtyChange} />
+    </>
+  )
+}
+
+test('leaving the page while editing asks first; a clean Edit does not', async () => {
+  mockApi(history('Guide'))
+  const router = createMemoryRouter([{ path: '/p/:slug/reference', element: <GuardedRoot /> }], { initialEntries: ['/p/s/reference?tab=style-guide'] })
+  render(<RouterProvider router={router} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await router.navigate('/p/s/reference?tab=glossary')
+  expect(screen.queryByRole('alertdialog')).toBeNull() // opened, untouched: nothing to lose
+  await router.navigate('/p/s/reference?tab=style-guide')
+  await userEvent.type(editBox(), 'x')
+  await router.navigate('/p/s/reference?tab=glossary')
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(router.state.location.search).toBe('?tab=style-guide')
+})
+
+test('Save clears the guard before it leaves Edit', async () => {
+  mockApi(history('Guide'))
+  vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
+  const dirty = vi.fn()
+  const router = createMemoryRouter(
+    [{ path: '/p/:slug/reference', element: <StyleGuideTab slug="s" reloadKey={0} onChanged={() => {}} onDirtyChange={dirty} /> }],
+    { initialEntries: ['/p/s/reference'] },
+  )
+  render(<RouterProvider router={router} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), 'x')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: 'Style guide' })).toBeNull())
+  expect(dirty).toHaveBeenLastCalledWith(false)
 })
