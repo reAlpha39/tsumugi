@@ -606,3 +606,21 @@ test('Delete with a typed when-note leaves nothing reported unsaved', async () =
   expect(calls.indexOf('dirty:false', lastTrue)).toBeGreaterThan(-1)
   expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
 })
+
+test('a reload reads the audit again only when an entry appeared or went away', async () => {
+  const getGlossary = mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const getAudit = vi.mocked(api.getAudit)
+  renderTab()
+  await screen.findByRole('button', { name: /カフェ/ })
+  expect(getAudit).toHaveBeenCalledTimes(1)
+  await userEvent.click(screen.getByRole('button', { name: 'reload' }))
+  await vi.waitFor(() => expect(getGlossary).toHaveBeenCalledTimes(2))
+  expect(getAudit).toHaveBeenCalledTimes(1) // same entries: the cached audit is used
+  getGlossary.mockResolvedValue([entry(1, 'カフェ', 'cafe'), entry(2, '叔母さん', 'aunt')])
+  await userEvent.click(screen.getByRole('button', { name: 'reload' }))
+  await screen.findByRole('button', { name: /叔母さん/ })
+  expect(getAudit).toHaveBeenCalledTimes(2) // a new entry may be the audit's
+  getGlossary.mockResolvedValue([entry(2, '叔母さん', 'aunt')])
+  await userEvent.click(screen.getByRole('button', { name: 'reload' }))
+  await vi.waitFor(() => expect(getAudit).toHaveBeenCalledTimes(3)) // an entry went away
+})

@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react'
-import { useMemo, useState, type JSX } from 'react'
+import { useMemo, useRef, useState, type JSX } from 'react'
 import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
   acceptProposal, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, rejectProposal, removeGlossaryForm, restoreProposal, rollbackProposal, updateGlossaryEntry,
@@ -29,11 +29,21 @@ function entryRowOf(row: GlossaryRow, rows: GlossaryRows): EntryRow | null {
 
 const allIds = (rows: GlossaryRows): string[] => [...rows.waiting, ...rows.live, ...rows.rejected].map((r) => r.id)
 
-async function loadSources(slug: string): Promise<GlossarySources> {
-  const [entries, proposals, forms, flags, audit] = await Promise.all([
-    getGlossary(slug), getProposals(slug, 'glossary'), getPendingForms(slug), getEntryFlags(slug), getAudit(slug),
-  ])
-  return { entries, proposals: proposals.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'), forms, flags, audit: audit.items }
+/**
+ * The tab's loader. The audit read is large (1.5 MB on dc5fl) and is only used for each entry's origin, which changes
+ * only when an entry appears or goes away; so it is read again only then, not on every poll.
+ */
+function useSourcesLoader(): (slug: string) => Promise<GlossarySources> {
+  const cache = useRef<{ entryIds: string; audit: AuditProposal[] } | null>(null)
+  return async (slug) => {
+    const [entries, proposals, forms, flags] = await Promise.all([
+      getGlossary(slug), getProposals(slug, 'glossary'), getPendingForms(slug), getEntryFlags(slug),
+    ])
+    const entryIds = entries.map((e) => e.id).sort((a, b) => a - b).join(',')
+    const audit = cache.current?.entryIds === entryIds ? cache.current.audit : (await getAudit(slug)).items
+    cache.current = { entryIds, audit }
+    return { entries, proposals: proposals.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'), forms, flags, audit }
+  }
 }
 
 export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
@@ -43,6 +53,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   // `id` null is a new term; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
+  const loadSources = useSourcesLoader()
   const { sources, failed, retry, busy: detailBusy, rereading, error: detailError, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildGlossaryRows(next)), onChanged,
   })
