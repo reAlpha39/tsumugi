@@ -181,17 +181,25 @@ b4c1b60afd895f09d3dd32397ea2d8d5fe8993b44e513057047835ec5f8aa8be  tools/VNTextPa
 ### Our change: BGI opcodes 0x17B, 0x20D and 0x4B8 (2026-12-05)
 
 Patch `VNTextPatch/patches/0006-fix-add-BGI-opcodes-0x17B-0x20D-and-0x4B8-to-the-V1-table.patch`, applied on top of
-the four changes above (fork branch `tsumugi/bgi-opcodes-ona`, commit `0926f07`). ONE NIGHT AFTER (BGI,
+the five changes above (fork branch `tsumugi/bgi-opcodes-ona`, commit `0926f07`). ONE NIGHT AFTER (BGI,
 `E:\OFFICELOVE\[v67143] ONE NIGHT AFTER`) fails on four scripts with the same
 `The given key was not present in the dictionary.` as the 2026-11-01 change: `setup` and three click-driven h-scene
 scripts (`room_click_h_nana`, `room_click_h_ran`, `room_click_h_tukiko`) use opcodes the table lacks.
 
 Found by walking the four scripts with the table's operand templates (a Python port of `Disassemble`, checked against
-the 115 scripts the old build already reads: all 115 walk clean and only these four fail), then searching every operand
-combination (none, and 0 to 4 operands of `i`/`h`/`c`/`m`/`z`) for the one that walks each script to its
-`0x001B`/`0x00F4` terminator. Only `""` does, for all three opcodes. Read back with `extractlocal` (`setup` 0 strings,
-the three scenes 247, 242 and 261) and `insertlocal` (text identical on read-back; the string pool is rewritten, so the
-bytes are not). All 115 previously readable scripts give byte-identical JSON with the new DLL.
+the 115 scripts the old build already reads: all 115 walk clean and only these four fail). The three opcodes are given
+no operands, the same reading as the 2026-11-01 change, but this one is **inferred, not proven**: with no operands the
+walks reach each script's `0x001B`/`0x00F4` terminator, all 500 jump targets in a scene land on instruction boundaries,
+every string operand falls in the pool and decodes as Shift-JIS, and the messages pair with speakers as real dialogue
+(`room_click_h_nana` also sits `0x017B` where the neighbouring call site puts the known no-operand `0x00FE`). Searching
+the operand shapes did **not** single out `""`: 21 shapes for `0x017B`, 14 for `0x020D` and only `""` for `0x04B8` also
+walk clean, so a wrong shape here would shift a few string operands rather than break the walk. Playing the three
+scenes (and `setup`) after Build/Install is the check that settles it.
+
+Read back with `extractlocal` (`setup` 0 strings, the three scenes 247, 242 and 261) and `insertlocal` (text identical
+on read-back; the string pool is rewritten, so the bytes are not). All 115 previously readable scripts give
+byte-identical JSON with the new DLL. The bundled test `backend/tests/engines/bgi/test_bundled_opcodes.py` only proves
+the DLL no longer throws on a script holding the three opcodes; it does not test their operand counts.
 
 The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes, not text) come back as `?` from
 `insertlocal`; they are translated anyway, and no other script in this game has them.
