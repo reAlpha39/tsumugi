@@ -49,7 +49,7 @@ def test_an_empty_guide_is_written_from_the_base_and_accepted_before_any_other_b
     row = proposals(project_ctx, "style_guide")["style_guide"]
     assert (row.status, row.payload["based_on"], row.payload["text"]) == ("accepted", "", FILLED.strip())
     assert "Base style guide:" in runner.requests[0].user
-    assert any("base guide" in m and "Reference" in m for m in events(project_ctx, job.id, "info"))
+    assert "Style guide written from the base guide." in events(project_ctx, job.id, "info")
 
 
 def test_the_glossary_and_character_prompts_carry_the_accepted_guide(project_ctx):
