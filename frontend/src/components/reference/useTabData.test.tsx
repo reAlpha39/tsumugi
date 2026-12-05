@@ -15,9 +15,10 @@ interface Harness {
   load: (slug: string) => Promise<string[]>
   call?: () => Promise<unknown>
   onChanged?: () => void
+  then?: (result: unknown) => void
 }
 
-function Probe({ load, call, onChanged = () => {} }: Harness): JSX.Element {
+function Probe({ load, call, onChanged = () => {}, then }: Harness): JSX.Element {
   const [reloadKey, setReloadKey] = useState(0)
   const [item, setItem] = useState<string | null>('a')
   const t = useTabData<string[]>({ slug: 's', reloadKey, item, load, idsOf: (s) => s, onChanged })
@@ -30,7 +31,7 @@ function Probe({ load, call, onChanged = () => {} }: Harness): JSX.Element {
       <p data-testid="arrived">{[...t.arrivedIds].join(',')}</p>
       <button onClick={() => setReloadKey((k) => k + 1)}>reload</button>
       <button onClick={() => setItem('b')}>move</button>
-      <button onClick={() => void t.act(call ?? (() => Promise.resolve(1)))}>write</button>
+      <button onClick={() => void t.act(call ?? (() => Promise.resolve(1)), then)}>write</button>
     </div>
   )
 }
@@ -116,4 +117,27 @@ test('ids new since the last load are marked arrived, then cleared after 1400 ms
   await vi.waitFor(() => expect(screen.getByTestId('arrived')).toHaveTextContent('b'))
   await act(async () => vi.advanceTimersByTime(1400))
   expect(screen.getByTestId('arrived')).toHaveTextContent('')
+})
+
+test('a write lands where it says when the item is unchanged', async () => {
+  const then = vi.fn()
+  render(<Probe load={vi.fn().mockResolvedValue(['a'])} then={then} />)
+  await userEvent.click(screen.getByText('write'))
+  expect(then).toHaveBeenCalledWith(1)
+})
+
+test('an item picked while a write runs wins: the write does not move the selection, and the tab still re-reads', async () => {
+  const load = vi.fn().mockResolvedValue(['a'])
+  const call = deferred<number>()
+  const then = vi.fn()
+  const onChanged = vi.fn()
+  render(<Probe load={load} call={() => call.promise} then={then} onChanged={onChanged} />)
+  await screen.findByText('a')
+  await userEvent.click(screen.getByText('write'))
+  await userEvent.click(screen.getByText('move'))
+  const loads = load.mock.calls.length
+  await act(async () => call.resolve(1))
+  expect(then).not.toHaveBeenCalled()
+  expect(onChanged).toHaveBeenCalledOnce()
+  expect(load.mock.calls.length).toBeGreaterThan(loads)
 })
