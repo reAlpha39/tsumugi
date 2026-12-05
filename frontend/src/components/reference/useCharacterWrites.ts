@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { acceptProposal, createCharacter, deleteCharacter, getCharacters, rejectProposal, restoreProposal, updateCharacter } from '../../services/api'
+import { acceptProposal, ApiError, createCharacter, deleteCharacter, getCharacters, rejectProposal, restoreProposal, updateCharacter } from '../../services/api'
 import type { CharacterBody, CharacterOut, CharacterProposal } from '../../types'
 import { joinName, trimTag, type CharacterRow } from './characterRows'
 import type { Compose } from './characterCompose'
@@ -62,25 +62,44 @@ export function useCharacterWrites(c: CharacterWritesContext) {
   /** Accept reads only name and style, so the rest of the form goes to the character it made. A refused PATCH leaves it as the accept made it. */
   const acceptWithForm = (form: Extract<Compose, { mode: 'accept' }>, body: CharacterBody) =>
     act(async () => {
+      const settle = () => { onChanged(); retry() } // the accept went through: the tab re-reads even though the form stays
       let id = form.accepted
       if (id === null) {
-        await acceptProposal(slug, form.proposal.id, { name: joinName(body.family_en, body.given_en), style: body.personality_prompt })
+        if (!form.sent) {
+          await acceptProposal(slug, form.proposal.id, { name: joinName(body.family_en, body.given_en), style: body.personality_prompt })
+          setCompose({ ...form, sent: true }) // a retry must not send the accept again
+        }
         const key = trimTag(form.proposal.key)
-        id = (await getCharacters(slug)).find((x) => trimTag(x.name_jp) === key)?.id ?? null
-        if (id === null) throw new Error('Accepted, but the new character could not be found to save the rest.')
-        setCompose({ ...form, accepted: id })
+        try {
+          id = (await getCharacters(slug)).find((x) => trimTag(x.name_jp) === key)?.id ?? null
+        } catch (err) {
+          settle()
+          throw err
+        }
+        if (id === null) {
+          settle()
+          // an ApiError, because `act` shows only an ApiError's detail
+          throw new ApiError(500, { detail: 'Accepted, but the new character could not be found to save the rest.' })
+        }
+        setCompose({ ...form, sent: true, accepted: id })
       }
       try {
         return await updateCharacter(slug, id, body)
       } catch (err) {
-        onChanged() // the accept went through: the tab re-reads even though the form stays
-        retry()
+        settle()
         throw err
       }
     }, () => {
       onDirtyChange(false)
       setCompose(null) // the URL may not change (opened on t<key>, name kept)
       setItem(`t${body.name_jp}`)
+    })
+  /** A new character with no tag behind it (Add character, or Add a character by hand). */
+  const addBlank = (body: CharacterBody) =>
+    act(() => createCharacter(slug, body), (made) => {
+      onDirtyChange(false)
+      setCompose(null)
+      setItem(`c${made.id}`)
     })
   const addFromTag = (rowId: string, body: CharacterBody) =>
     act(() => leave(rowId, () => createCharacter(slug, body)), (made) => {
@@ -96,5 +115,5 @@ export function useCharacterWrites(c: CharacterWritesContext) {
     })
   const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => setItem(null))
 
-  return { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addFromTag, addTag, removeCharacter }
+  return { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addBlank, addFromTag, addTag, removeCharacter }
 }
