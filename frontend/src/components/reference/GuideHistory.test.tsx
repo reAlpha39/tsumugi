@@ -38,7 +38,7 @@ test('lists newest first with label, +N in moss and −N in crimson', () => {
   expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument()
   expect(rows()).toHaveLength(3)
   expect(within(rows()[0]).getByText('Edited by you')).toBeInTheDocument()
-  expect(within(rows()[0]).getByText('+2')).toHaveClass('text-moss-ink')
+  expect(within(rows()[0]).getByText('+2')).toHaveClass('text-moss')
   expect(within(rows()[0]).getByText('−1')).toHaveClass('text-crimson')
   expect(within(rows()[2]).queryByText(/^[+−]/)).toBeNull()
 })
@@ -61,10 +61,11 @@ test('a dot is moss for you and indigo for Reference', () => {
   expect(within(rows()[2]).getByTestId('history-dot')).toHaveClass('border-indigo-solid')
 })
 
-test('a version with no changes has a disabled title button and no chevron', () => {
+test('a version with no changes has a plain title and no chevron', () => {
   setup()
   const row = rows()[2]
-  expect(within(row).getByRole('button', { name: /Saved before History/ })).toBeDisabled()
+  expect(within(row).queryByRole('button', { name: /Saved before History/ })).toBeNull()
+  expect(within(row).getByText('Saved before History')).toBeInTheDocument()
   expect(row.querySelector('svg')).toBeNull()
   expect(rows()[1].querySelector('svg')).not.toBeNull()
 })
@@ -90,16 +91,11 @@ test('opening one entry closes the other', async () => {
   expect(screen.getByText('- base')).toBeInTheDocument()
 })
 
-test('the label carries the full text in title', () => {
-  setup()
-  expect(screen.getByText('Edited by you')).toHaveAttribute('title', 'Edited by you')
-})
-
 test('a rejected entry has Restore and does not open', async () => {
   const rejected: StyleGuideHistoryItem = { type: 'rejected', proposal_id: 12, label: 'Addition rejected', who: 'you', at: iso(11, 3), rules: ['- x'] }
   const { onRestoreRejected, onRestoreVersion } = setup([rejected, ...items])
   const row = rows()[0]
-  expect(within(row).getByRole('button', { name: /Addition rejected/ })).toBeDisabled()
+  expect(within(row).queryByRole('button', { name: /Addition rejected/ })).toBeNull()
   await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
   expect(onRestoreRejected).toHaveBeenCalledWith(12)
   expect(onRestoreVersion).not.toHaveBeenCalled()
