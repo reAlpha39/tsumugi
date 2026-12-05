@@ -2247,9 +2247,9 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
                 record_naming_reply(db, job_id, job.stage, naming)
         if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
             if left > 1:
-                message = f"{left} more speakers have no character; add them in Settings."
+                message = f"{left} more speakers have no character; add them on Reference."
             else:
-                message = "1 more speaker has no character; add it in Settings."
+                message = "1 more speaker has no character; add it on Reference."
             record(db, job_id, job.stage, "info", message)
         db.commit()
 

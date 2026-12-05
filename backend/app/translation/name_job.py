@@ -69,9 +69,9 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             record_naming_reply(db, job_id, NAMES_STAGE, naming)
         if (left := len(tags) - asked) > 0:
             if left > 1:
-                note = f"{left} more speakers have no character; add them in Settings."
+                note = f"{left} more speakers have no character; add them on Reference."
             else:
-                note = "1 more speaker has no character; add it in Settings."
+                note = "1 more speaker has no character; add it on Reference."
             record(db, job_id, NAMES_STAGE, "info", note)
         _finish_job(db, job, "done_with_errors" if error is not None else "done")
 

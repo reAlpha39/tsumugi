@@ -55,6 +55,7 @@ function Row({ row, selected, leaving, arrived, onSelect }: {
       <button
         ref={ref}
         type="button"
+        data-layout-multiline
         aria-current={selected || undefined}
         onClick={onSelect}
         className={[
