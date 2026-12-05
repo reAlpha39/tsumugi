@@ -14,6 +14,8 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Reference fit fixes (2026-12-05, merged to local `main` `b591fde6`, not pushed or deployed):** found in the Parts A to D field check (read-only part done on `dc5fl`: Style guide and Audit in Dark at 1440, Light at 896 and on a 390 px phone). The tab row scrolls inside itself on a phone (it pushed `main` 52 px sideways and wrapped "Style guide"); the Glossary, Characters and Audit details scroll inside their card (a long one ran past the grid and lost the bottom padding); the Glossary entry History joins its dots with a line. Frontend 2,428 passed, build clean; e2e layout 187 passed with the known narrow-log failure. The field check's write steps are still to run.
+
 **Reference merge, Part D: Style guide and Audit tabs (2026-12-05, merged to local `main` `89088ad8` from `feat/reference-merge-d`, not pushed or deployed):**
 - **What it is:** the Style guide and Audit tabs on Reference (plan `plans/2026-12-05-reference-merge-d-style-audit.md`). The interim proposal queue and the old audit panel are gone.
   - **Style guide:** one card with a meter (`8,926 of 10,500 characters`, code points, crimson at the limit), the guide as stored text, and History beside it at 1280 px and up (under it below). History is a timeline with Restore on versions and on rejected additions; an entry opens only when it has added or removed lines. A waiting addition sits above the guide with Add to guide, Edit then add, and Reject; added rule lines get the green highlight. Edit opens the whole guide in one text box (up to 640 px).
