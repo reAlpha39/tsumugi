@@ -304,6 +304,7 @@ test('Delete removes the entry and clears the selection', async () => {
   const del = vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
   const router = renderEditable('/p/s/reference?item=e1')
   await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   expect(del).toHaveBeenCalledWith('s', 1)
   await vi.waitFor(() => expect(router.state.location.search).toBe(''))
 })

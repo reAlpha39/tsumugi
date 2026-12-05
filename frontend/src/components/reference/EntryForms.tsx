@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { getLineDetail } from '../../services/api'
 import type { GlossaryForm, GlossaryOut, LineOut, PendingForm } from '../../types'
 import { LineLink } from '../common/LineLink'
+import { useReportDirty } from '../settings/useDirty'
 import { stageName } from './glossaryRows'
 import { markTerms } from './markTerms'
 import { useFocusBox } from './useFocusBox'
@@ -18,12 +19,14 @@ interface Props {
   onKeep: (form: PendingForm, whenNote: string) => void
   onRollBackForm: (form: PendingForm) => void
   onRemoveForm: (form: GlossaryForm) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 const ADDED_BY: Record<string, string> = { owner: ' · added by you', judge: ' · added by the judge' }
 
-function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm }: Pick<Props, 'slug' | 'busy' | 'onKeep' | 'onRollBackForm'> & { form: PendingForm; number: number; focused: boolean }): JSX.Element {
+function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm, onDirtyChange }: Pick<Props, 'slug' | 'busy' | 'onKeep' | 'onRollBackForm' | 'onDirtyChange'> & { form: PendingForm; number: number; focused: boolean }): JSX.Element {
   const [whenNote, setWhenNote] = useState('')
+  useReportDirty(whenNote.trim() !== '', onDirtyChange)
   const [line, setLine] = useState<LineOut | null>(null)
   const ref = useFocusBox<HTMLLIElement>(focused)
   useEffect(() => {
@@ -75,7 +78,7 @@ function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm 
 }
 
 /** The main form, the listed ones and each form a stage wants to add, numbered. */
-export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRollBackForm, onRemoveForm }: Props): JSX.Element {
+export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRollBackForm, onRemoveForm, onDirtyChange }: Props): JSX.Element {
   const listed = entry.forms.filter((f) => f.status === 'listed')
   return (
     <section className="mt-7">
@@ -112,6 +115,7 @@ export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRoll
             busy={busy}
             onKeep={onKeep}
             onRollBackForm={onRollBackForm}
+            onDirtyChange={onDirtyChange}
           />
         ))}
       </ol>
