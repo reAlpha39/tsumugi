@@ -37,8 +37,8 @@ export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestor
     <button type="button" disabled={busy} onClick={onRestore} className={secondaryButton}>Restore</button>
   ) : edit !== null ? (
     <>
-      <button type="button" disabled={busy} onClick={() => onAccept(edit)} className={primaryButton}>Accept</button>
-      <button type="button" onClick={() => setEdit(null)} className={secondaryButton}>Cancel</button>
+      <button type="button" disabled={busy || !edit.trim()} onClick={() => onAccept(edit)} className={primaryButton}>Accept</button>
+      <button type="button" disabled={busy} onClick={() => setEdit(null)} className={secondaryButton}>Cancel</button>
     </>
   ) : (
     <>
@@ -54,7 +54,7 @@ export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestor
         <p className={`mb-2 rounded-control border border-bad-line px-2 py-1 text-crimson ${WRAP}`}>{flagReason(proposal.payload)}</p>
       )}
       {edit !== null ? (
-        <textarea aria-label="Speaking style" rows={4} className={textarea} value={edit} onChange={(e) => setEdit(e.target.value)} />
+        <textarea aria-label="Speaking style" rows={4} disabled={busy} className={textarea} value={edit} onChange={(e) => setEdit(e.target.value)} />
       ) : rejected ? (
         <p className={WRAP}>{style}</p>
       ) : (
