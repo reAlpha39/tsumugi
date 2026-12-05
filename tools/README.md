@@ -17,7 +17,11 @@ db129121b210891eaa9a70e754dfea3399392a3f91bf8a004dedd84c1134ac6c  tools/Kirikiri
 ## Machine-local paths
 
 A path that differs per machine (a checkout, a toolchain) goes in `local.env` at the repo root, which is git-ignored:
-`KEY=value` lines, `#` for comments. `tools/bgi_opcodes.py --update` reads `VNTRANSLATIONTOOLS_DIR` from it when
+`KEY=value` lines, `#` for comments. `local.env.example` beside it lists the keys and is what to copy:
+
+```
+cp local.env.example local.env
+``` `tools/bgi_opcodes.py --update` reads `VNTRANSLATIONTOOLS_DIR` from it when
 `--source` is not given, so no machine path belongs in this file. The backend tests read the same file (for
 example `HIBIKI_REAL_GAME`, which runs `tests/engines/hibiki/test_real_game.py` against an installed game):
 
