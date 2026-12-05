@@ -44,6 +44,7 @@ test('Cancel calls onCancel', async () => {
 test('Save is disabled while busy, and the error shows under the buttons', () => {
   setup({ busy: true, error: 'Too long.' })
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   const alert = screen.getByRole('alert')
   expect(alert).toHaveTextContent('Too long.')
   expect(screen.getByRole('button', { name: 'Cancel' }).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -55,6 +56,13 @@ test('a new initial after open does not reset the draft', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: 'Style guide' }), 'B')
   rerender(<GuideEditor {...props} initial="Z" />)
   expect(screen.getByRole('textbox', { name: 'Style guide' })).toHaveValue('AB')
+})
+
+test('a newer guide arriving mid-Edit leaves an untouched editor clean', () => {
+  const props = { initial: 'A', busy: false, error: null, onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn() }
+  const { rerender } = render(<GuideEditor {...props} />)
+  rerender(<GuideEditor {...props} initial="Z" />)
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
 test('the box caps at 640 px and scrolls', () => {
