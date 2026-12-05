@@ -121,12 +121,12 @@ def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = 
     return {"status": "loop", "opcode": None, "offset": pos - code, "code_length": None}
 
 
-def env_source(dotenv: Path = DOTENV) -> str | None:
+def env_source(dotenv: Path | None = None) -> str | None:
     """VNTRANSLATIONTOOLS_DIR from the environment, else from the git-ignored `local.env`."""
     if value := os.environ.get(SOURCE_KEY):
         return value
     try:
-        text = dotenv.read_text(encoding="utf-8")
+        text = (dotenv or DOTENV).read_text(encoding="utf-8")
     except OSError:
         return None
     for line in text.splitlines():

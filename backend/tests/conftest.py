@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import keyring
@@ -19,6 +20,22 @@ from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
 BASE = "http://127.0.0.1:8765"
+
+
+def _load_local_env() -> None:
+    """`local.env` at the repo root (git-ignored): KEY=value lines for the paths that differ per machine, so a test
+    that needs a real game on this box reads it from there instead of having the path in the source."""
+    try:
+        text = (Path(__file__).resolve().parents[2] / "local.env").read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and not key.startswith("#"):
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+_load_local_env()
 
 
 class MemoryKeyring(KeyringBackend):
