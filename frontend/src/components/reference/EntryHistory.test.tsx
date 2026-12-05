@@ -69,3 +69,10 @@ test('with no origin the History section is left out', () => {
   show({ origin: null })
   expect(screen.queryByText('History')).not.toBeInTheDocument()
 })
+
+test('a line joins each dot to the next one, and the oldest step has none', () => {
+  show({ forms: [pendingForm(92, 'patron')] })
+  const steps = screen.getAllByRole('listitem')
+  expect(steps).toHaveLength(3)
+  expect(steps.map((step) => step.querySelectorAll('[data-testid="history-line"]').length)).toEqual([1, 1, 0])
+})
