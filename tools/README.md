@@ -30,7 +30,7 @@ SHA-256 of the release zip (`shasum -a 256`):
 37fc44f2c2fb73190b783df44bb58b60ce44e70131942f262ee3bf17dfa12439  VNTranslationTools.zip
 ```
 
-The source of our build is `VNTextPatch/patches/`: four `git format-patch` files, one per change below, in order,
+The source of our build is `VNTextPatch/patches/`: six `git format-patch` files, one per change below, in order,
 exported from the owner's fork (`D:\Code\oss\VNTranslationTools`, branch `tsumugi/advhd-pinned-reader` `52784d4`, which
 has no remote). They apply to upstream commit `36fbe90`:
 
@@ -172,10 +172,40 @@ beginning, middle and end were written and read back; every other entry and name
 test runs on Windows. All 206 other Tengoku no Vinea scripts gave identical results with the old and new pinned reader.
 Built in a temporary copy of `D:\Code\oss\VNTranslationTools`, using the build steps above.
 
-SHA-256:
+SHA-256: superseded by the build below (it contains this change).
 
 ```
 b4c1b60afd895f09d3dd32397ea2d8d5fe8993b44e513057047835ec5f8aa8be  tools/VNTextPatch/VNTextPatch.Shared.dll
+```
+
+### Our change: BGI opcodes 0x17B, 0x20D and 0x4B8 (2026-12-05)
+
+Patch `VNTextPatch/patches/0006-fix-add-BGI-opcodes-0x17B-0x20D-and-0x4B8-to-the-V1-table.patch`, applied on top of
+the four changes above (fork branch `tsumugi/bgi-opcodes-ona`, commit `0926f07`). ONE NIGHT AFTER (BGI,
+`E:\OFFICELOVE\[v67143] ONE NIGHT AFTER`) fails on four scripts with the same
+`The given key was not present in the dictionary.` as the 2026-11-01 change: `setup` and three click-driven h-scene
+scripts (`room_click_h_nana`, `room_click_h_ran`, `room_click_h_tukiko`) use opcodes the table lacks.
+
+Found by walking the four scripts with the table's operand templates (a Python port of `Disassemble`, checked against
+the 115 scripts the old build already reads: all 115 walk clean and only these four fail), then searching every operand
+combination (none, and 0 to 4 operands of `i`/`h`/`c`/`m`/`z`) for the one that walks each script to its
+`0x001B`/`0x00F4` terminator. Only `""` does, for all three opcodes. Read back with `extractlocal` (`setup` 0 strings,
+the three scenes 247, 242 and 261) and `insertlocal` (text identical on read-back; the string pool is rewritten, so the
+bytes are not). All 115 previously readable scripts give byte-identical JSON with the new DLL.
+
+The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes, not text) come back as `?` from
+`insertlocal`; they are translated anyway, and no other script in this game has them.
+
+A rebuild trap: the fork checkout `tsumugi/advhd-pinned-reader` did not contain the `0x30` change below (the branch
+ends at `52784d4`), so a plain rebuild silently drops it. It was applied from `patches/0005` before this build; the
+branch now carries it (`10e88c2`) and this change (`0926f07`). The AdvHD bundled test
+(`tests/engines/advhd/test_bundled_opcode.py`) is the check for it, and it fails with a DLL missing `0x30`
+("Failed to read file").
+
+SHA-256:
+
+```
+4670eacc57b99fb1473466d9f7f516d3c2606a6a0f03d12e94cca72ff2e13277  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools
