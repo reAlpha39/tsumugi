@@ -22,7 +22,7 @@ def reference_counts(db: Session) -> dict:
 
     open_forms = db.scalar(select(func.count()).select_from(GlossaryForm).where(GlossaryForm.status.in_(("pending", "flagged")))) or 0
     keyed = set(db.scalars(select(Proposal.key).where(Proposal.kind == "character", Proposal.status.in_(OPEN_STATUSES))))
-    unnamed = sum(1 for tag, _ in unassigned_speakers(db) if tag not in keyed)
+    unnamed = sum(1 for tag, _ in unassigned_speakers(db, skip_orphans=True) if tag not in keyed)
     return {
         "glossary": total("glossary", OPEN_STATUSES) + open_forms,
         "characters": total("character", OPEN_STATUSES) + unnamed,

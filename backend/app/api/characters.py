@@ -182,4 +182,4 @@ def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ct
 @router.get("/speakers")
 def speakers(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
-        return [{"speaker": speaker, "lines": n} for speaker, n in unassigned_speakers(db)]
+        return [{"speaker": speaker, "lines": n} for speaker, n in unassigned_speakers(db, skip_orphans=True)]

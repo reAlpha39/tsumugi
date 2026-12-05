@@ -5,6 +5,7 @@ import re
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.characters import TAG_TRIM
 from app.db.models import Line, Revision, ScriptFile
 from app.importer import ORPHANED
 
@@ -27,7 +28,7 @@ def scope_query(db: Session, *, file_id: int | None = None, speaker: str | None 
     if file_id is not None:
         query = query.filter(Line.file_id == file_id)
     if speaker:
-        query = query.filter(Line.speaker_raw == speaker)
+        query = query.filter(func.trim(Line.speaker_raw, TAG_TRIM) == speaker.strip(TAG_TRIM))
     if character_id is not None:
         query = query.filter(Line.character_id == character_id)
     if source:

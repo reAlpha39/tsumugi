@@ -195,6 +195,7 @@ export interface LinesParams {
   agent?: boolean
   reason?: string
   source?: string
+  character_id?: number
 }
 
 export interface LineCounts {
@@ -604,6 +605,7 @@ export interface CharacterPayload {
   }
   line_count: number
   sample_line_ids: number[]
+  judged?: { verdict: string; reason?: string; gate?: string; runner?: string }
 }
 
 export interface StyleGuidePayload {
