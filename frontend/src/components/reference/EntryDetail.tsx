@@ -85,7 +85,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           </ul>
         </section>
       )}
-      <SampleLines key={entry.source_term} slug={p.slug} term={entry.source_term} forms={sampleForms} />
+      <SampleLines key={entry.source_term} slug={p.slug} params={{ source: entry.source_term }} mark={{ source: [entry.source_term], english: sampleForms }} />
       <EntryHistory slug={p.slug} entry={entry} origin={p.origin} forms={p.forms} busy={p.busy} onRollBack={p.onRollBack} />
     </div>
   )

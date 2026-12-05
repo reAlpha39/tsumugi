@@ -1,14 +1,21 @@
 import { useEffect, useState, type JSX } from 'react'
 import { getLines } from '../../services/api'
-import type { LineOut } from '../../types'
+import type { LineOut, LinesParams } from '../../types'
 import { LineLink } from '../common/LineLink'
 import { detailMessage } from '../common/errors'
 import { markTerms } from './markTerms'
 
 const FIRST = 5
 const MORE = 10
-/** Up to 5 lines that hold the term, with Show more loading 10 at a time. Left out when there is none. */
-export function SampleLines({ slug, term, forms }: { slug: string; term: string; forms: string[] }): JSX.Element | null {
+export interface SampleLinesProps {
+  slug: string
+  params: Pick<LinesParams, 'source' | 'character_id' | 'speaker'>
+  mark?: { source?: string[]; english?: string[] }
+}
+
+/** Up to 5 lines that match `params`, with Show more loading 10 at a time. Left out when there is none. The parent keys it by the params. */
+export function SampleLines({ slug, params, mark }: SampleLinesProps): JSX.Element | null {
+  const paramsKey = JSON.stringify(params)
   const [items, setItems] = useState<LineOut[]>([])
   const [total, setTotal] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -16,7 +23,7 @@ export function SampleLines({ slug, term, forms }: { slug: string; term: string;
 
   useEffect(() => {
     let live = true
-    getLines(slug, { source: term, limit: FIRST, offset: 0 }).then(
+    getLines(slug, { ...params, limit: FIRST, offset: 0 }).then(
       (page) => {
         if (!live) return
         setItems(page.items)
@@ -27,12 +34,13 @@ export function SampleLines({ slug, term, forms }: { slug: string; term: string;
     return () => {
       live = false
     }
-  }, [slug, term])
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- paramsKey stands for params
+  }, [slug, paramsKey])
 
   async function more() {
     setLoading(true)
     try {
-      const page = await getLines(slug, { source: term, limit: MORE, offset: items.length })
+      const page = await getLines(slug, { ...params, limit: MORE, offset: items.length })
       setItems((prev) => [...prev, ...page.items])
       setTotal(page.total)
       setError(null)
@@ -52,8 +60,8 @@ export function SampleLines({ slug, term, forms }: { slug: string; term: string;
         {items.map((line) => (
           <li key={line.id} className="flex items-start justify-between gap-3 border-t border-rule py-2 text-body first:border-t-0">
             <div className="min-w-0">
-              <div lang="ja" className="text-muted">{markTerms(line.source, [term])}</div>
-              <div>{line.translation ? markTerms(line.translation, forms) : null}</div>
+              <div lang="ja" className="text-muted">{markTerms(line.source, mark?.source ?? [])}</div>
+              <div>{line.translation ? markTerms(line.translation, mark?.english ?? []) : null}</div>
             </div>
             <span className="shrink-0 text-meta"><LineLink slug={slug} id={line.id} /></span>
           </li>

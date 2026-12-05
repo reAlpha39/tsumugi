@@ -1,4 +1,4 @@
-import type { CharacterOut, CharacterProposal, SpeakerOut } from '../../types'
+import type { CharacterBody, CharacterOut, CharacterProposal, SpeakerOut } from '../../types'
 import { fold } from './fold'
 
 export type CharacterRow =
@@ -13,6 +13,11 @@ const MIN_BAR_PERCENT = 3
 
 export const tagsOf = (c: CharacterOut): string[] => [c.name_jp, ...c.aliases]
 export const nameBoxOf = (c: CharacterOut): string => c.speaker_en || c.given_en || c.name_en || ''
+/** The editable fields of a character, for the form's `initial`. */
+export const bodyOf = (c: CharacterOut): CharacterBody => ({
+  name_jp: c.name_jp, family_en: c.family_en, given_en: c.given_en, speaker_en: c.speaker_en, aliases: [...c.aliases],
+  gender: c.gender, notes: c.notes, personality_prompt: c.personality_prompt,
+})
 export const joinName = (family: string, given: string): string => [family.trim(), given.trim()].filter(Boolean).join(' ')
 
 export function linesLabel(n: number): string {

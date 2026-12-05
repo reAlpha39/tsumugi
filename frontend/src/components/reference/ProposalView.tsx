@@ -138,7 +138,7 @@ export function ProposalView(p: ProposalViewProps): JSX.Element {
           <span className="font-medium">Why Reference proposed it.</span> {proposal.note}
         </div>
       )}
-      <SampleLines key={proposal.key} slug={p.slug} term={proposal.key} forms={[proposal.payload.english]} />
+      <SampleLines key={proposal.key} slug={p.slug} params={{ source: proposal.key }} mark={{ source: [proposal.key], english: [proposal.payload.english] }} />
     </div>
   )
 }
