@@ -196,6 +196,19 @@ def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
                  "triage": triage.get(i, 0)} for i, path, n in rows]
 
 
+MAX_IDS = 50
+
+
+def _parse_ids(raw: str) -> list[int]:
+    try:
+        ids = [int(part) for part in raw.split(",")]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="ids must be line ids") from None
+    if len(ids) > MAX_IDS:
+        raise HTTPException(status_code=422, detail=f"at most {MAX_IDS} ids")
+    return ids
+
+
 @router.get("/lines")
 def window(
     offset: int = Query(0, ge=0),
@@ -210,8 +223,10 @@ def window(
     source: str | None = None,
     needs_you: bool = False,
     reason: str | None = None,
+    ids: str | None = None,
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
+    wanted_ids = _parse_ids(ids) if ids is not None else None
     if reason is not None:
         if not needs_you:
             raise HTTPException(status_code=422, detail="reason needs needs_you")
@@ -228,6 +243,8 @@ def window(
         else:
             query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent,
                                 character_id=character_id, source=source)
+        if wanted_ids is not None:
+            query = query.filter(line_id_in(wanted_ids, "wanted_line_ids"))
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
 

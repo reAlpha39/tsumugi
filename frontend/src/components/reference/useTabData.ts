@@ -4,7 +4,7 @@ import { detailMessage } from '../common/errors'
 import { MOVE_MS } from './RefList'
 import { useLatestReply } from './useLatestReply'
 
-const ARRIVED_MS = 1400
+export const ARRIVED_MS = 1400
 
 interface Options<S> {
   slug: string

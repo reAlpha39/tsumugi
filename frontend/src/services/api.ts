@@ -53,6 +53,8 @@ import type {
   SpotVerdict,
   VndbHit,
   VndbImportOut,
+  StyleGuideHistoryItem,
+  StyleGuideHistoryOut,
 } from '../types'
 
 export class ApiError extends Error {
@@ -244,6 +246,10 @@ export const restoreProposal = (slug: string, id: number) =>
   request<Proposal>('POST', `${base(slug)}/proposals/${id}/restore`)
 export const rollbackProposal = (slug: string, id: number) =>
   request<Proposal>('POST', `${base(slug)}/proposals/${id}/rollback`)
+export const getStyleGuideHistory = (slug: string) =>
+  request<StyleGuideHistoryOut>('GET', `${base(slug)}/style-guide/history`)
+export const restoreStyleGuideVersion = (slug: string, id: number) =>
+  request<{ style_guide: string; items: StyleGuideHistoryItem[] }>('POST', `${base(slug)}/style-guide/versions/${id}/restore`)
 export const acceptAllProposals = (slug: string) =>
   request<{ accepted: number; skipped: number }>('POST', `${base(slug)}/proposals/accept-all`)
 export const rejectRemaining = (slug: string) =>

@@ -29,3 +29,11 @@ def test_restoring_the_current_version_changes_nothing(client, project_slug):
     res = client.post(f"{url}/style-guide/versions/{current['id']}/restore")
     assert res.status_code == 200 and res.json()["style_guide"] == "Narration\n- A."
     assert len(res.json()["items"]) == 1
+
+
+def test_history_returns_the_guide_and_the_cut(client, project_slug):
+    url = f"/api/projects/{project_slug}/style-guide/history"
+    empty = client.get(url).json()
+    assert (empty["style_guide"], empty["cut"], empty["items"]) == ("", 10500, [])
+    client.patch(f"/api/projects/{project_slug}", json={"style_guide": "Narration\n- A."})
+    assert client.get(url).json()["style_guide"] == "Narration\n- A."

@@ -196,6 +196,8 @@ export interface LinesParams {
   reason?: string
   source?: string
   character_id?: number
+  /** Comma-joined line ids. */
+  ids?: string
 }
 
 export interface LineCounts {
@@ -609,11 +611,36 @@ export interface CharacterPayload {
 }
 
 export interface StyleGuidePayload {
-  text: string
-  based_on: string
+  // rules first: a rolled-back addition keeps stale text/based_on
+  rules?: string[]
+  text?: string
+  based_on?: string
   sample_line_ids: number[]
   /** Only on accepted proposals. */
   live?: { state: 'same' | 'edited' }
+}
+
+export type StyleGuideWho = 'you' | 'Reference' | 'Assistant'
+
+export type StyleGuideHistoryItem =
+  | {
+      type: 'version'
+      id: number
+      event: string
+      label: string
+      who: StyleGuideWho | null
+      at: string
+      added: string[]
+      removed: string[]
+      current: boolean
+      restored_from_at: string | null
+    }
+  | { type: 'rejected'; proposal_id: number; label: string; who: 'you'; at: string; rules: string[] }
+
+export interface StyleGuideHistoryOut {
+  style_guide: string
+  cut: number
+  items: StyleGuideHistoryItem[]
 }
 
 export interface GlossaryProposal {
@@ -741,6 +768,7 @@ export interface ProposalsOut {
 }
 
 export interface ProposalEdit {
+  rules?: string[]
   english?: string
   forms?: string[]
   category?: GlossaryCategory

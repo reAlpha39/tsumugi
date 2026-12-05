@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useBlocker } from 'react-router'
 import { useAssistantChanges } from '../components/assistant/assistantContext'
+import { AuditTab } from '../components/reference/AuditTab'
 import { GlossaryTab } from '../components/reference/GlossaryTab'
 import { CharactersTab } from '../components/reference/CharactersTab'
-import { ProposalQueue } from '../components/reference/ProposalQueue'
 import { ReferenceHeader } from '../components/reference/ReferenceHeader'
+import { StyleGuideTab } from '../components/reference/StyleGuideTab'
 import { isActive } from '../components/reference/runLine'
 import { useLatestReply } from '../components/reference/useLatestReply'
 import { TAB_COUNT, useReferenceUrl, type TabKey } from '../components/reference/referenceUrl'
 import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
-import { AuditPanel } from '../components/setup/AuditPanel'
 import { useShellRefresh } from '../context'
 import {
   acceptAllProposals, ApiError, getReferenceState, rejectRemaining, startAudit, startPrepare, stopJob,
@@ -34,7 +34,6 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const [state, setState] = useState<ReferenceState | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-  const [auditKey, setAuditKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -148,7 +147,6 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         onAudit={() =>
           act(async () => {
             await startAudit(slug)
-            setAuditKey((k) => k + 1)
             setTab('audit')
           }, 'Could not start the term audit.')
         }
@@ -197,12 +195,8 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
       <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(tab)} className="flex min-h-0 flex-1 flex-col">
         {tab === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
         {tab === 'characters' && <CharactersTab key={slug} {...tabProps} />}
-        {tab === 'style-guide' && <ProposalQueue key="style_guide" {...tabProps} kind="style_guide" />}
-        {tab === 'audit' && (
-          <div className="min-h-0 overflow-y-auto">
-            <AuditPanel key={slug} slug={slug} refreshKey={auditKey} />
-          </div>
-        )}
+        {tab === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}
+        {tab === 'audit' && <AuditTab key={slug} {...tabProps} />}
       </div>
 
       {blocker.state === 'blocked' && (
