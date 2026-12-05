@@ -1,7 +1,8 @@
 import { useMemo, type JSX } from 'react'
-import { getProposals, getStyleGuideHistory } from '../../services/api'
+import { getProposals, getStyleGuideHistory, restoreProposal, restoreStyleGuideVersion } from '../../services/api'
 import type { StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
+import { GuideHistory } from './GuideHistory'
 import { GuideText } from './GuideText'
 import type { TabProps } from './referenceUrl'
 import { charCount, meterLabel } from './styleGuideText'
@@ -40,7 +41,7 @@ function Meter({ count, cut }: { count: number; cut: number }): JSX.Element {
 }
 
 export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element {
-  const { sources, failed, retry } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
+  const { sources, failed, retry, busy, error, act } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
   const waiting = useMemo(() => (sources ? waitingOf(sources.proposals) : null), [sources])
   useAssistantFocus({ proposal_id: waiting?.id })
 
@@ -56,6 +57,7 @@ export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
+      {error && <p role="alert" className="text-body text-crimson">{error}</p>}
       <section
         aria-label="Style guide"
         className="min-h-0 flex-1 overflow-y-auto rounded-card border border-rule bg-surface p-5 xl:grid xl:grid-cols-[minmax(0,76ch)_minmax(300px,1fr)] xl:gap-x-16"
@@ -68,7 +70,13 @@ export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
           {/* The waiting addition goes here (Task 4) */}
           <GuideText text={guide} highlight={[]} />
         </div>
-        {/* History is the second column (Task 3) */}
+        <GuideHistory
+          items={sources.history.items}
+          busy={busy}
+          locked={false}
+          onRestoreVersion={(id) => act(() => restoreStyleGuideVersion(slug, id))}
+          onRestoreRejected={(proposalId) => act(() => restoreProposal(slug, proposalId))}
+        />
       </section>
     </div>
   )

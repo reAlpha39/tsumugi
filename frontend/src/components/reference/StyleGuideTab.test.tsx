@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { styleGuideProposal } from '../../test/factories'
-import type { ProposalsOut, StyleGuideHistoryOut } from '../../types'
+import type { ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
 
 const history = (style_guide: string, cut = 10500): StyleGuideHistoryOut => ({ style_guide, cut, items: [] })
@@ -87,4 +87,42 @@ test('asks for the open proposals of the style guide', async () => {
   renderTab()
   await screen.findByText('Guide')
   expect(getProposals).toHaveBeenCalledWith('s', 'style_guide')
+})
+
+const versionItem = (id: number, over: Partial<Extract<StyleGuideHistoryItem, { type: 'version' }>> = {}): StyleGuideHistoryItem => ({
+  type: 'version', id, event: 'accept', label: `Version ${id}`, who: 'you', at: '2026-12-02T10:00:00', added: [], removed: [],
+  current: false, restored_from_at: null, ...over,
+})
+const withItems = (items: StyleGuideHistoryItem[]): StyleGuideHistoryOut => ({ ...history('Guide'), items })
+const rejectedItem: StyleGuideHistoryItem = { type: 'rejected', proposal_id: 7, label: 'Addition rejected', who: 'you', at: '2026-12-03T10:00:00', rules: ['- x'] }
+
+test('Restore on a version posts and re-reads', async () => {
+  const { getHistory } = mockApi(withItems([versionItem(2, { current: true }), versionItem(1)]))
+  const restore = vi.spyOn(api, 'restoreStyleGuideVersion').mockResolvedValue({ style_guide: 'Guide', items: [] })
+  renderTab()
+  const row = (await screen.findByText('Version 1')).closest('li') as HTMLElement
+  await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
+  expect(restore).toHaveBeenCalledWith('s', 1)
+  await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2))
+})
+
+test('Restore on a rejected addition posts the proposal restore', async () => {
+  const { getHistory } = mockApi(withItems([rejectedItem, versionItem(1, { current: true })]))
+  const restore = vi.spyOn(api, 'restoreProposal').mockResolvedValue({} as never)
+  renderTab()
+  const row = (await screen.findByText('Addition rejected')).closest('li') as HTMLElement
+  await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
+  expect(restore).toHaveBeenCalledWith('s', 7)
+  await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2))
+})
+
+test("a 409 on a rejected restore shows the server's detail and History is unchanged", async () => {
+  mockApi(withItems([rejectedItem, versionItem(1, { current: true })]))
+  vi.spyOn(api, 'restoreProposal').mockRejectedValue(new api.ApiError(409, { detail: 'Another addition is waiting.' }))
+  renderTab()
+  const row = (await screen.findByText('Addition rejected')).closest('li') as HTMLElement
+  await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Another addition is waiting.')
+  expect(screen.getByText('Addition rejected')).toBeInTheDocument()
+  expect(screen.getByText('Version 1')).toBeInTheDocument()
 })
