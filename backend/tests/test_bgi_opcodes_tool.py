@@ -100,8 +100,10 @@ def test_the_source_falls_back_to_the_gitignored_local_env(tmp_path, monkeypatch
 def test_update_without_any_source_is_refused(tmp_path, monkeypatch):
     monkeypatch.delenv("VNTRANSLATIONTOOLS_DIR", raising=False)
     monkeypatch.setattr(bgi_opcodes, "DOTENV", tmp_path / "absent.env")
+    monkeypatch.setattr(bgi_opcodes, "TABLE_PATH", tmp_path / "table.json")  # never the committed one
     with pytest.raises(SystemExit):
         bgi_opcodes.main(["--update"])
+    assert not (tmp_path / "table.json").exists()
 
 
 def _table(tmp_path: Path) -> Path:

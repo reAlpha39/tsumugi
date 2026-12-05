@@ -18,7 +18,8 @@ db129121b210891eaa9a70e754dfea3399392a3f91bf8a004dedd84c1134ac6c  tools/Kirikiri
 
 A path that differs per machine (a checkout, a toolchain) goes in `local.env` at the repo root, which is git-ignored:
 `KEY=value` lines, `#` for comments. `tools/bgi_opcodes.py --update` reads `VNTRANSLATIONTOOLS_DIR` from it when
-`--source` is not given, so no machine path belongs in this file:
+`--source` is not given, so no machine path belongs in this file. The backend tests read the same file (for
+example `HIBIKI_REAL_GAME`, which runs `tests/engines/hibiki/test_real_game.py` against an installed game):
 
 ```
 VNTRANSLATIONTOOLS_DIR=path/to/VNTranslationTools
@@ -203,7 +204,7 @@ b4c1b60afd895f09d3dd32397ea2d8d5fe8993b44e513057047835ec5f8aa8be  tools/VNTextPa
 
 Patch `VNTextPatch/patches/0006-fix-add-BGI-opcodes-0x17B-0x20D-and-0x4B8-to-the-V1-table.patch`, applied on top of
 the five changes above (fork branch `tsumugi/bgi-opcodes-ona`, commit `0926f07`). ONE NIGHT AFTER (BGI,
-`E:\OFFICELOVE\[v67143] ONE NIGHT AFTER`) fails on four scripts with the same
+the ONE NIGHT AFTER install) fails on four scripts with the same
 `The given key was not present in the dictionary.` as the 2026-11-01 change: `setup` and three click-driven h-scene
 scripts (`room_click_h_nana`, `room_click_h_ran`, `room_click_h_tukiko`) use opcodes the table lacks.
 

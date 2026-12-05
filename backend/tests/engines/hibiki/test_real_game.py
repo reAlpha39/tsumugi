@@ -6,6 +6,7 @@ Every test here is guarded by REAL_GAME.is_dir(), and every write goes into tmp_
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -17,14 +18,17 @@ from app.engines.hibiki import dat as dat_module
 from app.engines.hibiki.adapter import BUILD_MANIFEST, HibikiAdapter
 from app.engines.hibiki.dat import extract_rsrc_idi_arc, parse_toc, read_exe_bundle, xor_payload
 
-REAL_GAME = Path(r"E:\OFFICELOVE\hibiki works\ALL×CATION\新妻ＬＯＶＥＬＹ×Ｃ∧ＴＩＯＮ")
+# set HIBIKI_REAL_GAME in local.env to run these against an installed game; unset, `Path("")` is the cwd, so say it
+_INSTALLED = bool(os.environ.get("HIBIKI_REAL_GAME"))
+REAL_GAME = Path(os.environ["HIBIKI_REAL_GAME"]) if _INSTALLED else Path("HIBIKI_REAL_GAME-is-not-set")
 TARGET_SCRIPT = "00共通_010401_00.ks"
 KEY_LENGTH = 259
 TOTAL_MESSAGES = 53898
 TOTAL_CHOICES = 201
 IMPORTED_FILES = 446  # 449 `.ks` entries; three hold no message and are skipped
 
-pytestmark = pytest.mark.skipif(not REAL_GAME.is_dir(), reason=f"the real game is not installed at {REAL_GAME}")
+pytestmark = pytest.mark.skipif(not (_INSTALLED and REAL_GAME.is_dir()),
+                               reason="HIBIKI_REAL_GAME is not set in local.env")
 
 
 def adapter() -> HibikiAdapter:
