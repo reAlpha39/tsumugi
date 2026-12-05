@@ -103,3 +103,21 @@ test('a typed when-note reports unsaved changes', async () => {
   await userEvent.clear(box)
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
+
+test('a typed when-note stays reported while another pending form arrives', async () => {
+  const onDirtyChange = vi.fn()
+  const view = (forms: ReturnType<typeof pendingForm>[]) => (
+    <MemoryRouter>
+      <EntryForms slug="s" entry={entry({ kind: 'flexible' })} forms={forms} focusForm={undefined} busy={false} {...handlers()} onDirtyChange={onDirtyChange} />
+    </MemoryRouter>
+  )
+  const a = pendingForm(92, 'patron')
+  const { rerender } = render(view([a]))
+  await userEvent.type(screen.getByLabelText('When should this form be used?'), 'in a shop')
+  rerender(view([a, pendingForm(93, 'client')]))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  const [boxA] = screen.getAllByLabelText('When should this form be used?')
+  expect(boxA).toHaveValue('in a shop')
+  await userEvent.clear(boxA)
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
