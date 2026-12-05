@@ -198,7 +198,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Lines accepted before a form was added are not revisited; only a later run, a re-check from a glossary change, or the owner's edit picks the form up.
 - A pending form is usable at once and a line is never held for it; rolling it back sends the lines using it back through the re-check.
 - A flexible form matches in any case (its capital may only mark where it was first used); a fixed term starting with a capital still matches case-sensitively. QC's glossary check matches a form inside a longer word ("Ms. K" in "Ms. Kat") where the Fluency guard needs a whole word, so such a rewrite is refused by the guard.
-- Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still show on Reference > Forms.
+- Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still wait on Reference > Glossary.
 - With the Judge Off, a line whose flexible entry has forms of equal fit gets whichever form the runner picks.
 - e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.
 
@@ -207,7 +207,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A line's reply carries at most one question for the judge, so a line with two doubtful terms asks about one; the other keeps the form the stage wrote.
 - The Scan's judge runs only as its last phase. A Stop before it leaves the proposals pending for the owner, and a re-run judges them then.
 - A judge reply that cannot be read, or a judge call that fails and whose Fallback runner (when the project has one) fails too, saves the baseline sentence, changes nothing on the entry and records a note. The line is never held for the judge. A reply that answers some asked lines but not others is not sent to the Fallback: the lines without a verdict keep their baseline.
-- A form the judge added stays listed even when the stage's guard or QC then refuses the picked sentence, so the entry can hold a form no line uses yet. Roll it back on Reference > Forms or Settings > Glossary.
+- A form the judge added stays listed even when the stage's guard or QC then refuses the picked sentence, so the entry can hold a form no line uses yet. Remove it from the entry's Forms list on Reference > Glossary.
 - A judge pick is recorded as picked even when the stage's save keeps the baseline for another reason (the guard or QC refuses it); the History note on the line says what shipped.
 - An entry is flagged once per form and reason; a refusal of the same form for the same reason waits on that flag. A different form for the same entry is a new flag.
 - A fixed entry that names a known character is never made flexible by the judge; the request is flagged instead. A fifth form is never added: the judge picks the baseline and flags the entry.
@@ -246,7 +246,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 ## Name reading checks
 
 - Name reading checks (2026-11-23): **the check catches a reading another source in the project contradicts, not one every source shares.** If the character, its proposals and the glossary all misread a name the same way, nothing is flagged. A proposal on two conflicts shows only the first reason.
-- Speaker auto-naming (2026-11-23): **a generic character blocks longer tags that contain it.** With a character `先生` = Teacher, a guess for `保健の先生` that does not start a word with `Teacher` is refused, so the tag stays unnamed and the Pipeline or Name speakers log says why; name it in Settings.
+- Speaker auto-naming (2026-11-23): **a generic character blocks longer tags that contain it.** With a character `先生` = Teacher, a guess for `保健の先生` that does not start a word with `Teacher` is refused, so the tag stays unnamed and the Pipeline or Name speakers log says why; name it on Reference.
 
 ## Runner type tag
 

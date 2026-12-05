@@ -700,7 +700,7 @@ def test_speakers_beyond_the_cap_are_left_for_settings(ctx_with_lines, make_job_
         log = messages(db, job_id)
         assert log[1] == "Naming 40 speakers" and log[2].startswith("Named 40 speakers: リン → P1, 人00 → P2, ")
         assert log[3] == "Reply in 0.0 s: speaker names"
-        assert log[4] == "2 more speakers have no character; add them in Settings."
+        assert log[4] == "2 more speakers have no character; add them on Reference."
         assert db.query(Character).count() == 40
     assert [len(r.line_ids) for r in runner.naming_requests] == [40]
 
@@ -775,7 +775,7 @@ def test_the_cap_line_is_written_when_the_call_fails(ctx_with_lines, make_job_ct
     run_pipeline(ctx, job_id, NamingFails(RunnerError("boom")))
     with ctx.Session() as db:
         assert messages(db, job_id)[1:4] == [
-            "Naming 40 speakers", "Could not name 40 speakers (boom). Drafting goes on.", "5 more speakers have no character; add them in Settings."
+            "Naming 40 speakers", "Could not name 40 speakers (boom). Drafting goes on.", "5 more speakers have no character; add them on Reference."
         ]
 
 
@@ -789,7 +789,7 @@ def test_one_speaker_over_the_cap_is_said_in_the_singular(ctx_with_lines, make_j
             "Naming 40 speakers",
             "Could not name 40 speakers (no usable reply). Drafting goes on.",
             "Reply in 0.0 s: speaker names",
-            "1 more speaker has no character; add it in Settings.",
+            "1 more speaker has no character; add it on Reference.",
         ]
 
 

@@ -70,7 +70,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
 
-  const groupNames = ['Project', 'Translation', 'Assistance', 'App']
+  const groupNames = ['Project', 'Translation', 'App']
   for (const name of groupNames) {
     expect(within(nav).getByText(name)).toBeInTheDocument()
   }
@@ -80,11 +80,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
     'Game and raw scripts',
     'Text box and parser',
     'Pipeline and runners',
-    'Style guide',
     'Prompts',
-    'Characters 0',
-    'Glossary 0',
-    'Speaker names',
     'Assistant',
     'Base style guide',
     'Host and access',
@@ -104,10 +100,6 @@ const SECTIONS: [id: SectionId, title: string][] = [
   ['game', 'Game and raw scripts'],
   ['text-box', 'Text box and parser'],
   ['pipeline', 'Pipeline and runners'],
-  ['style-guide', 'Style guide'],
-  ['characters', 'Characters'],
-  ['glossary', 'Glossary'],
-  ['speakers', 'Speaker names'],
   ['assistant', 'Assistant'],
   ['base-style-guide', 'Base style guide'],
   ['access', 'Host and access'],
@@ -120,25 +112,15 @@ test.each(SECTIONS)('shows each section\'s title at its own route: %s', async (i
   expect(link).toHaveAttribute('aria-current', 'page')
 })
 
-test('counts come from the characters and the glossary', async () => {
-  vi.spyOn(api, 'getCharacters').mockResolvedValue([
-    { id: 1, name_jp: 'c1', name_en: 'c1', family_en: '', given_en: 'c1', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', vndb_char_id: null, user_edited_fields: [], auto_named: false, lines: 1 },
-    { id: 2, name_jp: 'c2', name_en: 'c2', family_en: '', given_en: 'c2', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', vndb_char_id: null, user_edited_fields: [], auto_named: false, lines: 2 },
-    { id: 3, name_jp: 'c3', name_en: 'c3', family_en: '', given_en: 'c3', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', vndb_char_id: null, user_edited_fields: [], auto_named: false, lines: 3 },
-  ])
-  vi.spyOn(api, 'getGlossary').mockResolvedValue([
-    { id: 1, term_jp: 't1', term_en: 't1', notes: '' },
-    { id: 2, term_jp: 't2', term_en: 't2', notes: '' },
-  ])
-  const { unmount } = renderSettings('game')
-  expect(await screen.findByRole('link', { name: 'Characters 3' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Glossary 2' })).toBeInTheDocument()
-  unmount()
-
-  vi.spyOn(api, 'getCharacters').mockRejectedValue(new Error('Rejected'))
+test('Settings reads neither the characters nor the glossary', async () => {
   renderSettings('game')
-  expect(await screen.findByRole('link', { name: 'Characters' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Game and raw scripts' })).toBeInTheDocument()
+  const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
+
+  expect(api.getCharacters).not.toHaveBeenCalled()
+  expect(api.getGlossary).not.toHaveBeenCalled()
+  for (const link of within(nav).getAllByRole('link')) {
+    expect(link.textContent).not.toMatch(/\d$/)
+  }
 })
 
 test('/settings redirects to game and keeps the hash', async () => {
@@ -212,9 +194,9 @@ test('an unknown section goes to game too', async () => {
 
 test('clicking a sub-navigation item opens its section', async () => {
   renderSettings('game')
-  await userEvent.click(await screen.findByRole('link', { name: 'Style guide' }))
-  expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Style guide' })).toHaveAttribute('aria-current', 'page')
+  await userEvent.click(await screen.findByRole('link', { name: 'Pipeline and runners' }))
+  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Pipeline and runners' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a section reads its data again each time it opens', async () => {
@@ -228,8 +210,8 @@ test('a section reads its data again each time it opens', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('Saved')
 
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), chars_per_line: 48 })
-  await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
-  expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
+  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('link', { name: 'Text box and parser' }))
   expect(await screen.findByRole('heading', { level: 2, name: 'Text box and parser' })).toBeInTheDocument()
@@ -258,29 +240,6 @@ test('the host sees host and access, a LAN client sees why not', async () => {
   expect(screen.queryByRole('button', { name: 'Regenerate token' })).not.toBeInTheDocument()
 })
 
-test('the characters section shows the novel the project is linked to', async () => {
-  renderSettings('characters', { isHost: false, vndbId: 'v36687' })
-  expect(await screen.findByRole('link', { name: 'v36687' })).toHaveAttribute('href', 'https://vndb.org/v36687')
-})
-
-test('the characters section loads this project\'s characters, and a closing sentence says new terms apply only to later drafts', async () => {
-  renderSettings('characters', { isHost: false })
-  expect(await screen.findByRole('button', { name: 'New character' })).toBeInTheDocument()
-  expect(api.getCharacters).toHaveBeenCalledWith('s')
-  expect(
-    screen.getByText(
-      'Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again.',
-    ),
-  ).toBeInTheDocument()
-})
-
-test('the glossary section loads this project\'s terms', async () => {
-  renderSettings('glossary', { isHost: false })
-  expect(await screen.findByRole('button', { name: 'Add term' })).toBeInTheDocument()
-  expect(api.getGlossary).toHaveBeenCalledWith('s')
-  expect(screen.getByText(/^Characters and terms apply to chunks sent from now on\./)).toBeInTheDocument()
-})
-
 test('path inputs show their end after loading and blur while remaining editable', async () => {
   vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500)
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/long/path/scripts' })
@@ -293,12 +252,6 @@ test('path inputs show their end after loading and blur while remaining editable
   expect(folder.value).toBe('D:/long/path/scripts/more')
   await userEvent.tab()
   expect(folder.scrollLeft).toBe(500)
-})
-
-test('style guide uses the available viewport height with a minimum', async () => {
-  renderSettings('style-guide')
-  const box = await screen.findByRole('textbox', { name: 'Style guide' })
-  expect(box).toHaveClass('min-h-[12rem]', 'h-[calc(100vh-16rem)]')
 })
 
 test('the host changes the game folders; a refusal shows the backend detail', async () => {
@@ -427,23 +380,16 @@ test('the text box size is sent as whole numbers', async () => {
   expect(upd).toHaveBeenCalledWith('s', { chars_per_line: 48, lines_per_box: 3 })
 })
 
-test('the style guide is saved', async () => {
-  renderSettings('style-guide', { isHost: false })
-  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
-  const box = await screen.findByRole('textbox', { name: 'Style guide' })
-  await userEvent.type(box, ' Keep honorifics.')
-  await userEvent.click(screen.getByRole('button', { name: 'Save style guide' }))
-  expect(upd).toHaveBeenCalledWith('s', { style_guide: 'Be terse. Keep honorifics.' })
-})
-
 test('a blocked section selection stays on the current section', async () => {
-  renderSettings('style-guide')
-  await userEvent.type(await screen.findByRole('textbox', { name: 'Style guide' }), 'x')
+  renderSettings('text-box')
+  const chars = await screen.findByLabelText('Characters per line')
+  await userEvent.clear(chars)
+  await userEvent.type(chars, '48')
   const select = screen.getByRole('combobox', { name: 'Settings section' })
-  await userEvent.selectOptions(select, 'glossary')
+  await userEvent.selectOptions(select, 'pipeline')
   expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
-  expect(select).toHaveValue('style-guide')
+  expect(select).toHaveValue('text-box')
 })
 
 describe('unsaved edits', () => {
@@ -459,8 +405,8 @@ describe('unsaved edits', () => {
       originalValue: '',
       typeText: 'D:/x',
       saveButton: 'Save game',
-      leaveLink: 'Style guide',
-      targetHeading: 'Style guide',
+      leaveLink: 'Pipeline and runners',
+      targetHeading: 'Pipeline and runners',
       returnLink: 'Game and raw scripts',
       returnHeading: 'Game and raw scripts',
       setupSave: () => vi.spyOn(api, 'updateGame').mockResolvedValue({ ...project(), extracted_dir: 'D:/x' }),
@@ -472,8 +418,8 @@ describe('unsaved edits', () => {
       clearFirst: true,
       typeText: '48',
       saveButton: 'Save text box',
-      leaveLink: 'Style guide',
-      targetHeading: 'Style guide',
+      leaveLink: 'Pipeline and runners',
+      targetHeading: 'Pipeline and runners',
       returnLink: 'Text box and parser',
       returnHeading: 'Text box and parser',
       setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), chars_per_line: 48 }),
@@ -484,36 +430,11 @@ describe('unsaved edits', () => {
       originalValue: JSON.stringify({ boundary_tags: ['p'] }, null, 2),
       typeText: ' ',
       saveButton: 'Save parser',
-      leaveLink: 'Style guide',
-      targetHeading: 'Style guide',
+      leaveLink: 'Pipeline and runners',
+      targetHeading: 'Pipeline and runners',
       returnLink: 'Text box and parser',
       returnHeading: 'Text box and parser',
       setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] } }),
-    },
-    {
-      id: 'style-guide',
-      fieldLabel: 'Style guide',
-      originalValue: 'Be terse.',
-      typeText: 'x',
-      saveButton: 'Save style guide',
-      leaveLink: 'Game and raw scripts',
-      targetHeading: 'Game and raw scripts',
-      returnLink: 'Style guide',
-      returnHeading: 'Style guide',
-      setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), style_guide: 'Be terse.x' }),
-    },
-    {
-      id: 'glossary',
-      fieldLabel: 'Term 1 English',
-      originalValue: 'the academy',
-      stub: () => vi.spyOn(api, 'getGlossary').mockResolvedValue([{ id: 1, source_term: '学園', target_term: 'the academy', category: 'location', notes: '' }]),
-      typeText: 'x',
-      saveButton: 'Save term 1',
-      leaveLink: 'Style guide',
-      targetHeading: 'Style guide',
-      returnLink: 'Glossary 1',
-      returnHeading: 'Glossary',
-      setupSave: () => vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ id: 1, source_term: '学園', target_term: 'the academyx', category: 'location', notes: '' }),
     },
     {
       id: 'access',
@@ -522,8 +443,8 @@ describe('unsaved edits', () => {
       clearFirst: true,
       typeText: '9000',
       saveButton: 'Save host settings',
-      leaveLink: 'Style guide',
-      targetHeading: 'Style guide',
+      leaveLink: 'Pipeline and runners',
+      targetHeading: 'Pipeline and runners',
       returnLink: 'Host and access',
       returnHeading: 'Host and access',
       setupSave: () => vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...settings.host, port: 9000 }),
@@ -599,7 +520,7 @@ describe('unsaved edits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Saved')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
 
@@ -610,9 +531,9 @@ describe('unsaved edits', () => {
       expect(statuses.every((s) => s.textContent === 'Saved')).toBe(true)
     })
 
-    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
   })
 
   test('a save the server refuses keeps the prompt', async () => {
@@ -625,18 +546,7 @@ describe('unsaved edits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('bad chars')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
-    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
-  })
-
-  test('a glossary form draft prompts before navigation', async () => {
-    vi.spyOn(api, 'getGlossary').mockResolvedValue([{ id: 1, source_term: '学園', target_term: 'academy', category: 'location', notes: '', kind: 'flexible', forms: [], note_count: 0 }])
-    vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
-    vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
-    renderSettings('glossary', { isHost: true })
-    await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
-    await userEvent.type(screen.getByLabelText('New form'), 'draft')
-    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
   })
 
@@ -700,9 +610,9 @@ describe('unsaved edits', () => {
     renderSettings('text-box', { isHost: true })
     await screen.findByLabelText('Characters per line')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
   })
 })
 
