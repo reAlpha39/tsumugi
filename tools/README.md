@@ -30,9 +30,18 @@ SHA-256 of the release zip (`shasum -a 256`):
 37fc44f2c2fb73190b783df44bb58b60ce44e70131942f262ee3bf17dfa12439  VNTranslationTools.zip
 ```
 
-The source of our build is `VNTextPatch/patches/`: seven `git format-patch` files, one per change below, in order,
-exported from the owner's fork (`D:\Code\oss\VNTranslationTools`, branch `tsumugi/advhd-pinned-reader` `52784d4`, which
-has no remote). They apply to upstream commit `36fbe90`:
+The source of our build is `VNTextPatch/patches/`: seven `git format-patch` files, one per change below, in order.
+They apply to upstream commit `36fbe90`, and live on the owner's fork
+[`reAlpha39/VNTranslationTools`](https://github.com/reAlpha39/VNTranslationTools), branch `tsumugi/bgi-opcodes-ona`
+`9754c8b`, which carries all seven as commits and is what our DLL was built from (`upstream` is kept as a remote for
+fetching newer releases). Either:
+
+```
+git clone https://github.com/reAlpha39/VNTranslationTools.git && cd VNTranslationTools
+git checkout tsumugi/bgi-opcodes-ona && git submodule update --init --recursive
+```
+
+or, from upstream:
 
 ```
 git clone https://github.com/arcusmaximus/VNTranslationTools.git && cd VNTranslationTools
@@ -40,12 +49,12 @@ git checkout 36fbe90 && git submodule update --init --recursive
 git am --keep-cr <tsumugi>/tools/VNTextPatch/patches/*.patch
 ```
 
-`--keep-cr` matters: the sources are CRLF. Checked 2026-11-06: the result's tree is `bd2d8b52…`, the same as `52784d4`.
-Then build with the rebuild steps below.
+`--keep-cr` matters: the sources are CRLF. Checked 2026-11-06: applying the then four patches gives the tree `bd2d8b52…`
+of `52784d4`, the pinned-reader commit. Then build with the rebuild steps below.
 
 ### Our change: six BGI opcodes (2026-11-01)
 
-Fork lives at `D:\Code\oss\VNTranslationTools`, branch `tsumugi/bgi-opcodes`, commit `cb53d2e`, based on tag
+Fork branch `tsumugi/bgi-opcodes`, commit `cb53d2e`, based on tag
 `v0.0.41` (commit `36fbe909d02f2e9bb187443e03e2df595f56bfec`). The only difference from upstream is the fix below.
 
 VNTextPatch's BGI/Ethornell amd64 scanner (`EthornellV1Disassembler.OperandTemplates`) has no entries for six opcodes,
@@ -82,8 +91,8 @@ diff --git a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs b/V
 
 Rebuild steps (Windows, .NET Framework 4.8 + MSBuild; the `external/FreeMote` submodule is required):
 
-1. `git clone https://github.com/arcusmaximus/VNTranslationTools.git` (or use the fork at
-   `D:\Code\oss\VNTranslationTools`, branch `tsumugi/bgi-opcodes`)
+1. `git clone https://github.com/reAlpha39/VNTranslationTools.git && git checkout tsumugi/bgi-opcodes-ona`
+   (or `git clone https://github.com/arcusmaximus/VNTranslationTools.git` and apply the patches)
 2. `git checkout v0.0.41 && git submodule update --init --recursive` (skip the checkout on the fork)
 3. Apply the diff above, if building from upstream.
 4. `dotnet restore VNTextPatch/VNTextPatch.csproj -p:RuntimeIdentifiers=win`
@@ -170,7 +179,7 @@ boundaries. The opcode's purpose is inferred, not verified from the engine.
 The old reader fails this script; the new pinned `utf16-3` reader extracts 716 entries. Three translations at the
 beginning, middle and end were written and read back; every other entry and name matched. The bundled-reader regression
 test runs on Windows. All 206 other Tengoku no Vinea scripts gave identical results with the old and new pinned reader.
-Built in a temporary copy of `D:\Code\oss\VNTranslationTools`, using the build steps above.
+Built in a temporary copy of the fork, using the build steps above.
 
 SHA-256: superseded by the build below (it contains this change).
 
