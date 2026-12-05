@@ -93,3 +93,13 @@ test('without a Draft note the line is still named', () => {
   expect(lastItem()).toHaveTextContent('Fluency used it on #40.')
   expect(lastItem()).not.toHaveTextContent("Draft's note")
 })
+
+test('a typed when-note reports unsaved changes', async () => {
+  const onDirtyChange = vi.fn()
+  show({ forms: [pendingForm(92, 'patron')], onDirtyChange })
+  const box = screen.getByLabelText('When should this form be used?')
+  await userEvent.type(box, 'in a shop')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.clear(box)
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})

@@ -36,6 +36,14 @@ test('j and k move through every group in order and replace the URL entry', asyn
   const props = setup()
   await userEvent.keyboard('j')
   expect(props.onSelect).toHaveBeenCalledWith('b', { replace: true })
+  cleanup()
+  const last = setup({ selectedId: 'b' }) // the empty group between is skipped
+  await userEvent.keyboard('j')
+  expect(last.onSelect).toHaveBeenCalledWith('c', { replace: true })
+  cleanup()
+  const back = setup({ selectedId: 'c' })
+  await userEvent.keyboard('k')
+  expect(back.onSelect).toHaveBeenCalledWith('b', { replace: true })
 })
 
 test('slash focuses the search', async () => {
