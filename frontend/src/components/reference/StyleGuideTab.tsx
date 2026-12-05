@@ -1,12 +1,16 @@
-import { useMemo, type JSX } from 'react'
-import { getProposals, getStyleGuideHistory, restoreProposal, restoreStyleGuideVersion } from '../../services/api'
-import type { StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
+import { useEffect, useMemo, useState, type JSX } from 'react'
+import {
+  acceptProposal, getProposals, getStyleGuideHistory, rejectProposal, restoreProposal, restoreStyleGuideVersion,
+} from '../../services/api'
+import type { ProposalEdit, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
+import { useReportDirty } from '../settings/useDirty'
+import { GuideAddition } from './GuideAddition'
 import { GuideHistory } from './GuideHistory'
 import { GuideText } from './GuideText'
 import type { TabProps } from './referenceUrl'
 import { charCount, meterLabel } from './styleGuideText'
-import { useTabData } from './useTabData'
+import { ARRIVED_MS, useTabData } from './useTabData'
 
 interface StyleGuideSources {
   history: StyleGuideHistoryOut
@@ -40,10 +44,23 @@ function Meter({ count, cut }: { count: number; cut: number }): JSX.Element {
   )
 }
 
-export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element {
-  const { sources, failed, retry, busy, error, act } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
+export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
+  const { sources, failed, retry, busy, error, act, leave, leavingId } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
   const waiting = useMemo(() => (sources ? waitingOf(sources.proposals) : null), [sources])
   useAssistantFocus({ proposal_id: waiting?.id })
+  // Which control the last write came from: its error shows there.
+  const [errorAt, setErrorAt] = useState<'addition' | 'history'>('addition')
+  const [additionDirty, setAdditionDirty] = useState(false)
+  useReportDirty(additionDirty, onDirtyChange)
+  // The rules just added, with the guide as it was: they flash once a different guide text is shown.
+  const [added, setAdded] = useState<{ rules: string[]; before: string } | null>(null)
+  const guide = sources?.history.style_guide ?? ''
+  const arrived = added !== null && guide !== added.before
+  useEffect(() => {
+    if (!arrived) return
+    const timer = setTimeout(() => setAdded(null), ARRIVED_MS)
+    return () => clearTimeout(timer)
+  }, [arrived])
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
@@ -53,11 +70,28 @@ export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
   )
   if (!sources) return loadError || <p className="text-body text-muted">Loading…</p>
 
-  const { style_guide: guide, cut } = sources.history
+  const { cut } = sources.history
+  const errorLine = error && <p role="alert" className="mb-3 text-body text-crimson">{error}</p>
+
+  function addRules(proposal: StyleGuideProposal, edit?: ProposalEdit) {
+    const rules = edit?.rules ?? proposal.payload.rules ?? []
+    setErrorAt('addition')
+    act(() => leave('addition', () => acceptProposal(slug, proposal.id, edit)), () => {
+      setAdditionDirty(false)
+      if (rules.length > 0) setAdded({ rules, before: guide })
+    })
+  }
+  function reject(proposal: StyleGuideProposal) {
+    setErrorAt('addition')
+    act(() => leave('addition', () => rejectProposal(slug, proposal.id)))
+  }
+  function restore(call: () => Promise<unknown>) {
+    setErrorAt('history')
+    act(call)
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
-      {error && <p role="alert" className="text-body text-crimson">{error}</p>}
       <section
         aria-label="Style guide"
         className="min-h-0 flex-1 overflow-y-auto rounded-card border border-rule bg-surface p-5 xl:grid xl:grid-cols-[minmax(0,76ch)_minmax(300px,1fr)] xl:gap-x-16"
@@ -67,15 +101,29 @@ export function StyleGuideTab({ slug, reloadKey, onChanged }: TabProps): JSX.Ele
             <Meter count={charCount(guide)} cut={cut} />
             {/* Edit joins here (Task 5) */}
           </div>
-          {/* The waiting addition goes here (Task 4) */}
-          <GuideText text={guide} highlight={[]} />
+          {errorAt === 'history' && errorLine}
+          {waiting && (
+            <GuideAddition
+              key={waiting.id}
+              slug={slug}
+              proposal={waiting}
+              leaving={leavingId === 'addition'}
+              busy={busy}
+              locked={false}
+              error={errorAt === 'addition' ? error : null}
+              onAdd={(edit) => addRules(waiting, edit)}
+              onReject={() => reject(waiting)}
+              onDirtyChange={setAdditionDirty}
+            />
+          )}
+          <GuideText text={guide} highlight={arrived ? added.rules : []} />
         </div>
         <GuideHistory
           items={sources.history.items}
           busy={busy}
           locked={false}
-          onRestoreVersion={(id) => act(() => restoreStyleGuideVersion(slug, id))}
-          onRestoreRejected={(proposalId) => act(() => restoreProposal(slug, proposalId))}
+          onRestoreVersion={(id) => restore(() => restoreStyleGuideVersion(slug, id))}
+          onRestoreRejected={(proposalId) => restore(() => restoreProposal(slug, proposalId))}
         />
       </section>
     </div>
