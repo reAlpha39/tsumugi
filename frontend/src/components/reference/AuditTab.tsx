@@ -78,7 +78,7 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
             onSelect={(id, opts) => url.setItem(id, opts)}
           />
         </div>
-        <section aria-label="Audit detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item ? '' : 'max-[720px]:hidden'}`}>
+        <section aria-label="Audit detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item ? '' : 'max-[720px]:hidden'}`}>
           <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>

@@ -166,7 +166,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>
       )}
 
-      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
+      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 overflow-x-auto border-b border-rule">
         {TABS.map(({ key, label }, index) => {
           const active = tab === key
           const waiting = state?.tabs[TAB_COUNT[key]] ?? 0
@@ -179,7 +179,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
               aria-selected={active}
               aria-controls={PANEL_ID}
               tabIndex={active ? 0 : -1}
-              className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${active ? 'border-indigo-solid text-indigo' : 'border-transparent text-muted hover:text-ink'}`}
+              className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-body font-medium ${active ? 'border-indigo-solid text-indigo' : 'border-transparent text-muted hover:text-ink'}`}
               onClick={() => handleTab(key)}
               onKeyDown={(e) => handleTabKeyDown(e, index)}
             >

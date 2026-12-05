@@ -15,9 +15,10 @@ interface Props {
 
 const DOT = { now: 'border-indigo-solid bg-indigo-solid', wait: 'border-ochre bg-surface', past: 'border-muted bg-surface' }
 
-function Step({ dot, when, children }: { dot: keyof typeof DOT; when: string; children: ReactNode }): JSX.Element {
+function Step({ dot, when, last = false, children }: { dot: keyof typeof DOT; when: string; last?: boolean; children: ReactNode }): JSX.Element {
   return (
     <li className="relative pb-3 pl-[22px] text-body last:pb-0">
+      {!last && <span data-testid="history-line" aria-hidden="true" className="absolute -bottom-px left-[7px] top-[17px] w-px bg-rule" />}
       <span aria-hidden="true" className={`absolute left-1 top-[7px] size-[7px] rounded-full border-[1.5px] ${DOT[dot]}`} />
       <span className="block text-meta text-muted">{when}</span>
       {children}
@@ -58,10 +59,10 @@ function OriginStep({ origin }: { origin: EntryOrigin }): JSX.Element {
   const english = <b className="font-semibold">{proposal.payload.english}</b>
   if (origin.by === 'audit') {
     const by = (proposal as AuditProposal).payload.accepted_by === 'judge' ? 'by the judge' : 'automatically'
-    return <Step dot="past" when={`Term audit · ${shortDate(proposal.created_at)}`}>Accepted {english}, {by}.</Step>
+    return <Step dot="past" last when={`Term audit · ${shortDate(proposal.created_at)}`}>Accepted {english}, {by}.</Step>
   }
   return (
-    <Step dot="past" when={`Reference · ${shortDate(proposal.created_at)}`}>
+    <Step dot="past" last when={`Reference · ${shortDate(proposal.created_at)}`}>
       Proposed {english}, {proposal.payload.kind}; accepted.
       {proposal.note && (
         <>
