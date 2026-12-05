@@ -14,7 +14,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
-**Reference merge, Part C: Characters tab (2026-12-05, branch `feat/reference-merge-c`, not merged, pushed or deployed):**
+**Reference merge, Part C: Characters tab (2026-12-05, merged to local `main` `64e92093` from `feat/reference-merge-c`, not pushed or deployed):**
 - **What it is:** the Characters tab on Reference (plan `plans/2026-12-05-reference-merge-c-characters.md`). One list (Waiting, In this game, No lines in this game, Rejected; row ids `c<character>`, `p<proposal>`, `t<tag>`) and one detail that reads first and edits on Edit: a character with a waiting style change, a proposed new character, an unnamed speaker tag, the character form (edit, edit then accept, new from a tag, by hand), and an empty state with VNDB search and import. The interim queue stays for Style guide only.
 - **Shared pieces:** Glossary's list shell and tab state were lifted into `RefList`, `useTabData` and `useHeldRow`, and Glossary moved onto them. `ConfirmDelete` asks once before Delete on Characters and Glossary.
 - **Server:** unnamed tags skip orphaned lines in `GET /speakers` and the waiting count only (`unassigned_speakers(skip_orphans=True)`); the `/lines` `speaker` filter compares trimmed tags (`characters.TAG_TRIM`). A Scripts line card links its speaker to `?tab=characters&item=t<tag>`.
