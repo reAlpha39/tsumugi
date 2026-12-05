@@ -590,3 +590,33 @@ test('Edit, then accept: a character not found after the accept says so, re-read
   await vi.waitFor(() => expect(update).toHaveBeenCalledWith('s', 5, expect.anything()))
   expect(accept).toHaveBeenCalledTimes(1)
 })
+
+// Fix round 1: a form open with no ?item= must be visible at 720 px and below.
+const listWrap = () => screen.getByRole('region', { name: 'Characters list' }).parentElement!
+
+test('Add character with no ?item= hides the list and shows the detail on a phone, and Back closes the form', async () => {
+  mockApi([ria], [], [])
+  const dirty = vi.fn()
+  const router = renderWith(emptyEntry, dirty)
+  const add = within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' })
+  expect(listWrap()).not.toHaveClass('max-[720px]:hidden')
+  expect(screen.getByRole('region', { name: 'Characters detail' })).toHaveClass('max-[720px]:hidden') // the phone opens on the list
+  await userEvent.click(add)
+  expect(listWrap()).toHaveClass('max-[720px]:hidden')
+  expect(screen.getByRole('region', { name: 'Characters detail' })).not.toHaveClass('max-[720px]:hidden')
+  await userEvent.type(screen.getByLabelText('Japanese name'), 'X')
+  await userEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+  expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
+  expect(listWrap()).not.toHaveClass('max-[720px]:hidden')
+  expect(router.state.location.search).toBe('?tab=characters')
+})
+
+test('Back to list closes an open edit form instead of leaving the item', async () => {
+  mockApi([ria], [], [])
+  const router = renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+  expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
+  expect(router.state.location.search).toBe('?tab=characters&item=c1')
+})
