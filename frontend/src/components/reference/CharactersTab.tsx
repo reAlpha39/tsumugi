@@ -7,9 +7,10 @@ import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { importSummary } from '../settings/vndbSummary'
 import { bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
-import { acceptForm, tagForm, type Compose } from './characterCompose'
+import { acceptForm, blankForm, tagForm, type Compose } from './characterCompose'
 import { CharacterDetail } from './CharacterDetail'
 import { CharacterForm } from './CharacterForm'
+import { CharactersEmpty } from './CharactersEmpty'
 import { CharactersList } from './CharactersList'
 import { NewCharacterView } from './NewCharacterView'
 import { SpeakerTagView } from './SpeakerTagView'
@@ -88,13 +89,15 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
+  const [importNote, setImportNote] = useState<string | null>(null) // what an import from the empty state did
 
   const rows = useMemo(() => (sources ? buildCharacterRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterCharacterRows(rows, filter, query) : null), [rows, filter, query])
   const mostLines = useMemo(() => Math.max(0, ...(sources?.characters.map((c) => c.lines) ?? [])), [sources])
   // A stale ?item= reads as no item; the URL is left alone.
   const linkedRow = rows ? findCharacterRow(rows, url.item) : null
-  const fallbackId = shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null
+  // With no characters the empty state opens, not the first waiting row.
+  const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
   const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
 
@@ -112,7 +115,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const at = (shown?.waiting ?? []).findIndex((r) => r.id === rowId)
     return (waiting[at] ?? waiting[at - 1] ?? shown?.game[0])?.id ?? null
   }
-  const { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addFromTag, addTag, removeCharacter } = useCharacterWrites({
+  const { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addBlank, addFromTag, addTag, removeCharacter } = useCharacterWrites({
     slug, act, leave, retry, onChanged, onDirtyChange, setItem: url.setItem, edit, setEdit, setCompose, shownRow, character, nextAfter,
   })
   const editing = edit ? sources?.characters.find((c) => c.id === edit.id) : undefined
@@ -124,12 +127,14 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     </div>
   )
   if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
+  const showEmpty = sources.characters.length === 0 && !shownRow
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
-        <div className={`flex min-h-0 flex-col ${url.item ? 'max-[720px]:hidden' : ''}`}>
+        <div className={`flex min-h-0 flex-col gap-2 ${url.item ? 'max-[720px]:hidden' : ''}`}>
+          {importNote && <p role="status" className="text-body text-ink">{importNote}</p>}
           <CharactersList
             rows={shown}
             hasCharacters={sources.characters.length > 0}
@@ -142,15 +147,17 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             filter={filter}
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
-            onAddCharacter={() => undefined}
-            addDisabled={false}
+            onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
+            addDisabled={compose !== null || edit !== null}
             footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
           />
         </div>
-        <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item ? '' : 'max-[720px]:hidden'}`}>
-          <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
-            <ChevronLeft size={14} aria-hidden="true" />List
-          </button>
+        <section aria-label="Characters detail" className={`min-w-0 rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty ? '' : 'max-[720px]:hidden'}`}>
+          {url.item && (
+            <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
+              <ChevronLeft size={14} aria-hidden="true" />List
+            </button>
+          )}
           {edit && !editing ? (
             <div className="flex items-center gap-3">
               <p role="alert" className="text-body text-crimson">This character was deleted.</p>
@@ -169,13 +176,13 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             />
           ) : compose ? (
             <CharacterForm
-              key={compose.mode === 'accept' ? `p${compose.proposal.id}` : `t${compose.tag}`}
-              mode={compose.mode}
-              initial={compose.mode === 'accept' ? acceptForm(compose.proposal) : tagForm(compose.tag)}
+              key={compose.mode === 'accept' ? `p${compose.proposal.id}` : compose.mode === 'new' ? `t${compose.tag}` : 'blank'}
+              mode={compose.mode === 'accept' ? 'accept' : 'new'}
+              initial={compose.mode === 'accept' ? acceptForm(compose.proposal) : compose.mode === 'new' ? tagForm(compose.tag) : blankForm}
               tagOf={compose.mode === 'new' ? { tag: compose.tag, characters: sources.characters, onAddTag: (id) => { const target = sources.characters.find((c) => c.id === id); if (target) void addTag(compose.rowId, compose.tag, target) } } : undefined}
               busy={detailBusy}
               error={detailError}
-              onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : addFromTag(compose.rowId, body)}
+              onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : compose.mode === 'new' ? addFromTag(compose.rowId, body) : addBlank(body)}
               onCancel={() => setCompose(null)}
               onDirtyChange={onDirtyChange}
             />
@@ -187,7 +194,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               busy={detailBusy}
               error={detailError}
               onAccept={() => void acceptNew(shownRow.proposal)}
-              onEditThenAccept={() => setCompose({ mode: 'accept', item: url.item, proposal: shownRow.proposal, accepted: null })}
+              onEditThenAccept={() => setCompose({ mode: 'accept', item: url.item, proposal: shownRow.proposal, sent: false, accepted: null })}
               onReject={() => void rejectStyle(shownRow.proposal)}
               onRestore={() => void restoreStyle(shownRow.proposal)}
             />
@@ -215,6 +222,12 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}
               onDirtyChange={onDirtyChange}
+            />
+          ) : showEmpty ? (
+            <CharactersEmpty
+              slug={slug}
+              onImported={(result) => { setImportNote(importSummary(result)); onChanged(); retry(); void reread() }}
+              onAddByHand={() => setCompose({ mode: 'blank', item: url.item })}
             />
           ) : (
             detailError && <p role="alert" className="text-body text-crimson">{detailError}</p>
