@@ -80,3 +80,10 @@ test('the selected row has aria-current and the leaving and arrived classes appl
   expect(screen.getByRole('button', { name: /先輩/ })).toHaveClass('ref-leaving')
   expect(screen.getByRole('button', { name: /カフェ/ })).toHaveClass('ref-arrived')
 })
+
+test('j is ignored while a native dialog is open (the phone navigation drawer)', async () => {
+  const props = setup()
+  render(<dialog open />)
+  await userEvent.keyboard('j')
+  expect(props.onSelect).not.toHaveBeenCalled()
+})

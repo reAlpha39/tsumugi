@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { useState, type JSX } from 'react'
 import type { CharacterOut, CharacterProposal } from '../../types'
 import { Fact, FactsStrip, None, Pair, TagsFact } from './CharacterFacts'
 import { ConfirmDelete } from './ConfirmDelete'
@@ -47,6 +47,7 @@ function Facts({ c }: { c: CharacterOut }): JSX.Element {
 
 export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
   const { character: c, style } = p
+  const [styleDirty, setStyleDirty] = useState(false) // Edit would unmount the style edit and drop its text
   const styleChange = style && (
     <StyleChange
       key={style.id}
@@ -56,7 +57,10 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       onAccept={p.onAcceptStyle}
       onReject={p.onRejectStyle}
       onRestore={p.onRestoreStyle}
-      onDirtyChange={p.onDirtyChange}
+      onDirtyChange={(dirty) => {
+        setStyleDirty(dirty)
+        p.onDirtyChange(dirty)
+      }}
       focused={p.focusStyle}
     />
   )
@@ -70,7 +74,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
         </dl>
         {c && (
           <div className="flex shrink-0 gap-2">
-            <button type="button" disabled={p.busy} onClick={p.onEdit} className={BTN}>Edit</button>
+            <button type="button" disabled={p.busy || styleDirty} onClick={p.onEdit} className={BTN}>Edit</button>
             <ConfirmDelete key={c.id} disabled={p.busy} onConfirm={p.onDelete} />
           </div>
         )}

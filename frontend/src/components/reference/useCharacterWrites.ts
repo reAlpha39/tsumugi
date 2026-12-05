@@ -87,6 +87,8 @@ export function useCharacterWrites(c: CharacterWritesContext) {
         return await updateCharacter(slug, id, body)
       } catch (err) {
         settle()
+        // `act` hides a 404, so say it as a 409: the character is gone, and the form keeps its draft
+        if (err instanceof ApiError && err.status === 404) throw new ApiError(409, { detail: 'Accepted, but the character no longer exists, so the rest could not be saved.' })
         throw err
       }
     }, () => {
@@ -113,7 +115,10 @@ export function useCharacterWrites(c: CharacterWritesContext) {
       setCompose(null)
       setItem(`c${target.id}`)
     })
-  const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => setItem(null))
+  const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => {
+    onDirtyChange(false)
+    setItem(null)
+  })
 
   return { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addBlank, addFromTag, addTag, removeCharacter }
 }

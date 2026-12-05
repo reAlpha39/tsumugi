@@ -42,7 +42,7 @@ export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestor
     <button type="button" disabled={busy} onClick={onRestore} className={secondaryButton}>Restore</button>
   ) : edit !== null ? (
     <>
-      <button type="button" disabled={busy || !edit.trim()} onClick={() => onAccept(edit)} className={primaryButton}>Accept</button>
+      <button type="button" disabled={busy || !edit.trim()} onClick={() => onAccept(edit.trim())} className={primaryButton}>Accept</button>
       <button type="button" disabled={busy} onClick={() => setEdit(null)} className={secondaryButton}>Cancel</button>
     </>
   ) : (
