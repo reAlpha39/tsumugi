@@ -10,6 +10,8 @@ import {
   dismissQcIssue,
   fixPunctuation,
   getLines,
+  getStyleGuideHistory,
+  restoreStyleGuideVersion,
   getOverview,
   getPrompts, savePrompt, renderPrompt, randomLines, startTry, getTry, stopTry,
   getProposals,
@@ -96,6 +98,24 @@ test('getLines encodes a # in q, so a line id search is not cut off as a URL fra
   vi.stubGlobal('fetch', fetchMock)
   await getLines('s', { offset: 0, q: '#3366', status: 'approved' })
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines?offset=0&q=%233366&status=approved')
+})
+
+test('getLines sends comma-joined ids encoded', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await getLines('s', { ids: '3,5' })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines?ids=3%2C5')
+})
+
+test('style guide history is read and a version restored by POST', async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ style_guide: '', cut: 10500, items: [] })))
+  vi.stubGlobal('fetch', fetchMock)
+  await getStyleGuideHistory('s')
+  await restoreStyleGuideVersion('s', 7)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/style-guide/history')
+  expect(fetchMock.mock.calls[0][1].method).toBe('GET')
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/projects/s/style-guide/versions/7/restore')
+  expect(fetchMock.mock.calls[1][1].method).toBe('POST')
 })
 
 test('request throws ApiError with status and body', async () => {

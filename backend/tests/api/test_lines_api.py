@@ -1155,3 +1155,29 @@ def test_semantic_mapping_does_not_change_choice_editor(client, project_slug, db
     view = client.get(f"/api/projects/{project_slug}/lines/{line_id}/detail").json()["line"]
     assert view["source"] == "[[T0]] [[T1]]"
     assert view["translation"] == "[[T0]] [[T1]]"
+
+
+def test_lines_by_ids_returns_only_those_lines(client, project_slug):
+    rows = client.get(_lines_url(project_slug)).json()["items"]
+    wanted = [rows[1]["id"], rows[3]["id"]]
+    body = client.get(_lines_url(project_slug), params={"ids": ",".join(map(str, wanted))}).json()
+    assert body["total"] == 2 and [r["id"] for r in body["items"]] == wanted
+
+
+def test_lines_by_ids_leaves_out_orphans(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.status, line.ordinal = "orphaned", -line.id
+        db.commit()
+        line_id = line.id
+    assert client.get(_lines_url(project_slug), params={"ids": str(line_id)}).json()["items"] == []
+
+
+def test_lines_by_ids_refuses_a_bad_id(client, project_slug):
+    res = client.get(_lines_url(project_slug), params={"ids": "3,x"})
+    assert (res.status_code, res.json()["detail"]) == (422, "ids must be line ids")
+
+
+def test_lines_by_ids_refuses_more_than_50(client, project_slug):
+    res = client.get(_lines_url(project_slug), params={"ids": ",".join(map(str, range(1, 52)))})
+    assert (res.status_code, res.json()["detail"]) == (422, "at most 50 ids")
