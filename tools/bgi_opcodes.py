@@ -10,7 +10,7 @@ was built from, so no VNTranslationTools checkout is needed. Regenerate it after
 newer VNTextPatch), from a checkout of https://github.com/reAlpha39/VNTranslationTools built the way
 `tools/README.md` describes:
 
-    python tools/bgi_opcodes.py --update --source VNTranslationTools
+    python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
 
 Usage (from the repo root):
 
@@ -19,7 +19,7 @@ Usage (from the repo root):
     python tools/bgi_opcodes.py path/to/script.bgi --solve
 
 `--update --source` needs a checkout of https://github.com/reAlpha39/VNTranslationTools (its `main` holds the
-patches), or the `EthornellV1Disassembler.cs` file itself; `--source` defaults to that checkout's usual local path.
+patches), or the `EthornellV1Disassembler.cs` file itself.
 
 `solve` also searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
 terminator. That is a lead, not proof: several shapes often walk clean, so pick one, extend the table, and read the
@@ -36,7 +36,6 @@ from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
 TABLE_PATH = Path(__file__).with_name("bgi_opcodes_table.json")
-DEFAULT_SOURCE = Path("D:/Code/oss/VNTranslationTools")  # a local clone of reAlpha39/VNTranslationTools
 TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')
 # opcodes with a reader of their own: 0x0003 reads a string address; the rest read nothing
 SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
@@ -185,13 +184,15 @@ def report(path: Path, templates: dict[int, str], search: bool) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Walk BGI scripts and report opcodes the VNTextPatch table lacks.")
     parser.add_argument("scripts", type=Path, nargs="?", help="a .bgi script or a folder of them")
-    parser.add_argument("--source", default=str(DEFAULT_SOURCE),
+    parser.add_argument("--source", default=None,
                         help="EthornellV1Disassembler.cs, or the checkout holding it (only for --update)")
     parser.add_argument("--update", action="store_true", help=f"rewrite {TABLE_PATH.name} from --source")
     parser.add_argument("--solve", action="store_true", help="also search operand shapes for an unknown opcode")
     args = parser.parse_args(argv)
 
     if args.update:
+        if not args.source:
+            parser.error("--update needs --source <checkout or EthornellV1Disassembler.cs>")
         templates = load_templates(resolve(args.source))
         TABLE_PATH.write_text(json.dumps({f"{code:#06x}": template for code, template in sorted(templates.items())},
                                          indent=1) + "\n", encoding="utf-8")

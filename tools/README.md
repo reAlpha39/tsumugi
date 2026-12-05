@@ -213,15 +213,17 @@ the DLL no longer throws on a script holding the three opcodes; it does not test
 The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes, not text) come back as `?` from
 `insertlocal`; they are translated anyway, and no other script in this game has them.
 
-`tools/bgi_opcodes.py` is the finder used here: it walks `.bgi` scripts and prints the first opcode the table lacks
-with its offset; `--solve` suggests operand shapes, which is a lead rather than proof. It reports all 118 scripts of
+`tools/bgi_opcodes.py` is for the steps the import cannot do for you. The import log already names the opcode a game
+is missing (`patches/0007`), so reach for this when you want the operand shapes (`--solve`, a lead rather than proof)
+or a sweep of a whole dump without running an extraction. It walks `.bgi` scripts and prints the first opcode the table
+lacks with its offset. It reports all 118 scripts of
 this game clean, and the four above as unknown against the table before this change.
 
 It walks with `bgi_opcodes_table.json` beside it, which is the table the shipped `VNTextPatch.Shared.dll` was built
 from, so no VNTranslationTools checkout is needed to use it (only `--update` reads the C# source):
 
     python tools/bgi_opcodes.py <script or dump folder> [--solve]
-    python tools/bgi_opcodes.py --update --source VNTranslationTools
+    python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
 
 The second line needs a checkout of [reAlpha39/VNTranslationTools](https://github.com/reAlpha39/VNTranslationTools)
 (its `main` carries the patches); `--source` also takes the `EthornellV1Disassembler.cs` file itself.
