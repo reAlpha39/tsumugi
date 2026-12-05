@@ -45,7 +45,7 @@ def test_the_unreadable_names_are_reported(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"broken": BROKEN_SCRIPT, "scene_a": SCENE_A}})
     _, unreadable, log = run(tmp_path, tools, game)
     assert unreadable == ["broken"]
-    assert "VNTextPatch could not read broken" in log
+    assert "VNTextPatch could not read broken: Opcode 0x020D at 0x724 is not in the operand table" in log
 
 
 def test_each_script_is_read_in_its_own_vntextpatch_call(tmp_path, tools):
@@ -56,10 +56,14 @@ def test_each_script_is_read_in_its_own_vntextpatch_call(tmp_path, tools):
 
 
 def test_a_script_with_no_strings_returns_an_empty_list_not_none(tmp_path, tools):
-    assert read_one(tools.settings, EMPTY_SCRIPT, tmp_path / "work", tools.run) == []
-    assert read_one(tools.settings, BROKEN_SCRIPT, tmp_path / "work", tools.run) is None
-    assert read_one(tools.settings, SCENE_A, tmp_path / "work", tools.run) == json.loads(
-        (FIXTURES / "scene_a.json").read_text(encoding="utf-8")
+    assert read_one(tools.settings, EMPTY_SCRIPT, tmp_path / "work", tools.run) == ([], "")
+    assert read_one(tools.settings, BROKEN_SCRIPT, tmp_path / "work", tools.run) == (
+        None,
+        "Opcode 0x020D at 0x724 is not in the operand table",
+    )
+    assert read_one(tools.settings, SCENE_A, tmp_path / "work", tools.run) == (
+        json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8")),
+        "",
     )
 
 

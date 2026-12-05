@@ -30,7 +30,7 @@ SHA-256 of the release zip (`shasum -a 256`):
 37fc44f2c2fb73190b783df44bb58b60ce44e70131942f262ee3bf17dfa12439  VNTranslationTools.zip
 ```
 
-The source of our build is `VNTextPatch/patches/`: six `git format-patch` files, one per change below, in order,
+The source of our build is `VNTextPatch/patches/`: seven `git format-patch` files, one per change below, in order,
 exported from the owner's fork (`D:\Code\oss\VNTranslationTools`, branch `tsumugi/advhd-pinned-reader` `52784d4`, which
 has no remote). They apply to upstream commit `36fbe90`:
 
@@ -223,10 +223,35 @@ branch now carries it (`10e88c2`) and this change (`0926f07`). The AdvHD bundled
 (`tests/engines/advhd/test_bundled_opcode.py`) is the check for it, and it fails with a DLL missing `0x30`
 ("Failed to read file").
 
-SHA-256:
+SHA-256: superseded by the build below (it contains this change).
 
 ```
 4670eacc57b99fb1473466d9f7f516d3c2606a6a0f03d12e94cca72ff2e13277  tools/VNTextPatch/VNTextPatch.Shared.dll
+```
+
+### Our change: name the opcode the table lacks (2026-12-05)
+
+Patch `VNTextPatch/patches/0007-fix-name-the-opcode-and-offset-when-the-BGI-table-lacks-one.patch` (fork branch
+`tsumugi/bgi-opcodes-ona`, commit `9754c8b`). `Disassemble()` used the dictionary indexer, so an opcode the table lacks
+threw `The given key was not present in the dictionary.` — naming neither the opcode nor where it was, which is the
+normal way this throws for a new game. It now throws
+`Opcode 0x020D at 0x724 is not in the operand table`, and the offset is counted from the start of the code.
+
+That message is what makes the failure self-explaining: `extract_scripts` logs VNTextPatch's own last output line, so
+the BGI extraction job now reads
+
+```
+VNTextPatch could not read setup: Opcode 0x020D at 0x724 is not in the operand table
+```
+
+for any game, with no extra tooling. Adding the opcode to the table, rebuilding this DLL and re-extracting is the whole
+fix. Worked example: `git log` on the fork's `tsumugi/bgi-opcodes-ona` branch (four commits on top of
+`tsumugi/advhd-pinned-reader`).
+
+SHA-256:
+
+```
+e2388d5384706cac1be8ff8b87dcd5ead21cad72b2508539feac1a7bce1644b8  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools

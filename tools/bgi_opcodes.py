@@ -59,10 +59,14 @@ def load_snapshot(path: Path = TABLE_PATH) -> dict[int, str]:
 def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = None) -> dict:
     """Walk the script the way `EthornellV1Disassembler.Disassemble` does.
 
-    Returns `status` ("clean", "unknown" or "truncated"), the offending opcode and offset, the code length and, when
-    `clean`, whether every jump target landed on an instruction start and every string operand on a pool string.
+    Returns `status` ("clean", "unknown", "truncated", "bad", "not a script" or "loop"), the offending opcode and
+    offset, and the code length; a clean walk also carries its jump targets, string operands and instruction starts.
     """
     extra = extra or {}
+    if not data.startswith(MAGIC):
+        return {"status": "not a script", "opcode": None, "offset": 0, "code_length": None}
+    if len(data) <= len(MAGIC) + 4:
+        return {"status": "truncated", "opcode": None, "offset": 0, "code_length": None}
     (header_size,) = struct.unpack_from("<i", data, len(MAGIC))
     code = len(MAGIC) + header_size
     pos, largest = code, 0

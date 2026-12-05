@@ -1,0 +1,39 @@
+From 9754c8b183cf14423cbc5d64509f6633acf68878 Mon Sep 17 00:00:00 2001
+From: reAlpha39 <realpha39@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 21:08:02 +0700
+Subject: [PATCH] fix: name the opcode and offset when the BGI table lacks one
+
+---
+ .../Scripts/Ethornell/EthornellV1Disassembler.cs   | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
+index 2473ee2..4ba0c8c 100644
+--- a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
++++ b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
+@@ -651,9 +651,21 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
+                 int opcode = _reader.ReadInt32();
+                 Action specializedReader = _operandReaders.GetOrDefault(opcode);
+                 if (specializedReader != null)
++                {
+                     specializedReader();
++                }
++                else if (OperandTemplates.TryGetValue(opcode, out string template))
++                {
++                    ReadOperands(template);
++                }
+                 else
+-                    ReadOperands(OperandTemplates[opcode]);
++                {
++                    // Tsumugi: the dictionary's own KeyNotFoundException names neither the opcode nor where it was, and
++                    // a game whose scripts hold an unknown opcode is the normal way this throws. Naming both turns
++                    // "The given key was not present in the dictionary." into something the import log can report.
++                    int offset = (int)_reader.BaseStream.Position - 4 - CodeOffset;
++                    throw new KeyNotFoundException($"Opcode 0x{opcode:X4} at 0x{offset:X} is not in the operand table");
++                }
+ 
+                 if ((opcode == 0x001B || opcode == 0x00F4) && _largestCodeAddressOperandEncountered < (int)_reader.BaseStream.Position - CodeOffset)
+                     break;
+-- 
+2.45.2.windows.1
+
