@@ -61,6 +61,7 @@
 - Modify: `frontend/src/components/settings/sections.ts`
 - Modify: `frontend/src/pages/settings/settingsRoute.tsx`
 - Modify: `frontend/src/components/settings/SettingsNav.test.tsx`
+- Modify: `frontend/src/pages/SettingsPage.test.tsx` (delete the test `'counts come from the characters and the glossary'`: no section carries a count once the Assistance group goes)
 
 **Interfaces:**
 - Produces: `MovedToReference({ search }: { search: string }): JSX.Element` — renders `<Navigate replace to={`/p/${slug}/reference${search}`} />`, `slug` from `useParams`.
@@ -97,8 +98,8 @@ In `SettingsNav.test.tsx`, change the existing select test to assert the optgrou
 
 - [ ] **Step 2: Run them to see them fail.** `cd frontend && npx vitest run src/pages/settings/settingsRoute.test.tsx src/components/settings/SettingsNav.test.tsx` — expected: redirects render the old Settings pages; the nav lists eleven sections.
 - [ ] **Step 3: Implement.** Remove the Assistance group and the `style-guide` item from `SECTION_GROUPS` and their ids from `SectionId`. Add `MovedToReference.tsx`. In `settingsRoute.tsx` replace the four routes' elements with `<MovedToReference search="" />`, `"?tab=characters"`, `"?tab=characters&filter=unnamed"`, `"?tab=style-guide"`; drop the four page imports.
-- [ ] **Step 4: Run again.** Same command, expected PASS. Then `npx vitest run src/pages src/components/settings` — failures are allowed only in tests of the four removed pages and of the nav counts; list them in the report for Task 3.
-- [ ] **Step 5: Commit.** `git add` the five files, `git commit -m "feat: Settings keeps configuration; old Glossary, Characters, Speakers and Style guide links open Reference"`
+- [ ] **Step 4: Run again.** Same command, expected PASS. Then `npx vitest run src/pages src/components/settings` — all pass (the four removed pages' own tests render the components directly and still pass until Task 3 deletes them).
+- [ ] **Step 5: Commit.** `git add` the six files, `git commit -m "feat: Settings keeps configuration; old Glossary, Characters, Speakers and Style guide links open Reference"`
 
 ### Task 3: Delete what only the old sections used
 
@@ -110,7 +111,7 @@ In `SettingsNav.test.tsx`, change the existing select test to assert the optgrou
 **Interfaces:**
 - Produces: `SettingsNav({ slug }: { slug: string })`; `SettingsContext` = `ShellContext & { setDirty }` (no `setCount`); `SectionItem` = `{ id: SectionId; label: string }`; no `CountKey` export.
 
-- [ ] **Step 1: Write the failing test** in `SettingsPage.test.tsx`: replace `'counts come from the characters and the glossary'` with `'Settings reads neither the characters nor the glossary'`: render `/p/x/settings/game` and assert the mocked `getCharacters` and `getGlossary` were not called, and that no nav link text ends in a digit.
+- [ ] **Step 1: Write the failing test** in `SettingsPage.test.tsx`: add `'Settings reads neither the characters nor the glossary'`: render `/p/x/settings/game` and assert the mocked `getCharacters` and `getGlossary` were not called, and that no nav link text ends in a digit.
 - [ ] **Step 2: Run it to see it fail.** `cd frontend && npx vitest run src/pages/SettingsPage.test.tsx` — expected FAIL (the layout fetches both for counts).
 - [ ] **Step 3: Implement.** Delete the files listed. In `SettingsPage.tsx` remove the counts state, the two fetches and `setCount`; `SettingsNav` loses `counts` and the count rendering in both the select and the links; `settingsContext.ts` loses `setCount`; `sections.ts` loses `CountKey` and `count`; `TextBoxPage.test.tsx` drops `setCount` from its outlet context.
 - [ ] **Step 4: Verify.** `grep -rnE "GlossaryEditor|CharactersSection|SpeakersList|VndbPanel|CharacterList|CharacterEditor|AliasChips|setCount\(|CountKey" frontend/src` prints only `NeedsYouPage.tsx`'s own `setCounts`/`setCountReads` lines. Then `npx vitest run` (all pass, the known `NeedsYou` flake aside), `npm run build` (clean), `npm run lint` (only the three existing `GetScriptsPanel.tsx` warnings).
@@ -137,4 +138,8 @@ In `SettingsNav.test.tsx`, change the existing select test to assert the optgrou
 On the owner's Windows box, Light and Dark at 896 and 1440 px and on a phone:
 - Settings shows three groups and seven sections, no counts; the phone select lists the same seven.
 - Each old URL (`/p/dc5fl-test/settings/glossary`, `characters`, `speakers`, `style-guide`) lands on its Reference tab; `speakers` shows the Unnamed filter; Back returns to the page before.
-- **Poll cost (Part B open item):** with a Reference run going on `dc5fl-test`, time five reads each of `GET /api/projects/dc5fl`, `GET /api/projects/dc5fl/reference/state` and `GET /api/projects/dc5fl/audit` from the browser. If any median is above 250 ms, open a follow-up to cache or narrow `reference_counts` in `project_out`; otherwise close the item.
+- **Poll cost (Part B open item):** with a Reference run going on `dc5fl-test` (the 2 s poll fires only while a job runs; live dc5fl stays out of it), time five reads each of `GET /api/projects/dc5fl-test`, `GET /api/projects/dc5fl-test/reference/state` and `GET /api/projects/dc5fl-test/audit` from the browser. If any median is above 250 ms, open a follow-up to cache or narrow `reference_counts` in `project_out`; otherwise close the item.
+
+## After merge (controller)
+
+- AGENTS.md: the "Field-check access" Settings screen list drops `style-guide`, `characters`, `glossary` and `speakers`; set Part E's status and the field check above.
