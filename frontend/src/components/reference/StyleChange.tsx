@@ -25,6 +25,11 @@ function flagReason({ judged }: CharacterProposal['payload']): string {
   return `Flagged by ${who}: ${judged?.gate || judged?.reason || ''}`.trimEnd()
 }
 
+/** The crimson-outlined flag line. */
+export function FlagLine({ payload, className = '' }: { payload: CharacterProposal['payload']; className?: string }): JSX.Element {
+  return <p className={`rounded-control border border-bad-line px-2 py-1 text-crimson ${WRAP} ${className}`}>{flagReason(payload)}</p>
+}
+
 /** A waiting (or rejected) change to a character's speaking style, with its sample lines. The parent keys it by the proposal. */
 export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestore, onDirtyChange, focused }: StyleChangeProps): JSX.Element {
   const ref = useFocusBox<HTMLDivElement>(focused)
@@ -51,7 +56,7 @@ export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestor
   return (
     <div ref={ref} className={`mt-3 rounded-control border p-3 text-body ${rejected ? 'border-rule bg-surface' : 'border-need-line bg-need-bg'} ${focused ? 'ref-arrived' : ''}`}>
       {proposal.status === 'flagged' && (
-        <p className={`mb-2 rounded-control border border-bad-line px-2 py-1 text-crimson ${WRAP}`}>{flagReason(proposal.payload)}</p>
+        <FlagLine payload={proposal.payload} className="mb-2" />
       )}
       {edit !== null ? (
         <textarea aria-label="Speaking style" rows={4} disabled={busy} className={textarea} value={edit} onChange={(e) => setEdit(e.target.value)} />

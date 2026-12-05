@@ -1,5 +1,6 @@
-import type { JSX, ReactNode } from 'react'
+import type { JSX } from 'react'
 import type { CharacterOut, CharacterProposal } from '../../types'
+import { Fact, FactsStrip, None, Pair, TagsFact } from './CharacterFacts'
 import { ConfirmDelete } from './ConfirmDelete'
 import { JaName } from './JaName'
 import { linesLabel, nameBoxOf, tagsOf } from './characterRows'
@@ -24,48 +25,23 @@ export interface CharacterDetailProps {
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
 const H3 = 'mb-1.5 text-meta text-muted'
 const WRAP = '[overflow-wrap:anywhere]'
-const none = <span className="text-muted">none</span>
-
-function Pair({ label, children }: { label: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className="min-w-0">
-      <dt className="text-meta text-muted">{label}</dt>
-      <dd className={`text-[20px] font-semibold leading-[1.3] text-ink ${WRAP}`}>{children}</dd>
-    </div>
-  )
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className="min-w-0">
-      <dt className="text-meta text-muted">{label}</dt>
-      <dd className={`text-body ${WRAP}`}>{children}</dd>
-    </div>
-  )
-}
 
 /** The Japanese name first, then each alias once: an alias equal to the name (trimmed) is the name. */
 const uniqueTags = (c: CharacterOut): string[] => [...new Set(tagsOf(c).map((t) => t.trim()).filter(Boolean))]
 
 function Facts({ c }: { c: CharacterOut }): JSX.Element {
   return (
-    <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-y border-rule py-2">
-      <Fact label="Family name">{c.family_en || none}</Fact>
-      <Fact label="Given name">{c.given_en || none}</Fact>
-      <Fact label="Name box">{nameBoxOf(c) || none}</Fact>
-      <Fact label="Gender">{c.gender || none}</Fact>
-      <Fact label="Speaker tags">
-        <span className="flex flex-wrap gap-1.5">
-          {uniqueTags(c).map((tag) => (
-            <span key={tag} data-testid="tag-chip" lang="ja" className="rounded-pill border border-rule bg-paper px-2 py-0.5 font-mono text-meta">{tag}</span>
-          ))}
-        </span>
-      </Fact>
+    <FactsStrip>
+      <Fact label="Family name">{c.family_en || <None />}</Fact>
+      <Fact label="Given name">{c.given_en || <None />}</Fact>
+      <Fact label="Name box">{nameBoxOf(c) || <None />}</Fact>
+      <Fact label="Gender">{c.gender || <None />}</Fact>
+      <TagsFact tags={uniqueTags(c)} />
       <Fact label="Lines">{linesLabel(c.lines)}</Fact>
       <Fact label="VNDB">
-        {c.vndb_char_id ? <a href={`https://vndb.org/${c.vndb_char_id}`} target="_blank" rel="noreferrer" className="text-indigo hover:underline">{c.vndb_char_id}</a> : none}
+        {c.vndb_char_id ? <a href={`https://vndb.org/${c.vndb_char_id}`} target="_blank" rel="noreferrer" className="text-indigo hover:underline">{c.vndb_char_id}</a> : <None />}
       </Fact>
-    </dl>
+    </FactsStrip>
   )
 }
 
@@ -90,7 +66,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       <div className="flex items-start justify-between gap-4">
         <dl className="flex min-w-0 flex-wrap gap-x-10 gap-y-2">
           <Pair label="Japanese"><JaName text={c ? c.name_jp : (style?.key ?? '')} /></Pair>
-          <Pair label="English">{english || none}</Pair>
+          <Pair label="English">{english || <None />}</Pair>
         </dl>
         {c && (
           <div className="flex shrink-0 gap-2">
@@ -105,7 +81,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
           <Facts c={c} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
-            <p className={`text-body ${WRAP}`}>{c.personality_prompt || none}</p>
+            <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>
             {styleChange}
           </section>
           {c.notes && (
