@@ -19,7 +19,9 @@ Usage (from the repo root):
     python tools/bgi_opcodes.py path/to/script.bgi --solve
 
 `--update --source` needs a checkout of https://github.com/reAlpha39/VNTranslationTools (its `main` holds the
-patches), or the `EthornellV1Disassembler.cs` file itself.
+patches), or the `EthornellV1Disassembler.cs` file itself. Without `--source` it uses VNTRANSLATIONTOOLS_DIR from the
+environment, else from `local.env` in the repo root (git-ignored, `VNTRANSLATIONTOOLS_DIR=...`), so no machine path
+belongs in this file or in the docs.
 
 `solve` also searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
 terminator. That is a lead, not proof: several shapes often walk clean, so pick one, extend the table, and read the
@@ -29,6 +31,7 @@ script back with `extractlocal` and `insertlocal`.
 import argparse
 import itertools
 import json
+import os
 import re
 import struct
 import sys
@@ -36,6 +39,8 @@ from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
 TABLE_PATH = Path(__file__).with_name("bgi_opcodes_table.json")
+DOTENV = Path(__file__).resolve().parents[1] / "local.env"  # git-ignored, one KEY=value per machine
+SOURCE_KEY = "VNTRANSLATIONTOOLS_DIR"
 TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')
 # opcodes with a reader of their own: 0x0003 reads a string address; the rest read nothing
 SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
@@ -116,6 +121,21 @@ def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = 
     return {"status": "loop", "opcode": None, "offset": pos - code, "code_length": None}
 
 
+def env_source(dotenv: Path = DOTENV) -> str | None:
+    """VNTRANSLATIONTOOLS_DIR from the environment, else from the git-ignored `local.env`."""
+    if value := os.environ.get(SOURCE_KEY):
+        return value
+    try:
+        text = dotenv.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and key.strip() == SOURCE_KEY:
+            return value.strip().strip("'\"") or None
+    return None
+
+
 def resolve(source: str | Path) -> Path:
     """The table's source file, from a path to it, to the checkout, or to the repo root of the checkout."""
     path = Path(source)
@@ -191,9 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.update:
-        if not args.source:
-            parser.error("--update needs --source <checkout or EthornellV1Disassembler.cs>")
-        templates = load_templates(resolve(args.source))
+        source = args.source or env_source()
+        if not source:
+            parser.error(f"--update needs --source <checkout or EthornellV1Disassembler.cs>, or {SOURCE_KEY} in the "
+                         "environment or local.env")
+        templates = load_templates(resolve(source))
         TABLE_PATH.write_text(json.dumps({f"{code:#06x}": template for code, template in sorted(templates.items())},
                                          indent=1) + "\n", encoding="utf-8")
         print(f"wrote {len(templates)} opcodes to {TABLE_PATH}")

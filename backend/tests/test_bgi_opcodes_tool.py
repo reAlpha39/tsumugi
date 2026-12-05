@@ -4,6 +4,8 @@ import importlib.util
 import struct
 from pathlib import Path
 
+import pytest
+
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "bgi_opcodes.py"
 _spec = importlib.util.spec_from_file_location("bgi_opcodes", TOOL)
 bgi_opcodes = importlib.util.module_from_spec(_spec)
@@ -76,6 +78,30 @@ def test_the_committed_table_holds_every_opcode_we_patched():
                    0x017B, 0x020D, 0x04B8):                          # 2026-12-05, ONE NIGHT AFTER
         assert table[opcode] == "", hex(opcode)
     assert table[0x0003] == "m" and table[0x0140] == "" and len(table) > 500
+
+
+def test_the_source_comes_from_the_environment_first(tmp_path, monkeypatch):
+    dotenv = tmp_path / "local.env"
+    dotenv.write_text("VNTRANSLATIONTOOLS_DIR=from-the-file\n", encoding="utf-8")
+    monkeypatch.setenv("VNTRANSLATIONTOOLS_DIR", "from-the-environment")
+    assert bgi_opcodes.env_source(dotenv) == "from-the-environment"
+
+
+def test_the_source_falls_back_to_the_gitignored_local_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("VNTRANSLATIONTOOLS_DIR", raising=False)
+    dotenv = tmp_path / "local.env"
+    dotenv.write_text('# a comment\n\nVNTRANSLATIONTOOLS_DIR = "C:/somewhere/VNTranslationTools"\n', encoding="utf-8")
+    assert bgi_opcodes.env_source(dotenv) == "C:/somewhere/VNTranslationTools"
+    assert bgi_opcodes.env_source(tmp_path / "absent.env") is None
+    dotenv.write_text("SOMETHING_ELSE=1\n", encoding="utf-8")
+    assert bgi_opcodes.env_source(dotenv) is None
+
+
+def test_update_without_any_source_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv("VNTRANSLATIONTOOLS_DIR", raising=False)
+    monkeypatch.setattr(bgi_opcodes, "DOTENV", tmp_path / "absent.env")
+    with pytest.raises(SystemExit):
+        bgi_opcodes.main(["--update"])
 
 
 def _table(tmp_path: Path) -> Path:

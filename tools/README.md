@@ -14,6 +14,18 @@ db129121b210891eaa9a70e754dfea3399392a3f91bf8a004dedd84c1134ac6c  tools/Kirikiri
 52745037818beb55ef3c3006342658080b652f81fc652020780904ed2cf358d2  tools/version.dll
 ```
 
+## Machine-local paths
+
+A path that differs per machine (a checkout, a toolchain) goes in `local.env` at the repo root, which is git-ignored:
+`KEY=value` lines, `#` for comments. `tools/bgi_opcodes.py --update` reads `VNTRANSLATIONTOOLS_DIR` from it when
+`--source` is not given, so no machine path belongs in this file:
+
+```
+VNTRANSLATIONTOOLS_DIR=path/to/VNTranslationTools
+```
+
+The product itself never reads `local.env`; the server's own settings live in `settings.json` under `GT_CONFIG_DIR`.
+
 ## VNTranslationTools
 
 `VNTextPatch/` is the `VNTextPatch` folder of `VNTranslationTools.zip` from
@@ -332,7 +344,8 @@ the notice names xmoezzz, the author of the pinned commit. The executable static
 [Unicorn](https://github.com/unicorn-engine/unicorn), GPL-2.0. The project's third-party notices are included.
 
 Built on the owner's Windows box with `cargo build --release`, using libclang and CMake from a local venv under Visual
-Studio 2022's `vcvars64` environment. `D:\Code\oss\xp3-brute\.buildenv` holds the setup. The executable is one file.
+Studio 2022's `vcvars64` environment; that per-machine setup is not part of this repository. The executable is one
+file.
 
 SHA-256 (`shasum -a 256`):
 
