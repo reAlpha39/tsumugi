@@ -7,15 +7,15 @@ import { prepareJob } from '../test/factories'
 import type { AuditOut, ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
 
-vi.mock('../components/reference/ProposalQueue', async () => {
+vi.mock('../components/reference/StyleGuideTab', async () => {
   const { useNavigate } = await import('react-router')
   const { useReferenceUrl } = await import('../components/reference/referenceUrl')
   return {
-    ProposalQueue: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => {
+    StyleGuideTab: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => {
       const navigate = useNavigate()
       const url = useReferenceUrl()
       return (
-        <div>
+        <div data-testid="style-guide-tab">
           <button onClick={() => onDirtyChange(true)}>Make dirty</button>
           <button onClick={() => url.setTab('characters')}>Go to characters</button>
           <button
@@ -106,6 +106,14 @@ describe('ReferencePage', () => {
     renderPage('/p/s/reference?tab=characters')
     expect(await screen.findByTestId('characters-tab')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Make dirty' })).not.toBeInTheDocument()
+  })
+
+  test('the Style guide tab renders the Style guide tab, and the other tabs do not', async () => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    renderPage('/p/s/reference?tab=style-guide')
+    expect(await screen.findByTestId('style-guide-tab')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Characters/ }))
+    expect(screen.queryByTestId('style-guide-tab')).toBeNull()
   })
 
   test('arrow, Home and End keys move between tabs', async () => {
