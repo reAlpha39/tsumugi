@@ -403,3 +403,63 @@ test('a tag stored with a trailing space opens the character holding it', async 
   expect(await screen.findByRole('button', { name: /健/ })).toHaveAttribute('aria-current', 'true')
   expect(screen.getByRole('button', { name: /莉亜/ })).not.toHaveAttribute('aria-current')
 })
+
+// Fix round 1: forms close on success, and a spaced tag sends its trimmed form.
+test('Edit, then accept opened from ?item=t<key> keeping the name closes the form and shows the character', async () => {
+  const { getCharacters } = mockApi([], [newProposal()], [])
+  vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長', name_en: 'Manager', lines: 12 })])
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([]))
+    return { ...newProposal(), status: 'accepted' }
+  })
+  vi.spyOn(api, 'updateCharacter').mockResolvedValue(character({ id: 5 }))
+  const router = renderWith('/p/s/reference?tab=characters&item=t%E5%BA%97%E9%95%B7')
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument())
+  expect(router.state.location.search).toBe('?tab=characters&item=t%E5%BA%97%E9%95%B7')
+  expect(await detail().findByRole('button', { name: 'Delete' })).toBeEnabled()
+})
+
+const spacedTag = ' 客　'
+const spacedRow = `/p/s/reference?tab=characters&item=${encodeURIComponent(`t${spacedTag}`)}`
+const listRow = () => within(screen.getByRole('region', { name: 'Characters list' })).getByRole('button', { name: /客/ })
+
+test('Add character from a spaced tag row sends the trimmed tag and plays the leave motion on that row', async () => {
+  mockApi([ria], [], [speakerTag(spacedTag, 2)])
+  let release!: (c: CharacterOut) => void
+  const create = vi.spyOn(api, 'createCharacter').mockReturnValue(new Promise<CharacterOut>((r) => (release = r)))
+  renderWith(spacedRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Guest')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  expect(create).toHaveBeenCalledWith('s', expect.objectContaining({ name_jp: '客', aliases: [] }))
+  expect(listRow()).toHaveClass('ref-leaving')
+  await act(async () => release(character({ id: 9, name_jp: '客' })))
+})
+
+test('Add character from a spaced tag renamed sends the trimmed tag as the alias', async () => {
+  mockApi([ria], [], [speakerTag(spacedTag, 2)])
+  const create = vi.spyOn(api, 'createCharacter').mockResolvedValue(character({ id: 9, name_jp: '来客' }))
+  renderWith(spacedRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.clear(screen.getByLabelText('Japanese name'))
+  await userEvent.type(screen.getByLabelText('Japanese name'), '来客')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  await vi.waitFor(() => expect(create).toHaveBeenCalledWith('s', expect.objectContaining({ name_jp: '来客', aliases: ['客'] })))
+})
+
+test('Add tag from a spaced tag row sends the trimmed tag, plays the leave motion and closes the form', async () => {
+  mockApi([ria, ken], [], [speakerTag(spacedTag, 2)])
+  let release!: (c: CharacterOut) => void
+  const update = vi.spyOn(api, 'updateCharacter').mockReturnValue(new Promise<CharacterOut>((r) => (release = r)))
+  const router = renderWith(spacedRow)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Choose a character' }), '2')
+  await userEvent.click(screen.getByRole('button', { name: 'Add tag' }))
+  expect(update).toHaveBeenCalledWith('s', 2, { aliases: ['店長', '客'] })
+  expect(listRow()).toHaveClass('ref-leaving')
+  await act(async () => release({ ...ken, aliases: ['店長', '客'] }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c2'))
+  expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument()
+})

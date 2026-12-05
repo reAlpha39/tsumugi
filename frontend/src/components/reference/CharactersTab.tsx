@@ -21,7 +21,7 @@ const isFilter = (value: string | null): value is CharacterFilter => FILTERS.som
 /** The form open on a proposed new character (Edit, then accept) or an unnamed tag (a new character from it). `item` is the ?item= it opened on. */
 type Compose =
   | { mode: 'accept'; item: string | null; proposal: CharacterProposal; accepted: number | null } // accepted: the character the accept made, once it did
-  | { mode: 'new'; item: string | null; tag: string }
+  | { mode: 'new'; item: string | null; tag: string; rowId: string } // rowId: the tag row's own id, which `leave` needs
 
 const acceptForm = (p: CharacterProposal): CharacterBody => ({
   name_jp: trimTag(p.key), family_en: '', given_en: p.payload.name, speaker_en: '', aliases: [trimTag(p.key)], gender: '', notes: '', personality_prompt: p.payload.style,
@@ -174,16 +174,19 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       }
     }, () => {
       onDirtyChange(false)
+      setCompose(null) // the URL may not change (opened on t<key>, name kept)
       url.setItem(`t${body.name_jp}`)
     })
-  const addFromTag = (tag: string, body: CharacterBody) =>
-    act(() => leave(`t${tag}`, () => createCharacter(slug, body)), (made) => {
+  const addFromTag = (rowId: string, body: CharacterBody) =>
+    act(() => leave(rowId, () => createCharacter(slug, body)), (made) => {
       onDirtyChange(false)
+      setCompose(null)
       url.setItem(`c${made.id}`)
     })
-  const addTag = (tag: string, target: CharacterOut) =>
-    act(() => leave(`t${tag}`, () => updateCharacter(slug, target.id, { aliases: target.aliases.some((a) => trimTag(a) === tag) ? target.aliases : [...target.aliases, tag] })), () => {
+  const addTag = (rowId: string, tag: string, target: CharacterOut) =>
+    act(() => leave(rowId, () => updateCharacter(slug, target.id, { aliases: target.aliases.some((a) => trimTag(a) === tag) ? target.aliases : [...target.aliases, tag] })), () => {
       onDirtyChange(false)
+      setCompose(null)
       url.setItem(`c${target.id}`)
     })
   const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => url.setItem(null))
@@ -243,10 +246,10 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               key={compose.mode === 'accept' ? `p${compose.proposal.id}` : `t${compose.tag}`}
               mode={compose.mode}
               initial={compose.mode === 'accept' ? acceptForm(compose.proposal) : tagForm(compose.tag)}
-              tagOf={compose.mode === 'new' ? { tag: compose.tag, characters: sources.characters, onAddTag: (id) => { const target = sources.characters.find((c) => c.id === id); if (target) void addTag(compose.tag, target) } } : undefined}
+              tagOf={compose.mode === 'new' ? { tag: compose.tag, characters: sources.characters, onAddTag: (id) => { const target = sources.characters.find((c) => c.id === id); if (target) void addTag(compose.rowId, compose.tag, target) } } : undefined}
               busy={detailBusy}
               error={detailError}
-              onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : addFromTag(compose.tag, body)}
+              onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : addFromTag(compose.rowId, body)}
               onCancel={() => setCompose(null)}
               onDirtyChange={onDirtyChange}
             />
@@ -270,7 +273,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               lines={shownRow.lines}
               error={detailError}
               busy={detailBusy}
-              onEdit={() => setCompose({ mode: 'new', item: url.item, tag: trimTag(shownRow.tag) })}
+              onEdit={() => setCompose({ mode: 'new', item: url.item, tag: trimTag(shownRow.tag), rowId: shownRow.id })}
             />
           ) : (character || style) ? (
             <CharacterDetail
