@@ -59,3 +59,15 @@ export function auditPill(item: AuditProposal): { label: string; tone: PillTone 
   if (item.status === 'accepted' && item.payload.live?.state === 'edited') return { label: 'Edited since accepted', tone: 'indigo' }
   return null
 }
+
+/** Why a waiting term waits: the first rule that applies. */
+export function waitingReason(item: AuditProposal): string {
+  const { rolled_back, not_found, short_forms, decision } = item.payload
+  if (rolled_back) return 'Rolled back. The audit will not ask about it again.'
+  if (not_found.length > 0 && (decision === 'consistent' || decision === 'majority')) return 'Some lines leave the term out.'
+  if (short_forms?.length && decision === 'majority') return 'The other renderings are shorter forms of the main one.'
+  if (decision === 'no_majority') return 'No rendering has a clear majority.'
+  if (decision === 'not_found') return 'Too many lines leave it out or render it another way.'
+  if (decision === 'majority') return 'Most lines agree, but the run did not settle it.'
+  return 'Every line agrees, but the run stopped before accepting it.'
+}

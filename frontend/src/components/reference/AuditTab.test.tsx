@@ -1,9 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
+import { ApiError } from '../../services/api'
 import { auditProposal } from '../../test/factories'
 import type { AuditOut, AuditProposal } from '../../types'
 import { AuditTab } from './AuditTab'
@@ -97,4 +98,57 @@ test('a failed load offers Retry', async () => {
   renderTab()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the audit.')
   expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+})
+
+describe('writes', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as never)
+  })
+
+  test('accepting a waiting term moves to the next waiting row and highlights the accepted row', async () => {
+    const get = mockAudit([waiting(2, '羽休山'), waiting(3, '莉亜')])
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+    const router = renderTab()
+    await screen.findByRole('button', { name: /羽休山/ })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Haneyasumi' }))
+    get.mockResolvedValue(auditOut([auditProposal(2, { key: '羽休山', status: 'accepted' }), waiting(3, '莉亜')]))
+    await userEvent.click(screen.getByRole('button', { name: 'Use as fixed' }))
+    expect(accept).toHaveBeenCalledWith('s', 2, { english: 'Haneyasumi', kind: 'fixed' })
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=audit&item=a3'))
+    expect(await screen.findByRole('button', { name: /羽休山/ })).toHaveClass('ref-arrived')
+  })
+
+  test('Not a term moves the row to Rejected', async () => {
+    const get = mockAudit([waiting(2, '羽休山'), waiting(3, '莉亜')])
+    const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({} as never)
+    const router = renderTab('/p/s/reference?tab=audit&item=a3')
+    await screen.findByRole('button', { name: /莉亜/ })
+    get.mockResolvedValue(auditOut([waiting(2, '羽休山'), auditProposal(3, { key: '莉亜', status: 'rejected' })]))
+    await userEvent.click(screen.getByRole('button', { name: 'Not a term' }))
+    expect(reject).toHaveBeenCalledWith('s', 3)
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=audit&item=a2'))
+    expect(await screen.findByText('Rejected 1')).toBeInTheDocument()
+  })
+
+  test("a 409 on accept shows the server's text and keeps the ticks", async () => {
+    mockAudit([waiting(2, '羽休山')])
+    vi.spyOn(api, 'acceptProposal').mockRejectedValue(new ApiError(409, { detail: 'Someone settled this term.' }))
+    renderTab()
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Haneyasumi' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use as fixed' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone settled this term.')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Haneyasumi' })).toBeChecked())
+  })
+
+  test('Roll back re-reads and the row lands in Waiting with the highlight', async () => {
+    const get = mockAudit([accepted(2, '羽休山')])
+    const rollback = vi.spyOn(api, 'rollbackProposal').mockResolvedValue({} as never)
+    renderTab('/p/s/reference?tab=audit&item=a2')
+    const button = await screen.findByRole('button', { name: 'Roll back' })
+    get.mockResolvedValue(auditOut([waiting(2, '羽休山')]))
+    await userEvent.click(button)
+    expect(rollback).toHaveBeenCalledWith('s', 2)
+    expect(await screen.findByText('Waiting for you 1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /羽休山/ })).toHaveClass('ref-arrived')
+  })
 })
