@@ -1,34 +1,24 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { acceptProposal, createCharacter, deleteCharacter, getCharacters, getProject, getProposals, getSpeakers, importVndb, rejectProposal, restoreProposal, updateCharacter } from '../../services/api'
-import type { CharacterBody, CharacterOut, CharacterProposal } from '../../types'
+import { getCharacters, getProject, getProposals, getSpeakers, importVndb } from '../../services/api'
+import type { CharacterProposal } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { importSummary } from '../settings/vndbSummary'
-import { bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, joinName, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
+import { bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
+import { acceptForm, tagForm, type Compose } from './characterCompose'
 import { CharacterDetail } from './CharacterDetail'
 import { CharacterForm } from './CharacterForm'
 import { CharactersList } from './CharactersList'
 import { NewCharacterView } from './NewCharacterView'
 import { SpeakerTagView } from './SpeakerTagView'
+import { useCharacterWrites } from './useCharacterWrites'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 import { useHeldRow, useTabData } from './useTabData'
 
 const FILTERS: CharacterFilter[] = ['all', 'waiting', 'unnamed', 'no-lines', 'rejected']
 const isFilter = (value: string | null): value is CharacterFilter => FILTERS.some((f) => f === value)
-
-/** The form open on a proposed new character (Edit, then accept) or an unnamed tag (a new character from it). `item` is the ?item= it opened on. */
-type Compose =
-  | { mode: 'accept'; item: string | null; proposal: CharacterProposal; accepted: number | null } // accepted: the character the accept made, once it did
-  | { mode: 'new'; item: string | null; tag: string; rowId: string } // rowId: the tag row's own id, which `leave` needs
-
-const acceptForm = (p: CharacterProposal): CharacterBody => ({
-  name_jp: trimTag(p.key), family_en: '', given_en: p.payload.name, speaker_en: '', aliases: [trimTag(p.key)], gender: '', notes: '', personality_prompt: p.payload.style,
-})
-const tagForm = (tag: string): CharacterBody => ({
-  name_jp: tag, family_en: '', given_en: '', speaker_en: '', aliases: [tag], gender: '', notes: '', personality_prompt: '',
-})
 
 const allIds = (rows: CharacterRows): string[] => [...rows.waiting, ...rows.game, ...rows.noLines, ...rows.rejected].map((r) => r.id)
 
@@ -122,74 +112,10 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const at = (shown?.waiting ?? []).findIndex((r) => r.id === rowId)
     return (waiting[at] ?? waiting[at - 1] ?? shown?.game[0])?.id ?? null
   }
-  const acceptStyle = (proposal: CharacterProposal, text?: string) => {
-    const rowId = `p${proposal.id}`
-    const next = character ? `c${character.id}` : nextAfter(rowId)
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, text === undefined ? undefined : { style: text })), () => {
-      onDirtyChange(false) // before setItem: the page's guard reads this at once
-      url.setItem(next)
-    })
-  }
-  const rejectStyle = (proposal: CharacterProposal) => {
-    const rowId = `p${proposal.id}`
-    // From a character's own row, stay on the character (as Accept does); from a proposal row, go to the next waiting row.
-    const next = shownRow?.kind === 'character' ? shownRow.id : nextAfter(rowId)
-    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
-      onDirtyChange(false)
-      url.setItem(next)
-    })
-  }
-  const restoreStyle = (proposal: CharacterProposal) =>
-    act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`p${back.id}`))
+  const { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addFromTag, addTag, removeCharacter } = useCharacterWrites({
+    slug, act, leave, retry, onChanged, onDirtyChange, setItem: url.setItem, edit, setEdit, setCompose, shownRow, character, nextAfter,
+  })
   const editing = edit ? sources?.characters.find((c) => c.id === edit.id) : undefined
-  const saveCharacter = (body: CharacterBody) =>
-    act(() => updateCharacter(slug, edit!.id, body), () => {
-      onDirtyChange(false)
-      setEdit(null)
-    })
-  const acceptNew = (proposal: CharacterProposal) => {
-    const rowId = `p${proposal.id}`
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id)), () => {
-      onDirtyChange(false)
-      url.setItem(`t${trimTag(proposal.key)}`)
-    })
-  }
-  /** Accept reads only name and style, so the rest of the form goes to the character it made. A refused PATCH leaves it as the accept made it. */
-  const acceptWithForm = (form: Extract<Compose, { mode: 'accept' }>, body: CharacterBody) =>
-    act(async () => {
-      let id = form.accepted
-      if (id === null) {
-        await acceptProposal(slug, form.proposal.id, { name: joinName(body.family_en, body.given_en), style: body.personality_prompt })
-        const key = trimTag(form.proposal.key)
-        id = (await getCharacters(slug)).find((c) => trimTag(c.name_jp) === key)?.id ?? null
-        if (id === null) throw new Error('Accepted, but the new character could not be found to save the rest.')
-        setCompose({ ...form, accepted: id })
-      }
-      try {
-        return await updateCharacter(slug, id, body)
-      } catch (err) {
-        onChanged() // the accept went through: the tab re-reads even though the form stays
-        retry()
-        throw err
-      }
-    }, () => {
-      onDirtyChange(false)
-      setCompose(null) // the URL may not change (opened on t<key>, name kept)
-      url.setItem(`t${body.name_jp}`)
-    })
-  const addFromTag = (rowId: string, body: CharacterBody) =>
-    act(() => leave(rowId, () => createCharacter(slug, body)), (made) => {
-      onDirtyChange(false)
-      setCompose(null)
-      url.setItem(`c${made.id}`)
-    })
-  const addTag = (rowId: string, tag: string, target: CharacterOut) =>
-    act(() => leave(rowId, () => updateCharacter(slug, target.id, { aliases: target.aliases.some((a) => trimTag(a) === tag) ? target.aliases : [...target.aliases, tag] })), () => {
-      onDirtyChange(false)
-      setCompose(null)
-      url.setItem(`c${target.id}`)
-    })
-  const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => url.setItem(null))
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
