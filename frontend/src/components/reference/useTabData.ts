@@ -32,8 +32,10 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   const seenIds = useRef<Set<string> | null>(null) // null until the first load lands
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
   const fns = useRef({ load, idsOf })
+  const itemNow = useRef(item)
   useEffect(() => {
     fns.current = { load, idsOf }
+    itemNow.current = item
   })
 
   function markArrived(ids: string[]) {
@@ -81,15 +83,17 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
 
   const retry = () => setRetryKey((k) => k + 1)
 
-  /** One write: busy, the call, then the page and this tab re-read. A 404 or 409 means someone settled it already. */
+  /** One write: busy, the call, then the page and this tab re-read. A 404 or 409 means someone settled it already.
+   * `then` says where the write lands; an item picked while the call ran wins over it. */
   async function act<T>(call: () => Promise<T>, then?: (result: T) => void) {
+    const startItem = item
     setWriting(true)
     setWriteError(null)
     try {
       const result = await call()
       writeSeq.current = lastIssued()
       setRereading(true)
-      then?.(result)
+      if (itemNow.current === startItem) then?.(result)
       onChanged()
       retry()
     } catch (err) {
