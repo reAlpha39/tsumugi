@@ -14,6 +14,27 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Reference merge, Part C: Characters tab (2026-12-05, branch `feat/reference-merge-c`, not merged, pushed or deployed):**
+- **What it is:** the Characters tab on Reference (plan `plans/2026-12-05-reference-merge-c-characters.md`). One list (Waiting, In this game, No lines in this game, Rejected; row ids `c<character>`, `p<proposal>`, `t<tag>`) and one detail that reads first and edits on Edit: a character with a waiting style change, a proposed new character, an unnamed speaker tag, the character form (edit, edit then accept, new from a tag, by hand), and an empty state with VNDB search and import. The interim queue stays for Style guide only.
+- **Shared pieces:** Glossary's list shell and tab state were lifted into `RefList`, `useTabData` and `useHeldRow`, and Glossary moved onto them. `ConfirmDelete` asks once before Delete on Characters and Glossary.
+- **Server:** unnamed tags skip orphaned lines in `GET /speakers` and the waiting count only (`unassigned_speakers(skip_orphans=True)`); the `/lines` `speaker` filter compares trimmed tags (`characters.TAG_TRIM`). A Scripts line card links its speaker to `?tab=characters&item=t<tag>`.
+- **Calls (plan "Calls made in this plan"):**
+  - "In this game" is sorted by lines, most first; a character added from a tag lands at its place, selected (the spec says at the top);
+  - a form opened from a tag keeps the tag as an alias, so renaming the Japanese name still moves the tag's lines;
+  - the Japanese name is a fixed first tag chip; only aliases can be removed;
+  - Accept on a new-character form sends the name and style to the accept route, then the other fields to the character PATCH;
+  - Roll back on an accepted character proposal is gone (Delete or Edit undoes it);
+  - an Add character button sits in the list header; the VNDB id is read on open and after an import, not on each poll.
+- **Closed from Part B:** j/k and `/` are ignored only while an alert dialog, a modal dialog or an open `<dialog>` (the phone drawer) is shown, not behind the assistant panel; a when-note typed in a new form's Keep box counts as unsaved and is reset per entry; Delete asks for a confirm.
+- **From the final review:** Delete clears the unsaved flag first; Edit is disabled while a style edit is unsaved; the import note clears on the next selection; a character gone between Accept and the PATCH shows a message and keeps the form.
+- **Do not deploy before Part D**, with Parts A and B.
+- **Tests:**
+  - backend: 6,471 passed, with the four known `...differently_spelled_record` Siglus failures;
+  - frontend: 2,398 passed; build clean; lint only the three existing warnings;
+  - e2e layout: 178 passed, with the known narrow-log failure.
+  - Each task was reviewed, then a whole-branch review and one fix wave.
+- **Field check (with Part D):** on `dc5fl` or `daunyasan`, in Light and Dark at 896 and 1440 px and on a phone: accept a new character from the form, add one from an unnamed tag, edit then accept a style change, Delete with its confirm, VNDB import on an empty project, and a Scripts speaker link.
+
 **Reference merge, Part B: page frame and Glossary tab (2026-12-05, merged to local `main` `e1b85c5e` from `feat/reference-merge-b`, not pushed or deployed):**
 - **What it is:** the new Reference page (plan `plans/2026-12-04-reference-merge-b-glossary.md`). The page has a header with a run line and a More menu, tabs with waiting counts, URL state `?tab=&filter=&item=` (item ids `e<entry>`, `p<proposal>`, `f<pending form>`, `x<entry flag>`), a 2 s poll while a Reference or Audit job runs, and a guard on unsaved edits. Its Glossary tab has a Waiting list and an "In the glossary" list. The entry view shows forms, Hints, flags, sample lines and History. Entries can be edited, added (Add term) and deleted. Proposal, flagged and rejected items have their own detail, with Accept/Reject and a leave motion. Characters, Style guide and Audit keep the interim queue until Parts C and D. The old SetupPage, SetupHeader, FlaggedItems and PendingForms are deleted.
 - **Server:** `GET /reference/state` (`job`, `audit_job`, `tabs`, `accept_all`, `reject_all`, `declined`, counted by `app/reference_counts.py`). `ProjectOut.reference_waiting` feeds the nav badge (left off `GET /projects`). Proposals carry `created_at` and `decided_at`, forms `created_at`.
@@ -28,10 +49,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **From the final review:**
   - Poll replies are sequence-guarded (`useLatestReply`): a load slower than 2 s still lands, and a newer reply wins.
   - After a write, the detail keeps the item acted on, with its buttons disabled, until the re-read lands. Keep, Dismiss and Roll back of a pending form open the entry.
-- **Open, for Part C or E:**
-  - Delete has no confirmation (as in Settings Glossary today). Add one before Part E removes the Settings editor.
-  - j/k in the list are ignored while any `role="dialog"` is open, including the non-modal assistant panel. Narrow the selector in Part C.
-  - The when-note typed in a new form's Keep box is not reported as unsaved, so leaving the page drops it. Wire it into the dirty guard in Part C.
+- **Open, for Part E** (Delete confirm, j/k selector and when-note closed in Part C):
   - Watch poll cost in the dc5fl field check. `reference_counts` now runs in every `project_out`, and Pipeline and Triage poll that every 5 s. The Glossary tab also reads `getAudit` on every 2 s tick.
 - **Do not deploy before Part D**, with Part A.
 - **Tests:**

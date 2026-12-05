@@ -542,6 +542,247 @@ test.describe('layout sweep', () => {
     })
   }
 
+  /** The Characters tab's routes, mocked: two waiting proposals, an unnamed tag, and four characters that stress the layout. */
+  const LONG_NAME = '鷺澤有里咲'.repeat(4) // 20 characters, no ・
+  const NO_LINES_ID = 4
+  const characterFixture = () => {
+    const character = (id: number, over: Record<string, unknown>) => ({
+      id, name_jp: '', family_en: '', given_en: '', speaker_en: '', aliases: [] as string[], gender: '', notes: '', personality_prompt: '',
+      name_en: '', vndb_char_id: null, user_edited_fields: [], auto_named: false, lines: 0, ...over,
+    })
+    const flagReason = '理由'.repeat(120)
+    const proposal = (id: number, key: string, status: string, payload: object) => ({
+      id, kind: 'character', key, status, note: null, created_at: '2026-12-05T00:00:00Z', decided_at: null,
+      samples: [1, 2].map((n) => ({ line_id: 100 + n, file_path: 'scenario/first.ks', ordinal: n, source: `${key}の台詞、その${n}。`.repeat(3), translation: `Line ${n} of ${key}, long enough to wrap in the block.` })),
+      payload: { name: '', is_new: false, style: '', held: { name_en: '', gender: '', notes: '' }, line_count: 12, sample_line_ids: [101, 102], ...payload },
+    })
+    const characters = [
+      character(1, { name_jp: '常坂 一登', family_en: 'Tokisaka', given_en: 'Kazuto', name_en: 'Tokisaka Kazuto', lines: 1020, aliases: ['一登'], gender: 'male', vndb_char_id: 'c123', personality_prompt: 'Easygoing, jokes to cover nerves.', notes: 'Hides worry behind jokes. '.repeat(8) }),
+      character(2, { name_jp: LONG_NAME, family_en: 'Sagisawa', given_en: 'Arisa', name_en: 'Sagisawa Arisa', lines: 300, aliases: ['ありさ'] }),
+      character(3, { name_jp: '雨宮 夏樹', family_en: 'Amemiya', given_en: 'Natsuki', name_en: 'Amemiya Natsuki', lines: 48, aliases: ['夏樹', 'なっちゃん', 'なつき先輩', '雨宮さん', 'ナツキ君'] }),
+      character(NO_LINES_ID, { name_jp: '名無しの猫', name_en: 'Nameless Cat', lines: 0 }),
+    ]
+    const proposals = [
+      proposal(1, '常坂 一登', 'pending', { name: '常坂 一登', style: 'Speaks in short, dry sentences and drops pronouns when teasing. '.repeat(3) }),
+      proposal(2, '店長の娘さん', 'flagged', { name: "Manager's Daughter", is_new: true, style: 'Polite but quick to tease.', judged: { verdict: 'flag', reason: flagReason, runner: 'judge' } }),
+    ]
+    const speakers = [{ speaker: 'カフェの店長さん', lines: 214 }]
+    const hits = [
+      { id: 'v17', title: 'Hakarigoto no Yoru, the long title of a long novel '.repeat(2), alttitle: '秤事の夜、長い題名の長い物語'.repeat(2), released: '2020-05-29' },
+      { id: 'v18', title: 'Short', alttitle: null, released: null },
+    ]
+    return { characters, proposals, speakers, hits, vndbId: 'v17' }
+  }
+
+  async function mockCharactersTab(page: import('@playwright/test').Page, data = characterFixture()) {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const base = '**/api/projects/layout'
+    const waiting = data.proposals.length + data.speakers.length
+    const line = (id: number) => ({
+      id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'dialogue', speaker_raw: null, speaker_en: null,
+      last_stage: null, source: `その日の台詞、その${id}。`, translation: `The line said that day, number ${id}.`, status: 'accepted',
+      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+    })
+    await page.route(`${base}/reference/state`, route => route.fulfill({
+      json: { job: null, audit_job: null, tabs: { glossary: 0, characters: waiting, style_guide: 0, audit: 0 }, accept_all: 0, reject_all: 0, declined: 0 },
+    }))
+    await page.route(base, async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), vndb_id: data.vndbId } })
+    })
+    await page.route(`${base}/characters`, route => route.request().method() === 'GET' ? route.fulfill({ json: data.characters }) : route.continue())
+    await page.route(`${base}/speakers`, route => route.fulfill({ json: data.speakers }))
+    await page.route(`${base}/proposals?*`, route => route.fulfill({
+      json: {
+        job: null, counts: { pending: 1, flagged: 1, accepted: 0, rejected: 0 }, pending_by_kind: { glossary: 0, character: 1, style_guide: 0 },
+        flagged_by_kind: { glossary: 0, character: 1, style_guide: 0 }, total: data.proposals.length, items: data.proposals,
+      },
+    }))
+    await page.route(`${base}/lines?*`, route => {
+      const params = new URL(route.request().url()).searchParams
+      if (params.get('character_id') === String(NO_LINES_ID)) return route.fulfill({ json: { total: 0, items: [] } })
+      return route.fulfill({ json: { total: 7, items: Array.from({ length: 5 }, (_, i) => line(i + 1)) } })
+    })
+    await page.route(`${base}/lines/*/detail`, route => route.fulfill({ json: { line: line(42), before: [], after: [], reasons: [], position: 0 } }))
+    await page.route(`${base}/vndb/search?*`, route => route.fulfill({ json: data.hits }))
+    return data
+  }
+
+  type PwPage = import('@playwright/test').Page
+  type PwLocator = import('@playwright/test').Locator
+  const setTheme = (page: PwPage, theme: string) => page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+  const pageOverflow = (page: PwPage) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  const insideBox = (outer: PwLocator, box: PwLocator) =>
+    Promise.all([outer.boundingBox(), box.boundingBox()]).then(([o, b]) => b!.x >= o!.x - 1 && b!.x + b!.width <= o!.x + o!.width + 1)
+  /** The x of each field's left edge, so the number of distinct values is the number of columns the form grid has. */
+  const formColumns = (detail: PwLocator) => detail.evaluate((card) => {
+    const labels = ['Japanese name', 'Family name', 'Given name', 'Name box', 'Gender']
+    const fields = labels.map((text) => [...card.querySelectorAll('label')].find((l) => l.firstChild?.textContent?.trim() === text)!.querySelector('input, select')!)
+    fields.push(card.querySelector('input[aria-label="Add a speaker tag"]')!)
+    return new Set(fields.map((f) => Math.round(f.getBoundingClientRect().left))).size
+  })
+
+  test('Reference Characters list and detail fit in both themes at 896 and 1440', async ({ page }) => {
+    await mockCharactersTab(page)
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        const visit = async (item: string) => {
+          await page.goto(`/p/layout/reference?tab=characters&item=${encodeURIComponent(item)}`)
+          await setTheme(page, theme)
+          const detail = page.getByRole('region', { name: 'Characters detail' })
+          await expect(detail.locator('[lang="ja"]').first()).toBeVisible()
+          await expect(page.getByRole('region', { name: 'Characters' }).locator('li > button').first()).toBeVisible()
+          return detail
+        }
+        const check = async (detail: PwLocator, what: string) => {
+          const label = `${what} at ${width}px in ${theme}`
+          expect(await pageOverflow(page), `document overflow, ${label}`).toBeLessThanOrEqual(2)
+          expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `detail overflow, ${label}`).toBeLessThanOrEqual(2)
+          const headword = await detail.locator('[lang="ja"]').first().evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            const card = el.closest('section')!.getBoundingClientRect()
+            return rect.left >= card.left && rect.right <= card.right + 1
+          })
+          expect(headword, `headword inside the card, ${label}`).toBe(true)
+          // Every row: the title's glyphs (a Range, because the flex item clamps its own rect), the pill and the line count stay inside the row, each label on one line.
+          const rows = await page.getByRole('region', { name: 'Characters' }).locator('li > button').evaluateAll((buttons) => buttons.map((el) => {
+            const box = el.getBoundingClientRect()
+            const titleEl = el.querySelector('.font-medium')!
+            const range = document.createRange()
+            range.selectNodeContents(titleEl)
+            const glyphs = range.getBoundingClientRect()
+            const oneLine = (node: Element | null) => !node || node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight) < 1.5
+            const inRow = (node: Element | null) => !node || node.getBoundingClientRect().right <= box.right + 1
+            const pill = el.querySelector('.rounded-full')
+            const count = [...el.querySelectorAll('.shrink-0 > .text-meta')][0] ?? null
+            return {
+              title: titleEl.textContent,
+              titleInside: glyphs.left >= box.left && glyphs.right <= box.right + 1 && titleEl.scrollWidth <= titleEl.clientWidth + 1,
+              pillOk: oneLine(pill) && inRow(pill),
+              countOk: oneLine(count) && inRow(count),
+            }
+          }))
+          expect(rows.length, `rows listed, ${label}`).toBeGreaterThanOrEqual(7)
+          for (const row of rows) {
+            expect(row.titleInside, `row title "${row.title}" inside its row, ${label}`).toBe(true)
+            expect(row.pillOk, `row pill on one line inside "${row.title}", ${label}`).toBe(true)
+            expect(row.countOk, `row line count on one line inside "${row.title}", ${label}`).toBe(true)
+          }
+        }
+        const strip = (detail: PwLocator) => detail.locator('dl.border-y')
+
+        // A character with a waiting style: the facts strip, the speaking style and the ochre style block.
+        let detail = await visit('c1')
+        const styleBlock = detail.locator('.border-need-line')
+        await expect(styleBlock.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+        expect(await insideBox(detail, strip(detail)), `facts strip inside the card, ${width}px ${theme}`).toBe(true)
+        expect(await insideBox(detail, styleBlock), `style block inside the card, ${width}px ${theme}`).toBe(true)
+        expect(await insideBox(styleBlock, styleBlock.getByRole('button', { name: 'Reject' })), `Reject inside the style block, ${width}px ${theme}`).toBe(true)
+        await check(detail, 'character with a style proposal')
+
+        // Five aliases: six chips wrap inside the strip.
+        detail = await visit('c3')
+        const chips = strip(detail).getByTestId('tag-chip')
+        expect(await chips.count()).toBe(6)
+        for (let i = 0; i < 6; i++) expect(await insideBox(strip(detail), chips.nth(i)), `tag chip ${i} inside the strip, ${width}px ${theme}`).toBe(true)
+        expect(await insideBox(detail, strip(detail)), `facts strip inside the card, ${width}px ${theme}`).toBe(true)
+        await check(detail, 'character with five aliases')
+
+        detail = await visit('c2')
+        await check(detail, 'character with a 20-character name')
+
+        detail = await visit(`c${NO_LINES_ID}`)
+        await expect(detail.getByText('0 lines')).toBeVisible()
+        await check(detail, 'character with no lines')
+
+        detail = await visit('p2')
+        const flag = detail.getByText('Flagged by the judge')
+        await expect(flag).toBeVisible()
+        expect(await insideBox(detail, flag), `flag line inside the card, ${width}px ${theme}`).toBe(true)
+        await check(detail, 'flagged new character')
+
+        detail = await visit('tカフェの店長さん')
+        await expect(detail.getByText('214 lines')).toBeVisible()
+        expect(await insideBox(detail, strip(detail)), `facts strip inside the card, ${width}px ${theme}`).toBe(true)
+        await check(detail, 'unnamed speaker tag')
+      }
+    }
+  })
+
+  test('Reference Characters form fits at 896 and 1440', async ({ page }) => {
+    await mockCharactersTab(page)
+    for (const [width, columns] of [[896, 2], [1440, 3]]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/p/layout/reference?tab=characters&item=c2')
+      const detail = page.getByRole('region', { name: 'Characters detail' })
+      await detail.getByRole('button', { name: 'Edit', exact: true }).click()
+      await expect(detail.getByRole('button', { name: 'Save' })).toBeVisible()
+      expect(await formColumns(detail), `form columns at ${width}px`).toBe(columns)
+      for (const field of [detail.getByLabel('Japanese name'), detail.getByLabel('Family name'), detail.getByLabel('Given name'), detail.getByLabel('Name box'), detail.getByLabel('Gender'), detail.getByLabel('Add a speaker tag'), detail.getByLabel('Speaking style'), detail.getByLabel('Notes')]) {
+        expect(await insideBox(detail, field), `a form field inside the card at ${width}px`).toBe(true)
+      }
+      const headword = await detail.locator('h2 [lang="ja"]').first().evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const card = el.closest('section')!.getBoundingClientRect()
+        return rect.left >= card.left && rect.right <= card.right + 1
+      })
+      expect(headword, `form heading inside the card at ${width}px`).toBe(true)
+      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `form overflow at ${width}px`).toBeLessThanOrEqual(2)
+      expect(await pageOverflow(page), `document overflow in the form at ${width}px`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('Reference Characters empty state fits', async ({ page }) => {
+    const data = characterFixture()
+    await mockCharactersTab(page, { ...data, characters: [], proposals: [], speakers: [] })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    for (const theme of ['light', 'dark']) {
+      await page.goto('/p/layout/reference?tab=characters')
+      await setTheme(page, theme)
+      const detail = page.getByRole('region', { name: 'Characters detail' })
+      await expect(detail.getByRole('heading', { name: 'No characters yet' })).toBeVisible()
+      await detail.getByLabel('Title or v id').fill('Hakarigoto')
+      await detail.getByRole('button', { name: 'Search VNDB' }).click()
+      const imports = detail.getByRole('button', { name: 'Import characters' })
+      await expect(imports).toHaveCount(2)
+      await expect(detail.locator('li [lang="ja"]').first()).toBeVisible()
+      for (const target of [detail.locator('ul'), imports.first(), imports.nth(1), detail.getByRole('button', { name: 'Add a character by hand' }), detail.getByRole('button', { name: 'Search VNDB' })]) {
+        expect(await insideBox(detail, target), `empty state part inside the card in ${theme}`).toBe(true)
+      }
+      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `empty state overflow in ${theme}`).toBeLessThanOrEqual(2)
+      expect(await pageOverflow(page), `document overflow in the empty state in ${theme}`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('on a phone the Characters list opens a detail with a back link', async ({ page }) => {
+    await mockCharactersTab(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/p/layout/reference?tab=characters')
+    const list = page.getByRole('region', { name: 'Characters list' })
+    const detail = page.getByRole('region', { name: 'Characters detail' })
+    await expect(list).toBeVisible()
+    await expect(detail).toBeHidden()
+    expect(await pageOverflow(page), 'overflow on the list').toBeLessThanOrEqual(2)
+    await list.getByRole('button', { name: /カフェの店長さん/ }).click()
+    await expect(detail).toBeVisible()
+    await expect(list).toBeHidden()
+    expect(await pageOverflow(page), 'overflow on the detail').toBeLessThanOrEqual(2)
+    await detail.getByRole('button', { name: 'Back to list' }).click()
+    await expect(list).toBeVisible()
+    await expect(detail).toBeHidden()
+    expect(new URL(page.url()).searchParams.has('item')).toBe(false)
+    expect(await pageOverflow(page), 'overflow back on the list').toBeLessThanOrEqual(2)
+    // The form is one column.
+    await list.getByRole('button', { name: new RegExp(LONG_NAME) }).click()
+    await detail.getByRole('button', { name: 'Edit', exact: true }).click()
+    await expect(detail.getByRole('button', { name: 'Save' })).toBeVisible()
+    expect(await formColumns(detail), 'form columns on a phone').toBe(1)
+    expect(await pageOverflow(page), 'overflow in the form').toBeLessThanOrEqual(2)
+    expect(await insideBox(detail, detail.getByLabel('Given name')), 'a form field inside the card on a phone').toBe(true)
+  })
+
   test('Reference Audit tab fits in both themes at both widths', async ({ page }) => {
     const japanese = '秤事'.repeat(14)
     const longWord = 'Hakarigoto'.repeat(12)

@@ -406,6 +406,20 @@ def test_attach_adds_a_name_part_tag_as_an_alias_and_resolves_its_lines(db, many
     assert attach_name_parts(db) == ([], [])  # a second run attaches nothing new
 
 
+def test_attach_name_parts_still_sees_a_tag_with_only_orphaned_lines(db, many_lines):
+    _speak(db, many_lines, ["ニコラ"])
+    many_lines[0].status = "orphaned"
+    nicola = Character(name_jp="ニコラ・ケフェウス", aliases=[], user_edited_fields=[])
+    db.add(nicola)
+    db.flush()
+
+    assert unassigned_speakers(db) == [("ニコラ", 1)] and unassigned_speakers(db, skip_orphans=True) == []
+
+    attached, _ = attach_name_parts(db)
+
+    assert attached == [("ニコラ", nicola)]
+
+
 def test_attach_leaves_an_owner_owned_alias_list_alone(db, many_lines):
     _speak(db, many_lines, ["ニコラ"])
     nicola = Character(name_jp="ニコラ・ケフェウス", aliases=["ニコ"], user_edited_fields=["aliases"])

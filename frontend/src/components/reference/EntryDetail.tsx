@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { AuditProposal, EntryFlag, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
+import { ConfirmDelete } from './ConfirmDelete'
 import { EntryFlags } from './EntryFlags'
 import { EntryForms } from './EntryForms'
 import { EntryHistory } from './EntryHistory'
@@ -23,6 +24,7 @@ export interface EntryDetailProps {
   onRollBack: (proposal: GlossaryProposal | AuditProposal) => void
   onEdit: () => void
   onDelete: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -50,7 +52,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
         </dl>
         <div className="flex shrink-0 gap-2">
           <button type="button" onClick={p.onEdit} className={BTN}>Edit</button>
-          <button type="button" onClick={p.onDelete} className={BTN}>Delete</button>
+          <ConfirmDelete key={entry.id} disabled={p.busy} onConfirm={p.onDelete} />
         </div>
       </div>
       {p.error && <p role="alert" className="mt-3 text-body text-crimson">{p.error}</p>}
@@ -61,8 +63,9 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
       <EntryFlags slug={p.slug} flags={p.flags} focusFlag={p.focus.flag} busy={p.busy} onDismiss={p.onDismissFlag} />
       {entry.kind === 'flexible' || p.forms.length > 0 ? (
         <EntryForms
+          key={entry.id} // typed when-notes belong to one entry
           slug={p.slug} entry={entry} forms={p.forms} focusForm={p.focus.form} busy={p.busy}
-          onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm}
+          onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm} onDirtyChange={p.onDirtyChange}
         />
       ) : (
         <section className="mt-7">
@@ -83,7 +86,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           </ul>
         </section>
       )}
-      <SampleLines key={entry.source_term} slug={p.slug} term={entry.source_term} forms={sampleForms} />
+      <SampleLines key={entry.source_term} slug={p.slug} params={{ source: entry.source_term }} mark={{ source: [entry.source_term], english: sampleForms }} />
       <EntryHistory slug={p.slug} entry={entry} origin={p.origin} forms={p.forms} busy={p.busy} onRollBack={p.onRollBack} />
     </div>
   )

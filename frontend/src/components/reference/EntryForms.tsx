@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { getLineDetail } from '../../services/api'
 import type { GlossaryForm, GlossaryOut, LineOut, PendingForm } from '../../types'
 import { LineLink } from '../common/LineLink'
+import { useReportDirty } from '../settings/useDirty'
 import { stageName } from './glossaryRows'
 import { markTerms } from './markTerms'
 import { useFocusBox } from './useFocusBox'
@@ -18,12 +19,12 @@ interface Props {
   onKeep: (form: PendingForm, whenNote: string) => void
   onRollBackForm: (form: PendingForm) => void
   onRemoveForm: (form: GlossaryForm) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 const ADDED_BY: Record<string, string> = { owner: ' · added by you', judge: ' · added by the judge' }
 
-function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm }: Pick<Props, 'slug' | 'busy' | 'onKeep' | 'onRollBackForm'> & { form: PendingForm; number: number; focused: boolean }): JSX.Element {
-  const [whenNote, setWhenNote] = useState('')
+function NewFormBox({ slug, form, number, focused, busy, whenNote, onWhenNote, onKeep, onRollBackForm }: Pick<Props, 'slug' | 'busy' | 'onKeep' | 'onRollBackForm'> & { form: PendingForm; number: number; focused: boolean; whenNote: string; onWhenNote: (text: string) => void }): JSX.Element {
   const [line, setLine] = useState<LineOut | null>(null)
   const ref = useFocusBox<HTMLLIElement>(focused)
   useEffect(() => {
@@ -47,7 +48,7 @@ function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm 
           When should this form be used?
           <textarea
             value={whenNote}
-            onChange={(e) => setWhenNote(e.target.value)}
+            onChange={(e) => onWhenNote(e.target.value)}
             rows={2}
             className="mt-1 block w-full rounded-control border border-rule bg-input px-2.5 py-1.5 text-body text-ink"
           />
@@ -75,8 +76,11 @@ function NewFormBox({ slug, form, number, focused, busy, onKeep, onRollBackForm 
 }
 
 /** The main form, the listed ones and each form a stage wants to add, numbered. */
-export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRollBackForm, onRemoveForm }: Props): JSX.Element {
+export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRollBackForm, onRemoveForm, onDirtyChange }: Props): JSX.Element {
   const listed = entry.forms.filter((f) => f.status === 'listed')
+  // Typed when-notes by form id, held here so a poll adding or removing a form keeps the others' text and the guard.
+  const [notes, setNotes] = useState<Readonly<Record<number, string>>>({})
+  useReportDirty(forms.some((f) => (notes[f.id] ?? '').trim() !== ''), onDirtyChange)
   return (
     <section className="mt-7">
       <h3 className="mb-1.5 text-meta text-muted">Forms</h3>
@@ -110,6 +114,8 @@ export function EntryForms({ slug, entry, forms, focusForm, busy, onKeep, onRoll
             number={listed.length + i + 2}
             focused={form.id === focusForm}
             busy={busy}
+            whenNote={notes[form.id] ?? ''}
+            onWhenNote={(text) => setNotes((prev) => ({ ...prev, [form.id]: text }))}
             onKeep={onKeep}
             onRollBackForm={onRollBackForm}
           />
