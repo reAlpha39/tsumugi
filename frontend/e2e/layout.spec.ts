@@ -453,7 +453,7 @@ test.describe('layout sweep', () => {
         }
         const formsCard = detail.getByRole('region', { name: `Forms for ${japanese}` })
         await expect(formsCard).toBeVisible()
-        const whenNote = page.getByLabel('When to use Hakarigoto ritual')
+        const whenNote = detail.getByLabel('When to use Hakarigoto ritual')
         await expect(whenNote).toHaveValue(longNote)
         const noteLayout = await whenNote.evaluate((field) => ({
           tag: field.tagName,
@@ -466,10 +466,7 @@ test.describe('layout sweep', () => {
         expect(await formsCard.evaluate((card) => card.scrollWidth - card.clientWidth), `forms card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         for (const text of [judgeReason, `Hint: ${longHint}`]) {
           await expect(formsCard.getByText(text)).toBeVisible()
-          expect(await formsCard.evaluate((card, t) => {
-            const el = [...card.querySelectorAll('*')].find((n) => n.children.length === 0 && n.textContent === t)!
-            return el.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1
-          }, text), `"${text.slice(0, 20)}" inside the forms card at ${width}px in ${theme}`).toBe(true)
+          expect(await formsCard.getByText(text).evaluate((el, regionRight) => el.getBoundingClientRect().right <= regionRight + 1, await formsCard.evaluate((card) => card.getBoundingClientRect().right)), `"${text.slice(0, 20)}" inside the forms card at ${width}px in ${theme}`).toBe(true)
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `document overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `detail overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
