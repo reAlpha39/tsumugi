@@ -12,7 +12,7 @@ from pathlib import Path
 
 MAGIC = b"BurikoCompiledScript"
 EMPTY = MAGIC + b"EMPTY"
-CRASH = "The given key was not present in the dictionary."
+CRASH = "Opcode 0x020D at 0x724 is not in the operand table"  # what VNTextPatch prints since 2026-12-05
 
 
 def main() -> int:

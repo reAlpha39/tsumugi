@@ -112,11 +112,13 @@ def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = 
         return _is_script(settings, archive, names[0], folder, run)
 
 
-def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subprocess_run) -> list[dict] | None:
+def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subprocess_run
+             ) -> tuple[list[dict] | None, str]:
     """`extractlocal` on exactly one script, in its own folder.
 
-    The parsed JSON; `[]` when it read the script and found no strings; None when it could not read it. VNTextPatch
-    reports a disassembler crash by printing the message and still exiting 0, so the output is the only signal.
+    The parsed JSON; `[]` when it read the script and found no strings; None with the reason when it could not read
+    it. VNTextPatch reports a disassembler crash by printing the message and still exiting 0, so the output is the
+    only signal — and since 2026-12-05 that message names the opcode and offset it choked on.
     """
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
@@ -130,12 +132,18 @@ def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subpro
         path = json_dir / "script.json"
         if path.is_file():
             try:
-                return json.loads(path.read_text(encoding="utf-8-sig"))
+                return json.loads(path.read_text(encoding="utf-8-sig")), ""
             except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-                return None  # a partial or malformed sidecar must not end the whole extraction
-        if returncode != 0:
-            return None
-        return [] if any(TOTAL_LINES in line for line in lines) else None
+                return None, "VNTextPatch wrote a JSON that cannot be read"  # must not end the whole extraction
+        if returncode != 0 or not any(TOTAL_LINES in line for line in lines):
+            return None, _message(lines)
+        return [], ""
+
+
+def _message(lines: list[str]) -> str:
+    """The tool's own last word on a failure: its output names the file before saying what went wrong."""
+    said = [line.strip() for line in lines if line.strip()]
+    return said[-1] if said else ""
 
 
 def extract_scripts(
@@ -201,10 +209,10 @@ def extract_scripts(
     readable: dict[str, Script] = {}
     unreadable: list[str] = []
     for name, data in taken.items():
-        entries = read_one(settings, data, work, run)
+        entries, reason = read_one(settings, data, work, run)
         if entries is None:
             unreadable.append(name)
-            log(f"VNTextPatch could not read {name}")
+            log(f"VNTextPatch could not read {name}" + (f": {reason}" if reason else ""))
             continue
         readable[name] = Script(data, entries)
     # A failed archive's names are reported only when nothing else supplied them; a name is reported once.

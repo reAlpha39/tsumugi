@@ -56,6 +56,12 @@ def test_an_opcode_the_table_lacks_is_reported_with_its_offset(tmp_path):
     assert (result["status"], result["opcode"], result["offset"]) == ("unknown", 0x017B, 0)
 
 
+def test_a_file_that_is_not_a_script_is_refused_not_walked(tmp_path):
+    templates = bgi_opcodes.load_templates(_table(tmp_path))
+    assert bgi_opcodes.walk(b"MZ\x90\x00not a script at all", templates)["status"] == "not a script"
+    assert bgi_opcodes.walk(MAGIC, templates)["status"] == "truncated"
+
+
 def test_solve_offers_the_shape_that_walks_clean(tmp_path):
     templates = bgi_opcodes.load_templates(_table(tmp_path))
     found, stopped_at = bgi_opcodes.solve(script(0x017B), templates, 0x017B)
