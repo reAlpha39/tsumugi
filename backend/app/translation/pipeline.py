@@ -96,7 +96,7 @@ from app.translation.runners import (
     RunnerResult,
     with_answered,
 )
-from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
+from app.translation.speakers import MAX_SPEAKERS, ask_order, name_speakers, unnamed_tags
 
 Outcome = Literal["done", "done_with_errors", "cancelled", "failed"]
 
@@ -2204,9 +2204,10 @@ def _speakers(count: int) -> str:
 
 
 def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
-    """Spec 2.9: one extra call gives the speaker tags no character holds an English name, so the chunks that follow
-    already see the new characters. Best effort: a runner error is logged and the draft goes on; a stopped job and
-    a run with nothing to name make no call."""
+    """Spec 2.9: extra calls give the speaker tags no character holds an English name, so the chunks that follow
+    already see the new characters: one call per MAX_SPEAKERS tags, the most lines first, each batch committed.
+    Best effort: a runner error is logged and the draft goes on; a stopped job and a run with nothing to name make
+    no call, and a Stop during a call rolls back only that batch."""
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         if job.status == "cancelled":
@@ -2217,41 +2218,55 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         tags = unnamed_tags(lines)
         if not tags:
             return
-        asked = min(len(tags), MAX_SPEAKERS)
-        # Running from here, not from _start: the API accepts Pause only for a running job, and the call can take
+        # Running from here, not from _start: the API accepts Pause only for a running job, and the calls can take
         # minutes. Conditional, like _start's own update, so a Pause or Stop that landed meanwhile is kept.
         db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
-        record(db, job_id, job.stage, "info", f"Naming {_speakers(asked)}")
-        db.commit()  # visible while the runner works
+        db.commit()
         project = db.get(Project, ctx.slug)
-        try:
-            hook = _retry_hook(db, job_id, job.stage, runner)
-            with procs.owned_by((ctx.slug, job_id)):
-                naming = name_speakers(db, runner, project, parser_config(project), lines, hook)
-        except RunnerError as e:
+        done: set[str] = set()
+        while left := len(ask_order(tags, done)):
             db.refresh(job)
             if job.status == "cancelled":
                 return
-            message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
-            record(db, job_id, job.stage, "info", message)
-        else:
-            if naming is not None:  # None: every tag became a character's alias, nothing was asked
-                if naming.named:
-                    pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
-                    data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
-                    record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
-                elif not naming.conflicts:
-                    message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
+            asked = min(left, MAX_SPEAKERS)
+            record(db, job_id, job.stage, "info", f"Naming {_speakers(asked)}")
+            db.commit()  # visible while the runner works
+            try:
+                hook = _retry_hook(db, job_id, job.stage, runner)
+                with procs.owned_by((ctx.slug, job_id)):
+                    naming = name_speakers(db, runner, project, parser_config(project), lines, hook, skip=done)
+            except RunnerError as e:
+                db.refresh(job)
+                if job.status == "cancelled":
+                    return
+                message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
+                record(db, job_id, job.stage, "info", message)
+                if (unasked := left - asked) > 0:
+                    if unasked > 1:
+                        message = f"{unasked} more speakers have no character; add them on Reference."
+                    else:
+                        message = "1 more speaker has no character; add it on Reference."
                     record(db, job_id, job.stage, "info", message)
-                record_naming_conflicts(db, job_id, job.stage, naming)
-                record_naming_reply(db, job_id, job.stage, naming)
-        if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
-            if left > 1:
-                message = f"{left} more speakers have no character; add them on Reference."
-            else:
-                message = "1 more speaker has no character; add it on Reference."
-            record(db, job_id, job.stage, "info", message)
-        db.commit()
+                db.commit()
+                return
+            db.refresh(job)
+            if job.status == "cancelled":
+                db.rollback()  # the characters this batch added
+                return
+            if naming is None:  # every tag left became a character's alias, nothing was asked
+                db.commit()
+                return
+            if naming.named:
+                pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
+                data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
+                record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
+            elif not naming.conflicts:
+                message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
+                record(db, job_id, job.stage, "info", message)
+            record_naming_conflicts(db, job_id, job.stage, naming)
+            record_naming_reply(db, job_id, job.stage, naming)
+            db.commit()
+            done.update(naming.asked)
 
 
 def _run_escalate(

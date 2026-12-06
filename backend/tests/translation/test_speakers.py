@@ -152,7 +152,7 @@ def test_name_speakers_creates_characters_and_resolves_lines(db, project):
 
     result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
 
-    assert result == Naming({"少女": "Girl", "？？？": "???"}, 0, 100, 20, 5)
+    assert result == Naming({"少女": "Girl", "？？？": "???"}, 0, 100, 20, 5, asked=("少女", "？？？"))
     assert len(runner.naming_requests) == 1 and runner.requests == []  # one call, no chunk
     girl, unknown = db.query(Character).order_by(Character.id).all()
     for character, tag, name in ((girl, "少女", "Girl"), (unknown, "？？？", "???")):
@@ -206,6 +206,18 @@ def test_a_tag_that_got_a_character_meanwhile_is_skipped(db, project):
         ("別名", "Other"),
         ("？？？", "Unknown"),
     ]
+
+
+def test_the_tags_with_the_most_lines_are_asked_first_and_skipped_tags_are_not_asked(db, project):
+    lines = add_lines(db, ("店員", "a"), ("リンダ", "b"), ("リンダ", "c"), ("マコ", "d"), ("リンダ", "e"), ("マコ", "f"))
+    runner = FakeRunner(names={1: "Linda", 2: "Mako"})
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines, skip={"店員"})
+
+    (request,) = runner.naming_requests
+    assert request.user.index("リンダ") < request.user.index("マコ") and "店員" not in request.user
+    assert result.named == {"リンダ": "Linda", "マコ": "Mako"} and result.asked == ("リンダ", "マコ")
+    assert name_speakers(db, runner, project, SAMPLE_CONFIG, lines, skip={"店員", *result.asked}) is None
 
 
 def test_more_than_the_cap_are_left_for_settings(db, project):
