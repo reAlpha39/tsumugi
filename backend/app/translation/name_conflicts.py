@@ -28,13 +28,27 @@ def conflict_reason(other: Reading) -> str:
     return f"{CONFLICT} {other.key} = {other.english}"
 
 
+_KATAKANA = "[\u30a1-\u30fa\u30fc]"  # ァ to ヺ and ー; the middle dot ・ separates names
+_HIRAGANA = "[\u3041-\u3096]"
+
+
+def _as_word_in(short: str, long: str) -> bool:
+    """`short` occurs in `long` as a word: a kana key flanked by the same kana on either side (トラ in レストラン)
+    is a piece of another word. Any other key counts wherever it occurs."""
+    for script in (_KATAKANA, _HIRAGANA):
+        if re.fullmatch(f"{script}+", short):
+            return re.search(f"(?<!{script}){re.escape(short)}(?!{script})", long) is not None
+    return short in long
+
+
 def _conflicts(a: Reading, b: Reading) -> bool:
-    """`a`, a name reading, sits inside `b`'s key and its English, a capitalised name, starts no word of `b`'s."""
+    """`a`, a name reading, sits inside `b`'s key as a word and its English, a capitalised name, starts no word of
+    `b`'s."""
     return (
         a.is_name
         and len(a.key) >= 2
         and a.key != b.key
-        and a.key in b.key
+        and _as_word_in(a.key, b.key)
         and a.english[:1].isupper()
         and re.search(rf"(?<!\w){re.escape(a.english.casefold())}", b.english.casefold()) is None
     )
