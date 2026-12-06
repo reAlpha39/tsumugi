@@ -15,6 +15,18 @@ def test_a_name_inside_a_word_is_not_a_word_start():
     assert len(find_conflicts([R("愛乃亜", "Anoa", 1), R("愛乃亜さん", "Menoa-san", 2)])) == 1
 
 
+def test_a_kana_name_inside_a_longer_kana_word_does_not_conflict():
+    assert find_conflicts([R("トラ", "Tiger"), R("レストラン店員", "Restaurant Staff", 2)]) == []
+    assert find_conflicts([R("ナナ", "Nana"), R("バナナ売り", "Banana Seller", 2)]) == []
+    assert find_conflicts([R("みく", "Miku"), R("おみくじ係", "Fortune Clerk", 2)]) == []
+
+
+def test_a_kana_name_at_a_word_edge_still_conflicts():
+    assert len(find_conflicts([R("ナナ", "Nana", 1), R("深山ナナ", "Miyama Nono", 2)])) == 1
+    assert len(find_conflicts([R("ニコラ", "Nicolas", 1), R("ニコラ・ケフェウス", "Nicola Cepheus", 2)])) == 1
+    assert len(find_conflicts([R("トラ", "Tiger", 1), R("トラさん", "Tora-san", 2)])) == 1
+
+
 def test_a_name_with_an_honorific_does_not_conflict():
     assert find_conflicts([R("二乃", "Nino"), R("二乃ちゃん", "Nino-chan", 2)]) == []
 

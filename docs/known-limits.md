@@ -246,7 +246,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 ## Name reading checks
 
 - Name reading checks (2026-11-23): **the check catches a reading another source in the project contradicts, not one every source shares.** If the character, its proposals and the glossary all misread a name the same way, nothing is flagged. A proposal on two conflicts shows only the first reason.
-- Speaker auto-naming (2026-11-23): **a generic character blocks longer tags that contain it.** With a character `先生` = Teacher, a guess for `保健の先生` that does not start a word with `Teacher` is refused, so the tag stays unnamed and the Pipeline or Name speakers log says why; name it on Reference.
+- Speaker auto-naming (2026-11-23): **a generic character blocks longer tags that contain it.** With a character `先生` = Teacher, a guess for `保健の先生` that does not start a word with `Teacher` is refused, so the tag stays unnamed and the Pipeline or Name speakers log says why; name it on Reference. A kana key inside a longer word of the same kana (`トラ` in `レストラン`) is not compared (2026-12-06), so a katakana full name written with no separator (`ミヤマナナ`) does not check its given name either.
 
 ## Runner type tag
 
