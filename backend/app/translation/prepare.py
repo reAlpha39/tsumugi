@@ -84,7 +84,7 @@ from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.style_judge import settle_style, style_judge_request
 from app.translation.speaker_merge import merge_held_speakers, merge_message
-from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, name_speakers, speaker_lines, unnamed_tags, usable_english
+from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
     from app.translation.audit import AuditTerm
@@ -1312,46 +1312,72 @@ def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _
 
 def _name_speakers_first(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:
     """Names every speaker tag no character holds (the glossary's English for a glossary-key tag, else a checked
-    model guess) before the Scan proposes characters, so it never proposes a guessed name as a new speaker. Best
-    effort: a runner error is a warning and the Reference run goes on. False, with no named character kept, when a Stop
-    landed. A tag that is a part of one character's name is attached to it first (committed before the call, so a
-    Stop keeps it), so it is neither named nor proposed."""
+    model guess) before the Scan proposes characters, so it never proposes a guessed name as a new speaker: one call
+    per MAX_SPEAKERS tags, the most lines first, each batch committed. Best effort: a runner error is a warning and
+    the Reference run goes on. False when a Stop landed; the batch it landed in is rolled back, earlier ones stay.
+    A tag that is a part of one character's name is attached to it first (committed before the call, so a Stop
+    keeps it), so it is neither named nor proposed."""
     with ctx.Session() as db:
         attach_and_record_name_parts(db, job_id, PREPARE_STAGE)
         db.commit()
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
         lines = speaker_lines(db, config)
-        if not (tags := unnamed_tags(lines)):
-            return True
-        asked = min(len(tags), MAX_SPEAKERS)
-        record(db, job_id, PREPARE_STAGE, "info", f"Naming {_speakers(asked)}")
-        _put_step(db.get(Job, job_id), "naming", runner.name)
-        db.commit()  # visible while the runner works
-        try:
-            hook = _retry_hook(db, job_id, PREPARE_STAGE, runner)
-            with procs.owned_by((ctx.slug, job_id)):  # Stop kills the naming call's child process too
-                naming = name_speakers(db, runner, project, config, lines, hook)
-        except RunnerError as e:
-            naming, error = None, str(e)[:ERROR_CUT]
-        else:
-            error = None
-        if _locked_job(db, job_id).status == "cancelled":  # holds the write lock: a Stop cannot land before the commit
-            db.rollback()  # the characters name_speakers added
-            return False
-        if error is not None:
-            record(db, job_id, PREPARE_STAGE, "warning", f"Could not name {_speakers(asked)} ({error}). The Reference run goes on.")
-        elif naming is not None:
-            if naming.named:
-                pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
-                data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
-                record(db, job_id, PREPARE_STAGE, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
-            elif not naming.conflicts:
-                record(db, job_id, PREPARE_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
-            record_naming_conflicts(db, job_id, PREPARE_STAGE, naming)
-            record_naming_reply(db, job_id, PREPARE_STAGE, naming)
-        db.commit()
+        tags = unnamed_tags(lines)
+        done: set[str] = set()
+        while left := len(ask_order(tags, done)):
+            if _locked_job(db, job_id).status == "cancelled":
+                db.rollback()
+                return False
+            asked = min(left, MAX_SPEAKERS)
+            record(db, job_id, PREPARE_STAGE, "info", f"Naming {_speakers(asked)}")
+            _put_step(db.get(Job, job_id), "naming", runner.name)
+            db.commit()  # visible while the runner works
+            stopped, naming = _name_batch(ctx, db, job_id, runner, (project, config, lines), done, asked)
+            if stopped:
+                return False
+            if naming is None:  # a runner error, or every tag left was a character's alias
+                break
+            done.update(naming.asked)
     return True
+
+
+def _name_batch(
+    ctx: ProjectContext,
+    db: Session,
+    job_id: int,
+    runner: Runner,
+    scope: tuple[Project, ParserConfig, list[Line]],
+    done: set[str],
+    asked: int,
+) -> tuple[bool, Naming | None]:
+    """One naming call, logged and committed. (True, None) when a Stop landed (the batch rolled back); the Naming is
+    None after a runner error or when nothing was left to ask."""
+    project, config, lines = scope
+    try:
+        hook = _retry_hook(db, job_id, PREPARE_STAGE, runner)
+        with procs.owned_by((ctx.slug, job_id)):  # Stop kills the naming call's child process too
+            naming = name_speakers(db, runner, project, config, lines, hook, skip=done)
+    except RunnerError as e:
+        naming, error = None, str(e)[:ERROR_CUT]
+    else:
+        error = None
+    if _locked_job(db, job_id).status == "cancelled":  # holds the write lock: a Stop cannot land before the commit
+        db.rollback()  # the characters name_speakers added
+        return True, None
+    if error is not None:
+        record(db, job_id, PREPARE_STAGE, "warning", f"Could not name {_speakers(asked)} ({error}). The Reference run goes on.")
+    elif naming is not None:
+        if naming.named:
+            pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
+            data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
+            record(db, job_id, PREPARE_STAGE, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
+        elif not naming.conflicts:
+            record(db, job_id, PREPARE_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
+        record_naming_conflicts(db, job_id, PREPARE_STAGE, naming)
+        record_naming_reply(db, job_id, PREPARE_STAGE, naming)
+    db.commit()
+    return False, naming
 
 
 def run_prepare(
