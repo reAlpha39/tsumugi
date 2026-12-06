@@ -1,6 +1,6 @@
 from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, JobEvent
-from app.translation.runners import RunnerError
+from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import (
     add_character,
@@ -112,3 +112,78 @@ def test_a_shared_family_name_is_left_to_naming_in_the_scan(project_ctx):
 
     assert characters(project_ctx)["常坂"].auto_named and len(runner.naming_requests) == 1
     assert "name_part_aliases" not in job.summary
+
+
+class BatchNamer(PrepareRunner):
+    """Names every label of every naming call, distinct across calls; `on_call(n)` runs after the n-th call."""
+
+    def __init__(self, *, name=True, on_call=None, fail_on=None):
+        super().__init__(by_kind())
+        self.name, self.on_call, self.fail_on, self.calls = name, on_call, fail_on, 0
+
+    def translate(self, req, on_retry=None):
+        if not req.system.startswith("You name the speakers"):
+            return super().translate(req, on_retry)
+        self.calls += 1
+        self.naming_requests.append(req)
+        if self.calls == self.fail_on:
+            raise RunnerError("HTTP 500: down", reason="500")
+        replies = {i: Reply(f"Batch{self.calls} P{i}", None) for i in req.line_ids} if self.name else {}
+        if self.on_call:
+            self.on_call(self.calls)
+        return RunnerResult(replies, 100, 20, 5, "fake-model")
+
+
+def many_tags(count):
+    def setup(db):
+        for i in range(count):
+            add_speaker_lines(db, f"人{i:02d}", 1)
+    return setup
+
+
+def naming_log(ctx, job_id):
+    return [e.message for e in events(ctx, job_id) if e.message.startswith(("Naming", "Could not name"))]
+
+
+def test_the_scan_names_every_tag_in_batches_of_the_cap(project_ctx):
+    runner = BatchNamer()
+    job = run_prepare_job(project_ctx, [], runner, setup=many_tags(85))
+
+    assert job.status == "done" and runner.calls == 3 and len(characters(project_ctx)) == 85
+    assert naming_log(project_ctx, job.id) == ["Naming 40 speakers", "Naming 40 speakers", "Naming 5 speakers"]
+
+
+def test_tags_a_call_leaves_unnamed_are_not_asked_again(project_ctx):
+    runner = BatchNamer(name=False)
+    job = run_prepare_job(project_ctx, [], runner, setup=many_tags(85))
+
+    assert job.status == "done" and runner.calls == 3 and characters(project_ctx) == {}
+    asked = [line_id for req in runner.naming_requests for line_id in req.line_ids]
+    assert len(asked) == 85
+
+
+def test_the_tag_with_the_most_lines_is_asked_in_the_first_batch(project_ctx):
+    def setup(db):
+        many_tags(45)(db)
+        add_speaker_lines(db, "リンダ", 30)
+
+    runner = BatchNamer()
+    run_prepare_job(project_ctx, [], runner, setup=setup)
+
+    assert "リンダ" in runner.naming_requests[0].user
+
+
+def test_a_stop_in_a_later_batch_keeps_the_earlier_batches(project_ctx):
+    runner = BatchNamer(on_call=lambda n: n == 2 and stop_running(project_ctx))
+    job = run_prepare_job(project_ctx, [], runner, setup=many_tags(85))
+
+    assert job.status == "cancelled" and runner.calls == 2 and len(characters(project_ctx)) == 40
+
+
+def test_a_failed_later_batch_keeps_the_earlier_ones_and_the_scan_goes_on(project_ctx):
+    runner = BatchNamer(fail_on=2)
+    job = run_prepare_job(project_ctx, rows_for(2), runner, setup=many_tags(85))
+
+    assert job.status == "done" and runner.calls == 2 and len(characters(project_ctx)) == 40
+    assert naming_log(project_ctx, job.id)[-1].startswith("Could not name 40 speakers (HTTP 500: down)")
+    assert proposals(project_ctx, "glossary")

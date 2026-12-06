@@ -250,23 +250,42 @@ def test_nothing_left_to_name_ends_done_with_no_call(project_ctx):
     assert job.status == "done" and runner.naming_requests == []
 
 
+def test_more_than_the_cap_are_named_in_further_calls(project_ctx):
+    seed_lines(project_ctx, *[f"人{i:03d}" for i in range(MAX_SPEAKERS + 2)])
+    job_id = queue_job(project_ctx)
+    runner = FakeRunner(names={i: f"P{i}" for i in range(1, MAX_SPEAKERS + 1)})
+
+    run_name_speakers(project_ctx, job_id, runner)
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and len(characters(project_ctx)) == MAX_SPEAKERS + 2
+    assert [len(r.line_ids) for r in runner.naming_requests] == [MAX_SPEAKERS, 2]
+    assert [e.message for e in events if e.message.startswith("Naming")] == [f"Naming {MAX_SPEAKERS} speakers", "Naming 2 speakers"]
+
+
+class FailsOnSecondCall(FakeRunner):
+    def translate(self, req, on_retry=None):
+        if self.naming_requests:
+            raise RunnerError("boom")
+        return super().translate(req, on_retry)
+
+
 @pytest.mark.parametrize(
     ("extra", "note"),
     [
-        (2, "2 more speakers have no character; add them on Reference."),
-        (1, "1 more speaker has no character; add it on Reference."),
+        (MAX_SPEAKERS + 2, "2 more speakers have no character; add them on Reference."),
+        (MAX_SPEAKERS + 1, "1 more speaker has no character; add it on Reference."),
     ],
 )
-def test_more_than_the_cap_leaves_a_note(project_ctx, extra, note):
+def test_a_failed_later_call_keeps_the_earlier_batch_and_leaves_a_note(project_ctx, extra, note):
     seed_lines(project_ctx, *[f"人{i:03d}" for i in range(MAX_SPEAKERS + extra)])
     job_id = queue_job(project_ctx)
-    names = {i: f"P{i}" for i in range(1, MAX_SPEAKERS + 1)}
 
-    run_name_speakers(project_ctx, job_id, FakeRunner(names=names))
+    run_name_speakers(project_ctx, job_id, FailsOnSecondCall(names={i: f"P{i}" for i in range(1, MAX_SPEAKERS + 1)}))
 
     job, events = job_and_events(project_ctx, job_id)
-    assert job.status == "done" and len(characters(project_ctx)) == MAX_SPEAKERS
-    assert events[0].message == f"Naming {MAX_SPEAKERS} speakers" and events[-1].message == note
+    assert job.status == "done_with_errors" and len(characters(project_ctx)) == MAX_SPEAKERS
+    assert events[-1].message == note
 
 
 def test_the_job_logs_a_proposal_its_new_character_settled(project_ctx):
