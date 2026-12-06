@@ -2,9 +2,8 @@
 The request reuses the runners' numbered-id form: tag k is id k and the reply is one JSON object from number to name.
 Nothing here commits: the caller owns the transaction."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from itertools import islice
 
 from sqlalchemy.orm import Session
 
@@ -28,7 +27,7 @@ from app.translation.response_schemas import speaker_item, typed
 from app.translation.runners import ChunkRequest, RetryHook, Runner
 from app.translation.speaker_merge import merge_held_speakers
 
-MAX_SPEAKERS = 40  # tags per call; the rest are left for the owner
+MAX_SPEAKERS = 40  # tags per call; the callers call again until every tag was asked
 EXAMPLES = 2  # example lines per tag
 EXAMPLE_CUT = 60
 TAG_CUT = 80  # a tag in the request; the character keeps the whole tag
@@ -53,7 +52,7 @@ _FORBIDDEN = str.maketrans("", "", FORBIDDEN_IN_NAME)
 @dataclass(frozen=True)
 class Naming:
     named: dict[str, str]  # tag -> the English name of the character just created for it
-    skipped: int  # tags beyond the cap, left out of the reply, unusable or taken meanwhile
+    skipped: int  # tags not named: beyond this call's cap, left out of the reply, unusable or taken meanwhile
     tokens_in: int | None
     tokens_out: int | None
     latency_ms: int
@@ -61,6 +60,12 @@ class Naming:
     conflicts: dict[str, str] = field(default_factory=dict)  # tag -> why a guess was refused and the tag left unnamed
     # (old key, merged or rekeyed, holder) for each open new-speaker proposal a new character settled
     merged: list[tuple[str, str, str]] = field(default_factory=list)
+    asked: tuple[str, ...] = ()  # every tag this call settled or asked about: the next call skips them
+
+
+def ask_order(tags: dict[str, list[Line]], skip: Collection[str] = ()) -> list[str]:
+    """The tags a naming call asks about, the most lines first (ties in order of first appearance)."""
+    return sorted((tag for tag in tags if tag not in skip), key=lambda tag: -len(tags[tag]))
 
 
 def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
@@ -190,16 +195,19 @@ def name_speakers(
     config: ParserConfig,
     lines: Sequence[Line],
     on_retry: RetryHook | None = None,
+    skip: Collection[str] = (),
 ) -> Naming | None:
-    """One runner call for the first MAX_SPEAKERS unnamed tags; a character for each usable reply, then the resolve
-    pass. None, with no call, when no tag needs a name. A RunnerError propagates, before anything is written.
+    """One runner call for the MAX_SPEAKERS unnamed tags not in `skip` with the most lines; a character for each
+    usable reply, then the resolve pass. None, with no call, when no such tag needs a name. A RunnerError propagates, before anything is written.
     A tag that is a part of one character's name becomes that character's alias first and is not asked (the jobs
     attach and log these before reading the lines, so here it is a guard for a direct call)."""
     attached = {tag for tag, _ in attach_name_parts(db)[0]}
-    tags = {tag: tag_lines for tag, tag_lines in unnamed_tags(lines).items() if tag not in attached}
-    if not tags:
+    all_tags = unnamed_tags(lines)
+    order = ask_order(all_tags, {*skip, *attached})
+    if not order:
         return None
-    asked = dict(islice(tags.items(), MAX_SPEAKERS))
+    tags = {tag: all_tags[tag] for tag in order}
+    asked = {tag: tags[tag] for tag in order[:MAX_SPEAKERS]}
     glossary = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
     owned = {  # a forbidden character would break the name box, as in the other character paths: ask the model instead
         e.source_term: e.target_term.strip()
@@ -231,8 +239,8 @@ def name_speakers(
         # A Scan may have proposed one of these tags as a new speaker: it is the new character's style proposal now
         merged = [(old_key, action, holder) for _, action, holder, old_key in merge_held_speakers(db)]
     if result is None:
-        return Naming(named, len(tags) - len(named), None, None, 0, conflicts=conflicts, merged=merged)
+        return Naming(named, len(tags) - len(named), None, None, 0, conflicts=conflicts, merged=merged, asked=tuple(asked))
     return Naming(
         named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost, conflicts,
-        merged,
+        merged, tuple(asked),
     )

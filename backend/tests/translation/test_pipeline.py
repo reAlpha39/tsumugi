@@ -690,7 +690,7 @@ def test_direct_job_runs_do_not_name_speakers(ctx_with_lines, make_job_ctx):
         assert runner.naming_requests == [] and db.query(Character).count() == 0
 
 
-def test_speakers_beyond_the_cap_are_left_for_settings(ctx_with_lines, make_job_ctx):
+def test_speakers_beyond_the_cap_are_named_in_a_second_call(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     add_speakers(ctx, 41)  # with リン, 42 tags
     runner = FakeRunner(names={i: f"P{i}" for i in range(1, 41)})
@@ -700,9 +700,9 @@ def test_speakers_beyond_the_cap_are_left_for_settings(ctx_with_lines, make_job_
         log = messages(db, job_id)
         assert log[1] == "Naming 40 speakers" and log[2].startswith("Named 40 speakers: リン → P1, 人00 → P2, ")
         assert log[3] == "Reply in 0.0 s: speaker names"
-        assert log[4] == "2 more speakers have no character; add them on Reference."
-        assert db.query(Character).count() == 40
-    assert [len(r.line_ids) for r in runner.naming_requests] == [40]
+        assert log[4] == "Naming 2 speakers" and log[5].startswith("Named 2 speakers: ")
+        assert db.query(Character).count() == 42
+    assert [len(r.line_ids) for r in runner.naming_requests] == [40, 2]
 
 
 def test_the_job_is_running_while_the_naming_call_works(ctx_with_lines, make_job_ctx):
@@ -753,6 +753,25 @@ def test_a_stop_sent_during_the_naming_call_is_kept(ctx_with_lines, make_job_ctx
     assert runner.requests == []  # no chunk was drafted
 
 
+def test_a_stop_during_a_later_naming_call_keeps_the_earlier_batch(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_speakers(ctx, 41)  # with リン, 42 tags
+    calls = []
+    class StoppedInBatchTwo(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                calls.append(1)
+                if len(calls) == 2:
+                    with ctx.Session() as db: db.get(Job, job_id).status = "cancelled"; db.commit()
+            return super().translate(req, on_retry)
+    runner = StoppedInBatchTwo(names={i: f"P{i}" for i in range(1, 41)})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "cancelled" and db.query(Character).count() == 40
+    assert runner.requests == []
+
+
 def test_a_run_with_nothing_to_name_stays_queued_until_it_starts(ctx_with_lines, make_job_ctx, monkeypatch):
     ctx, _ = ctx_with_lines; seen = []
     with ctx.Session() as db:
@@ -779,18 +798,31 @@ def test_the_cap_line_is_written_when_the_call_fails(ctx_with_lines, make_job_ct
         ]
 
 
-def test_one_speaker_over_the_cap_is_said_in_the_singular(ctx_with_lines, make_job_ctx):
+def test_one_speaker_left_by_a_failed_call_is_said_in_the_singular(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
-    add_speakers(ctx, 40)  # with リン, 41 tags; the call names nobody
+    add_speakers(ctx, 40)  # with リン, 41 tags
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
-    run_pipeline(ctx, job_id, FakeRunner())
+    run_pipeline(ctx, job_id, NamingFails(RunnerError("boom")))
     with ctx.Session() as db:
-        assert messages(db, job_id)[1:5] == [
+        assert messages(db, job_id)[3] == "1 more speaker has no character; add it on Reference."
+
+
+def test_a_tag_no_call_names_is_asked_only_once(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_speakers(ctx, 40)  # with リン, 41 tags; the calls name nobody
+    runner = FakeRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        assert messages(db, job_id)[1:7] == [
             "Naming 40 speakers",
             "Could not name 40 speakers (no usable reply). Drafting goes on.",
             "Reply in 0.0 s: speaker names",
-            "1 more speaker has no character; add it on Reference.",
+            "Naming 1 speaker",
+            "Could not name 1 speaker (no usable reply). Drafting goes on.",
+            "Reply in 0.0 s: speaker names",
         ]
+    assert [len(r.line_ids) for r in runner.naming_requests] == [40, 1]
 
 
 def test_a_retry_of_the_naming_call_is_logged_while_it_waits(ctx_with_lines, make_job_ctx):
