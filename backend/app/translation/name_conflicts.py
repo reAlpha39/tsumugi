@@ -67,13 +67,22 @@ def _is_new_speaker(p: Proposal) -> bool:
     return p.kind == "character" and p.status == "pending" and bool(p.payload.get("is_new"))
 
 
+def is_description(c: Character) -> bool:
+    """A character speaker naming made from a one-word tag (`レストラン店員` = Restaurant Staff, `客Ａ` = Customer A),
+    untouched by the owner: it describes a role, so it is not a name reading. One with a family name, a name in
+    parts, an owner edit or another origin (VNDB, by hand) is a person's name."""
+    return c.auto_named and not c.user_edited_fields and not c.family_en and len(c.name_jp.split()) == 1
+
+
 def project_readings(db: Session) -> list[Reading]:
-    """Every name reading the project holds: the owner's characters and glossary entries and the open proposals, of
-    which only the pending ones carry their id (the only ones a check may flag)."""
+    """Every name reading the project holds: the owner's characters (not descriptions) and glossary entries and the
+    open proposals, of which only the pending ones carry their id (the only ones a check may flag)."""
     readings: list[Reading] = []
     held: set[str] = set()  # keys a character holds: a stale new-speaker proposal for one is not a reading
     for c in db.query(Character):
         held.update(character_keys(c))
+        if is_description(c):
+            continue
         keys = [*character_keys(c), *c.name_jp.split(), "".join(c.name_jp.split())]
         for key in dict.fromkeys(keys):
             if english := name_part_english(c, key):

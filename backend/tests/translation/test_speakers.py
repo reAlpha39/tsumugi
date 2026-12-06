@@ -430,3 +430,44 @@ def test_name_speakers_returns_none_when_every_tag_attaches(db, project):
     assert runner.naming_requests == [] and db.query(Character).count() == 1
     db.expire_all()
     assert [line.character_id for line in lines] == [nicola.id, nicola.id]
+
+
+def described(db, tag, english, **over):
+    """A character speaker naming made from a description tag, as `_create` writes it."""
+    fields = {"name_jp": tag, "given_en": english, "name_en": english, "auto_named": True, **over}
+    db.add(Character(**fields))
+    db.flush()
+
+
+@pytest.mark.parametrize(
+    ("held", "held_en", "tag", "guess"),
+    [
+        ("レストラン店員", "Restaurant Staff", "店員", "Clerk"),  # the guess sits inside the description
+        ("客Ａ", "Customer A", "乗客Ａ", "Passenger A"),  # the description sits inside the guess
+        ("通りすがりの女の子A", "Passing Girl A", "女の子", "Young Girl"),
+    ],
+)
+def test_a_description_character_does_not_block_a_guess(db, project, held, held_en, tag, guess):
+    described(db, held, held_en)
+    lines = add_lines(db, (tag, "a"))
+
+    result = name_speakers(db, FakeRunner(names={1: guess}), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {tag: guess} and result.conflicts == {}
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"family_en": "Tokisaka", "given_en": "Ichito"},  # a family name: a person's
+        {"name_jp": "常坂一登", "user_edited_fields": ["name_en"]},  # the owner's
+        {"name_jp": "常坂一登", "auto_named": False},  # from VNDB or by hand
+    ],
+)
+def test_a_name_character_still_blocks_a_contradicting_guess(db, project, over):
+    described(db, "常坂一登", "Tokisaka Ichito", **over)
+    lines = add_lines(db, ("一登", "a"))
+
+    result = name_speakers(db, FakeRunner(names={1: "Kazuto"}), project, SAMPLE_CONFIG, lines)
+
+    assert result.named == {} and list(result.conflicts) == ["一登"]
