@@ -41,8 +41,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     from app.core.proc import kill_orphans
+    from app.db.session import mark_server_process
 
     kill_orphans()
+    mark_server_process()
     s = load_settings()
     local = local_url(s.port, s.access_token)
     print(f"Open this on this computer: {local}")
