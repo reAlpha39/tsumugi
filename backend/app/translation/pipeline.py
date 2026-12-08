@@ -43,7 +43,7 @@ from app.engines.kirikiri.tags import mask_for_line, unmask
 from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import apply_qc, reimport_message
+from app.qc.rules import apply_qc, glossary_source, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
@@ -1216,7 +1216,7 @@ def _save_fluency(
     for line in fresh:
         if line.id not in replies or line.id not in selected_translations:
             continue
-        glossary_targets, form_groups = guard_terms(db)
+        glossary_targets, form_groups = guard_terms(db, glossary_source(line.source_raw, config))
         outcome = apply_fluency(
             db,
             line,
