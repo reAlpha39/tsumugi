@@ -37,6 +37,14 @@ INTERRUPTED_STATUSES = ("running", "queued", "paused")
 # ponytail: in-process only, so two server processes on one file rely on the retries below (create_all and WAL).
 _open_locks: dict[Path, threading.Lock] = {}
 _open_locks_guard = threading.Lock()
+# Set by the server's entry point. Only the server may treat a job left running as one a dead server left behind:
+# a side script that opens a live project must not fail the server's running job.
+_server_process = False
+
+
+def mark_server_process() -> None:
+    global _server_process
+    _server_process = True
 _makers: dict[Path, sessionmaker[Session]] = {}
 
 # Two processes opening one fresh file race each other's CREATE and journal-mode switch; both retry.
@@ -82,7 +90,8 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _upgrade_certainty_template(maker)
     _upgrade_quote_template(maker)
     _upgrade_stack_templates(maker)
-    _fail_interrupted_jobs(maker)
+    if _server_process:
+        _fail_interrupted_jobs(maker)
     return maker
 
 
@@ -316,10 +325,8 @@ def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:
-    """Decision 15: jobs a dead server left running, queued or paused are failed."""
-    from app.core.proc import kill_orphans
-
-    kill_orphans()
+    """Decision 15: jobs a dead server left running, queued or paused are failed. The orphaned child processes were
+    killed once at start-up (`main`); killing them here would also kill a live server's when a script opens the DB."""
     with maker() as db:
         for job in db.query(Job).filter(Job.status.in_(INTERRUPTED_STATUSES)):
             job.status = "failed"

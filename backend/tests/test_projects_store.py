@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from app.core import proc
 from app.core.config import load_settings
 from app.db import session
 from app.db.models import AiResponse, Job, Line, Project, PromptTemplate, ScriptFile
@@ -118,7 +119,8 @@ def test_in_place_json_mutation_is_saved(tmp_path):
         assert datetime.now(UTC) - job.created_at >= timedelta(0)
 
 
-def test_stale_running_job_marked_failed(tmp_path):
+def test_stale_running_job_marked_failed(tmp_path, monkeypatch):
+    monkeypatch.setattr(session, "_server_process", True)  # only the server's own open fails stale jobs
     game = tmp_path / "g"
     game.mkdir()
     ctx = create_project(load_settings(), title="x", game_path=game, extracted_dir=None, game_exe=None)
@@ -239,3 +241,22 @@ def test_open_db_adds_missing_indexes(tmp_path):
     with sqlite3.connect(path) as conn:
         names = {row[1] for row in conn.execute("PRAGMA index_list(ai_response)")}
     assert "ix_ai_response_line_id" in names
+
+
+def test_open_outside_the_server_leaves_jobs_and_live_processes_alone(tmp_path, monkeypatch):
+    """A side script opening a live project must not fail the server's running job or kill its agy calls."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="x", game_path=game, extracted_dir=None, game_exe=None)
+    with ctx.Session() as db:
+        db.add(Job(stage="draft", status="running", runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    killed = []
+    monkeypatch.setattr(proc, "kill_tree_by_pid", killed.append)
+    monkeypatch.setattr(proc, "_pid_file", lambda: tmp_path / "live_pids.json")
+    (tmp_path / "live_pids.json").write_text("[4242]", encoding="utf-8")
+    open_db.cache_clear()
+    with open_project(load_settings(), ctx.slug).Session() as db:
+        job = db.query(Job).one()
+        assert job.status == "running" and job.log == []
+    assert killed == [] and (tmp_path / "live_pids.json").is_file()
