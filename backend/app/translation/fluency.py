@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from app.qc.punctuation import with_dialogue_quotes
 from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Character, GlossaryEntry, GlossaryForm, Line, Project, Revision
-from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
+from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, guarded_entries, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.glossary_matching import source_mentioned
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
+from app.engines.kirikiri.tags import effective_config, mask_for_line, mask_translation, unmask
 from app.projects import parser_config
-from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
+from app.qc.rules import apply_qc, glossary_source, qc_env, qc_label, run_qc, with_form
 from app.queries import needs_polish_filter
 from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
@@ -228,6 +228,12 @@ class FluencyOutcome:
     after: str
 
 
+def guard_source(db: Session, line: Line, config: ParserConfig) -> str | None:
+    """The plain source the fluency guard matches glossary entries in, read as glossary QC reads it."""
+    engine = db.query(Project.engine).scalar() or "kirikiri"
+    return glossary_source(line.source_raw, effective_config(config, engine=engine, line_type=line.line_type))
+
+
 def apply_fluency(
     db: Session,
     line: Line,
@@ -303,10 +309,12 @@ def apply_fluency(
         refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
         guard_groups = form_groups
         if proposed_form and proposed_entry:
-            entries = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
+            # The proposed entry stays: its Draft note can sit on a line whose neighbour holds the Japanese.
+            guarded = guarded_entries(db, guard_source(db, line, config))
+            entries = [*guarded, *([] if proposed_entry in guarded else [proposed_entry])]
             guard_groups = tuple(
                 (*forms_of(db, entry), proposed_form.form) if entry.id == proposed_entry.id else forms_of(db, entry)
-                for entry in entries if entry.kind == KIND_FLEXIBLE and entry.target_term
+                for entry in entries if entry.kind == KIND_FLEXIBLE
             )
         if refusal:
             guard = None

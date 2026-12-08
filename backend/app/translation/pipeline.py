@@ -76,7 +76,7 @@ from app.translation.events import (
     record_naming_conflicts,
     record_naming_reply,
 )
-from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
+from app.translation.fluency import FluencyOutcome, apply_fluency, guard_source, build_fluency_request, select_fluency_lines
 from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdicts, build_judge_request, collect_asks
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block, glossary_entries
@@ -1216,7 +1216,7 @@ def _save_fluency(
     for line in fresh:
         if line.id not in replies or line.id not in selected_translations:
             continue
-        glossary_targets, form_groups = guard_terms(db)
+        glossary_targets, form_groups = guard_terms(db, guard_source(db, line, config))
         outcome = apply_fluency(
             db,
             line,
