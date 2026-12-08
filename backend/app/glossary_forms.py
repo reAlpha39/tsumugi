@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import character_keys
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, TermNote
+from app.glossary_matching import source_mentioned
 
 KIND_FIXED = "fixed"
 KIND_FLEXIBLE = "flexible"
@@ -156,13 +157,32 @@ def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
     return (entry.target_term, *forms)
 
 
-def guard_terms(db: Session) -> tuple[list[str], list[tuple[str, ...]]]:
-    """Return fixed targets and flexible form groups for the fluency guard."""
+def _name_keys(db: Session) -> set[str]:
+    """Character keys and the parts of each name: Japanese often leaves out a name the English needs."""
+    return {key for character in db.scalars(select(Character))
+            for key in (*character_keys(character), *character.name_jp.split())}
+
+
+def guarded_entries(db: Session, source_plain: str | None = None) -> list[GlossaryEntry]:
+    """The entries whose English the fluency guard protects on a line with this plain source.
+
+    An entry counts when the source mentions it by the rule prompts and QC use, or when it is a character name.
+    Without a source (none given, or it no longer parses) every entry counts.
+    """
+    entries = [e for e in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all() if e.target_term]
+    if source_plain is None:
+        return entries
+    names = _name_keys(db)
+    sources = [e.source_term for e in entries]
+    return [e for e in entries
+            if e.source_term in names or source_mentioned(source_plain, e.source_term, e.source_exclusions, sources)]
+
+
+def guard_terms(db: Session, source_plain: str | None = None) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Return fixed targets and flexible form groups for the fluency guard on a line with this plain source."""
     fixed: list[str] = []
     flexible: list[tuple[str, ...]] = []
-    for entry in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all():
-        if not entry.target_term:
-            continue
+    for entry in guarded_entries(db, source_plain):
         if entry.kind == KIND_FLEXIBLE:
             flexible.append(forms_of(db, entry))
         else:

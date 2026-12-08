@@ -766,6 +766,7 @@ def test_a_backed_new_form_is_saved_and_pending(ctx_with_lines):
         entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
         db.add(entry); db.flush()
         db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+        line.source_raw = "あたしちゃん様はここ"
         line.status, line.translation = "drafted", "Atashi-chan-sama is here"
         db.flush(); apply_qc(line, SAMPLE_CONFIG); db.commit()
         outcome = apply_fluency(db, line, Reply("the great me is here", "More natural", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
@@ -801,6 +802,7 @@ def test_a_second_chunk_sees_the_first_chunks_form(ctx_with_lines):
         for row in lines[1:3]:
             line = db.get(Line, row.id)
             db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+            line.source_raw = "あたしちゃん様はここ"
             line.status, line.translation = "drafted", "Atashi-chan-sama is here"
             apply_qc(line, SAMPLE_CONFIG)
         db.commit()
@@ -846,9 +848,10 @@ def test_new_form_does_not_relax_an_overlapping_other_entry(ctx_with_lines, othe
         other = GlossaryEntry(source_term='second', target_term='Shared', kind=other_kind)
         db.add_all([entry, other]); db.flush()
         db.add(TermNote(entry_id=entry.id, line_id=line.id, note='backed'))
+        line.source_raw = 'first and second'
         line.status, line.translation = 'drafted', 'Shared is here'
         apply_qc(line, SAMPLE_CONFIG); db.commit()
-        targets, groups = guard_terms(db)
+        targets, groups = guard_terms(db, 'first and second')
         result = apply_fluency(db, line, Reply('Alternative is here', 'Edit', {'action': 'rewrite', 'new_form': {'entry': entry.id, 'form': 'Alternative', 'reason': 'backed'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=targets, form_groups=groups, standalone_honorifics=True)
         assert result.action == 'flagged'
         assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 0
