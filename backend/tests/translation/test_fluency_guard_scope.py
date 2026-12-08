@@ -127,3 +127,37 @@ def test_a_proposed_form_rebuild_only_holds_entries_the_japanese_mentions(ctx_wi
                                form_groups=groups, standalone_honorifics=True)
         assert result.action == "rewrote", result.note
         assert line.translation == "He said Bond"
+
+
+def test_the_guard_reads_the_source_as_qc_does_with_macros_off_outside_hibiki(ctx_with_lines):
+    from app.engines.kirikiri.ks_parser import ParserConfig
+    from app.engines.kirikiri.tags import effective_config
+    from app.qc.rules import glossary_source
+    from app.translation.fluency import guard_source
+    ctx, rows = ctx_with_lines
+    config = ParserConfig(semantic_macros={"一人称": "first_person"})
+    with ctx.Session() as db:
+        line = db.get(Line, rows[1].id)
+        line.source_raw = "[一人称]との縁"
+        expected = glossary_source(line.source_raw, effective_config(config, engine="kirikiri", line_type=line.line_type))
+        assert expected is not None and "縁" in expected
+        assert guard_source(db, line, config) == expected
+
+
+def test_a_proposed_form_keeps_its_entry_when_only_a_neighbour_holds_the_japanese(ctx_with_lines):
+    ctx, rows = ctx_with_lines
+    with ctx.Session() as db:
+        (entry,) = _entries(db, GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible"))
+        line = db.get(Line, rows[1].id)
+        line.source_raw = "ここにいる"
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        targets, groups = guard_terms(db, "ここにいる")
+        reply = Reply("the great me is here", "Boast",
+                      {"action": "rewrite", "new_form": {"entry": entry.id, "form": "the great me", "reason": "a boast"}})
+        result = apply_fluency(db, line, reply, selected=line.translation, author="polisher", job_id=None,
+                               config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=targets,
+                               form_groups=groups, standalone_honorifics=True)
+        assert result.action == "rewrote", result.note
