@@ -667,6 +667,7 @@ An AdvHD project's Extract with bundled tools is its own job (`app/advhd_extract
 - agy: `agy -p <prompt> --model <id> --output-format json` returns an envelope with `response`; about 24K input tokens of overhead on a run's first call. Stop kills the job's agy process tree at once. Command line checked against 30,000 characters and the Windows 32,766 UTF-16 limit. Google's prompt filter can block a prompt and agy reports `SUCCESS` with 0 tokens.
 - `ApiRunner` sends `User-Agent: Tsumugi/1.0`: bilibili's Index-Translate WAF refuses any User-Agent naming python. Its model answers a list, not the asked-for map; keep JSON mode off on that runner.
 - History entries carry an `id` (revision id, or `a` plus the AiResponse id), shown as `#id`; a `#id` in a log message links to `/p/<slug>/lines?line=<id>`.
+- **Never run a script that calls `open_db` on a live project while the server runs.** `open_db` reaps orphans (`kill_orphans` kills every child in the server's pid file under `GT_CONFIG_DIR`, so live agy calls die) and fails that project's running jobs ("server restarted"). This ended dc5t4lm job 15 on 2026-12-08. Use the HTTP API, or stop the jobs and point `GT_CONFIG_DIR` at a temp folder.
 - `ai_response.line_id` is indexed; `open_db` adds any model index an older database lacks.
 
 More (runner key retention, line links, pruning, agent-extract log, assistant streaming): `docs/handoff-detail.md`.
