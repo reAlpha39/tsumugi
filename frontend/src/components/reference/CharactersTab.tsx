@@ -1,17 +1,20 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { getCharacters, getProject, getProposals, getSpeakers, importVndb } from '../../services/api'
-import type { CharacterProposal } from '../../types'
+import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, restoreProposal } from '../../services/api'
+import type { CharacterProposal, GlossaryProposal, ProposalEdit } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { importSummary } from '../settings/vndbSummary'
-import { bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
+import { allCharacterRows, bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
 import { acceptForm, blankForm, tagForm, type Compose } from './characterCompose'
 import { CharacterDetail } from './CharacterDetail'
 import { CharacterForm } from './CharacterForm'
 import { CharactersEmpty } from './CharactersEmpty'
 import { CharactersList } from './CharactersList'
+import { PersonDetail } from './CharacterNames'
+import { overlappingEntry } from './glossaryRows'
+import { ProposalView } from './ProposalView'
 import { NewCharacterView } from './NewCharacterView'
 import { SpeakerTagView } from './SpeakerTagView'
 import { useCharacterWrites } from './useCharacterWrites'
@@ -21,11 +24,16 @@ import { useHeldRow, useTabData } from './useTabData'
 const FILTERS: CharacterFilter[] = ['all', 'waiting', 'unnamed', 'no-lines', 'rejected']
 const isFilter = (value: string | null): value is CharacterFilter => FILTERS.some((f) => f === value)
 
-const allIds = (rows: CharacterRows): string[] => [...rows.waiting, ...rows.game, ...rows.noLines, ...rows.rejected].map((r) => r.id)
+const allIds = (rows: CharacterRows): string[] => allCharacterRows(rows).map((r) => r.id)
 
 async function loadSources(slug: string): Promise<CharacterSources> {
-  const [characters, proposals, speakers] = await Promise.all([getCharacters(slug), getProposals(slug, 'character'), getSpeakers(slug)])
-  return { characters, proposals: proposals.items.filter((p): p is CharacterProposal => p.kind === 'character'), speakers }
+  const [characters, proposals, speakers, entries, glossary] = await Promise.all([
+    getCharacters(slug), getProposals(slug, 'character'), getSpeakers(slug), getGlossary(slug), getProposals(slug, 'glossary'),
+  ])
+  return {
+    characters, proposals: proposals.items.filter((p): p is CharacterProposal => p.kind === 'character'), speakers,
+    entries, glossaryProposals: glossary.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'),
+  }
 }
 
 /** The project's VNDB id: read when the tab opens and again after an import, not on every poll tick. `undefined` is not known yet, or the read failed. */
@@ -97,11 +105,11 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const shown = useMemo(() => (rows ? filterCharacterRows(rows, filter, query) : null), [rows, filter, query])
   const mostLines = useMemo(() => Math.max(0, ...(sources?.characters.map((c) => c.lines) ?? [])), [sources])
   // A stale ?item= reads as no item; the URL is left alone.
-  const linkedRow = rows ? findCharacterRow(rows, url.item) : null
+  const linkedRow = rows ? findCharacterRow(rows, url.item, sources?.entries) : null
   // With no characters the empty state opens, not the first waiting row.
   const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
   const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
-  useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
+  useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' ? shownRow.proposal.id : undefined })
 
   // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
   const character = shownRow?.kind === 'character' || shownRow?.kind === 'proposal' ? shownRow.character : null
@@ -121,6 +129,37 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     slug, act, leave, retry, onChanged, onDirtyChange, setItem: url.setItem, edit, setEdit, setCompose, shownRow, character, nextAfter,
   })
   const editing = edit ? sources?.characters.find((c) => c.id === edit.id) : undefined
+  const rereadTab = () => { onChanged(); retry() }
+
+  // A person proposal is a glossary proposal: Accept lands on its new row, which resolves to the character it belongs to.
+  const acceptPerson = (proposal: GlossaryProposal, change?: ProposalEdit) => {
+    const rowId = `g${proposal.id}`
+    const next = nextAfter(rowId)
+    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+      const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
+      onDirtyChange(false) // before setItem: the page's guard reads this at once
+      url.setItem(entryId === undefined ? next : `e${entryId}`)
+    })
+  }
+  const rejectPerson = (proposal: GlossaryProposal) => {
+    const rowId = `g${proposal.id}`
+    const next = nextAfter(rowId)
+    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+      onDirtyChange(false)
+      url.setItem(next)
+    })
+  }
+  const restorePerson = (proposal: GlossaryProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`g${back.id}`))
+  /** An entry another tab owns opens there; a person row opens here, under its character. */
+  const openEntry = (id: number) => {
+    if (sources?.entries.find((e) => e.id === id)?.category !== 'person') url.setTab('glossary')
+    url.setItem(`e${id}`)
+  }
+  /** Linked by Belongs to: the row now sits under that character. Run through `act` so the detail holds until the re-read. */
+  const linked = (characterId: number) => act(async () => characterId, (id) => {
+    onDirtyChange(false)
+    url.setItem(`c${id}`)
+  })
 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
@@ -208,6 +247,34 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onReject={() => void rejectStyle(shownRow.proposal)}
               onRestore={() => void restoreStyle(shownRow.proposal)}
             />
+          ) : shownRow?.kind === 'personProposal' ? (
+            <ProposalView
+              key={shownRow.proposal.id}
+              slug={slug}
+              proposal={shownRow.proposal}
+              against={overlappingEntry(sources.entries, shownRow.proposal.key)}
+              busy={detailBusy}
+              error={detailError}
+              onAccept={(change) => void acceptPerson(shownRow.proposal, change)}
+              onReject={() => void rejectPerson(shownRow.proposal)}
+              onRestore={() => void restorePerson(shownRow.proposal)}
+              onOpenEntry={openEntry}
+              onDirtyChange={onDirtyChange}
+            />
+          ) : shownRow?.kind === 'person' ? (
+            <PersonDetail
+              key={shownRow.id}
+              slug={slug}
+              entry={shownRow.entry}
+              characters={sources.characters}
+              busy={detailBusy}
+              error={detailError}
+              run={act}
+              onLinked={(id) => void linked(id)}
+              onDeleted={() => { onDirtyChange(false); url.setItem(null) }}
+              onFormsChanged={rereadTab}
+              onDirtyChange={onDirtyChange}
+            />
           ) : shownRow?.kind === 'tag' ? (
             <SpeakerTagView
               key={shownRow.id}
@@ -232,6 +299,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}
               onDirtyChange={onDirtyChange}
+              entries={sources.entries}
+              characters={sources.characters}
+              onNamesChanged={rereadTab}
             />
           ) : showEmpty ? (
             <CharactersEmpty

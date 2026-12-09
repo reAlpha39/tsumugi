@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { AuditProposal, EntryFlag, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
 import { ConfirmDelete } from './ConfirmDelete'
 import { EntryFlags } from './EntryFlags'
@@ -25,6 +25,8 @@ export interface EntryDetailProps {
   onEdit: () => void
   onDelete: () => void
   onDirtyChange: (dirty: boolean) => void
+  /** Shown under the category strip (Characters: Belongs to). */
+  extra?: ReactNode
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -60,6 +62,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
         <div><dt className="text-meta text-muted">Category</dt><dd className="text-body">{entry.category}</dd></div>
         <div><dt className="text-meta text-muted">Kind</dt><dd className="text-body">{entry.kind}</dd></div>
       </dl>
+      {p.extra && <div className="mt-3">{p.extra}</div>}
       <EntryFlags slug={p.slug} flags={p.flags} focusFlag={p.focus.flag} busy={p.busy} onDismiss={p.onDismissFlag} />
       {entry.kind === 'flexible' || p.forms.length > 0 ? (
         <EntryForms

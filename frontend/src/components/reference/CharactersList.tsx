@@ -46,6 +46,8 @@ const titleOf = (row: CharacterRow): string => {
     case 'character': return row.character.name_jp
     case 'proposal': return row.proposal.key
     case 'tag': return row.tag
+    case 'person': return row.entry.source_term
+    case 'personProposal': return row.proposal.key
   }
 }
 
@@ -76,6 +78,7 @@ export function CharactersList({
         { key: 'waiting', label: 'Waiting for you', count: rows.waiting.length, waiting: true, rows: rows.waiting.map(toRow) },
         { key: 'game', label: 'In this game', count: rows.game.length, rows: rows.game.map(toRow) },
         { key: 'no-lines', label: 'No lines in this game', count: rows.noLines.length, rows: rows.noLines.map(toRow) },
+        { key: 'people', label: 'People without a character', count: rows.people.length, rows: rows.people.map(toRow) },
         { key: 'rejected', label: 'Rejected', count: rows.rejected.length, rows: rows.rejected.map(toRow) },
       ]}
       action={
