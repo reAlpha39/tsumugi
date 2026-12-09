@@ -1,6 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, restoreProposal } from '../../services/api'
+import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
 import type { CharacterProposal, GlossaryProposal, ProposalEdit } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
@@ -226,6 +226,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               busy={detailBusy}
               error={detailError}
               onSave={saveCharacter}
+              rowUpdates={(family_en, given_en) => renamePreview(slug, editing.id, { family_en, given_en })}
               onCancel={() => setEdit(null)}
               onDirtyChange={onDirtyChange}
             />

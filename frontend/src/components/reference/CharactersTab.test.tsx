@@ -209,16 +209,32 @@ test('a 409 on accept shows the server text', async () => {
 test('Edit then Save sends the PATCH body and closes the form', async () => {
   mockApi([ria], [], [])
   const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ria, given_en: 'Ria' })
+  vi.spyOn(api, 'renamePreview').mockResolvedValue([])
   const dirty = vi.fn()
   renderWith('/p/s/reference?tab=characters&item=c1', dirty)
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByLabelText('Given name'), 'Ria')
   expect(dirty).toHaveBeenLastCalledWith(true)
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalled())
   expect(update).toHaveBeenCalledWith('s', 1, { name_jp: '莉亜', family_en: '', given_en: 'Ria', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '' })
   expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
   expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
   expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a rename sends the ticked rows with the PATCH', async () => {
+  mockApi([ria], [], [])
+  const preview = vi.spyOn(api, 'renamePreview').mockResolvedValue([{ entry_id: 9, source_term: '莉亜', old: 'Ria', new: 'Lia', owners: 1, ticked: true }])
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ria, name_en: 'Lia' })
+  renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Lia')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Also update these names')
+  expect(preview).toHaveBeenCalledWith('s', 1, { family_en: '', given_en: 'Lia' })
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalledWith('s', 1, expect.objectContaining({ given_en: 'Lia', update_rows: [9] })))
 })
 
 test('the poll keeps a typed edit', async () => {

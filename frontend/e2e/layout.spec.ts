@@ -517,6 +517,20 @@ test.describe('layout sweep', () => {
       character(2, { name_jp: LONG_NAME, family_en: 'Sagisawa', given_en: 'Arisa', name_en: 'Sagisawa Arisa', lines: 300, aliases: ['ありさ'] }),
       character(3, { name_jp: '雨宮 夏樹', family_en: 'Amemiya', given_en: 'Natsuki', name_en: 'Amemiya Natsuki', lines: 48, aliases: ['夏樹', 'なっちゃん', 'なつき先輩', '雨宮さん', 'ナツキ君'] }),
       character(NO_LINES_ID, { name_jp: '名無しの猫', name_en: 'Nameless Cat', lines: 0 }),
+      character(5, { name_jp: '常坂 二乃', family_en: 'Tokisaka', given_en: 'Nino', name_en: 'Tokisaka Nino', lines: 210, aliases: ['二乃'] }),
+    ]
+    const person = (id: number, source_term: string, target_term: string, over: Record<string, unknown>) => ({
+      id, source_term, target_term, category: 'person', notes: '', kind: 'fixed', forms: [], note_count: 0, character_id: null,
+      owner_ids: [] as number[], name_kind: 'name', name_part: null, mismatch: false, ...over,
+    })
+    // Character 1 holds every kind of row; 常坂 is shared with character 5; character 2 has a 20-character name row; one person has no owner.
+    const glossary = [
+      person(101, '一登', 'Ichito', { owner_ids: [1], character_id: 1, name_part: 'given', mismatch: true }),
+      person(102, '常坂', 'Tokisaka', { owner_ids: [1, 5], name_part: 'family' }),
+      person(103, '一登くん', 'Kazuto-kun', { owner_ids: [1], character_id: 1, name_kind: 'address' }),
+      person(104, 'かずっち', 'Kazu-chan', { owner_ids: [1], character_id: 1, name_kind: 'nickname' }),
+      person(105, LONG_NAME, 'Sagisawa' + 'Arisa'.repeat(8), { owner_ids: [2], character_id: 2, name_part: 'full' }),
+      person(106, 'ユキ先輩', 'Yuki-senpai', { name_kind: 'nickname' }),
     ]
     const proposals = [
       proposal(1, '常坂 一登', 'pending', { name: '常坂 一登', style: 'Speaks in short, dry sentences and drops pronouns when teasing. '.repeat(3) }),
@@ -527,7 +541,7 @@ test.describe('layout sweep', () => {
       { id: 'v17', title: 'Hakarigoto no Yoru, the long title of a long novel '.repeat(2), alttitle: '秤事の夜、長い題名の長い物語'.repeat(2), released: '2020-05-29' },
       { id: 'v18', title: 'Short', alttitle: null, released: null },
     ]
-    return { characters, proposals, speakers, hits, vndbId: 'v17' }
+    return { characters, proposals, speakers, glossary, hits, vndbId: 'v17' }
   }
 
   async function mockCharactersTab(page: import('@playwright/test').Page, data = characterFixture()) {
@@ -549,6 +563,7 @@ test.describe('layout sweep', () => {
     })
     await page.route(`${base}/characters`, route => route.request().method() === 'GET' ? route.fulfill({ json: data.characters }) : route.continue())
     await page.route(`${base}/speakers`, route => route.fulfill({ json: data.speakers }))
+    await page.route(`${base}/glossary`, route => route.request().method() === 'GET' ? route.fulfill({ json: data.glossary }) : route.continue())
     await page.route(`${base}/proposals?*`, route => route.fulfill({
       json: {
         job: null, counts: { pending: 1, flagged: 1, accepted: 0, rejected: 0 }, pending_by_kind: { glossary: 0, character: 1, style_guide: 0 },
@@ -589,7 +604,7 @@ test.describe('layout sweep', () => {
           await setTheme(page, theme)
           const detail = page.getByRole('region', { name: 'Characters detail' })
           await expect(detail.locator('[lang="ja"]').first()).toBeVisible()
-          await expect(page.getByRole('region', { name: 'Characters' }).locator('li > button').first()).toBeVisible()
+          await expect(page.getByRole('region', { name: 'Characters list' }).locator('li > button').first()).toBeVisible()
           return detail
         }
         const check = async (detail: PwLocator, what: string) => {
@@ -603,7 +618,7 @@ test.describe('layout sweep', () => {
           })
           expect(headword, `headword inside the card, ${label}`).toBe(true)
           // Every row: the title's glyphs (a Range, because the flex item clamps its own rect), the pill and the line count stay inside the row, each label on one line.
-          const rows = await page.getByRole('region', { name: 'Characters' }).locator('li > button').evaluateAll((buttons) => buttons.map((el) => {
+          const rows = await page.getByRole('region', { name: 'Characters list' }).locator('li > button').evaluateAll((buttons) => buttons.map((el) => {
             const box = el.getBoundingClientRect()
             const titleEl = el.querySelector('.font-medium')!
             const range = document.createRange()
@@ -646,8 +661,26 @@ test.describe('layout sweep', () => {
         expect(await insideBox(detail, strip(detail)), `facts strip inside the card, ${width}px ${theme}`).toBe(true)
         await check(detail, 'character with five aliases')
 
+        // The names section: Names, Address and Nicknames groups, a shared surname and a mismatch row, all inside the card.
+        detail = await visit('c1')
+        for (const group of ['Names', 'Address', 'Nicknames']) {
+          const region = detail.getByRole('group', { name: group, exact: true })
+          await expect(region).toBeVisible()
+          expect(await insideBox(detail, region), `${group} group inside the card, ${width}px ${theme}`).toBe(true)
+        }
+        await expect(detail.getByText('Shared')).toBeVisible()
+        await expect(detail.getByText('Mismatch')).toBeVisible()
+        await check(detail, 'character with name rows')
+
         detail = await visit('c2')
+        const longRow = detail.getByRole('group', { name: 'Names', exact: true })
+        await expect(longRow).toBeVisible()
+        expect(await insideBox(detail, longRow), `a long name row inside the card, ${width}px ${theme}`).toBe(true)
         await check(detail, 'character with a 20-character name')
+
+        detail = await visit('e106')
+        await expect(detail.getByLabel('Belongs to')).toBeVisible()
+        await check(detail, 'person without a character')
 
         detail = await visit(`c${NO_LINES_ID}`)
         await expect(detail.getByText('0 lines')).toBeVisible()
@@ -673,7 +706,7 @@ test.describe('layout sweep', () => {
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/p/layout/reference?tab=characters&item=c2')
       const detail = page.getByRole('region', { name: 'Characters detail' })
-      await detail.getByRole('button', { name: 'Edit', exact: true }).click()
+      await detail.getByRole('button', { name: 'Edit', exact: true }).first().click()
       await expect(detail.getByRole('button', { name: 'Save' })).toBeVisible()
       expect(await formColumns(detail), `form columns at ${width}px`).toBe(columns)
       for (const field of [detail.getByLabel('Japanese name'), detail.getByLabel('Family name'), detail.getByLabel('Given name'), detail.getByLabel('Name box'), detail.getByLabel('Gender'), detail.getByLabel('Add a speaker tag'), detail.getByLabel('Speaking style'), detail.getByLabel('Notes')]) {
@@ -687,6 +720,22 @@ test.describe('layout sweep', () => {
       expect(headword, `form heading inside the card at ${width}px`).toBe(true)
       expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `form overflow at ${width}px`).toBeLessThanOrEqual(2)
       expect(await pageOverflow(page), `document overflow in the form at ${width}px`).toBeLessThanOrEqual(2)
+
+      // Save on a rename lists the rows to update; a long row and a shared surname stay inside the card.
+      await page.route('**/api/projects/layout/characters/2/rename-preview', route => route.fulfill({
+        json: [
+          { entry_id: 105, source_term: LONG_NAME, old: 'Sagisawa' + 'Arisa'.repeat(8), new: 'Sagisawa' + 'Alisa'.repeat(8), owners: 1, ticked: true },
+          { entry_id: 102, source_term: '常坂', old: 'Tokisaka', new: 'Tokizaka', owners: 2, ticked: false },
+        ],
+      }))
+      await detail.getByLabel('Given name').fill('Alisa')
+      await detail.getByRole('button', { name: 'Save' }).click()
+      const list = detail.getByRole('group', { name: 'Also update these names' })
+      await expect(list).toBeVisible()
+      expect(await insideBox(detail, list), `update list inside the card at ${width}px`).toBe(true)
+      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `update list overflow at ${width}px`).toBeLessThanOrEqual(2)
+      expect(await pageOverflow(page), `document overflow in the update list at ${width}px`).toBeLessThanOrEqual(2)
+      await page.unroute('**/api/projects/layout/characters/2/rename-preview')
     }
   })
 
@@ -732,7 +781,7 @@ test.describe('layout sweep', () => {
     expect(await pageOverflow(page), 'overflow back on the list').toBeLessThanOrEqual(2)
     // The form is one column.
     await list.getByRole('button', { name: new RegExp(LONG_NAME) }).click()
-    await detail.getByRole('button', { name: 'Edit', exact: true }).click()
+    await detail.getByRole('button', { name: 'Edit', exact: true }).first().click()
     await expect(detail.getByRole('button', { name: 'Save' })).toBeVisible()
     expect(await formColumns(detail), 'form columns on a phone').toBe(1)
     expect(await pageOverflow(page), 'overflow in the form').toBeLessThanOrEqual(2)
