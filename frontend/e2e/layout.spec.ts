@@ -536,12 +536,17 @@ test.describe('layout sweep', () => {
       proposal(1, '常坂 一登', 'pending', { name: '常坂 一登', style: 'Speaks in short, dry sentences and drops pronouns when teasing. '.repeat(3) }),
       proposal(2, '店長の娘さん', 'flagged', { name: "Manager's Daughter", is_new: true, style: 'Polite but quick to tease.', judged: { verdict: 'flag', reason: flagReason, runner: 'judge' } }),
     ]
+    // A family name found in a full name: Accept renames 夏樹's character to 雨宮 夏樹.
+    const familyName = {
+      id: 3, kind: 'family_name', key: '雨宮夏樹', status: 'pending', note: null, created_at: '2026-12-09T00:00:00Z', decided_at: null, samples: [],
+      payload: { character_id: 3, name_jp: '夏樹', family_jp: '雨宮', family_en: 'Amemiya'.repeat(4), line_count: 22, sample_line_ids: [] },
+    }
     const speakers = [{ speaker: 'カフェの店長さん', lines: 214 }]
     const hits = [
       { id: 'v17', title: 'Hakarigoto no Yoru, the long title of a long novel '.repeat(2), alttitle: '秤事の夜、長い題名の長い物語'.repeat(2), released: '2020-05-29' },
       { id: 'v18', title: 'Short', alttitle: null, released: null },
     ]
-    return { characters, proposals, speakers, glossary, hits, vndbId: 'v17' }
+    return { characters, proposals: [...proposals, familyName], speakers, glossary, hits, vndbId: 'v17' }
   }
 
   async function mockCharactersTab(page: import('@playwright/test').Page, data = characterFixture()) {
@@ -691,6 +696,13 @@ test.describe('layout sweep', () => {
         await expect(flag).toBeVisible()
         expect(await insideBox(detail, flag), `flag line inside the card, ${width}px ${theme}`).toBe(true)
         await check(detail, 'flagged new character')
+
+        detail = await visit('n3')
+        await expect(detail.getByLabel('Family name')).toBeVisible()
+        await expect(detail.getByRole('button', { name: 'Accept' })).toBeVisible()
+        expect(await insideBox(detail, strip(detail)), `facts strip inside the card, ${width}px ${theme}`).toBe(true)
+        expect(await insideBox(detail, detail.getByLabel('Family name')), `family name field inside the card, ${width}px ${theme}`).toBe(true)
+        await check(detail, 'family name proposal')
 
         detail = await visit('tカフェの店長さん')
         await expect(detail.getByText('214 lines')).toBeVisible()

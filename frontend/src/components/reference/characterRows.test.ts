@@ -4,6 +4,7 @@ import {
   barWidth, buildCharacterRows as build, characterPill, characterSubline, filterCharacterRows, findCharacterRow, linesLabel,
   nameBoxOf, type CharacterRow, type CharacterSources,
 } from './characterRows'
+import { familyProposal } from './characterFixtures'
 import { accepted, entry } from './entryFixtures'
 
 /** Most cases carry no glossary rows. */
@@ -233,5 +234,28 @@ describe('person names', () => {
     expect(findCharacterRow(rows, 'e11', entries)).toMatchObject({ kind: 'character', id: 'c1' })
     expect(findCharacterRow(rows, 'e99', entries)).toBeNull()
     expect(findCharacterRow(rows, 'g4', entries)).toMatchObject({ kind: 'personProposal' })
+  })
+})
+
+describe('family name proposals', () => {
+  it('an open one waits as n<id>, a rejected one is Rejected, an accepted one is left out', () => {
+    const rows = buildCharacterRows({
+      characters: [ria], proposals: [], speakers: [],
+      familyProposals: [familyProposal({ id: 7 }), familyProposal({ id: 8, status: 'flagged' }), familyProposal({ id: 9, status: 'rejected' }), familyProposal({ id: 10, status: 'accepted' })],
+    })
+    expect(ids(rows.waiting)).toEqual(['n7', 'n8'])
+    expect(ids(rows.rejected)).toEqual(['n9'])
+    expect(characterPill(rows.waiting[0])).toEqual({ label: 'Family name', tone: 'ochre' })
+    expect(characterPill(rows.waiting[1])).toEqual({ label: 'Flagged', tone: 'crimson' })
+    expect(characterPill(rows.rejected[0])).toEqual({ label: 'Rejected', tone: 'neutral' })
+    expect(characterSubline(rows.waiting[0], true)).toBe('Tokisaka · 22 lines')
+    expect(findCharacterRow(rows, 'n7')).toMatchObject({ kind: 'familyName', id: 'n7' })
+  })
+
+  it('search reads the key and the family name', () => {
+    const rows = buildCharacterRows({ characters: [], proposals: [], speakers: [], familyProposals: [familyProposal({ id: 7 })] })
+    expect(ids(filterCharacterRows(rows, 'all', '常坂一').waiting)).toEqual(['n7'])
+    expect(ids(filterCharacterRows(rows, 'all', 'tokisaka').waiting)).toEqual(['n7'])
+    expect(ids(filterCharacterRows(rows, 'all', 'nobody').waiting)).toEqual([])
   })
 })

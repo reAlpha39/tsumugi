@@ -448,3 +448,17 @@ def test_asking_declined_terms_again_keeps_declined_audit_proposals(project_ctx)
         db.commit()
     run([], PrepareRunner(propose_all), ASK_AGAIN)
     assert proposals(project_ctx, "audit")[term(0)].status == "declined"
+
+
+def test_rescan_proposes_family_name(project_ctx):
+    def setup(db):
+        db.add(Character(name_jp="常坂 二乃", family_en="Tokisaka"))
+        db.add(Character(name_jp="一登"))
+
+    rows = [("file1.ks", "常坂一登が笑う", None)] * 5
+    job = run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=setup)
+    stored = proposals(project_ctx, "family_name")
+    assert job.status == "done" and stored["常坂一登"].payload["family_en"] == "Tokisaka"
+    with project_ctx.Session() as db:
+        messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
+    assert "Proposed family name 常坂 (Tokisaka) for 一登: 5 lines." in messages

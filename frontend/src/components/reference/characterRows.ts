@@ -1,4 +1,4 @@
-import type { CharacterBody, CharacterOut, CharacterProposal, GlossaryOut, GlossaryProposal, SpeakerOut } from '../../types'
+import type { CharacterBody, CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, SpeakerOut } from '../../types'
 import { fold } from './fold'
 import { isPersonProposal } from './glossaryRows'
 import { unownedPeople } from './personRows'
@@ -9,12 +9,14 @@ export type CharacterRow =
   | { kind: 'tag'; id: string; tag: string; lines: number } // id `t<tag>`
   | { kind: 'person'; id: string; entry: GlossaryOut } // id `e<entry id>`: a person row no character owns
   | { kind: 'personProposal'; id: string; proposal: GlossaryProposal } // id `g<proposal id>`
+  | { kind: 'familyName'; id: string; proposal: FamilyNameProposal } // id `n<proposal id>`
 export interface CharacterSources {
   characters: CharacterOut[]
   proposals: CharacterProposal[]
   speakers: SpeakerOut[]
   entries: GlossaryOut[]
   glossaryProposals: GlossaryProposal[]
+  familyProposals?: FamilyNameProposal[]
 }
 export interface CharacterRows { waiting: CharacterRow[]; game: CharacterRow[]; noLines: CharacterRow[]; people: CharacterRow[]; rejected: CharacterRow[] }
 export type CharacterFilter = 'all' | 'waiting' | 'unnamed' | 'no-lines' | 'rejected'
@@ -47,7 +49,7 @@ const isOpen = (p: { status: string }) => p.status === 'pending' || p.status ===
 
 export const allCharacterRows = (rows: CharacterRows): CharacterRow[] => [...rows.waiting, ...rows.game, ...rows.noLines, ...rows.people, ...rows.rejected]
 
-export function buildCharacterRows({ characters, proposals, speakers, entries, glossaryProposals }: CharacterSources): CharacterRows {
+export function buildCharacterRows({ characters, proposals, speakers, entries, glossaryProposals, familyProposals = [] }: CharacterSources): CharacterRows {
   const holder = (tag: string) => characters.find((c) => holdsTag(c, tag)) ?? null
   const proposalRow = (proposal: CharacterProposal): CharacterRow =>
     ({ kind: 'proposal', id: `p${proposal.id}`, proposal, character: proposal.payload.is_new ? null : holder(proposal.key) })
@@ -60,12 +62,13 @@ export function buildCharacterRows({ characters, proposals, speakers, entries, g
   const byId = [...characters].sort((a, b) => a.id - b.id)
   const people = glossaryProposals.filter(isPersonProposal)
   const personProposalRow = (proposal: GlossaryProposal): CharacterRow => ({ kind: 'personProposal', id: `g${proposal.id}`, proposal })
+  const familyRow = (proposal: FamilyNameProposal): CharacterRow => ({ kind: 'familyName', id: `n${proposal.id}`, proposal })
   return {
-    waiting: [...open.map(proposalRow), ...people.filter(isOpen).map(personProposalRow), ...tags],
+    waiting: [...open.map(proposalRow), ...familyProposals.filter(isOpen).map(familyRow), ...people.filter(isOpen).map(personProposalRow), ...tags],
     game: byId.filter((c) => c.lines > 0).sort((a, b) => b.lines - a.lines).map(row),
     noLines: byId.filter((c) => c.lines === 0).map(row),
     people: unownedPeople(entries).map((entry): CharacterRow => ({ kind: 'person', id: `e${entry.id}`, entry })),
-    rejected: [...proposals.filter((p) => p.status === 'rejected').map(proposalRow), ...people.filter((p) => p.status === 'rejected').map(personProposalRow)],
+    rejected: [...proposals.filter((p) => p.status === 'rejected').map(proposalRow), ...familyProposals.filter((p) => p.status === 'rejected').map(familyRow), ...people.filter((p) => p.status === 'rejected').map(personProposalRow)],
   }
 }
 
@@ -80,6 +83,7 @@ function searchTexts(row: CharacterRow): string[] {
     case 'tag': return [row.tag]
     case 'person': return [row.entry.source_term, row.entry.target_term]
     case 'personProposal': return [row.proposal.key, row.proposal.payload.english]
+    case 'familyName': return [row.proposal.key, row.proposal.payload.family_en]
   }
 }
 
@@ -129,6 +133,10 @@ export function characterPill(row: CharacterRow): { label: string; tone: 'ochre'
       if (row.proposal.status === 'rejected') return { label: 'Rejected', tone: 'neutral' }
       if (row.proposal.status === 'flagged') return { label: 'Flagged', tone: 'crimson' }
       return { label: 'Proposed', tone: 'ochre' }
+    case 'familyName':
+      if (row.proposal.status === 'rejected') return { label: 'Rejected', tone: 'neutral' }
+      if (row.proposal.status === 'flagged') return { label: 'Flagged', tone: 'crimson' }
+      return { label: 'Family name', tone: 'ochre' }
   }
 }
 
@@ -143,5 +151,6 @@ export function characterSubline(row: CharacterRow, hasCharacters: boolean): str
     }
     case 'person': return row.entry.target_term
     case 'personProposal': return `${row.proposal.payload.english} · Reference`
+    case 'familyName': return `${row.proposal.payload.family_en} · ${linesLabel(row.proposal.payload.line_count)}`
   }
 }
