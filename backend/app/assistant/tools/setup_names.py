@@ -36,12 +36,27 @@ def _found(db, model, row_id, what):
     return row
 
 
+def _not_family_name(db, proposal_id):
+    """Family names are settled by the owner on the Characters tab; a missing proposal is left to the route's 404."""
+    proposal = db.get(Proposal, proposal_id)
+    if proposal is not None and proposal.kind == 'family_name':
+        raise ToolError('family name proposals are settled on the Characters tab')
+
+
+def _checked_id(env, args):
+    proposal_id = _id(args['proposal_id'], 'proposal_id')
+    with env.ctx.Session() as db:
+        _not_family_name(db, proposal_id)
+    return proposal_id
+
+
 def _proposal_body(args):
     return build_body(setup.ProposalEditIn, args['edits']) if 'edits' in args else None
 
 
 def _proposal_label(db, args):
     proposal = _found(db, Proposal, _id(args['proposal_id'], 'proposal_id'), 'proposal')
+    _not_family_name(db, proposal.id)  # no approval card for what the tool would refuse
     return f'{proposal.kind} proposal {proposal.id}: {proposal.key}'
 
 
@@ -55,7 +70,8 @@ def _name_speakers(env, args):
 
 
 def _accept(env, args):
-    data = call_route(setup.accept_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), body=_proposal_body(args), ctx=env.ctx)
+    proposal_id = _checked_id(env, args)
+    data = call_route(setup.accept_proposal, proposal_id=proposal_id, body=_proposal_body(args), ctx=env.ctx)
     return _proposal_result(data, 'Accepted')
 
 
@@ -66,15 +82,17 @@ def _describe_accept(db, args):
 
 
 def _reject(env, args):
-    return _proposal_result(call_route(setup.reject_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Rejected')
+    proposal_id = _checked_id(env, args)
+    return _proposal_result(call_route(setup.reject_proposal, proposal_id=proposal_id, ctx=env.ctx), 'Rejected')
 
 
 def _restore(env, args):
-    return _proposal_result(call_route(setup.restore_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Restored')
+    proposal_id = _checked_id(env, args)
+    return _proposal_result(call_route(setup.restore_proposal, proposal_id=proposal_id, ctx=env.ctx), 'Restored')
 
 
 def _rollback(env, args):
-    return _proposal_result(call_route(setup.rollback_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Rolled back')
+    return _proposal_result(call_route(setup.rollback_proposal, proposal_id=_checked_id(env, args), ctx=env.ctx), 'Rolled back')
 
 
 def _pending(db, *kinds, statuses=('pending',)):
@@ -218,7 +236,7 @@ def setup_names_tools():
               _name_speakers, ('POST', f'{_BASE}/name-speakers')),
         _tool('accept_proposal', 'Accept proposal', 'Accept one setup proposal, with optional edits; a glossary proposal writes the glossary entry and re-checks lines',
               _accept, ('POST', f'{_BASE}/proposals/{{proposal_id}}/accept'),
-              {'proposal_id': {'type': 'integer'}, 'edits': {'type': 'object', 'properties': _properties(setup.ProposalEditIn), 'additionalProperties': False}},
+              {'proposal_id': {'type': 'integer'}, 'edits': {'type': 'object', 'properties': {k: v for k, v in _properties(setup.ProposalEditIn).items() if k != 'family_en'}, 'additionalProperties': False}},
               ('proposal_id',), describe=_describe_accept),
         _tool('reject_proposal', 'Reject proposal', 'Reject one pending setup proposal', _reject, ('POST', f'{_BASE}/proposals/{{proposal_id}}/reject'),
               {'proposal_id': {'type': 'integer'}}, ('proposal_id',),

@@ -246,6 +246,24 @@ def test_edit_character_changes_given_fields_and_marks_them_edited(setup):
         assert char.name_en == 'Shirou' and 'personality_prompt' in char.user_edited_fields
 
 
+@pytest.mark.parametrize('tool, status', [('accept_proposal', 'pending'), ('reject_proposal', 'pending'), ('restore_proposal', 'rejected')])
+def test_family_name_proposals_are_left_to_the_owner(setup, tool, status):
+    app, ctx = setup
+    with ctx.Session() as db:
+        char_id = add_character(db, '一登', given_en='Ichito').id
+        proposal = Proposal(kind='family_name', key='常坂一登', status=status, payload={
+            'character_id': char_id, 'name_jp': '一登', 'family_jp': '常坂', 'family_en': 'Tokisaka', 'line_count': 5, 'sample_line_ids': []})
+        db.add(proposal)
+        db.commit()
+        proposal_id = proposal.id
+    for mode in ('yolo', 'approval'):
+        result, _, ok = invoke(app, ctx, tool, {'reason': 'x', 'proposal_id': proposal_id}, mode)
+        assert ok is False and result['error'] == 'family name proposals are settled on the Characters tab'
+    with ctx.Session() as db:
+        assert db.get(Proposal, proposal_id).status == status and db.get(Character, char_id).name_jp == '一登'
+        assert pending_card(db) is None
+
+
 def test_edit_character_refuses_update_rows_and_writes_nothing(setup):
     app, ctx = setup
     with ctx.Session() as db:
@@ -390,7 +408,7 @@ def test_schemas_follow_the_routes_own_models():
         assert properties.keys() == {'reason', *extra, *(model.model_fields.keys() - left_out)}
         assert not any('null' in str(p) or 'default' in p for p in properties.values())
     edits = registry.get('accept_proposal').parameters['properties']['edits']
-    assert edits['properties'].keys() == ProposalEditIn.model_fields.keys() and edits['additionalProperties'] is False
+    assert edits['properties'].keys() == ProposalEditIn.model_fields.keys() - {'family_en'} and edits['additionalProperties'] is False  # family names are the owner's
     assert registry.get('add_glossary_entry').parameters['required'] == ['reason', 'source_term', 'target_term']
     assert registry.get('add_glossary_entry').parameters['properties']['category']['enum'] == ['location', 'item', 'concept', 'other', 'person']
 
