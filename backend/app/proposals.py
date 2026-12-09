@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -340,6 +341,7 @@ def _rollback_character(db: Session, proposal: Proposal) -> None:
         return
     if c.name_en != payload.get("name"):
         raise _changed_since_accepted(f'the name of "{proposal.key}"')
+    db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None))
     db.delete(c)
     db.flush()
     resolve_speakers(db)  # its lines go back to null
