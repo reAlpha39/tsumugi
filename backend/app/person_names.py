@@ -1,0 +1,95 @@
+"""Which character owns a person-name glossary row, what kind of name it is and the English it should have.
+
+Pure functions over in-memory rows. Nothing here reads or writes the database."""
+
+from collections.abc import Sequence
+import re
+from typing import Literal
+
+from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, character_keys
+from app.db.models import Character, GlossaryEntry
+from app.translation.candidates import HONORIFICS
+
+# Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
+# is unchanged. The base guide renders 姉, 兄, 殿 and 嬢 as -nee, -nii, -dono and -jou.
+MATCH_HONORIFICS = (*HONORIFICS, "姉", "兄", "殿", "嬢")
+_LONGEST_FIRST = tuple(sorted(MATCH_HONORIFICS, key=len, reverse=True))
+_GROUP_SPLIT = re.compile(r"[・･]")
+
+NameKind = Literal["name", "address", "nickname"]
+NamePart = Literal["family", "given", "full"]
+
+
+def _parts(name_jp: str) -> list[str]:
+    return [p for p in NAME_PART_SPLIT.split(name_jp) if p]
+
+
+def _name_keys(character: Character) -> set[str]:
+    parts = _parts(character.name_jp)
+    return {*parts, "".join(parts), *character_keys(character)}
+
+
+def is_group(character: Character, characters: Sequence[Character]) -> bool:
+    """A speaker such as `一登・二乃・愛乃亜`: its name_jp splits on the middle dot into two or more parts and every
+    part is a key or a name part of another character. `ニコラ・ケフェウス` alone is one person."""
+    parts = [p for p in _GROUP_SPLIT.split(character.name_jp) if p]
+    if len(parts) < 2:
+        return False
+    known = set().union(*(_name_keys(c) for c in characters if c.name_jp != character.name_jp))
+    return all(p in known for p in parts)
+
+
+def strip_honorifics(term: str) -> tuple[str, str]:
+    """(stem, suffixes): repeated suffixes come off the end, longest first. A term that is only suffixes is its own
+    stem, with no suffix."""
+    stem = term
+    while True:
+        suffix = next((h for h in _LONGEST_FIRST if stem.endswith(h) and len(stem) > len(h)), None)
+        if suffix is None:
+            return stem, term[len(stem):]
+        stem = stem[: -len(suffix)]
+
+
+def owners(term: str, characters: Sequence[Character]) -> list[Character]:
+    """The characters (never a group speaker) whose name part, full name or alias is `term` with its honorifics
+    stripped, by id. A bare term needs MIN_NAME_PART characters; a stem with a suffix (`元さん`) matches at any length."""
+    stem, suffixes = strip_honorifics(term)
+    if not suffixes and len(stem) < MIN_NAME_PART:
+        return []
+    found = [c for c in characters if stem in _name_keys(c) and not is_group(c, characters)]
+    return sorted(found, key=lambda c: c.id)
+
+
+def owners_of(entry: GlossaryEntry, characters: Sequence[Character]) -> list[Character]:
+    linked = next((c for c in characters if c.id == entry.character_id), None) if entry.character_id else None
+    return [linked] if linked else owners(entry.source_term, characters)
+
+
+def name_kind(entry: GlossaryEntry, characters: Sequence[Character]) -> NameKind:
+    """By the term alone, so a linked nickname stays a nickname."""
+    if not owners(entry.source_term, characters):
+        return "nickname"
+    return "address" if strip_honorifics(entry.source_term)[1] else "name"
+
+
+def name_part(character: Character, key: str) -> NamePart | None:
+    """Which part of the name `key` is. A two-part name reads family then given, except a middle-dot name
+    (`ニコラ・ケフェウス`), written given then family. The joined form, with or without the separator, is `full`; a
+    one-part name is `given`; an alias is None."""
+    parts = _parts(character.name_jp)
+    joined = "".join(_parts(key))
+    if len(parts) == 1:
+        return "given" if key == character.name_jp else None
+    if len(parts) == 2:
+        family, given = reversed(parts) if _GROUP_SPLIT.search(character.name_jp) else parts
+        if key == family:
+            return "family"
+        if key == given:
+            return "given"
+    return "full" if key == character.name_jp or (len(parts) >= 2 and joined == "".join(parts)) else None
+
+
+def expected_english(character: Character, key: str) -> str | None:
+    part = name_part(character, key)
+    english = {"family": character.family_en, "given": character.given_en, "full": character.name_en}.get(part or "")
+    return (english or "").strip() or None
