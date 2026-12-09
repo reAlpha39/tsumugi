@@ -741,3 +741,14 @@ test('Add character is disabled while a name row edit is dirty', async () => {
   await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Cancel' }))
   expect(add).toBeEnabled()
 })
+
+test('Add character is disabled while a person-row edit is dirty', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 21, source_term: '由岐子', target_term: 'Yukiko' })], proposals: [] })
+  renderTab('/p/s/reference?tab=characters&item=e21')
+  const detail = await screen.findByRole('region', { name: 'Characters detail' })
+  const add = screen.getByRole('button', { name: 'Add character' })
+  expect(add).toBeEnabled()
+  await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+  expect(add).toBeDisabled()
+})

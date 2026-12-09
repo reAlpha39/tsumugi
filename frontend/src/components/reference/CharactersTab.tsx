@@ -278,9 +278,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               error={detailError}
               run={act}
               onLinked={(id) => void linked(id)}
-              onDeleted={() => { onDirtyChange(false); url.setItem(null) }}
+              onDeleted={() => { reportDetailDirty(false); url.setItem(null) }}
               onFormsChanged={rereadTab}
-              onDirtyChange={onDirtyChange}
+              onDirtyChange={reportDetailDirty}
             />
           ) : shownRow?.kind === 'tag' ? (
             <SpeakerTagView

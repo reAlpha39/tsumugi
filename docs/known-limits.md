@@ -278,4 +278,5 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A character's rows are updated only by the owner's form. A row renamed through VNDB import or the assistant only shows the Mismatch mark; nothing updates it automatically.
 - A `person` proposal uses today's glossary accept, with no owner picked at accept, so a nickname proposal lands without an owner until it is linked. Person proposals wait in the Characters Waiting group, not under the character they name, until part 2 adds the owner.
 - Matching ignores ruby, so a name written with a ruby hint inside it does not match its row.
+- A flexible person row renamed through Update the character too (or the rename update list) keeps its listed glossary forms at the old English; only the main English is updated.
 - On the Glossary tab, a pending new form or judge flag of a person entry stays on Glossary, and after Keep it opens an entry the Glossary list does not show.
