@@ -6,6 +6,7 @@ import * as api from '../../services/api'
 import type { LinesPage } from '../../types'
 import { character, characterProposal } from './characterFixtures'
 import { CharacterDetail } from './CharacterDetail'
+import { entry } from './entryFixtures'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -117,4 +118,32 @@ test('Edit is disabled while the style edit holds unsaved text, and enabled agai
   expect(edit).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(edit).toBeEnabled()
+})
+
+const nameRow = entry({ id: 30, source_term: '莉亜', target_term: 'Ria', category: 'person', owner_ids: [4], name_kind: 'name', name_part: 'given' })
+const openNameEdit = async () => {
+  await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+}
+
+test('Edit is disabled while a name row edit is dirty, and the tab hears it', async () => {
+  const props = show({ entries: [nameRow] })
+  const edit = screen.getAllByRole('button', { name: 'Edit', exact: true })[0]
+  await openNameEdit()
+  expect(edit).toBeDisabled()
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(edit).toBeEnabled()
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('cancelling a name edit keeps the tab dirty while a style edit is dirty', async () => {
+  const props = show({ entries: [nameRow], style: characterProposal({ id: 7, key: '莉亜' }, { style: 'Warmer.' }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Speaking style' }), '!')
+  await openNameEdit()
+  const names = screen.getByRole('group', { name: 'Names' })
+  await userEvent.click(within(names).getByRole('button', { name: 'Cancel' }))
+  expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
+  expect(screen.getAllByRole('button', { name: 'Edit', exact: true })[0]).toBeDisabled()
 })

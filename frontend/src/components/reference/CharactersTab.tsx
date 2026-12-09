@@ -88,6 +88,12 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const url = useReferenceUrl()
   const filter: CharacterFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
+  // The character detail has an unsaved style or name edit: Add character would replace it with a form.
+  const [detailDirty, setDetailDirty] = useState(false)
+  const reportDetailDirty = (dirty: boolean) => {
+    setDetailDirty(dirty)
+    onDirtyChange(dirty)
+  }
   // `id` is the character being edited; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
@@ -197,7 +203,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
-            addDisabled={formOpen}
+            addDisabled={formOpen || detailDirty}
             footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
           />
         </div>
@@ -298,7 +304,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onRestoreStyle={() => style && restoreStyle(style)}
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}
-              onDirtyChange={onDirtyChange}
+              onDirtyChange={reportDetailDirty}
               entries={sources.entries}
               characters={sources.characters}
               onNamesChanged={rereadTab}

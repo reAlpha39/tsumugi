@@ -712,3 +712,16 @@ test('a person without a character opens with Belongs to, and picking one lands 
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c5'))
   expect(await screen.findByRole('button', { name: /常坂 一登/ })).toHaveAttribute('aria-current', 'true')
 })
+
+test('Add character is disabled while a name row edit is dirty', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 20, source_term: '一登', target_term: 'Ichito', owner_ids: [5], name_kind: 'name' })], proposals: [] })
+  renderTab('/p/s/reference?tab=characters&item=c5')
+  const names = await screen.findByRole('group', { name: 'Names' })
+  const add = screen.getByRole('button', { name: 'Add character' })
+  expect(add).toBeEnabled()
+  await userEvent.click(within(names).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+  expect(add).toBeDisabled()
+  await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Cancel' }))
+  expect(add).toBeEnabled()
+})
