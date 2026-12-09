@@ -1,6 +1,6 @@
 import type { AuditProposal, EntryFlag, GlossaryOut, GlossaryProposal, LiveGlossary, PendingForm, ProposalStatus } from '../../types'
 import {
-  buildGlossaryRows, filterGlossaryRows, overlappingEntry, rowPill, rowSubline,
+  buildGlossaryRows, filterGlossaryRows, isPersonProposal, overlappingEntry, rowPill, rowSubline,
   type GlossarySources,
 } from './glossaryRows'
 
@@ -8,6 +8,7 @@ const empty: GlossarySources = { entries: [], proposals: [], forms: [], flags: [
 
 const entry = (id: number, source = '叔母さん', target = 'Auntie Mio'): GlossaryOut => ({
   id, source_term: source, target_term: target, category: 'concept', notes: '', kind: 'fixed', forms: [], note_count: 0,
+  character_id: null, owner_ids: [], name_kind: null, name_part: null, mismatch: false,
 })
 const liveOf = (e: GlossaryOut): NonNullable<LiveGlossary['entry']> => ({
   id: e.id, source_term: e.source_term, target_term: e.target_term, category: e.category, notes: e.notes, kind: e.kind, forms: [],
@@ -85,4 +86,28 @@ test('waiting rows put proposals first, then forms and flags by date; an audit p
   const live = rows.live[0]
   expect(live.kind === 'entry' && live.origin).toEqual({ by: 'audit', proposal: audit, edited: false })
   expect(rowPill(live)).toBeNull()
+})
+
+test('the Glossary tab leaves out person entries and person proposals of every status', () => {
+  const proposals = [
+    proposal(1, '瑞花', 'pending', { category: 'person' }), proposal(2, '魔具', 'pending', { category: 'item' }),
+    proposal(3, '灯莉', 'flagged', { category: 'person' }), proposal(4, '愛乃亜', 'rejected', { category: 'person' }),
+    proposal(5, '雪那', 'rejected', { category: 'item' }),
+  ]
+  const rows = buildGlossaryRows({
+    ...empty, proposals, entries: [entry(1, '灯莉', 'Akari'), entry(2, '香々見島', 'Kagamijima')].map((e) =>
+      e.id === 1 ? { ...e, category: 'person' } : { ...e, category: 'location' }),
+  })
+  expect(rows.live.map((r) => r.japanese)).toEqual(['香々見島'])
+  expect(rows.waiting.map((r) => r.id)).toEqual(['p2'])
+  expect(rows.rejected.map((r) => r.id)).toEqual(['p5'])
+  expect(isPersonProposal(proposals[0])).toBe(true)
+  expect(isPersonProposal(proposals[1])).toBe(false)
+})
+test('a pending form and an entry flag stay on the Waiting list when their entry is a person row', () => {
+  const rows = buildGlossaryRows({
+    ...empty, entries: [{ ...entry(1, '灯莉', 'Akari'), category: 'person' }], forms: [form(92, 1)], flags: [flag(93, 1)],
+  })
+  expect(rows.waiting.map((r) => r.id)).toEqual(['f92', 'x93'])
+  expect(rows.live).toEqual([])
 })

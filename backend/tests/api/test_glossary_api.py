@@ -51,7 +51,8 @@ def test_glossary_crud(client, project_slug):
     created = client.post(_url(project_slug), json={"source_term": " 聖杯 ", "target_term": " Holy Grail "})
     assert created.status_code == 201
     entry = created.json()
-    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": "", "kind": "fixed", "forms": [], "note_count": 0, "source_exclusions": []}
+    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": "", "kind": "fixed", "forms": [], "note_count": 0, "source_exclusions": [],
+                     "character_id": None, "owner_ids": [], "name_kind": None, "name_part": None, "mismatch": False}
 
     patched = client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": "item", "notes": " the cup "})
     assert patched.status_code == 200
@@ -449,3 +450,116 @@ def test_a_hint_does_not_count_toward_the_form_cap(client, project_slug):
     for text in ("one", "two", "three"):
         assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": text}).status_code == 201
     assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "four"}).status_code == 409
+
+
+def _character(client, slug, **fields):
+    response = client.post(f"/api/projects/{slug}/characters", json=fields)
+    assert response.status_code == 201
+    return response.json()
+
+
+def _ichito(client, slug):
+    return _character(client, slug, name_jp="常坂 一登", family_en="Tokisaka", given_en="Ichito")
+
+
+def test_person_category_and_owner_roundtrip(client, project_slug):
+    ichito = _ichito(client, project_slug)
+    response = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun", "category": "person", "character_id": ichito["id"]})
+    assert response.status_code == 201
+    entry = response.json()
+    assert entry["category"] == "person" and entry["character_id"] == ichito["id"]
+    assert entry["owner_ids"] == [ichito["id"]]
+    assert entry["name_kind"] == "nickname" and entry["name_part"] is None and entry["mismatch"] is False
+    assert client.get(_url(project_slug)).json()[0]["character_id"] == ichito["id"]
+
+
+def test_matched_row_reports_owner_kind_part_and_mismatch(client, project_slug):
+    ichito = _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Kazuto", "category": "person"}).json()
+    assert entry["character_id"] is None and entry["owner_ids"] == [ichito["id"]]
+    assert entry["name_kind"] == "name" and entry["name_part"] == "given" and entry["mismatch"] is True
+    agreeing = client.post(_url(project_slug), json={"source_term": "一登さん", "target_term": " Ichito-san ", "category": "person"}).json()
+    assert agreeing["name_kind"] == "address" and agreeing["mismatch"] is False  # an address form has no part
+
+
+def test_non_person_row_has_no_person_fields(client, project_slug):
+    _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Kazuto"}).json()
+    assert (entry["character_id"], entry["owner_ids"], entry["name_kind"], entry["name_part"], entry["mismatch"]) == (None, [], None, None, False)
+
+
+def test_owner_only_on_person_rows(client, project_slug):
+    ichito = _ichito(client, project_slug)
+    body = {"source_term": "いっくん", "target_term": "Ikkun", "character_id": ichito["id"]}
+    assert client.post(_url(project_slug), json={**body, "category": "other"}).status_code == 422
+    assert client.post(_url(project_slug), json=body).status_code == 422  # the default category is other
+    entry = client.post(_url(project_slug), json={**body, "category": "person"}).json()
+    moved = client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": "location"})
+    assert moved.status_code == 200 and moved.json()["character_id"] is None
+    again = client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": ichito["id"]})
+    assert again.status_code == 422
+
+
+def test_patch_sets_and_clears_the_owner_without_touching_other_fields(client, project_slug):
+    ichito = _ichito(client, project_slug)
+    entry = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun", "category": "person"}).json()
+    url = _url(project_slug, f"/{entry['id']}")
+    linked = client.patch(url, json={"character_id": ichito["id"]}).json()
+    assert linked["character_id"] == ichito["id"] and linked["target_term"] == "Ikkun"
+    assert client.patch(url, json={"character_id": None}).json()["character_id"] is None
+    assert client.patch(url, json={"notes": None}).status_code == 422  # other fields still refuse null
+
+
+def test_owner_must_exist_and_not_be_a_group(client, project_slug):
+    _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    _character(client, project_slug, name_jp="二乃", given_en="Nino")
+    group = _character(client, project_slug, name_jp="一登・二乃")
+    body = {"source_term": "いっくん", "target_term": "Ikkun", "category": "person"}
+    assert client.post(_url(project_slug), json={**body, "character_id": 9999}).status_code == 404
+    assert client.post(_url(project_slug), json={**body, "character_id": group["id"]}).status_code == 422
+    assert client.get(_url(project_slug)).json() == []
+
+
+def test_new_character_from_entry_links_in_one_write(client, project_slug):
+    entry = client.post(_url(project_slug), json={"source_term": "由岐子", "target_term": "Yukiko"}).json()
+    response = client.post(_url(project_slug, f"/{entry['id']}/character"), json={"name_jp": "由岐子", "given_en": "Yukiko"})
+    assert response.status_code == 201
+    created = response.json()
+    assert created["character"]["name_jp"] == "由岐子"
+    assert created["entry"]["category"] == "person" and created["entry"]["character_id"] == created["character"]["id"]
+    assert [c["name_jp"] for c in client.get(f"/api/projects/{project_slug}/characters").json()] == ["由岐子"]
+    assert client.get(_url(project_slug)).json()[0]["character_id"] == created["character"]["id"]
+
+
+def test_new_character_key_conflict_writes_nothing(client, project_slug):
+    _character(client, project_slug, name_jp="由岐子", given_en="Yukiko")
+    entry = client.post(_url(project_slug), json={"source_term": "ゆっこ", "target_term": "Yukko"}).json()
+    response = client.post(_url(project_slug, f"/{entry['id']}/character"), json={"name_jp": "由岐子"})
+    assert response.status_code == 409
+    assert client.get(_url(project_slug)).json()[0]["category"] == "other"
+    assert len(client.get(f"/api/projects/{project_slug}/characters").json()) == 1
+    assert client.post(_url(project_slug, "/9999/character"), json={"name_jp": "誰か"}).status_code == 404
+
+
+def test_new_character_that_would_be_a_group_writes_nothing(client, project_slug):
+    _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    _character(client, project_slug, name_jp="二乃", given_en="Nino")
+    entry = client.post(_url(project_slug), json={"source_term": "一登と二乃", "target_term": "Ichito and Nino"}).json()
+    response = client.post(_url(project_slug, f"/{entry['id']}/character"), json={"name_jp": "一登・二乃"})
+    assert response.status_code == 422 and "group" in response.json()["detail"]
+    assert client.get(_url(project_slug)).json()[0]["category"] == "other"
+    assert len(client.get(f"/api/projects/{project_slug}/characters").json()) == 2
+
+
+def test_linking_alone_does_not_recheck_lines(client, project_slug, db_for):
+    ichito = _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Ichito", "category": "person"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.source_raw, line.translation, line.status, line.qc_status = "一登", "Someone.", "drafted", "clean"  # a recheck would warn
+        db.commit()
+        lid = line.id
+    assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": ichito["id"]}).status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, lid)
+        assert (line.status, line.qc_status) == ("drafted", "clean")

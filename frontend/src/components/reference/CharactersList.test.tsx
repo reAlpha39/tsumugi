@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import { buildCharacterRows, filterCharacterRows, type CharacterFilter } from './characterRows'
 import { character, characterProposal, speakerTag } from './characterFixtures'
 import { CharactersList, type CharactersListProps } from './CharactersList'
+import { entry } from './entryFixtures'
 
 const sources = {
   characters: [
@@ -17,6 +18,8 @@ const sources = {
     characterProposal({ id: 9, key: '客', status: 'rejected' }, { is_new: true, name: 'Guest' }),
   ],
   speakers: [speakerTag('店長', 1)],
+  entries: [entry({ id: 20, source_term: '由岐子', target_term: 'Yukiko', category: 'person' })],
+  glossaryProposals: [],
 }
 
 function setup(over: Partial<CharactersListProps> & { filter?: CharacterFilter } = {}) {
@@ -78,4 +81,10 @@ test('Add character calls back', async () => {
   const props = setup()
   await userEvent.click(screen.getByRole('button', { name: 'Add character' }))
   expect(props.onAddCharacter).toHaveBeenCalled()
+})
+
+test('people without a character list after No lines, with their English', () => {
+  setup()
+  expect(screen.getByText('People without a character 1')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /由岐子/ })).toHaveTextContent('Yukiko')
 })

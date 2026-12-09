@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
-from app.db.models import Base, Job, PromptTemplate
+from app.db.models import Base, GlossaryEntry, Job, PromptTemplate
 from app.style_guide_history import migrate_style_proposals, seed_versions
 from app.translation.prompt import (
     DEFAULT_TEMPLATES,
@@ -69,10 +69,13 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
         cur.close()
 
     _create_tables(engine)
+    is_upgrade = _lacks_person_link(engine)
     _add_missing_columns(engine)
     _add_missing_indexes(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
+    if is_upgrade:
+        _tag_person_rows(maker)
     _migrate_style_guide(maker)
     _seed_template(maker, "autofix")
     _seed_template(maker, "review")
@@ -184,6 +187,21 @@ def _add_missing_indexes(engine: Engine) -> None:
 def _table_columns(conn: Connection, table: Table) -> set[str]:
     name = conn.dialect.identifier_preparer.format_table(table)
     return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
+
+
+def _lacks_person_link(engine: Engine) -> bool:
+    """A database an older build made has no glossary_entry.character_id yet (read before _add_missing_columns adds it)."""
+    with engine.connect() as conn:
+        return "character_id" not in _table_columns(conn, GlossaryEntry.__table__)
+
+
+def _tag_person_rows(maker: sessionmaker[Session]) -> None:
+    """Existing name rows move to the person category once, when the database gains its character link."""
+    from app.person_names import tag_person_rows  # person_names reaches app.projects, which imports this module
+
+    with maker() as db:
+        tag_person_rows(db)
+        db.commit()
 
 
 def _migrate_character_names(maker: sessionmaker[Session]) -> None:

@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,7 +22,7 @@ from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KI
 from app.style_guide_history import record_version, seed_versions
 from app.style_guide_text import with_project_rules
 
-CATEGORIES = ("location", "item", "concept", "other")
+CATEGORIES = ("location", "item", "concept", "other", "person")
 KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
 AUDIT_KIND = "audit"  # the term audit's proposals: not in KINDS, so the Scan, Accept all and Reject remaining leave them alone
@@ -340,6 +341,7 @@ def _rollback_character(db: Session, proposal: Proposal) -> None:
         return
     if c.name_en != payload.get("name"):
         raise _changed_since_accepted(f'the name of "{proposal.key}"')
+    db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None))
     db.delete(c)
     db.flush()
     resolve_speakers(db)  # its lines go back to null
