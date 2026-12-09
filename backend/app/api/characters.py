@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AfterValidator, BaseModel, StringConstraints, model_validator
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.api.projects import project_ctx
@@ -23,7 +23,7 @@ from app.characters import (
     resolve_speakers,
     unassigned_speakers,
 )
-from app.db.models import Character, Line
+from app.db.models import Character, GlossaryEntry, Line
 from app.importer import ORPHANED
 from app.projects import ProjectContext
 from app.translation.speaker_merge import merge_held_speakers
@@ -132,19 +132,25 @@ def list_characters(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
         return _outs(db, db.query(Character).order_by(Character.id).all())
 
 
-@router.post("/characters", status_code=201)
-def create_character(body: CharacterBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def add_character(db: Session, body: CharacterBody) -> Character:
+    """Add the character in the caller's transaction (a 409 before anything is touched); the caller commits."""
     values = body.model_dump()
     edited = [f for f in EDITABLE_FIELDS if values[f]]  # what the request supplied, not what the server derives
     # An empty name on create is one not given, so a blank part cannot shadow a name_en.
     names = {f: values.pop(f) or None for f in ENGLISH_NAME_FIELDS}
+    _check_keys(db, values["name_jp"], values["aliases"])
+    character = Character(**values, user_edited_fields=edited)
+    apply_english_name(character, **names)
+    db.add(character)
+    resolve_speakers(db)
+    merge_held_speakers(db)  # a Scan's open "new speaker" proposal for a tag this character now holds
+    return character
+
+
+@router.post("/characters", status_code=201)
+def create_character(body: CharacterBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        _check_keys(db, values["name_jp"], values["aliases"])
-        character = Character(**values, user_edited_fields=edited)
-        apply_english_name(character, **names)
-        db.add(character)
-        resolve_speakers(db)
-        merge_held_speakers(db)  # a Scan's open "new speaker" proposal for a tag this character now holds
+        character = add_character(db, body)
         db.commit()
         return _outs(db, [character])[0]
 
@@ -174,7 +180,9 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
 @router.delete("/characters/{character_id}", status_code=204)
 def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with ctx.Session() as db:
-        db.delete(_character(db, character_id))
+        character = _character(db, character_id)
+        db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None))
+        db.delete(character)
         resolve_speakers(db)  # its lines go back to null
         db.commit()
 

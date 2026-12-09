@@ -373,7 +373,7 @@ def test_schemas_follow_the_routes_own_models():
     edits = registry.get('accept_proposal').parameters['properties']['edits']
     assert edits['properties'].keys() == ProposalEditIn.model_fields.keys() and edits['additionalProperties'] is False
     assert registry.get('add_glossary_entry').parameters['required'] == ['reason', 'source_term', 'target_term']
-    assert registry.get('add_glossary_entry').parameters['properties']['category']['enum'] == ['location', 'item', 'concept', 'other']
+    assert registry.get('add_glossary_entry').parameters['properties']['category']['enum'] == ['location', 'item', 'concept', 'other', 'person']
 
 
 def test_no_token_or_key_reaches_a_setup_tool_schema():

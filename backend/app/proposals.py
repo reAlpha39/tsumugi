@@ -21,7 +21,7 @@ from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KI
 from app.style_guide_history import record_version, seed_versions
 from app.style_guide_text import with_project_rules
 
-CATEGORIES = ("location", "item", "concept", "other")
+CATEGORIES = ("location", "item", "concept", "other", "person")
 KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
 AUDIT_KIND = "audit"  # the term audit's proposals: not in KINDS, so the Scan, Accept all and Reject remaining leave them alone

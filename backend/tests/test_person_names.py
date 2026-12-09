@@ -95,3 +95,16 @@ def test_middle_dot_part_has_no_english_when_the_word_count_differs():
     nicola = _char(9, "ニコラ・ケフェウス", name_en="Nicola")
     assert expected_english(nicola, "ニコラ") is None
     assert expected_english(nicola, "ニコラ・ケフェウス") == "Nicola"
+
+
+def test_a_term_that_is_an_alias_ending_in_a_suffix_character_matches_itself():
+    sensei = _char(9, "保健室の先生", aliases=["保健の先生"])
+    assert owners("保健の先生", [sensei]) == [sensei]
+    assert owners("保健の先生", [sensei, AKARI]) == [sensei]
+
+
+def test_owners_of_reads_a_real_glossary_entry():
+    from app.db.models import GlossaryEntry
+    linked = GlossaryEntry(source_term="いっくん", target_term="Ikkun", category="person", character_id=ICHITO.id)
+    assert owners_of(linked, ALL) == [ICHITO]
+    assert owners_of(GlossaryEntry(source_term="灯莉", target_term="Akari", category="person"), ALL) == [AKARI]

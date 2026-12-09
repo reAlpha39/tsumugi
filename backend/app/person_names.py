@@ -56,7 +56,8 @@ def owners(term: str, characters: Sequence[Character]) -> list[Character]:
     stem, suffixes = strip_honorifics(term)
     if not suffixes and len(stem) < MIN_NAME_PART:
         return []
-    found = [c for c in characters if stem in _name_keys(c) and not is_group(c, characters)]
+    wanted = {stem, term} if len(term) >= MIN_NAME_PART else {stem}  # an alias may itself end in a suffix (保健の先生)
+    found = [c for c in characters if wanted & _name_keys(c) and not is_group(c, characters)]
     return sorted(found, key=lambda c: c.id)
 
 

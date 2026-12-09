@@ -152,10 +152,12 @@ class GlossaryEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     source_term: Mapped[str] = mapped_column(String, unique=True)
     target_term: Mapped[str] = mapped_column(String)
-    category: Mapped[str] = mapped_column(String, default="other")  # location | item | concept | other
+    category: Mapped[str] = mapped_column(String, default="other")  # location | item | concept | other | person
     notes: Mapped[str] = mapped_column(Text, default="")
     kind: Mapped[str] = mapped_column(String, default="fixed", server_default="fixed")
     source_exclusions: Mapped[list] = mapped_column(JsonList, default=list, server_default="[]")
+    # The character a person-name row belongs to; only a `person` row has one.
+    character_id: Mapped[int | None] = mapped_column(ForeignKey("character.id"), index=True, default=None)
 
 
 class GlossaryForm(Base):

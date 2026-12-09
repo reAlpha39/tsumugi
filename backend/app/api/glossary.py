@@ -9,16 +9,17 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.characters import Required, Trimmed
+from app.api.characters import CharacterBody, Required, Trimmed, add_character, _outs as character_outs
 from app.api.projects import project_ctx
-from app.db.models import GlossaryEntry, GlossaryForm, Line, TermNote
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, TermNote
 from app.glossary_forms import FORM_CAP, add_owner_form, delete_entry_children, form_count, keep_form, remove_form
+from app.person_names import expected_english, is_group, name_kind, name_part, owners_of
 from app.projects import ProjectContext
 from app.qc.recheck import recheck_terms
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
-Category = Literal["location", "item", "concept", "other"]
+Category = Literal["location", "item", "concept", "other", "person"]
 Kind = Literal["fixed", "flexible"]
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -30,6 +31,7 @@ class GlossaryBody(BaseModel):
     notes: Trimmed = ""
     kind: Kind = "fixed"
     source_exclusions: list[NonEmpty] = Field(default_factory=list)
+    character_id: int | None = None
 
 
 class GlossaryPatch(BaseModel):
@@ -41,17 +43,31 @@ class GlossaryPatch(BaseModel):
     notes: Trimmed | None = None
     kind: Kind | None = None
     source_exclusions: list[NonEmpty] | None = None
+    character_id: int | None = None  # null unlinks the row from its character
 
     @model_validator(mode="before")
     @classmethod
     def _no_nulls(cls, data):
-        if isinstance(data, dict) and None in data.values():
+        if isinstance(data, dict) and any(v is None for k, v in data.items() if k != "character_id"):
             raise ValueError("a field cannot be null")
         return data
 
 
-def _out(entry: GlossaryEntry) -> dict:
+def _person_out(entry: GlossaryEntry, characters: list[Character]) -> dict:
+    if entry.category != "person":
+        return {"owner_ids": [], "name_kind": None, "name_part": None, "mismatch": False}
+    found = owners_of(entry, characters)
+    owner = found[0] if len(found) == 1 else None
+    part = name_part(owner, entry.source_term) if owner else None
+    expected = expected_english(owner, entry.source_term) if part else None
+    return {"owner_ids": [c.id for c in found], "name_kind": name_kind(entry, characters), "name_part": part,
+            "mismatch": expected is not None and expected != entry.target_term.strip()}
+
+
+def _out(entry: GlossaryEntry, characters: list[Character]) -> dict:
     return {
+        **_person_out(entry, characters),
+        "character_id": entry.character_id,
         "id": entry.id,
         "source_term": entry.source_term,
         "target_term": entry.target_term,
@@ -84,10 +100,11 @@ def _populate(db: Session, entries: list[GlossaryEntry]) -> list[dict]:
     grouped: dict[int, list[GlossaryForm]] = {}
     for form in forms:
         grouped.setdefault(form.entry_id, []).append(form)
+    characters = list(db.scalars(select(Character).order_by(Character.id)))
     for entry in entries:
         entry._forms = grouped.get(entry.id, [])
         entry._note_count = counts.get(entry.id, 0)
-    return [_out(entry) for entry in entries]
+    return [_out(entry, characters) for entry in entries]
 
 
 class FormBody(BaseModel):
@@ -118,6 +135,19 @@ def _flush_unique(db: Session, source_term: str) -> None:
         raise HTTPException(status_code=409, detail=f'"{source_term}" is already in the glossary') from None
 
 
+def _owner(db: Session, category: str, character_id: int | None) -> int | None:
+    """The character a row may belong to: only a person row has one, it must exist and it is not a group speaker."""
+    if character_id is None:
+        return None
+    if category != "person":
+        raise HTTPException(status_code=422, detail="Only a person can belong to a character.")
+    if (character := db.get(Character, character_id)) is None:
+        raise HTTPException(status_code=404, detail="character not found")
+    if is_group(character, list(db.scalars(select(Character)))):
+        raise HTTPException(status_code=422, detail="A group speaker cannot own a name.")
+    return character.id
+
+
 def _exclusions(source: str, phrases: list[str]) -> list[str]:
     if any(source not in phrase or len(phrase) <= len(source) for phrase in phrases):
         raise HTTPException(status_code=422, detail="Each exclusion must be a longer phrase containing the Japanese term.")
@@ -133,7 +163,9 @@ def list_glossary(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
 @router.post("/glossary", status_code=201)
 def create_entry(body: GlossaryBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        entry = GlossaryEntry(**body.model_dump())
+        values = body.model_dump()
+        values["character_id"] = _owner(db, body.category, body.character_id)
+        entry = GlossaryEntry(**values)
         entry.source_exclusions = _exclusions(entry.source_term, entry.source_exclusions)
         db.add(entry)
         _flush_unique(db, entry.source_term)
@@ -149,14 +181,33 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
         old_source_term = entry.source_term
         exclusions = _exclusions(body.source_term or entry.source_term,
                                  body.source_exclusions if body.source_exclusions is not None else entry.source_exclusions)
-        for field, value in body.model_dump(exclude_unset=True).items():
+        changes = body.model_dump(exclude_unset=True)
+        category = changes.get("category", entry.category)
+        if "character_id" in changes:
+            changes["character_id"] = _owner(db, category, changes["character_id"])
+        elif category != "person":  # a row that stops being a person leaves its character
+            changes["character_id"] = None
+        for field, value in changes.items():
             setattr(entry, field, value)
         entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
-        cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
-        recheck_terms(db, {old_source_term, entry.source_term}, cause)
+        if changes.keys() - {"character_id"}:  # the link alone changes no English
+            cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
+            recheck_terms(db, {old_source_term, entry.source_term}, cause)
         db.commit()
         return _populate(db, [entry])[0]
+
+
+@router.post("/glossary/{entry_id}/character", status_code=201)
+def create_entry_character(entry_id: int, body: CharacterBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """A new character for this row: the character and the link are one commit."""
+    with ctx.Session() as db:
+        entry = _entry(db, entry_id)
+        character = add_character(db, body)
+        db.flush()
+        entry.category, entry.character_id = "person", character.id
+        db.commit()
+        return {"character": character_outs(db, [character])[0], "entry": _populate(db, [entry])[0]}
 
 
 @router.delete("/glossary/{entry_id}", status_code=204)

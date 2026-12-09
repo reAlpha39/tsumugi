@@ -472,3 +472,13 @@ def test_a_characters_line_count_leaves_out_orphaned_lines(client, project_slug,
         db.commit()
     listed = {c["id"]: c["lines"] for c in client.get(_url(project_slug)).json()}
     assert listed[mio["id"]] == 1
+
+
+def test_deleting_a_character_keeps_its_rows_unlinked(client, project_slug):
+    ichito = _rin(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(f"/api/projects/{project_slug}/glossary", json={
+        "source_term": "いっくん", "target_term": "Ikkun", "category": "person", "character_id": ichito["id"]}).json()
+    assert client.delete(_url(project_slug, f"/{ichito['id']}")).status_code == 204
+    row = client.get(f"/api/projects/{project_slug}/glossary").json()[0]
+    assert row["id"] == entry["id"] and row["category"] == "person"
+    assert row["character_id"] is None and row["owner_ids"] == []
