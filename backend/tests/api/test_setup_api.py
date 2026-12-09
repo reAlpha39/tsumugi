@@ -760,3 +760,21 @@ def test_a_family_name_is_listed_and_accepted_with_an_edit(client, project_slug,
     with db_for(project_slug) as db:
         c = db.query(Character).one()
         assert (c.name_jp, c.family_en, c.name_en) == ("常坂 一登", "Tokizaka", "Tokizaka Ichito")
+
+
+def test_accepting_a_family_name_for_a_renamed_character_is_409_and_changes_nothing(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        c = Character(name_jp="一登 改", given_en="Ichito", name_en="Ichito")
+        db.add(c)
+        db.flush()
+        prop = Proposal(kind="family_name", key="常坂一登", status="pending", payload={
+            "character_id": c.id, "name_jp": "一登", "family_jp": "常坂", "family_en": "Tokisaka", "line_count": 5, "sample_line_ids": []})
+        db.add(prop)
+        db.commit()
+        proposal_id = prop.id
+    res = client.post(f"/api/projects/{project_slug}/proposals/{proposal_id}/accept")
+    assert res.status_code == 409
+    with db_for(project_slug) as db:
+        c = db.query(Character).one()
+        assert (c.name_jp, c.family_en, c.name_en) == ("一登 改", "", "Ichito")
+        assert db.get(Proposal, proposal_id).status == "pending"
