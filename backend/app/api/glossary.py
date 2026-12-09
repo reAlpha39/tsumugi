@@ -205,6 +205,8 @@ def create_entry_character(entry_id: int, body: CharacterBody, ctx: ProjectConte
         entry = _entry(db, entry_id)
         character = add_character(db, body)
         db.flush()
+        if is_group(character, list(db.scalars(select(Character)))):
+            raise HTTPException(status_code=422, detail="A group speaker cannot own a name.")  # the session closes unsaved
         entry.category, entry.character_id = "person", character.id
         db.commit()
         return {"character": character_outs(db, [character])[0], "entry": _populate(db, [entry])[0]}
