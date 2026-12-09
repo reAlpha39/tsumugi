@@ -64,6 +64,32 @@ test('Belongs to moves a nickname to another character', async () => {
   expect(onChanged).toHaveBeenCalled()
 })
 
+test('Belongs to offers — and picking it unlinks the row', async () => {
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(entries[3])
+  setup()
+  const select = within(rowOf('いっくん')).getByRole('combobox', { name: 'Belongs to' })
+  await userEvent.selectOptions(select, '—')
+  expect(update).toHaveBeenCalledWith('s', 5, { character_id: null })
+})
+
+test('a shared row starts on — and can be linked', async () => {
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(entries[1])
+  setup()
+  const select = within(rowOf('常坂')).getByRole('combobox', { name: 'Belongs to' })
+  expect(select).toHaveValue('')
+  await userEvent.selectOptions(select, '1')
+  expect(update).toHaveBeenCalledWith('s', 3, { character_id: 1 })
+})
+
+test('Edit on another row is disabled while one row is being edited', async () => {
+  setup()
+  await userEvent.click(within(rowOf('一登くん')).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+  for (const source of ['一登', '常坂', 'いっくん']) expect(within(rowOf(source)).getByRole('button', { name: 'Edit' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(within(rowOf('一登')).getByRole('button', { name: 'Edit' })).toBeEnabled()
+})
+
 test('New character… creates and links in one call', async () => {
   const create = vi.spyOn(api, 'createCharacterForEntry').mockResolvedValue({ character: character({ id: 9 }), entry: entries[3] })
   const { onChanged } = setup()
@@ -98,7 +124,7 @@ test('a full-name mismatch offers no character update', () => {
 test('a group speaker is not offered under Belongs to', () => {
   setup()
   const options = within(within(rowOf('いっくん')).getByRole('combobox', { name: 'Belongs to' })).getAllByRole('option').map((o) => o.textContent)
-  expect(options).toEqual(['常坂 一登 (Tokisaka Ichito)', '常坂 二乃 (Tokisaka Nino)', '愛乃亜 (Anoa)', 'New character…'])
+  expect(options).toEqual(['—', '常坂 一登 (Tokisaka Ichito)', '常坂 二乃 (Tokisaka Nino)', '愛乃亜 (Anoa)', 'New character…'])
 })
 
 test('Edit opens the glossary editor in place and saves the row', async () => {

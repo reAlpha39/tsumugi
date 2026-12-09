@@ -57,6 +57,7 @@ export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: Belo
   const value = entry.character_id ?? (entry.owner_ids.length === 1 ? entry.owner_ids[0] : '')
   const pick = (picked: string) => {
     if (picked === NEW) return setDraft({ name_jp: entry.source_term, given_en: entry.target_term })
+    if (picked === '') return void run(() => updateGlossaryEntry(slug, entry.id, { character_id: null }))
     const id = Number(picked)
     void run(() => updateGlossaryEntry(slug, entry.id, { character_id: id }), () => onLinked?.(id))
   }
@@ -69,7 +70,7 @@ export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: Belo
     <div className="flex min-w-0 flex-col gap-2">
       <label className={`flex items-center gap-2 ${fieldLabel}`}>Belongs to
         <select className={`${control} min-w-0 max-w-[260px]`} value={String(value)} disabled={busy} onChange={(e) => pick(e.target.value)}>
-          {value === '' && <option value="">—</option>}
+          <option value="">—</option>
           {owners.map((c) => <option key={c.id} value={c.id}>{characterLabel(c)}</option>)}
           <option value={NEW}>New character…</option>
         </select>
@@ -96,11 +97,13 @@ interface NameRowProps {
   entry: GlossaryOut
   characters: CharacterOut[]
   busy: boolean
+  /** Another row is being edited: its draft would be dropped. */
+  editLocked: boolean
   run: Run
   onEdit: () => void
 }
 
-function NameRow({ slug, character, entry, characters, busy, run, onEdit }: NameRowProps): JSX.Element {
+function NameRow({ slug, character, entry, characters, busy, editLocked, run, onEdit }: NameRowProps): JSX.Element {
   const part = entry.name_part === 'family' || entry.name_part === 'given' ? entry.name_part : null
   const updateCharacterToo = () =>
     run(() => updateCharacter(slug, character.id, part === 'family' ? { family_en: entry.target_term } : { given_en: entry.target_term }))
@@ -112,7 +115,7 @@ function NameRow({ slug, character, entry, characters, busy, run, onEdit }: Name
       {entry.mismatch && part && <button type="button" disabled={busy} onClick={() => void updateCharacterToo()} className={BTN}>Update the character too</button>}
       <span className="ml-auto flex flex-wrap items-center gap-2">
         <BelongsTo slug={slug} entry={entry} characters={characters} busy={busy} run={run} />
-        <button type="button" disabled={busy} onClick={onEdit} className={BTN}>Edit</button>
+        <button type="button" disabled={busy || editLocked} onClick={onEdit} className={BTN}>Edit</button>
         <ConfirmDelete key={entry.id} disabled={busy} onConfirm={() => void run(() => deleteGlossaryEntry(slug, entry.id))} />
       </span>
     </li>
@@ -157,7 +160,7 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
                 />
               </li>
             ) : (
-              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} run={run} onEdit={() => setEditing(entry.id)} />
+              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} editLocked={editing !== null} run={run} onEdit={() => setEditing(entry.id)} />
             ))}
           </ul>
         </div>
