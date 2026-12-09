@@ -18,6 +18,7 @@ from app.characters import (
     resolve_speakers,
 )
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
+from app.family_names import accept_family_name
 from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
 from app.style_guide_history import record_version, seed_versions
 from app.style_guide_text import with_project_rules
@@ -249,6 +250,8 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = No
         merged = _accept_character(db, proposal, edits, mark_owner)
     elif proposal.kind == "style_guide":
         merged = _accept_style_guide(db, proposal, edits)
+    elif proposal.kind == "family_name":
+        merged = accept_family_name(db, proposal, edits)
     else:
         raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
 
@@ -367,6 +370,8 @@ def rollback(db: Session, proposal: Proposal) -> None:
         _rollback_character(db, proposal)
     elif proposal.kind == "style_guide":
         _rollback_style_guide(db, proposal)
+    elif proposal.kind == "family_name":
+        raise ProposalConflict("a family name is undone on the character")
     else:
         raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
     proposal.status = "pending"
