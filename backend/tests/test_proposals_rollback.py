@@ -123,6 +123,18 @@ def test_rollback_deletes_the_character_it_created_and_frees_its_lines(db):
     assert {cid for (cid,) in db.query(Line.character_id)} == {None}
 
 
+def test_rollback_of_a_created_character_keeps_a_person_row_linked_to_it_unlinked(db):
+    p = character_proposal(db, "少女", is_new=True, name="Girl")
+    accept(db, p)
+    character = db.query(Character).one()
+    row = GlossaryEntry(source_term="少ちゃん", target_term="Shou-chan", category="person", character_id=character.id)
+    db.add(row)
+    db.flush()
+    rollback(db, p)
+    assert db.query(Character).count() == 0 and p.status == "pending"
+    assert db.get(GlossaryEntry, row.id).character_id is None
+
+
 def test_rollback_refuses_a_created_character_renamed_since_the_accept(db):
     p = character_proposal(db, "少女", is_new=True, name="Girl")
     accept(db, p)
