@@ -515,7 +515,7 @@ def test_a_suggestion_with_unusable_english_is_dropped_but_the_flag_stays(projec
 
 
 def test_a_suggestion_with_an_unknown_category_ignores_it(project_ctx):
-    p = flagged_by(project_ctx, {"category": "person", "kind": "flexible"})
+    p = flagged_by(project_ctx, {"category": "weapon", "kind": "flexible"})
     assert p.payload["judged"]["suggest"] == {"kind": "flexible"}
 
 
