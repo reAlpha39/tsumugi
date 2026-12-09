@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react'
-import type { CharacterOut, CharacterProposal } from '../../types'
+import type { CharacterOut, CharacterProposal, GlossaryOut } from '../../types'
 import { Fact, FactsStrip, None, Pair, TagsFact } from './CharacterFacts'
+import { CharacterNames } from './CharacterNames'
 import { ConfirmDelete } from './ConfirmDelete'
 import { JaName } from './JaName'
 import { linesLabel, nameBoxOf, tagsOf } from './characterRows'
@@ -20,6 +21,9 @@ export interface CharacterDetailProps {
   onEdit: () => void
   onDelete: () => void
   onDirtyChange: (dirty: boolean) => void
+  entries: GlossaryOut[] // the glossary, for the character's name rows
+  characters: CharacterOut[] // every character, for Belongs to
+  onNamesChanged: () => void // a name row was written: the tab re-reads
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -83,6 +87,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
+          <CharacterNames key={c.id} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={p.onDirtyChange} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>
