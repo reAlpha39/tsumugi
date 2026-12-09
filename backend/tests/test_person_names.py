@@ -108,3 +108,75 @@ def test_owners_of_reads_a_real_glossary_entry():
     linked = GlossaryEntry(source_term="いっくん", target_term="Ikkun", category="person", character_id=ICHITO.id)
     assert owners_of(linked, ALL) == [ICHITO]
     assert owners_of(GlossaryEntry(source_term="灯莉", target_term="Akari", category="person"), ALL) == [AKARI]
+
+
+# --- rename updates (need a database) ---
+
+from app.characters import apply_english_name  # noqa: E402
+from app.db.models import GlossaryEntry  # noqa: E402
+from app.person_names import RowUpdate, apply_rename_updates, rename_updates  # noqa: E402
+
+
+def _seed(db, characters, rows):
+    for c in characters:
+        db.add(Character(name_jp=c.name_jp, family_en=c.family_en, given_en=c.given_en, name_en=c.name_en, aliases=c.aliases))
+    db.flush()
+    for term, english in rows:
+        db.add(GlossaryEntry(source_term=term, target_term=english, category="person"))
+    db.commit()
+
+
+def _by_term(db, term):
+    return db.query(GlossaryEntry).filter_by(source_term=term).one()
+
+
+def test_rename_offers_parts_full_name_and_address_but_not_nicknames(db):
+    _seed(db, [_char(1, "常坂 一登", "Tokisaka", "Ichito", ["いっくん"])],
+          [("一登", "Ichito"), ("常坂一登", "Tokisaka Ichito"), ("一登くん", "Ichito-kun"), ("いっくん", "Ikkun")])
+    character = db.query(Character).one()
+    updates = rename_updates(db, character, "Tokisaka", "Kazuto")
+    assert [(u.source_term, u.old, u.new, u.owners, u.ticked) for u in updates] == [
+        ("一登", "Ichito", "Kazuto", 1, True),
+        ("常坂一登", "Tokisaka Ichito", "Tokisaka Kazuto", 1, True),
+        ("一登くん", "Ichito-kun", "Kazuto-kun", 1, True),
+    ]
+    assert all(isinstance(u, RowUpdate) for u in updates)
+    assert db.query(Character).count() == 1  # the detached copy never reaches the session
+
+
+def test_shared_surname_is_offered_unticked(db):
+    _seed(db, [_char(1, "常坂 一登", "Tokisaka", "Ichito"), _char(2, "常坂 二乃", "Tokisaka", "Nino")], [("常坂", "Tokisaka")])
+    character = db.query(Character).filter_by(name_jp="常坂 一登").one()
+    [update] = rename_updates(db, character, "Tokisaki", "Ichito")
+    assert (update.new, update.owners, update.ticked) == ("Tokisaki", 2, False)
+
+
+def test_customised_address_row_is_not_offered(db):
+    _seed(db, [_char(1, "一登", "", "Ichito")], [("一登くん", "Kazu-kun")])
+    assert rename_updates(db, db.query(Character).one(), "", "Kazuto") == []
+
+
+def test_unchanged_rows_are_not_offered(db):
+    _seed(db, [_char(1, "常坂 一登", "Tokisaka", "Ichito")], [("一登", "Ichito"), ("一登くん", "Ichito-kun")])
+    assert rename_updates(db, db.query(Character).one(), "Tokisaki", "Ichito") == []
+
+
+def test_middle_dot_name_parts_are_not_offered(db):
+    _seed(db, [_char(1, "ニコラ・ケフェウス", "", "Nicola Cepheus", name_en="Nicola Cepheus")], [("ニコラ", "Nicola")])
+    assert rename_updates(db, db.query(Character).one(), "", "Nikola Cepheus") == []
+
+
+def test_apply_writes_only_the_ticked_rows(db):
+    _seed(db, [_char(1, "常坂 一登", "Tokisaka", "Ichito")], [("一登", "Ichito"), ("一登くん", "Ichito-kun")])
+    character = db.query(Character).one()
+    terms = apply_rename_updates(db, character, "Tokisaka", "Kazuto", [_by_term(db, "一登くん").id, 9999])
+    db.commit()
+    assert terms == ["一登くん"]
+    assert (_by_term(db, "一登").target_term, _by_term(db, "一登くん").target_term) == ("Ichito", "Kazuto-kun")
+    assert character.given_en == "Ichito"  # the character itself is the caller's to write
+
+
+def test_apply_english_name_helper_is_what_the_copy_uses():
+    probe = SimpleNamespace(name_jp="常坂 一登", family_en="Tokisaka", given_en="Ichito", name_en="Tokisaka Ichito")
+    apply_english_name(probe, family_en="Tokisaka", given_en="Kazuto")
+    assert probe.name_en == "Tokisaka Kazuto"

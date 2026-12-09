@@ -482,3 +482,47 @@ def test_deleting_a_character_keeps_its_rows_unlinked(client, project_slug):
     row = client.get(f"/api/projects/{project_slug}/glossary").json()[0]
     assert row["id"] == entry["id"] and row["category"] == "person"
     assert row["character_id"] is None and row["owner_ids"] == []
+
+
+def _glossary(client, slug, term, english, category="person"):
+    r = client.post(f"/api/projects/{slug}/glossary", json={"source_term": term, "target_term": english, "category": category})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _rows(client, slug):
+    return {e["source_term"]: e for e in client.get(f"/api/projects/{slug}/glossary").json()}
+
+
+def test_patch_with_update_rows_writes_rows_and_rechecks(client, project_slug, db_for):
+    ichito = _rin(client, project_slug, name_jp="一登", given_en="Ichito")
+    kun = _glossary(client, project_slug, "一登くん", "Ichito-kun")
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.source_raw, line.translation, line.status, line.qc_status = "一登くん、おはよう", "Morning, Ichito-kun.", "accepted", "clean"
+        db.commit()
+        lid = line.id
+    r = client.patch(_url(project_slug, f"/{ichito['id']}"), json={"given_en": "Kazuto", "update_rows": [kun["id"]]})
+    assert r.status_code == 200, r.text
+    assert _rows(client, project_slug)["一登くん"]["target_term"] == "Kazuto-kun"
+    with db_for(project_slug) as db:
+        assert db.get(Line, lid).status != "accepted"  # the new English no longer matches the line
+    assert "update_rows" not in r.json()
+
+
+def test_patch_without_update_rows_leaves_rows_and_marks_mismatch(client, project_slug):
+    ichito = _rin(client, project_slug, name_jp="一登", given_en="Ichito")
+    _glossary(client, project_slug, "一登", "Ichito")
+    assert client.patch(_url(project_slug, f"/{ichito['id']}"), json={"given_en": "Kazuto"}).status_code == 200
+    row = _rows(client, project_slug)["一登"]
+    assert row["target_term"] == "Ichito" and row["mismatch"] is True
+
+
+def test_rename_preview_route_matches_function(client, project_slug):
+    ichito = _rin(client, project_slug, name_jp="常坂 一登", family_en="Tokisaka", given_en="Ichito")
+    row = _glossary(client, project_slug, "一登", "Ichito")
+    r = client.post(_url(project_slug, f"/{ichito['id']}/rename-preview"), json={"family_en": "Tokisaka", "given_en": "Kazuto"})
+    assert r.status_code == 200
+    assert r.json() == [{"entry_id": row["id"], "source_term": "一登", "old": "Ichito", "new": "Kazuto", "owners": 1, "ticked": True}]
+    assert client.get(_url(project_slug)).json()[0]["given_en"] == "Ichito"  # a preview writes nothing
+    assert client.post(_url(project_slug, "/9999/rename-preview"), json={"family_en": "", "given_en": ""}).status_code == 404

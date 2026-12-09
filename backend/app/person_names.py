@@ -2,11 +2,16 @@
 
 Pure functions over in-memory rows. Nothing here reads or writes the database."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 import re
+from types import SimpleNamespace
 from typing import Literal
 
-from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, character_keys
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, character_keys
 from app.db.models import Character, GlossaryEntry
 from app.translation.candidates import HONORIFICS
 
@@ -106,3 +111,57 @@ def expected_english(character: Character, key: str) -> str | None:
     part = name_part(character, key)
     english = {"family": character.family_en, "given": character.given_en, "full": character.name_en}.get(part or "")
     return (english or "").strip() or None
+
+
+@dataclass(frozen=True)
+class RowUpdate:
+    entry_id: int
+    source_term: str
+    old: str
+    new: str
+    owners: int
+    ticked: bool  # a shared surname (more than one owner) is offered but not ticked
+
+
+def _address_english(old: str, old_part: str, new_part: str) -> str | None:
+    """`old` with the old English of the stem's part replaced as a whole word; None when the part is not in it."""
+    pattern = re.compile(rf"\b{re.escape(old_part)}\b")
+    return pattern.sub(lambda _: new_part, old) if pattern.search(old) else None
+
+
+def rename_updates(db: Session, character: Character, family_en: str, given_en: str) -> list[RowUpdate]:
+    """What the character's person rows would read after its English name becomes family_en and given_en. Name rows
+    take the expected English; an address row keeps its honorific and swaps the stem's part; nicknames, rows whose
+    part is not in them (a customised address) and rows of a middle-dot name's parts are left out."""
+    characters = list(db.scalars(select(Character).order_by(Character.id)))
+    renamed = SimpleNamespace(name_jp=character.name_jp, family_en=character.family_en, given_en=character.given_en,
+                              name_en=character.name_en)  # never added to the session
+    apply_english_name(renamed, family_en=family_en, given_en=given_en)
+    updates = []
+    for entry in db.scalars(select(GlossaryEntry).where(GlossaryEntry.category == "person").order_by(GlossaryEntry.id)):
+        found = owners_of(entry, characters)
+        if character.id not in {c.id for c in found}:
+            continue
+        kind = name_kind(entry, characters)
+        if kind == "nickname":
+            continue
+        stem = strip_honorifics(entry.source_term)[0] if kind == "address" else entry.source_term
+        if name_part(character, stem) is None:  # an alias, or a part of a middle-dot name: the position is not ours to move
+            continue
+        new = expected_english(renamed, stem)
+        if kind == "address":
+            old_part = expected_english(character, stem)
+            new = _address_english(entry.target_term, old_part, new) if old_part and new else None
+        if new and new != entry.target_term:
+            updates.append(RowUpdate(entry.id, entry.source_term, entry.target_term, new, len(found), len(found) == 1))
+    return updates
+
+
+def apply_rename_updates(db: Session, character: Character, family_en: str, given_en: str,
+                         entry_ids: Collection[int]) -> list[str]:
+    """Writes the rows the owner ticked, recomputed here rather than trusted from the preview. Returns their terms."""
+    wanted = set(entry_ids)
+    chosen = [u for u in rename_updates(db, character, family_en, given_en) if u.entry_id in wanted]
+    for update in chosen:
+        db.get(GlossaryEntry, update.entry_id).target_term = update.new
+    return [u.source_term for u in chosen]

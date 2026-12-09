@@ -539,3 +539,27 @@ def test_new_character_key_conflict_writes_nothing(client, project_slug):
     assert client.get(_url(project_slug)).json()[0]["category"] == "other"
     assert len(client.get(f"/api/projects/{project_slug}/characters").json()) == 1
     assert client.post(_url(project_slug, "/9999/character"), json={"name_jp": "誰か"}).status_code == 404
+
+
+def test_new_character_that_would_be_a_group_writes_nothing(client, project_slug):
+    _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    _character(client, project_slug, name_jp="二乃", given_en="Nino")
+    entry = client.post(_url(project_slug), json={"source_term": "一登と二乃", "target_term": "Ichito and Nino"}).json()
+    response = client.post(_url(project_slug, f"/{entry['id']}/character"), json={"name_jp": "一登・二乃"})
+    assert response.status_code == 422 and "group" in response.json()["detail"]
+    assert client.get(_url(project_slug)).json()[0]["category"] == "other"
+    assert len(client.get(f"/api/projects/{project_slug}/characters").json()) == 2
+
+
+def test_linking_alone_does_not_recheck_lines(client, project_slug, db_for):
+    ichito = _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Ichito", "category": "person"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.source_raw, line.translation, line.status, line.qc_status = "一登", "Someone.", "drafted", "clean"  # a recheck would warn
+        db.commit()
+        lid = line.id
+    assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": ichito["id"]}).status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, lid)
+        assert (line.status, line.qc_status) == ("drafted", "clean")
