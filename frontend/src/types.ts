@@ -453,7 +453,7 @@ export interface VndbImportOut {
   lines_resolved: number
 }
 
-export type GlossaryCategory = 'location' | 'item' | 'concept' | 'other'
+export type GlossaryCategory = 'location' | 'item' | 'concept' | 'other' | 'person'
 export type GlossaryKind = 'fixed' | 'flexible'
 
 /** The four fields a person edits on a glossary term. The server trims the text. */
@@ -464,12 +464,29 @@ export interface GlossaryBody {
   notes: string
   kind: GlossaryKind
   source_exclusions?: string[]
+  /** Null unlinks; only a person row may have one. */
+  character_id?: number | null
 }
 
 export interface GlossaryOut extends GlossaryBody {
   id: number
   forms: GlossaryForm[]
   note_count: number
+  character_id: number | null
+  owner_ids: number[]
+  name_kind: 'name' | 'address' | 'nickname' | null
+  name_part: 'family' | 'given' | 'full' | null
+  mismatch: boolean
+}
+
+/** One glossary row a character rename would change, as the rename preview lists it. */
+export interface RowUpdate {
+  entry_id: number
+  source_term: string
+  old: string
+  new: string
+  owners: number
+  ticked: boolean
 }
 
 export interface GlossaryForm {

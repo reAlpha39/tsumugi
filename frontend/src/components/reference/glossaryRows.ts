@@ -18,6 +18,8 @@ export interface GlossarySources {
 export interface GlossaryRows { waiting: GlossaryRow[]; live: GlossaryRow[]; rejected: GlossaryRow[] }
 export type GlossaryFilter = 'all' | 'waiting' | 'flexible' | 'edited' | 'rejected'
 
+export const isPersonProposal = (p: GlossaryProposal): boolean => p.payload.category === 'person'
+
 const byCreated = <T extends { created_at: string }>(items: T[]): T[] =>
   [...items].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
 
@@ -35,17 +37,17 @@ export function buildGlossaryRows(src: GlossarySources): GlossaryRows {
   const proposalRow = (proposal: GlossaryProposal): GlossaryRow =>
     ({ id: `p${proposal.id}`, kind: 'proposal', proposal, japanese: proposal.key, english: proposal.payload.english })
   const waiting: GlossaryRow[] = [
-    ...src.proposals.filter((p) => p.status === 'pending' || p.status === 'flagged').map(proposalRow),
+    ...src.proposals.filter((p) => (p.status === 'pending' || p.status === 'flagged') && !isPersonProposal(p)).map(proposalRow),
     ...byCreated(src.forms).map((form): GlossaryRow =>
       ({ id: `f${form.id}`, kind: 'form', form, entryId: form.entry_id, japanese: form.source_term, english: form.text })),
     ...byCreated(src.flags).map((flag): GlossaryRow =>
       ({ id: `x${flag.id}`, kind: 'flag', flag, entryId: flag.entry_id, japanese: flag.source_term, english: flag.text })),
   ]
-  const live = [...src.entries].sort((a, b) => b.id - a.id).map((entry): GlossaryRow => ({
+  const live = src.entries.filter((e) => e.category !== 'person').sort((a, b) => b.id - a.id).map((entry): GlossaryRow => ({
     id: `e${entry.id}`, kind: 'entry', entry, origin: originOf(entry, src.proposals, src.audit),
     japanese: entry.source_term, english: entry.target_term,
   }))
-  const rejected = src.proposals.filter((p) => p.status === 'rejected').map(proposalRow)
+  const rejected = src.proposals.filter((p) => p.status === 'rejected' && !isPersonProposal(p)).map(proposalRow)
   return { waiting, live, rejected }
 }
 

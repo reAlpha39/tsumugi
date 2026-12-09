@@ -13,6 +13,7 @@ import type {
   FileOut,
   GamePatch,
   GlossaryBody,
+  RowUpdate,
   GlossaryForm,
   GlossaryOut,
   EntryFlag,
@@ -203,8 +204,12 @@ export function openJobStream(
 export const getCharacters = (slug: string) => request<CharacterOut[]>('GET', `${base(slug)}/characters`)
 export const createCharacter = (slug: string, body: Pick<CharacterBody, 'name_jp'> & Partial<CharacterBody>) =>
   request<CharacterOut>('POST', `${base(slug)}/characters`, body)
-export const updateCharacter = (slug: string, id: number, body: Partial<CharacterBody>) =>
+export const updateCharacter = (slug: string, id: number, body: Partial<CharacterBody> & { update_rows?: number[] }) =>
   request<CharacterOut>('PATCH', `${base(slug)}/characters/${id}`, body)
+export const renamePreview = (slug: string, id: number, body: { family_en: string; given_en: string }) =>
+  request<RowUpdate[]>('POST', `${base(slug)}/characters/${id}/rename-preview`, body)
+export const createCharacterForEntry = (slug: string, entryId: number, body: CharacterBody) =>
+  request<{ character: CharacterOut; entry: GlossaryOut }>('POST', `${base(slug)}/glossary/${entryId}/character`, body)
 export const deleteCharacter = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/characters/${id}`)
 export const getSpeakers = (slug: string) => request<SpeakerOut[]>('GET', `${base(slug)}/speakers`)
 
