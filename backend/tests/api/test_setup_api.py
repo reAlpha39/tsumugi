@@ -740,3 +740,23 @@ def test_an_accepted_audit_proposal_reads_its_live_entry(client, project_slug, d
     res = client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept")
     live = res.json()["payload"]["live"]
     assert live["state"] == "same" and live["entry"]["target_term"] == "Haneyasumi"
+
+
+def test_a_family_name_is_listed_and_accepted_with_an_edit(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        c = Character(name_jp="一登", given_en="Ichito", name_en="Ichito")
+        db.add(c)
+        db.flush()
+        prop = Proposal(kind="family_name", key="常坂一登", status="pending", payload={
+            "character_id": c.id, "name_jp": "一登", "family_jp": "常坂", "family_en": "Tokisaka", "line_count": 5, "sample_line_ids": []})
+        db.add(prop)
+        db.commit()
+        proposal_id = prop.id
+    base = f"/api/projects/{project_slug}"
+    items = client.get(f"{base}/proposals?kind=family_name").json()["items"]
+    assert [i["key"] for i in items] == ["常坂一登"]
+    res = client.post(f"{base}/proposals/{proposal_id}/accept", json={"family_en": "Tokizaka"})
+    assert res.status_code == 200 and res.json()["status"] == "accepted"
+    with db_for(project_slug) as db:
+        c = db.query(Character).one()
+        assert (c.name_jp, c.family_en, c.name_en) == ("常坂 一登", "Tokizaka", "Tokizaka Ichito")
