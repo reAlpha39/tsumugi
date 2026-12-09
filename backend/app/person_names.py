@@ -72,24 +72,36 @@ def name_kind(entry: GlossaryEntry, characters: Sequence[Character]) -> NameKind
     return "address" if strip_honorifics(entry.source_term)[1] else "name"
 
 
+def _dot_parts(name_jp: str) -> list[str]:
+    """The parts of a name written with middle dots and no space (`ニコラ・ケフェウス`), else []."""
+    if len(name_jp.split()) != 1:  # split() also splits on U+3000
+        return []
+    parts = [p for p in _GROUP_SPLIT.split(name_jp) if p]
+    return parts if len(parts) >= 2 else []
+
+
 def name_part(character: Character, key: str) -> NamePart | None:
-    """Which part of the name `key` is. A two-part name reads family then given, except a middle-dot name
-    (`ニコラ・ケフェウス`), written given then family. The joined form, with or without the separator, is `full`; a
-    one-part name is `given`; an alias is None."""
+    """Which part of the name `key` is. A two-part name reads family then given; the joined form, with or without
+    the separator, is `full`; a one-part name is `given`; an alias is None. A middle-dot name claims no family or
+    given part: only its whole form is `full`."""
     parts = _parts(character.name_jp)
     joined = "".join(_parts(key))
     if len(parts) == 1:
         return "given" if key == character.name_jp else None
-    if len(parts) == 2:
-        family, given = reversed(parts) if _GROUP_SPLIT.search(character.name_jp) else parts
+    if len(parts) == 2 and not _dot_parts(character.name_jp):
+        family, given = parts
         if key == family:
             return "family"
         if key == given:
             return "given"
-    return "full" if key == character.name_jp or (len(parts) >= 2 and joined == "".join(parts)) else None
+    return "full" if key == character.name_jp or joined == "".join(parts) else None
 
 
 def expected_english(character: Character, key: str) -> str | None:
+    dot_parts = _dot_parts(character.name_jp)
+    if dot_parts and key in dot_parts:  # VNDB stores the whole name in given_en, so read name_en word by word
+        words = (character.name_en or "").split()
+        return words[dot_parts.index(key)] if len(words) == len(dot_parts) else None
     part = name_part(character, key)
     english = {"family": character.family_en, "given": character.given_en, "full": character.name_en}.get(part or "")
     return (english or "").strip() or None

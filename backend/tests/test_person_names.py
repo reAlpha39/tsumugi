@@ -23,7 +23,7 @@ YUKINA = _char(4, "常坂 雪那", "Tokisaka", "Yukina", ["雪"])
 ICHITO = _char(5, "一登", "", "Ichito")
 ANOA = _char(6, "八坂 愛乃亜", "Yasaka", "Anoa")
 GROUP = _char(7, "一登・二乃・愛乃亜")
-NICOLA = _char(8, "ニコラ・ケフェウス", "Cepheus", "Nicola", name_en="Nicola Cepheus")
+NICOLA = _char(8, "ニコラ・ケフェウス", "", "Nicola Cepheus", name_en="Nicola Cepheus")  # as VNDB stores it
 ALL = [AKARI, NINO, GEN, YUKINA, ICHITO, ANOA, GROUP, NICOLA]
 
 
@@ -65,8 +65,10 @@ def test_group_speaker_never_owns():
 def test_middle_dot_single_person_is_not_a_group():
     assert is_group(NICOLA, ALL) is False
     assert owners("ニコラ", ALL) == [NICOLA]
+    assert name_part(NICOLA, "ニコラ") is None
     assert expected_english(NICOLA, "ニコラ") == "Nicola"
     assert expected_english(NICOLA, "ケフェウス") == "Cepheus"
+    assert name_part(NICOLA, "ニコラ・ケフェウス") == "full"
     assert expected_english(NICOLA, "ニコラ・ケフェウス") == "Nicola Cepheus"
 
 
@@ -87,3 +89,9 @@ def test_alias_and_missing_english_have_no_expected_english():
     assert name_part(YUKINA, "雪") is None
     assert expected_english(YUKINA, "雪") is None
     assert expected_english(GROUP, "一登・二乃・愛乃亜") is None  # no English set
+
+
+def test_middle_dot_part_has_no_english_when_the_word_count_differs():
+    nicola = _char(9, "ニコラ・ケフェウス", name_en="Nicola")
+    assert expected_english(nicola, "ニコラ") is None
+    assert expected_english(nicola, "ニコラ・ケフェウス") == "Nicola"
