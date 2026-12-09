@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, character_keys
-from app.db.models import Character, GlossaryEntry
+from app.db.models import Character, GlossaryEntry, Proposal
 from app.translation.candidates import HONORIFICS
 
 # Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
@@ -165,3 +165,20 @@ def apply_rename_updates(db: Session, character: Character, family_en: str, give
     for update in chosen:
         db.get(GlossaryEntry, update.entry_id).target_term = update.new
     return [u.source_term for u in chosen]
+
+
+def tag_person_rows(db: Session) -> tuple[int, int]:
+    """Marks the `other` glossary entries and the open glossary proposals whose term has an owner as `person`.
+    Returns (entries, proposals). Nothing else changes."""
+    characters = list(db.scalars(select(Character).order_by(Character.id)))
+    tagged_entries = 0
+    for entry in db.scalars(select(GlossaryEntry).where(GlossaryEntry.category == "other")):
+        if owners(entry.source_term, characters):
+            entry.category = "person"
+            tagged_entries += 1
+    tagged_proposals = 0
+    for proposal in db.scalars(select(Proposal).where(Proposal.kind == "glossary", Proposal.status.in_(("pending", "flagged")))):
+        if proposal.payload.get("category") == "other" and owners(proposal.key, characters):
+            proposal.payload = {**proposal.payload, "category": "person"}  # a new dict: JSON changes are tracked by assignment
+            tagged_proposals += 1
+    return tagged_entries, tagged_proposals
