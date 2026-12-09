@@ -17,7 +17,7 @@ export interface EntryEditProps {
   onDirtyChange: (dirty: boolean) => void
 }
 
-const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
+const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other', 'person']
 const KINDS: GlossaryKind[] = ['fixed', 'flexible']
 
 /** Split on commas and line breaks, trim, drop empties, dedupe. */
