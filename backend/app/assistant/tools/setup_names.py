@@ -163,14 +163,20 @@ def _describe_style_guide(db, args):
     return CardText(f'Replace the style guide ({len(held)} -> {len(text)} characters)')
 
 
+def _character_patch(args):
+    if 'update_rows' in args:  # glossary rows follow a rename only from the owner's character form
+        raise ToolError('422: unknown field: update_rows')
+    return _patch(characters.CharacterPatch, args, 'character_id')
+
+
 def _edit_character(env, args):
-    character_id, body = _patch(characters.CharacterPatch, args, 'character_id')
+    character_id, body = _character_patch(args)
     data = call_route(characters.edit_character, character_id=character_id, body=body, ctx=env.ctx)
     return ToolResult(f"Edited character {character_id}: {data['name_jp']}", data)
 
 
 def _describe_edit_character(db, args):
-    character_id, body = _patch(characters.CharacterPatch, args, 'character_id')
+    character_id, body = _character_patch(args)
     character = _found(db, Character, character_id, 'character')
     name = f'{character.name_jp} / {character.name_en}' if character.name_en else character.name_jp
     return CardText(f'Edit character {character.id} ({name}): {_fields_text(body)}')
@@ -200,8 +206,9 @@ def _tool(*args, **kwargs):
     return action_tool('setup_names', *args, **kwargs)
 
 
-def _patch_properties(model, id_key, what):
-    return {id_key: {'type': 'integer', 'description': f'The {what} id'}, **_properties(model)}
+def _patch_properties(model, id_key, what, leave_out=()):
+    properties = {name: prop for name, prop in _properties(model).items() if name not in leave_out}
+    return {id_key: {'type': 'integer', 'description': f'The {what} id'}, **properties}
 
 
 def setup_names_tools():
@@ -245,7 +252,7 @@ def setup_names_tools():
               _edit_style_guide, ('PATCH', _BASE), {'text': {'type': 'string', 'description': 'The full new style guide'}}, ('text',),
               describe=_describe_style_guide),
         _tool('edit_character', 'Edit character', 'Change the given fields of a character; the others stay',
-              _edit_character, ('PATCH', f'{_BASE}/characters/{{character_id}}'), _patch_properties(characters.CharacterPatch, 'character_id', 'character'),
+              _edit_character, ('PATCH', f'{_BASE}/characters/{{character_id}}'), _patch_properties(characters.CharacterPatch, 'character_id', 'character', ('update_rows',)),
               ('character_id',), describe=_describe_edit_character),
         _tool('vndb_import', 'Import from VNDB', "Import characters from VNDB for the given novel id, or the project's linked novel",
               _vndb_import, ('POST', f'{_BASE}/vndb/import'), _properties(vndb.ImportBody), describe=_describe_import),

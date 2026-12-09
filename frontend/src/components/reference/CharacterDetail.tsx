@@ -1,6 +1,7 @@
-import { useState, type JSX } from 'react'
-import type { CharacterOut, CharacterProposal } from '../../types'
+import { useRef, useState, type JSX } from 'react'
+import type { CharacterOut, CharacterProposal, GlossaryOut } from '../../types'
 import { Fact, FactsStrip, None, Pair, TagsFact } from './CharacterFacts'
+import { CharacterNames } from './CharacterNames'
 import { ConfirmDelete } from './ConfirmDelete'
 import { JaName } from './JaName'
 import { linesLabel, nameBoxOf, tagsOf } from './characterRows'
@@ -20,6 +21,9 @@ export interface CharacterDetailProps {
   onEdit: () => void
   onDelete: () => void
   onDirtyChange: (dirty: boolean) => void
+  entries: GlossaryOut[] // the glossary, for the character's name rows
+  characters: CharacterOut[] // every character, for Belongs to
+  onNamesChanged: () => void // a name row was written: the tab re-reads
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -45,9 +49,19 @@ function Facts({ c }: { c: CharacterOut }): JSX.Element {
   )
 }
 
+const CLEAN = { style: false, names: false }
+
 export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
   const { character: c, style } = p
-  const [styleDirty, setStyleDirty] = useState(false) // Edit would unmount the style edit and drop its text
+  // Edit would unmount the style edit or a name row's edit and drop its text. The tab hears one flag: either is unsaved.
+  // The ref is the truth for the report, so a callback from an older render never clears the other part.
+  const parts = useRef(CLEAN)
+  const [dirty, setDirty] = useState(CLEAN)
+  const report = (part: 'style' | 'names') => (value: boolean) => {
+    parts.current = { ...parts.current, [part]: value }
+    setDirty(parts.current)
+    p.onDirtyChange(parts.current.style || parts.current.names)
+  }
   const styleChange = style && (
     <StyleChange
       key={style.id}
@@ -57,10 +71,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       onAccept={p.onAcceptStyle}
       onReject={p.onRejectStyle}
       onRestore={p.onRestoreStyle}
-      onDirtyChange={(dirty) => {
-        setStyleDirty(dirty)
-        p.onDirtyChange(dirty)
-      }}
+      onDirtyChange={report('style')}
       focused={p.focusStyle}
     />
   )
@@ -74,7 +85,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
         </dl>
         {c && (
           <div className="flex shrink-0 gap-2">
-            <button type="button" disabled={p.busy || styleDirty} onClick={p.onEdit} className={BTN}>Edit</button>
+            <button type="button" disabled={p.busy || dirty.style || dirty.names} onClick={p.onEdit} className={BTN}>Edit</button>
             <ConfirmDelete key={c.id} disabled={p.busy} onConfirm={p.onDelete} />
           </div>
         )}
@@ -83,6 +94,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
+          <CharacterNames key={c.id} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>

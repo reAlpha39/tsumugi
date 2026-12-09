@@ -43,3 +43,14 @@ def test_glossary_forms_carry_created_at(client, project_slug):
     assert r.status_code in (200, 201), r.text
     forms = client.get(f"/api/projects/{project_slug}/glossary").json()[0]["forms"]
     assert forms[0]["created_at"]
+
+
+def test_person_proposals_wait_on_characters(client, project_slug, ctx_for):
+    with ctx_for(project_slug).Session() as db:
+        db.add_all([Proposal(kind="glossary", key="灯莉", status="pending", payload={"category": "person"}),
+                    Proposal(kind="glossary", key="師匠", status="flagged", payload={"category": "other"}),
+                    Proposal(kind="glossary", key="由岐子", status="rejected", payload={"category": "person"})])
+        db.commit()
+    tabs = client.get(f"/api/projects/{project_slug}/reference/state").json()["tabs"]
+    assert tabs["glossary"] == 1
+    assert tabs["characters"] == 1 + 2  # the person proposal, plus the sample game's two unnamed speaker tags

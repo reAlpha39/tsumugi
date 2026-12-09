@@ -82,3 +82,8 @@ test('exclusionsOf trims, drops empties and dedupes', () => {
   expect(exclusionsOf(' 常連さんたち ,, 常連さん方\n常連さんたち\n')).toEqual(['常連さんたち', '常連さん方'])
   expect(exclusionsOf('')).toEqual([])
 })
+
+test('the category select offers person', () => {
+  setup()
+  expect(screen.getByRole('option', { name: 'person' })).toBeInTheDocument()
+})

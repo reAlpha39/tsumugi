@@ -2,7 +2,8 @@ import type { AuditProposal, EntryFlag, GlossaryForm, GlossaryOut, GlossaryPropo
 import type { EntryOrigin } from './glossaryRows'
 
 export const entry = (over: Partial<GlossaryOut> = {}): GlossaryOut => ({
-  id: 7, source_term: '常連さん', target_term: 'regular', category: 'concept', notes: '', kind: 'fixed', forms: [], note_count: 0, ...over,
+  id: 7, source_term: '常連さん', target_term: 'regular', category: 'concept', notes: '', kind: 'fixed', forms: [], note_count: 0,
+  character_id: null, owner_ids: [], name_kind: null, name_part: null, mismatch: false, ...over,
 })
 export const listed = (id: number, text: string, over: Partial<GlossaryForm> = {}): GlossaryForm => ({
   id, text, when_note: '', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null,

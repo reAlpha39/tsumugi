@@ -20,12 +20,15 @@ def reference_counts(db: Session) -> dict:
     def total(kind: str, statuses: tuple[str, ...]) -> int:
         return sum(by.get((kind, status), 0) for status in statuses)
 
+    # a person-name proposal waits on Characters, not on Glossary
+    person = db.scalar(select(func.count()).select_from(Proposal).where(
+        Proposal.kind == "glossary", Proposal.status.in_(OPEN_STATUSES), func.json_extract(Proposal.payload, "$.category") == "person")) or 0
     open_forms = db.scalar(select(func.count()).select_from(GlossaryForm).where(GlossaryForm.status.in_(("pending", "flagged")))) or 0
     keyed = set(db.scalars(select(Proposal.key).where(Proposal.kind == "character", Proposal.status.in_(OPEN_STATUSES))))
     unnamed = sum(1 for tag, _ in unassigned_speakers(db, skip_orphans=True) if tag not in keyed)
     return {
-        "glossary": total("glossary", OPEN_STATUSES) + open_forms,
-        "characters": total("character", OPEN_STATUSES) + unnamed,
+        "glossary": total("glossary", OPEN_STATUSES) - person + open_forms,
+        "characters": total("character", OPEN_STATUSES) + person + unnamed,
         "style_guide": total("style_guide", OPEN_STATUSES),
         "audit": total("audit", OPEN_STATUSES),
         "accept_all": total("glossary", ("pending",)) + total("character", ("pending",)),

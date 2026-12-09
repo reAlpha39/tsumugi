@@ -1,0 +1,184 @@
+"""Which character owns a person-name glossary row, what kind of name it is and the English it should have.
+
+Pure functions over in-memory rows. Nothing here reads or writes the database."""
+
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+import re
+from types import SimpleNamespace
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, character_keys
+from app.db.models import Character, GlossaryEntry, Proposal
+from app.translation.candidates import HONORIFICS
+
+# Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
+# is unchanged. The base guide renders 姉, 兄, 殿 and 嬢 as -nee, -nii, -dono and -jou.
+MATCH_HONORIFICS = (*HONORIFICS, "姉", "兄", "殿", "嬢")
+_LONGEST_FIRST = tuple(sorted(MATCH_HONORIFICS, key=len, reverse=True))
+_GROUP_SPLIT = re.compile(r"[・･]")
+
+NameKind = Literal["name", "address", "nickname"]
+NamePart = Literal["family", "given", "full"]
+
+
+def _parts(name_jp: str) -> list[str]:
+    return [p for p in NAME_PART_SPLIT.split(name_jp) if p]
+
+
+def _name_keys(character: Character) -> set[str]:
+    parts = _parts(character.name_jp)
+    return {*parts, "".join(parts), *character_keys(character)}
+
+
+def is_group(character: Character, characters: Sequence[Character]) -> bool:
+    """A speaker such as `一登・二乃・愛乃亜`: its name_jp splits on the middle dot into two or more parts and every
+    part is a key or a name part of another character. `ニコラ・ケフェウス` alone is one person."""
+    parts = [p for p in _GROUP_SPLIT.split(character.name_jp) if p]
+    if len(parts) < 2:
+        return False
+    known = set().union(*(_name_keys(c) for c in characters if c.name_jp != character.name_jp))
+    return all(p in known for p in parts)
+
+
+def strip_honorifics(term: str) -> tuple[str, str]:
+    """(stem, suffixes): repeated suffixes come off the end, longest first. A term that is only suffixes is its own
+    stem, with no suffix."""
+    stem = term
+    while True:
+        suffix = next((h for h in _LONGEST_FIRST if stem.endswith(h) and len(stem) > len(h)), None)
+        if suffix is None:
+            return stem, term[len(stem):]
+        stem = stem[: -len(suffix)]
+
+
+def owners(term: str, characters: Sequence[Character]) -> list[Character]:
+    """The characters (never a group speaker) whose name part, full name or alias is `term` with its honorifics
+    stripped, by id. A bare term needs MIN_NAME_PART characters; a stem with a suffix (`元さん`) matches at any length."""
+    stem, suffixes = strip_honorifics(term)
+    if not suffixes and len(stem) < MIN_NAME_PART:
+        return []
+    wanted = {stem, term} if len(term) >= MIN_NAME_PART else {stem}  # an alias may itself end in a suffix (保健の先生)
+    found = [c for c in characters if wanted & _name_keys(c) and not is_group(c, characters)]
+    return sorted(found, key=lambda c: c.id)
+
+
+def owners_of(entry: GlossaryEntry, characters: Sequence[Character]) -> list[Character]:
+    linked = next((c for c in characters if c.id == entry.character_id), None) if entry.character_id else None
+    return [linked] if linked else owners(entry.source_term, characters)
+
+
+def name_kind(entry: GlossaryEntry, characters: Sequence[Character]) -> NameKind:
+    """By the term alone, so a linked nickname stays a nickname."""
+    if not owners(entry.source_term, characters):
+        return "nickname"
+    return "address" if strip_honorifics(entry.source_term)[1] else "name"
+
+
+def _dot_parts(name_jp: str) -> list[str]:
+    """The parts of a name written with middle dots and no space (`ニコラ・ケフェウス`), else []."""
+    if len(name_jp.split()) != 1:  # split() also splits on U+3000
+        return []
+    parts = [p for p in _GROUP_SPLIT.split(name_jp) if p]
+    return parts if len(parts) >= 2 else []
+
+
+def name_part(character: Character, key: str) -> NamePart | None:
+    """Which part of the name `key` is. A two-part name reads family then given; the joined form, with or without
+    the separator, is `full`; a one-part name is `given`; an alias is None. A middle-dot name claims no family or
+    given part: only its whole form is `full`."""
+    parts = _parts(character.name_jp)
+    joined = "".join(_parts(key))
+    if len(parts) == 1:
+        return "given" if key == character.name_jp else None
+    if len(parts) == 2 and not _dot_parts(character.name_jp):
+        family, given = parts
+        if key == family:
+            return "family"
+        if key == given:
+            return "given"
+    return "full" if key == character.name_jp or joined == "".join(parts) else None
+
+
+def expected_english(character: Character, key: str) -> str | None:
+    dot_parts = _dot_parts(character.name_jp)
+    if dot_parts and key in dot_parts:  # VNDB stores the whole name in given_en, so read name_en word by word
+        words = (character.name_en or "").split()
+        return words[dot_parts.index(key)] if len(words) == len(dot_parts) else None
+    part = name_part(character, key)
+    english = {"family": character.family_en, "given": character.given_en, "full": character.name_en}.get(part or "")
+    return (english or "").strip() or None
+
+
+@dataclass(frozen=True)
+class RowUpdate:
+    entry_id: int
+    source_term: str
+    old: str
+    new: str
+    owners: int
+    ticked: bool  # a shared surname (more than one owner) is offered but not ticked
+
+
+def _address_english(old: str, old_part: str, new_part: str) -> str | None:
+    """`old` with the old English of the stem's part replaced as a whole word; None when the part is not in it."""
+    pattern = re.compile(rf"\b{re.escape(old_part)}\b")
+    return pattern.sub(lambda _: new_part, old) if pattern.search(old) else None
+
+
+def rename_updates(db: Session, character: Character, family_en: str, given_en: str) -> list[RowUpdate]:
+    """What the character's person rows would read after its English name becomes family_en and given_en. Name rows
+    take the expected English; an address row keeps its honorific and swaps the stem's part; nicknames, rows whose
+    part is not in them (a customised address) and rows of a middle-dot name's parts are left out."""
+    characters = list(db.scalars(select(Character).order_by(Character.id)))
+    renamed = SimpleNamespace(name_jp=character.name_jp, family_en=character.family_en, given_en=character.given_en,
+                              name_en=character.name_en)  # never added to the session
+    apply_english_name(renamed, family_en=family_en, given_en=given_en)
+    updates = []
+    for entry in db.scalars(select(GlossaryEntry).where(GlossaryEntry.category == "person").order_by(GlossaryEntry.id)):
+        found = owners_of(entry, characters)
+        if character.id not in {c.id for c in found}:
+            continue
+        kind = name_kind(entry, characters)
+        if kind == "nickname":
+            continue
+        stem = strip_honorifics(entry.source_term)[0] if kind == "address" else entry.source_term
+        if name_part(character, stem) is None:  # an alias, or a part of a middle-dot name: the position is not ours to move
+            continue
+        new = expected_english(renamed, stem)
+        if kind == "address":
+            old_part = expected_english(character, stem)
+            new = _address_english(entry.target_term, old_part, new) if old_part and new else None
+        if new and new != entry.target_term:
+            updates.append(RowUpdate(entry.id, entry.source_term, entry.target_term, new, len(found), len(found) == 1))
+    return updates
+
+
+def apply_rename_updates(db: Session, character: Character, family_en: str, given_en: str,
+                         entry_ids: Collection[int]) -> list[str]:
+    """Writes the rows the owner ticked, recomputed here rather than trusted from the preview. Returns their terms."""
+    wanted = set(entry_ids)
+    chosen = [u for u in rename_updates(db, character, family_en, given_en) if u.entry_id in wanted]
+    for update in chosen:
+        db.get(GlossaryEntry, update.entry_id).target_term = update.new
+    return [u.source_term for u in chosen]
+
+
+def tag_person_rows(db: Session) -> tuple[int, int]:
+    """Marks the `other` glossary entries and the open glossary proposals whose term has an owner as `person`.
+    Returns (entries, proposals). Nothing else changes."""
+    characters = list(db.scalars(select(Character).order_by(Character.id)))
+    tagged_entries = 0
+    for entry in db.scalars(select(GlossaryEntry).where(GlossaryEntry.category == "other")):
+        if owners(entry.source_term, characters):
+            entry.category = "person"
+            tagged_entries += 1
+    tagged_proposals = 0
+    for proposal in db.scalars(select(Proposal).where(Proposal.kind == "glossary", Proposal.status.in_(("pending", "flagged")))):
+        if proposal.payload.get("category") == "other" and owners(proposal.key, characters):
+            proposal.payload = {**proposal.payload, "category": "person"}  # a new dict: JSON changes are tracked by assignment
+            tagged_proposals += 1
+    return tagged_entries, tagged_proposals

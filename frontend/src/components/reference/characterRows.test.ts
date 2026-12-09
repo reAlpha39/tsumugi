@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import type { CharacterOut, CharacterProposal, SpeakerOut } from '../../types'
+import type { CharacterOut, CharacterProposal, GlossaryProposal, SpeakerOut } from '../../types'
 import {
-  barWidth, buildCharacterRows, characterPill, characterSubline, filterCharacterRows, findCharacterRow, linesLabel,
-  nameBoxOf, type CharacterRow,
+  barWidth, buildCharacterRows as build, characterPill, characterSubline, filterCharacterRows, findCharacterRow, linesLabel,
+  nameBoxOf, type CharacterRow, type CharacterSources,
 } from './characterRows'
+import { accepted, entry } from './entryFixtures'
+
+/** Most cases carry no glossary rows. */
+const buildCharacterRows = (s: Omit<CharacterSources, 'entries' | 'glossaryProposals'> & Partial<CharacterSources>) =>
+  build({ entries: [], glossaryProposals: [], ...s })
 
 function character(over: Partial<CharacterOut> & { id: number }): CharacterOut {
   return {
@@ -183,5 +188,50 @@ describe('speaker tags with surrounding whitespace', () => {
     const open = proposal({ id: 4, key: '客 ' }, { is_new: true })
     const rows = buildCharacterRows({ characters: [], proposals: [open], speakers: [tag('客', 2)] })
     expect(ids(rows.waiting)).toEqual(['p4'])
+  })
+})
+
+describe('person names', () => {
+  const personProposal = (id: number, status: GlossaryProposal['status'], category: 'person' | 'other' = 'person'): GlossaryProposal =>
+    accepted({ id, key: `人${id}`, status, payload: { ...accepted().payload, english: `P${id}`, category } })
+  const person = (id: number, owner_ids: number[]) =>
+    entry({ id, source_term: `名前${id}`, target_term: `Name${id}`, category: 'person', owner_ids })
+
+  it('person proposals wait on Characters and unowned people get their own group', () => {
+    const rows = buildCharacterRows({
+      characters: [ria],
+      proposals: [proposal({ id: 7, key: '莉亜' })],
+      speakers: [tag('客', 2)],
+      entries: [person(12, []), person(11, [1]), person(10, []), entry({ id: 13 })],
+      glossaryProposals: [personProposal(4, 'pending'), personProposal(5, 'flagged'), personProposal(6, 'accepted'), personProposal(8, 'rejected'), personProposal(9, 'pending', 'other')],
+    })
+    expect(ids(rows.waiting)).toEqual(['p7', 'g4', 'g5', 't客'])
+    expect(ids(rows.people)).toEqual(['e10', 'e12'])
+    expect(ids(rows.rejected)).toEqual(['g8'])
+    expect(rows.people[0]).toMatchObject({ kind: 'person', entry: { id: 10 } })
+    expect(characterPill(rows.waiting[1])).toEqual({ label: 'Proposed', tone: 'ochre' })
+    expect(characterPill(rows.waiting[2])).toEqual({ label: 'Flagged', tone: 'crimson' })
+    expect(characterPill(rows.rejected[0])).toEqual({ label: 'Rejected', tone: 'neutral' })
+    expect(characterPill(rows.people[0])).toBeNull()
+    expect(characterSubline(rows.waiting[1], true)).toBe('P4 · Reference')
+    expect(characterSubline(rows.people[0], true)).toBe('Name10')
+  })
+
+  it('people show under All only, and search reads their Japanese and English', () => {
+    const rows = buildCharacterRows({ characters: [], proposals: [], speakers: [], entries: [person(10, []), person(12, [])], glossaryProposals: [] })
+    expect(ids(filterCharacterRows(rows, 'all', '').people)).toEqual(['e10', 'e12'])
+    expect(ids(filterCharacterRows(rows, 'waiting', '').people)).toEqual([])
+    expect(ids(filterCharacterRows(rows, 'no-lines', '').people)).toEqual([])
+    expect(ids(filterCharacterRows(rows, 'all', 'name12').people)).toEqual(['e12'])
+    expect(ids(filterCharacterRows(rows, 'all', '名前10').people)).toEqual(['e10'])
+  })
+
+  it('e<id> finds an unowned person row, else the character the row belongs to', () => {
+    const entries = [person(10, []), person(11, [1])]
+    const rows = buildCharacterRows({ characters: [ria], proposals: [], speakers: [], entries, glossaryProposals: [personProposal(4, 'pending')] })
+    expect(findCharacterRow(rows, 'e10', entries)).toMatchObject({ kind: 'person' })
+    expect(findCharacterRow(rows, 'e11', entries)).toMatchObject({ kind: 'character', id: 'c1' })
+    expect(findCharacterRow(rows, 'e99', entries)).toBeNull()
+    expect(findCharacterRow(rows, 'g4', entries)).toMatchObject({ kind: 'personProposal' })
   })
 })

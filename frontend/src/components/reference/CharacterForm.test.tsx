@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CharacterBody } from '../../types'
+import type { CharacterBody, RowUpdate } from '../../types'
 import { character } from './characterFixtures'
 import { CharacterForm, type CharacterFormProps } from './CharacterForm'
 
@@ -185,4 +185,81 @@ test('the error shows in crimson', () => {
   setup({ error: 'Name taken' })
   expect(screen.getByRole('alert')).toHaveTextContent('Name taken')
   expect(screen.getByRole('alert')).toHaveClass('text-crimson')
+})
+
+const update = (entry_id: number, source_term: string, old: string, next: string, over: Partial<RowUpdate> = {}): RowUpdate =>
+  ({ entry_id, source_term, old, new: next, owners: 1, ticked: true, ...over })
+const named = { ...blank, name_jp: '常坂 一登', family_en: 'Tokisaka', given_en: 'Kazuto' }
+
+test('changing the given name shows the update list with nicknames left out', async () => {
+  const rowUpdates = vi.fn().mockResolvedValue([update(5, '一登', 'Kazuto', 'Ichito'), update(6, '一登くん', 'Kazuto-kun', 'Ichito-kun')])
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.clear(screen.getByLabelText('Given name'))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Ichito')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(rowUpdates).toHaveBeenCalledWith('Tokisaka', 'Ichito')
+  expect(p.onSave).not.toHaveBeenCalled()
+  expect(await screen.findByText('Also update these names')).toBeInTheDocument()
+  const boxes = screen.getAllByRole('checkbox')
+  expect(boxes).toHaveLength(2)
+  expect(boxes.every((b) => (b as HTMLInputElement).checked)).toBe(true)
+  expect(screen.getByText(/Kazuto-kun → Ichito-kun/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ given_en: 'Ichito' }), [5, 6])
+})
+
+test('an unticked shared surname is not sent', async () => {
+  const rowUpdates = vi.fn().mockResolvedValue([update(5, '常坂', 'Tokisaka', 'Tokizaka', { owners: 2, ticked: false }), update(7, '常坂さん', 'Tokisaka-san', 'Tokizaka-san')])
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.clear(screen.getByLabelText('Family name'))
+  await userEvent.type(screen.getByLabelText('Family name'), 'Tokizaka')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Also update these names')
+  expect(screen.getByText('used by 2 characters')).toBeInTheDocument()
+  const [shared, own] = screen.getAllByRole('checkbox') as HTMLInputElement[]
+  expect(shared.checked).toBe(false)
+  expect(own.checked).toBe(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ family_en: 'Tokizaka' }), [7])
+})
+
+test('a rename with nothing to update saves at once', async () => {
+  const rowUpdates = vi.fn().mockResolvedValue([])
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.type(screen.getByLabelText('Given name'), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(p.onSave).toHaveBeenCalledTimes(1))
+  expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ given_en: 'Kazutox' }))
+  expect(screen.queryByText('Also update these names')).toBeNull()
+})
+
+test('a speaking-style edit does not ask for a preview', async () => {
+  const rowUpdates = vi.fn()
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.type(screen.getByLabelText('Speaking style'), 'dry')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(rowUpdates).not.toHaveBeenCalled()
+  expect(p.onSave).toHaveBeenCalledTimes(1)
+})
+
+test('Cancel on the update list returns to the form with the draft kept', async () => {
+  const rowUpdates = vi.fn().mockResolvedValue([update(5, '一登', 'Kazuto', 'Ichito')])
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.clear(screen.getByLabelText('Given name'))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Ichito')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Also update these names')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(p.onCancel).not.toHaveBeenCalled()
+  expect(screen.queryByText('Also update these names')).toBeNull()
+  expect(screen.getByLabelText('Given name')).toHaveValue('Ichito')
+})
+
+test('a failed preview shows its message and saves nothing', async () => {
+  const rowUpdates = vi.fn().mockRejectedValue(new Error('boom'))
+  const { p } = setup({ initial: named, rowUpdates })
+  await userEvent.type(screen.getByLabelText('Given name'), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server.')
+  expect(p.onSave).not.toHaveBeenCalled()
 })

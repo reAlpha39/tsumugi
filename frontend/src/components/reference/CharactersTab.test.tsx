@@ -4,16 +4,21 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { CharacterOut, CharacterProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
+import type { CharacterOut, CharacterProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
 import { character, characterProposal, speakerTag } from './characterFixtures'
+import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
 
-const proposalsOut = (items: CharacterProposal[]) => ({ items }) as unknown as ProposalsOut
+const proposalsOut = (items: (CharacterProposal | GlossaryProposal)[]) => ({ items }) as unknown as ProposalsOut
 const project = (vndb_id: string | null) => ({ vndb_id }) as unknown as ProjectOut
 
-function mockApi(characters: CharacterOut[], proposals: CharacterProposal[], speakers: SpeakerOut[], vndbId: string | null = 'v24519') {
+function mockApi(
+  characters: CharacterOut[], proposals: CharacterProposal[], speakers: SpeakerOut[], vndbId: string | null = 'v24519',
+  glossary: { entries: GlossaryOut[]; proposals: GlossaryProposal[] } = { entries: [], proposals: [] },
+) {
   const getCharacters = vi.spyOn(api, 'getCharacters').mockResolvedValue(characters)
-  vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut(proposals))
+  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => proposalsOut(kind === 'glossary' ? glossary.proposals : proposals))
+  vi.spyOn(api, 'getGlossary').mockResolvedValue(glossary.entries)
   vi.spyOn(api, 'getSpeakers').mockResolvedValue(speakers)
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as unknown as LinesPage)
   const getProject = vi.spyOn(api, 'getProject').mockResolvedValue(project(vndbId))
@@ -204,16 +209,32 @@ test('a 409 on accept shows the server text', async () => {
 test('Edit then Save sends the PATCH body and closes the form', async () => {
   mockApi([ria], [], [])
   const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ria, given_en: 'Ria' })
+  vi.spyOn(api, 'renamePreview').mockResolvedValue([])
   const dirty = vi.fn()
   renderWith('/p/s/reference?tab=characters&item=c1', dirty)
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByLabelText('Given name'), 'Ria')
   expect(dirty).toHaveBeenLastCalledWith(true)
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalled())
   expect(update).toHaveBeenCalledWith('s', 1, { name_jp: '莉亜', family_en: '', given_en: 'Ria', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '' })
   expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
   expect(screen.queryByLabelText('Given name')).not.toBeInTheDocument()
   expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a rename sends the ticked rows with the PATCH', async () => {
+  mockApi([ria], [], [])
+  const preview = vi.spyOn(api, 'renamePreview').mockResolvedValue([{ entry_id: 9, source_term: '莉亜', old: 'Ria', new: 'Lia', owners: 1, ticked: true }])
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...ria, name_en: 'Lia' })
+  renderWith('/p/s/reference?tab=characters&item=c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('Given name'), 'Lia')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Also update these names')
+  expect(preview).toHaveBeenCalledWith('s', 1, { family_en: '', given_en: 'Lia' })
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(update).toHaveBeenCalledWith('s', 1, expect.objectContaining({ given_en: 'Lia', update_rows: [9] })))
 })
 
 test('the poll keeps a typed edit', async () => {
@@ -664,4 +685,70 @@ test('Edit, then accept: a character deleted between the accept and the PATCH sa
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(/no longer exists/i)
   expect(screen.getByLabelText('Family name')).toHaveValue('Asa')
+})
+
+// Person names on Characters.
+const ichito = character({ id: 5, name_jp: '常坂 一登', name_en: 'Tokisaka Ichito', family_en: 'Tokisaka', given_en: 'Ichito', lines: 30 })
+const personEntry = (over: Partial<GlossaryOut> & { id: number }) =>
+  glossaryEntry({ category: 'person', source_term: `人${over.id}`, target_term: `P${over.id}`, ...over })
+const personProposal = (id: number) =>
+  accepted({ id, key: '一登くん', status: 'pending', payload: { ...accepted().payload, english: 'Ichito-kun', category: 'person' } })
+
+test('a character shows its names', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 20, source_term: '一登', target_term: 'Ichito', owner_ids: [5], name_kind: 'name' })], proposals: [] })
+  renderTab('/p/s/reference?tab=characters&item=c5')
+  const names = await screen.findByRole('group', { name: 'Names' })
+  expect(within(names).getByText('一登')).toBeInTheDocument()
+})
+
+test('a person proposal waits on Characters, and Accept lands on the character the new row belongs to', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [], proposals: [personProposal(31)] })
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...personProposal(31), status: 'accepted', payload: { ...personProposal(31).payload, live: { state: 'same', entry: { id: 40 } } } } as never)
+  const router = renderTab()
+  expect(await screen.findByText('Waiting for you 1')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: /一登くん/ })).toHaveAttribute('aria-current', 'true')
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([personEntry({ id: 40, source_term: '一登くん', target_term: 'Ichito-kun', owner_ids: [5], name_kind: 'address' })])
+  vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([]))
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=e40'))
+  expect(accept).toHaveBeenCalledWith('s', 31, undefined)
+  expect(await screen.findByRole('group', { name: 'Address' })).toHaveTextContent('一登くん')
+  expect(screen.getByRole('button', { name: /常坂 一登/ })).toHaveAttribute('aria-current', 'true')
+})
+
+test('a person without a character opens with Belongs to, and picking one lands on that character', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 21, source_term: '由岐子', target_term: 'Yukiko' })], proposals: [] })
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(personEntry({ id: 21, owner_ids: [5] }))
+  const router = renderTab('/p/s/reference?tab=characters&item=e21')
+  expect(await screen.findByText('People without a character 1')).toBeInTheDocument()
+  const detail = screen.getByRole('region', { name: 'Characters detail' })
+  expect(within(detail).getByText('Yukiko')).toBeInTheDocument()
+  await userEvent.selectOptions(within(detail).getByRole('combobox', { name: 'Belongs to' }), '5')
+  expect(update).toHaveBeenCalledWith('s', 21, { character_id: 5 })
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c5'))
+  expect(await screen.findByRole('button', { name: /常坂 一登/ })).toHaveAttribute('aria-current', 'true')
+})
+
+test('Add character is disabled while a name row edit is dirty', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 20, source_term: '一登', target_term: 'Ichito', owner_ids: [5], name_kind: 'name' })], proposals: [] })
+  renderTab('/p/s/reference?tab=characters&item=c5')
+  const names = await screen.findByRole('group', { name: 'Names' })
+  const add = screen.getByRole('button', { name: 'Add character' })
+  expect(add).toBeEnabled()
+  await userEvent.click(within(names).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+  expect(add).toBeDisabled()
+  await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Cancel' }))
+  expect(add).toBeEnabled()
+})
+
+test('Add character is disabled while a person-row edit is dirty', async () => {
+  mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 21, source_term: '由岐子', target_term: 'Yukiko' })], proposals: [] })
+  renderTab('/p/s/reference?tab=characters&item=e21')
+  const detail = await screen.findByRole('region', { name: 'Characters detail' })
+  const add = screen.getByRole('button', { name: 'Add character' })
+  expect(add).toBeEnabled()
+  await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
+  expect(add).toBeDisabled()
 })

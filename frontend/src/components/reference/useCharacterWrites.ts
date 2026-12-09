@@ -47,8 +47,8 @@ export function useCharacterWrites(c: CharacterWritesContext) {
   }
   const restoreStyle = (proposal: CharacterProposal) =>
     act(() => restoreProposal(slug, proposal.id), (back) => setItem(`p${back.id}`))
-  const saveCharacter = (body: CharacterBody) =>
-    act(() => updateCharacter(slug, edit!.id, body), () => {
+  const saveCharacter = (body: CharacterBody, updateRows?: number[]) =>
+    act(() => updateCharacter(slug, edit!.id, updateRows ? { ...body, update_rows: updateRows } : body), () => {
       onDirtyChange(false)
       setEdit(null)
     })

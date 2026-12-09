@@ -624,3 +624,13 @@ test('a reload reads the audit again only when an entry appeared or went away', 
   await userEvent.click(screen.getByRole('button', { name: 'reload' }))
   await vi.waitFor(() => expect(getAudit).toHaveBeenCalledTimes(3)) // an entry went away
 })
+
+test('?item= naming a person row, which lives on Characters, opens the first row instead', async () => {
+  const person = { ...entry(2, '由岐子', 'Yukiko'), category: 'person' as const, character_id: null, owner_ids: [], name_kind: null, name_part: null, mismatch: false }
+  mockApi([entry(1, 'カフェ', 'cafe'), person], [])
+  const router = renderTab('/p/s/reference?item=e2')
+  expect(await screen.findByRole('button', { name: /カフェ/ })).toHaveAttribute('aria-current', 'true')
+  expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('cafe')).toBeInTheDocument()
+  expect(screen.queryByText('Yukiko')).not.toBeInTheDocument()
+  expect(router.state.location.search).toBe('?item=e2')
+})
