@@ -39,6 +39,7 @@ from app.translation.events import (
     record_naming_conflicts,
     record_naming_reply,
 )
+from app.translation.family_detect import propose_family_names
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
@@ -446,6 +447,19 @@ def _flag_name_conflicts(env: _Env) -> None:
     with env.ctx.Session() as db:
         for prop, reason in flag_conflicts(db):
             record(db, env.job_id, PREPARE_STAGE, "judged", f'Flagged "{prop.key}": {reason}')
+        db.commit()
+
+
+def _propose_family_names(env: _Env) -> None:
+    with env.ctx.Session() as db:
+        lines = db.query(Line).filter(Line.status != ORPHANED).order_by(Line.id).all()
+        for prop in propose_family_names(db, lines, env.config, env.job_id):
+            payload = prop.payload
+            message = (
+                f"Proposed family name {payload['family_jp']} ({payload['family_en']}) for {payload['name_jp']}: "
+                f"{payload['line_count']} lines."
+            )
+            record(db, env.job_id, PREPARE_STAGE, "judged", message)
         db.commit()
 
 
@@ -1417,6 +1431,7 @@ def run_prepare(
             _merge_held_speakers(env)
             _align_proposals(env)
             _flag_name_conflicts(env)
+            _propose_family_names(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             judge_env = _with_judge_fallback(env, judge, fallback)
             _judge_proposals(judge_env, judge)
