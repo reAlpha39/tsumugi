@@ -562,7 +562,7 @@ export interface SpotCheck {
 }
 
 // Proposals and prepare
-export type ProposalKind = 'glossary' | 'character' | 'style_guide'
+export type ProposalKind = 'glossary' | 'character' | 'style_guide' | 'family_name'
 export type ProposalStatus = 'pending' | 'flagged' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
@@ -696,7 +696,27 @@ export interface StyleGuideProposal {
   decided_at: string | null
 }
 
-export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal
+/** A family name found in a full name: Accept renames the character and moves the full-name glossary rows onto it. */
+export interface FamilyNameProposal {
+  id: number
+  kind: 'family_name'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: {
+    character_id: number
+    name_jp: string
+    family_jp: string
+    family_en: string
+    line_count: number
+    sample_line_ids: number[]
+  }
+  samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
+}
+
+export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal | FamilyNameProposal
 
 export interface PrepareJob {
   id: number
@@ -794,6 +814,7 @@ export interface ProposalEdit {
   name?: string
   style?: string
   text?: string
+  family_en?: string
 }
 
 

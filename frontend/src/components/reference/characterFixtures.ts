@@ -1,4 +1,4 @@
-import type { CharacterOut, CharacterProposal, SpeakerOut } from '../../types'
+import type { CharacterOut, CharacterProposal, FamilyNameProposal, SpeakerOut } from '../../types'
 
 export function character(over: Partial<CharacterOut> & { id: number }): CharacterOut {
   return {
@@ -14,6 +14,16 @@ export function characterProposal(
   return {
     kind: 'character', status: 'pending', note: null, samples: [], created_at: '2026-12-05', decided_at: null, ...over,
     payload: { name: '', is_new: false, style: '', held: { name_en: '', gender: '', notes: '' }, line_count: 0, sample_line_ids: [], ...payload },
+  }
+}
+
+export function familyProposal(
+  over: Partial<FamilyNameProposal> & { id: number },
+  payload: Partial<FamilyNameProposal['payload']> = {},
+): FamilyNameProposal {
+  return {
+    kind: 'family_name', key: '常坂一登', status: 'pending', note: null, samples: [], created_at: '2026-12-09', decided_at: null, ...over,
+    payload: { character_id: 1, name_jp: '一登', family_jp: '常坂', family_en: 'Tokisaka', line_count: 22, sample_line_ids: [], ...payload },
   }
 }
 
