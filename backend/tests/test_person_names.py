@@ -180,3 +180,36 @@ def test_apply_english_name_helper_is_what_the_copy_uses():
     probe = SimpleNamespace(name_jp="常坂 一登", family_en="Tokisaka", given_en="Ichito", name_en="Tokisaka Ichito")
     apply_english_name(probe, family_en="Tokisaka", given_en="Kazuto")
     assert probe.name_en == "Tokisaka Kazuto"
+
+
+# --- tagging existing rows ---
+
+from app.db.models import Proposal  # noqa: E402
+from app.person_names import tag_person_rows  # noqa: E402
+
+
+def test_tag_person_rows_only_touches_matching_other_rows(db):
+    db.add_all([Character(name_jp="白河 灯莉", family_en="Shirakawa", given_en="Akari", name_en="Shirakawa Akari"),
+                Character(name_jp="常坂 元", family_en="Tokisaka", given_en="Gen", name_en="Tokisaka Gen")])
+    db.add_all([GlossaryEntry(source_term=t, target_term=e, category=c, notes="n")
+                for t, e, c in [("灯莉", "Akari", "other"), ("元さん", "Gen-san", "other"), ("由岐子", "Yukiko", "other"),
+                                ("師匠", "Master", "other"), ("香々見島", "Kagami Island", "location")]])
+    db.commit()
+    assert tag_person_rows(db) == (2, 0)
+    db.commit()
+    rows = {e.source_term: (e.category, e.target_term, e.notes) for e in db.query(GlossaryEntry)}
+    assert rows == {"灯莉": ("person", "Akari", "n"), "元さん": ("person", "Gen-san", "n"), "由岐子": ("other", "Yukiko", "n"),
+                    "師匠": ("other", "Master", "n"), "香々見島": ("location", "Kagami Island", "n")}
+
+
+def test_tag_person_rows_tags_open_proposals(db):
+    db.add(Character(name_jp="白河 灯莉", family_en="Shirakawa", given_en="Akari", name_en="Shirakawa Akari"))
+    db.add_all([Proposal(kind="glossary", key="灯莉", status="pending", payload={"english": "Akari", "category": "other"}),
+                Proposal(kind="glossary", key="白河", status="flagged", payload={"english": "Shirakawa", "category": "other"}),
+                Proposal(kind="glossary", key="灯莉さん", status="accepted", payload={"english": "Akari-san", "category": "other"}),
+                Proposal(kind="glossary", key="師匠", status="pending", payload={"english": "Master", "category": "other"})])
+    db.commit()
+    assert tag_person_rows(db) == (0, 2)
+    db.commit()
+    got = {p.key: p.payload["category"] for p in db.query(Proposal)}
+    assert got == {"灯莉": "person", "白河": "person", "灯莉さん": "other", "師匠": "other"}
