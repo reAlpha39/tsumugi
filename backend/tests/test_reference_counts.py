@@ -65,3 +65,11 @@ def test_waiting_is_the_sum_of_the_tabs(db):
 
 def test_counts_have_exactly_the_documented_keys(db):
     assert set(reference_counts(db)) == {"glossary", "characters", "style_guide", "audit", "accept_all", "reject_all", "declined"}
+
+
+def test_an_open_family_name_counts_on_characters_and_reject_all_only(db):
+    _proposal(db, "family_name", "常坂一登", "pending"); _proposal(db, "family_name", "八坂一登", "flagged")
+    _proposal(db, "family_name", "鷺澤一登", "accepted"); _proposal(db, "family_name", "月一登", "rejected")
+    counts = reference_counts(db)
+    assert (counts["characters"], counts["reject_all"], counts["accept_all"]) == (2, 2, 0)
+    assert reference_waiting(db) == 2

@@ -280,3 +280,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Matching ignores ruby, so a name written with a ruby hint inside it does not match its row.
 - A flexible person row renamed through the character form's list of rows to update keeps its listed glossary forms at the old English; only the main English is updated.
 - On the Glossary tab, a pending new form or judge flag of a person entry stays on Glossary, and after Keep it opens an entry the Glossary list does not show.
+- Part 2a (family name from a full name):
+  - Only `name_jp` keys count when looking for a given-name-only character, not aliases, and a given key under 2 characters is never proposed.
+  - Roll back is refused on a family name proposal; edit the character instead.
+  - A lower-ranked family is never proposed while a rejected top family's key exists.
+  - Matching is by substring, so a key can hit inside a longer name; the 5-line floor limits it.
+  - The Family name field is not part of the unsaved-edit guard.
+  - The rest of part 2 (picking the owner at accept) is still open.

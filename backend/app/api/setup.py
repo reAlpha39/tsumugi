@@ -46,7 +46,7 @@ from app.translation.speakers import unnamed_tags
 router = APIRouter(prefix="/api/projects/{slug}")
 
 NON_DECLINED_STATUSES = ("pending", "flagged", "accepted", "rejected")
-Kind = Literal["glossary", "character", "style_guide"]
+Kind = Literal["glossary", "character", "style_guide", "family_name"]
 
 
 class PrepareIn(BaseModel):
@@ -63,6 +63,7 @@ class ProposalEditIn(BaseModel):
     style: str | None = None
     text: str | None = None
     rules: list[str] | None = None
+    family_en: str | None = None
 
 
 def _frequency_order(prop: Proposal) -> tuple[int, int]:
