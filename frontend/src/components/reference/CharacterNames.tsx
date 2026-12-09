@@ -68,8 +68,8 @@ export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: Belo
     })
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <label className={`flex items-center gap-2 ${fieldLabel}`}>Belongs to
-        <select className={`${control} min-w-0 max-w-[260px]`} value={String(value)} disabled={busy} onChange={(e) => pick(e.target.value)}>
+      <label className={`flex items-center gap-2 ${fieldLabel}`}><span className="whitespace-nowrap">Belongs to</span>
+        <select className={`${control} min-w-0 max-w-[200px]`} value={String(value)} disabled={busy} onChange={(e) => pick(e.target.value)}>
           <option value="">—</option>
           {owners.map((c) => <option key={c.id} value={c.id}>{characterLabel(c)}</option>)}
           <option value={NEW}>New character…</option>
