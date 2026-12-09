@@ -246,6 +246,24 @@ def test_edit_character_changes_given_fields_and_marks_them_edited(setup):
         assert char.name_en == 'Shirou' and 'personality_prompt' in char.user_edited_fields
 
 
+def test_edit_character_refuses_update_rows_and_writes_nothing(setup):
+    app, ctx = setup
+    with ctx.Session() as db:
+        char_id = add_character(db, 'シロウ', given_en='Shirou').id
+        entry = GlossaryEntry(source_term='シロウ', target_term='Shirou', category='person')
+        db.add(entry)
+        db.commit()
+        entry_id = entry.id
+    assert 'update_rows' not in default_registry().get('edit_character').parameters['properties']
+    args = {'reason': 'x', 'character_id': char_id, 'given_en': 'Shiro', 'update_rows': [entry_id]}
+    for mode in ('yolo', 'approval'):
+        result, _, ok = invoke(app, ctx, 'edit_character', args, mode)
+        assert ok is False and 'update_rows' in result['error']
+    with ctx.Session() as db:
+        assert db.get(Character, char_id).given_en == 'Shirou' and db.get(GlossaryEntry, entry_id).target_term == 'Shirou'
+        assert pending_card(db) is None
+
+
 def test_edit_character_conflicting_alias_is_409(setup):
     app, ctx = setup
     with ctx.Session() as db:
@@ -368,7 +386,8 @@ def test_schemas_follow_the_routes_own_models():
     for name, model, extra in [('edit_character', CharacterPatch, {'character_id'}), ('edit_glossary_entry', GlossaryPatch, {'entry_id'}),
                                ('add_glossary_entry', GlossaryBody, set())]:
         properties = registry.get(name).parameters['properties']
-        assert properties.keys() == {'reason', *extra, *model.model_fields}
+        left_out = {'update_rows'} if name == 'edit_character' else set()  # only the owner's form renames glossary rows
+        assert properties.keys() == {'reason', *extra, *(model.model_fields.keys() - left_out)}
         assert not any('null' in str(p) or 'default' in p for p in properties.values())
     edits = registry.get('accept_proposal').parameters['properties']['edits']
     assert edits['properties'].keys() == ProposalEditIn.model_fields.keys() and edits['additionalProperties'] is False
