@@ -4,20 +4,21 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { CharacterOut, CharacterProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
-import { character, characterProposal, speakerTag } from './characterFixtures'
+import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
+import { character, characterProposal, familyProposal, speakerTag } from './characterFixtures'
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
 
-const proposalsOut = (items: (CharacterProposal | GlossaryProposal)[]) => ({ items }) as unknown as ProposalsOut
+const proposalsOut = (items: (CharacterProposal | GlossaryProposal | FamilyNameProposal)[]) => ({ items }) as unknown as ProposalsOut
 const project = (vndb_id: string | null) => ({ vndb_id }) as unknown as ProjectOut
 
 function mockApi(
   characters: CharacterOut[], proposals: CharacterProposal[], speakers: SpeakerOut[], vndbId: string | null = 'v24519',
   glossary: { entries: GlossaryOut[]; proposals: GlossaryProposal[] } = { entries: [], proposals: [] },
+  family: FamilyNameProposal[] = [],
 ) {
   const getCharacters = vi.spyOn(api, 'getCharacters').mockResolvedValue(characters)
-  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => proposalsOut(kind === 'glossary' ? glossary.proposals : proposals))
+  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => proposalsOut(kind === 'glossary' ? glossary.proposals : kind === 'family_name' ? family : proposals))
   vi.spyOn(api, 'getGlossary').mockResolvedValue(glossary.entries)
   vi.spyOn(api, 'getSpeakers').mockResolvedValue(speakers)
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] } as unknown as LinesPage)
@@ -751,4 +752,40 @@ test('Add character is disabled while a person-row edit is dirty', async () => {
   await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
   expect(add).toBeDisabled()
+})
+
+test('?item=n7 shows the family name detail, and Accept sends the family name then selects the character', async () => {
+  const tokisaka = character({ id: 1, name_jp: '一登', given_en: 'Ichito', name_en: 'Ichito', lines: 40 })
+  const { getCharacters } = mockApi([tokisaka], [], [], 'v1', { entries: [], proposals: [] }, [familyProposal({ id: 7 })])
+  const accept = vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([{ ...tokisaka, name_jp: '常坂 一登', family_en: 'Tokisaka' }])
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([]))
+    return { ...familyProposal({ id: 7 }), status: 'accepted' }
+  })
+  const router = renderWith('/p/s/reference?tab=characters&item=n7')
+  const card = await findDetail()
+  expect(await card.findByRole('heading', { name: '常坂一登' })).toBeInTheDocument()
+  expect(card.getByLabelText('Family name')).toHaveValue('Tokisaka')
+  await userEvent.click(card.getByRole('button', { name: 'Accept' }))
+  expect(accept).toHaveBeenCalledWith('s', 7, { family_en: 'Tokisaka' })
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
+  expect(await (await findDetail()).findByRole('button', { name: 'Delete' })).toBeEnabled()
+})
+
+test('a refused Accept shows the server message and keeps the detail', async () => {
+  mockApi([character({ id: 1, name_jp: '一登', lines: 4 })], [], [], 'v1', { entries: [], proposals: [] }, [familyProposal({ id: 7 })])
+  vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: '"一登" changed since the proposal' }))
+  renderWith('/p/s/reference?tab=characters&item=n7')
+  const card = await findDetail()
+  await userEvent.click(await card.findByRole('button', { name: 'Accept' }))
+  expect(await card.findByRole('alert')).toHaveTextContent('"一登" changed since the proposal')
+  expect(card.getByRole('button', { name: 'Accept' })).toBeEnabled()
+})
+
+test('Reject and Restore go through the proposal routes', async () => {
+  mockApi([character({ id: 1, name_jp: '一登', lines: 4 })], [], [], 'v1', { entries: [], proposals: [] }, [familyProposal({ id: 7 })])
+  const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...familyProposal({ id: 7 }), status: 'rejected' })
+  renderWith('/p/s/reference?tab=characters&item=n7')
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Reject' }))
+  expect(reject).toHaveBeenCalledWith('s', 7)
 })
