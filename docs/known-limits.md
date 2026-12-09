@@ -272,3 +272,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
 - A check prompt over the runner's limit (agy refuses prompts over 30,000 characters) fails once and falls back to re-review's answer.
 - Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop leaves the chunk's re-review unsaved; its lines keep Fluency's text and are re-reviewed and checked on the next run.
+
+## Person names on Characters (part 1)
+
+- A character's rows are updated only by the owner's form. A row renamed through VNDB import or the assistant only shows the Mismatch mark; nothing updates it automatically.
+- A `person` proposal uses today's glossary accept, with no owner picked at accept, so a nickname proposal lands without an owner until it is linked. Person proposals wait in the Characters Waiting group, not under the character they name, until part 2 adds the owner.
+- Matching ignores ruby, so a name written with a ruby hint inside it does not match its row.
+- On the Glossary tab, a pending new form or judge flag of a person entry stays on Glossary, and after Keep it opens an entry the Glossary list does not show.
