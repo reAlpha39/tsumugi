@@ -190,7 +190,7 @@ _ALL_KANJI = re.compile(r"[一-鿿々]+")
 def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
     """A function that says whether a scan term is covered as a name (True: drop it). A name with one owner, an
     address form and anything holding a name key are covered; a surname two characters share, and a family compound
-    such as 常坂家, stay candidates."""
+    such as 常坂家 (a family part and no name after it), stay candidates."""
     keys = name_keys(characters)
     starts: set[str] = set()
     for character in characters:
@@ -204,7 +204,11 @@ def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
             return bool(strip_honorifics(term)[1]) or len(found) == 1
         if not any(key in term for key in keys):
             return False
-        is_family_compound = _ALL_KANJI.fullmatch(term) and any(term.startswith(s) and len(term) > len(s) for s in starts)
-        return not is_family_compound
+        if not _ALL_KANJI.fullmatch(term):
+            return True
+        # a family compound (常坂家) has no name in what follows the family part; 常坂一登 is a name
+        return not any(
+            term.startswith(s) and len(term) > len(s) and not any(key in term[len(s):] for key in keys) for s in starts
+        )
 
     return drop
