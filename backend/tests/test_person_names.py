@@ -238,6 +238,12 @@ def test_name_term_filter_keeps_shared_surnames_and_family_compounds():
     assert not drop("学園")  # no name
 
 
+def test_name_term_filter_drops_family_plus_given_name_of_a_given_name_only_character():
+    drop = name_term_filter([_char(1, "常坂 二乃", "Tokisaka", "Nino"), _char(2, "一登", "", "Ichito")])
+    assert drop("常坂一登")  # not an owner (一登 has no family part), but 一登 follows the family part
+    assert not drop("常坂家")
+
+
 def test_name_term_filter_ignores_group_speakers():
     drop = name_term_filter(TERM_CAST)
     assert drop("一登")  # one owner: 常坂 一登; the group speaker is not a second owner
