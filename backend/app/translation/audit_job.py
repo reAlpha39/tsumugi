@@ -17,7 +17,8 @@ from app.proposals import AUDIT_KIND, OPEN_STATUSES, ProposalConflict, ProposalI
 from app.qc.recheck import recheck_terms
 from app.translation.audit import audit_batches, audit_candidates, audit_request, audit_terms
 from app.translation.audit_judge import AUDIT_JUDGE_LINES, judge_audit_request
-from app.translation.candidates import name_keys, plain_text
+from app.person_names import name_term_filter
+from app.translation.candidates import plain_text
 from app.translation.events import record
 from app.translation.names import _flat
 from app.translation.pipeline import _fails_job_on_error, _fallback_for
@@ -61,7 +62,7 @@ def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: st
         lines = db.query(Line).filter(Line.status != ORPHANED).all()
         characters = db.query(Character).all()
         entries = db.query(GlossaryEntry).all()
-        candidates, total = audit_candidates(lines, config, name_keys(characters), entries, audit_skip_keys(db))
+        candidates, total = audit_candidates(lines, config, name_term_filter(characters), entries, audit_skip_keys(db))
         guide = (project.style_guide or "").strip() or without_context_placeholder(base_style)
         fits, alone = audit_batches(
             lambda terms: audit_request(project, characters, entries, terms, guide), audit_terms(candidates, lines, config, engine=project.engine)

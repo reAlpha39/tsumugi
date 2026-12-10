@@ -446,3 +446,15 @@ def test_edit_style_guide_shows_the_lengths_and_replaces_the_guide(setup):
         assert invoke(app, ctx, 'edit_style_guide', {'reason': 'x', 'text': bad})[2] is False
     with ctx.Session() as db:
         assert db.get(Project, ctx.slug).style_guide == 'Old. Past tense.'
+
+
+def test_bulk_cards_do_not_count_person_name_proposals(setup):
+    app, ctx = setup
+    with ctx.Session() as db:
+        glossary_proposal(db, '甲')
+        glossary_proposal(db, '乙', category='person')
+        db.commit()
+    assert invoke(app, ctx, 'accept_all_proposals', {'reason': 'all fine'}, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == 'Accept all pending glossary and character proposals (1)'
+    assert invoke(app, ctx, 'reject_remaining_proposals', {'reason': 'enough'}, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == 'Reject all 1 pending proposals'

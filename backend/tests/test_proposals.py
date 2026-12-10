@@ -241,3 +241,33 @@ def test_rollback_after_a_judges_accept_works_as_for_an_owners_edit(db):
     rollback(db, p)
     assert p.status == "pending" and db.query(GlossaryEntry).count() == 0
     assert p.payload["english"] == "Hakarigoto"  # the edit is kept
+
+
+def _person_mix(db):
+    glossary_proposal(db, "学園", category="other")
+    person = glossary_proposal(db, "常坂", category="person")
+    db.add_all(
+        [
+            Proposal(kind="character", key="あゆ", payload={"name": "Ayu", "is_new": True, "style": "Cheerful."}, status="pending", note=""),
+            Proposal(kind="style_guide", key="style_guide", payload={}, status="pending", note=""),
+            Proposal(kind="family_name", key="常坂一登", payload={}, status="pending", note=""),
+        ]
+    )
+    db.flush()
+    return person
+
+
+def test_accept_all_leaves_person_proposals_pending(db):
+    person = _person_mix(db)
+    assert accept_all(db) == (2, 0)
+    assert person.status == "pending"
+    assert {p.key: p.status for p in db.query(Proposal)}["学園"] == "accepted"
+
+
+def test_reject_remaining_leaves_person_proposals_open(db):
+    person = _person_mix(db)
+    person.status = "flagged"
+    db.flush()
+    assert reject_remaining(db) == 4
+    assert person.status == "flagged"
+    assert {p.status for p in db.query(Proposal) if p is not person} == {"rejected"}
