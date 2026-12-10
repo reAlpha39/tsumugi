@@ -73,3 +73,14 @@ def test_an_open_family_name_counts_on_characters_and_reject_all_only(db):
     counts = reference_counts(db)
     assert (counts["characters"], counts["reject_all"], counts["accept_all"]) == (2, 2, 0)
     assert reference_waiting(db) == 2
+
+
+def test_bulk_counts_leave_person_proposals_out(db):
+    _proposal(db, "glossary", "a", "pending"); _proposal(db, "character", "c", "pending")
+    db.add_all([
+        Proposal(kind="glossary", key="常坂", status="pending", payload={"category": "person"}),
+        Proposal(kind="glossary", key="八坂", status="flagged", payload={"category": "person"}),
+    ])
+    db.flush()
+    counts = reference_counts(db)
+    assert (counts["accept_all"], counts["reject_all"], counts["characters"]) == (2, 2, 3)
