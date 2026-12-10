@@ -149,7 +149,8 @@ Reply with only one JSON object from each term number to:
 - "is_term": true or false.
 - "text": the English you would make the glossary entry, or "-" when it is not such a term.
 - "renderings": an object from each line id (the number after #) to the exact English words in that line that render the term, copied as they appear, or "" when the line leaves the term out.
-- "category": one of "location", "item", "concept", "other".
+- "category": one of "location", "item", "concept", "other", "person".
+"person" is a person's name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.
 - "note": one sentence: what the term is, and how the lines differ if they do.
 Write no other text.
 Example reply: {"1": {"is_term": true, "text": "Haneyasumi", "renderings": {"812": "Haneyasumi", "903": "Hayasume", "977": ""}, "category": "location", "note": "A mountain; one line spells it Hayasume."}, "2": {"is_term": false, "text": "-", "renderings": {}, "category": "other", "note": "An ordinary word."}}"""
