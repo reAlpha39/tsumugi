@@ -172,6 +172,15 @@ test('shows short reset durations and exact local hover timestamps, with passed 
   expect(within(zeroRow).getByText('-')).toHaveAttribute('title', new Date('2026-11-13T12:00:00Z').toLocaleString())
 })
 
+test('a limit with no reset time shows a dash with no timestamp', async () => {
+  fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Limit', remaining_percent: 100, resets_at: null }] }] }))
+  render(<AgyUsage />)
+  await open()
+  const dash = screen.getByText('-')
+  expect(dash).not.toHaveAttribute('title')
+  expect(screen.getByText('100%')).toBeInTheDocument()
+})
+
 test('a near reset passes exactly on time without a read or changing its percent', async () => {
   fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Limit', remaining_percent: 7, resets_at: '2026-11-13T12:00:01Z' }] }] }))
   const { unmount } = render(<AgyUsage />)
