@@ -88,7 +88,7 @@ export function AgyUsage() {
 
   useEffect(() => {
     if (!open) return
-    const futureResets = snapshot?.groups.flatMap(group => group.limits.map(limit => new Date(limit.resets_at).getTime() - Date.now())).filter(ms => ms > 0) ?? []
+    const futureResets = snapshot?.groups.flatMap(group => group.limits.flatMap(limit => limit.resets_at ? [new Date(limit.resets_at).getTime() - Date.now()] : [])).filter(ms => ms > 0) ?? []
     const delay = Math.min(60_000, ...futureResets)
     const timer = setTimeout(() => setNow(Date.now()), delay)
     return () => clearTimeout(timer)
@@ -135,7 +135,7 @@ export function AgyUsage() {
               {group.limits.map(limit => <tr key={limit.name}>
                 <td className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
                 <td className={`py-[3px] text-right font-medium ${limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{limit.remaining_percent}%</td>
-                <td className="py-[3px] text-right text-meta text-muted"><time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time></td>
+                <td className="py-[3px] text-right text-meta text-muted">{limit.resets_at ? <time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time> : '-'}</td>
               </tr>)}
               <tr aria-hidden="true"><td colSpan={3} className="h-2" /></tr>
             </tbody>)}
