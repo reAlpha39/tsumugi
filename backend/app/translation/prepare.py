@@ -19,6 +19,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
+from app.person_names import name_term_filter, owners
 from app.projects import ProjectContext, parser_config
 from app.proposals import AUDIT_KIND, CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
@@ -28,7 +29,6 @@ from app.translation.candidates import (
     Sample,
     find_candidates,
     form_evidence,
-    name_keys,
     pick_samples,
     plain_text,
     sample_limit,
@@ -100,13 +100,15 @@ KNOWN_ENTRIES = 40
 
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
 Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
+Propose a recurring person's name, shared surname or nickname with category "person".
 Never propose ordinary words, ordinary loanwords, or sound effects.
 Follow the style guide for honorifics and forms of address.
 Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
 Reply with only one JSON object from each candidate number to:
 - "text": the proposed English translation, or "-" if no entry is needed.
 - "note": a short reason why you proposed this rendering or declined it.
-- "category": one of "location", "item", "concept", "other".
+- "category": one of "location", "item", "concept", "other", "person".
+"person" is a person's name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.
 - "marker": "drift" if translations in the samples are inconsistent, "stiff" if the current rendering is overly literal, or "" otherwise.
 - "entry_note": operational guidance under 160 characters, with the exact recommended wording first, or "". Put explanations in "note".
 - "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase); "fixed" when unsure. A "stiff" marker on a way of speaking is a strong hint for "flexible"; when "kind" is "flexible", say why in "note".
@@ -393,7 +395,7 @@ def _glossary_proposal(
         english, note = found[1], f"{note} ({source})" if note else source
     payload = {
         "english": english,
-        "category": parsed.category,
+        "category": "person" if owners(cand.term, characters) else parsed.category,
         "entry_note": parsed.entry_note,
         "marker": parsed.marker,
         "evidence": form_evidence(cand, english, by_id),
@@ -851,9 +853,8 @@ def _plan(
             db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind != "audit"))
 
         # Glossary batches
-        names = name_keys(characters)
         skip = _skipped_terms(db, entries, include_declined=include_declined)
-        candidates, total_candidates = find_candidates(lines, config, names, skip)
+        candidates, total_candidates = find_candidates(lines, config, name_term_filter(characters), skip)
         glossary_batches = [
             _Batch("glossary", tuple(candidates[i : i + BATCH]))
             for i in range(0, len(candidates), BATCH)

@@ -117,7 +117,7 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
 def find_candidates(
     lines: Sequence[Line],
     config: ParserConfig,
-    names: set[str],
+    is_name: Callable[[str], bool],
     skip: set[str],
     *,
     cap: int | None = CAP,
@@ -126,10 +126,10 @@ def find_candidates(
 ) -> tuple[list[Candidate], int]:
     """Finds glossary candidates appearing in at least MIN_LINES lines, capped at cap (None keeps every one).
 
+    `is_name(term)` drops a term a character's name covers (`person_names.name_term_filter`).
     `min_lines_for(term, kinds)` replaces MIN_LINES per term; `skip_if(term)` drops terms beside `skip`.
     Returns (capped_candidates, total_before_cap).
     """
-    clean_names = {name for name in names if len(name) >= MIN_MENTION_KEY}
     position = {line.id: i for i, line in enumerate(lines)}
     ids_by_term: dict[str, list[int]] = {}
     kinds_by_term: dict[str, set[str]] = defaultdict(set)
@@ -148,7 +148,7 @@ def find_candidates(
             continue
         if all(ch == "ー" for ch in term):
             continue
-        if any(name in term for name in clean_names):
+        if is_name(term):
             continue
 
         candidates.append(Candidate(term=term, kinds=kinds, line_ids=tuple(line_ids)))

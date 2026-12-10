@@ -124,3 +124,8 @@ def test_no_reply_is_none():
 def test_the_audit_prompt_says_what_a_common_word_is():
     assert "casual way to refer to someone" in AUDIT_SYSTEM
     assert "holiday" in AUDIT_SYSTEM
+
+
+def test_the_audit_prompt_lists_person():
+    assert '"other", "person".' in AUDIT_SYSTEM
+    assert '"person" is a person\'s name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.' in AUDIT_SYSTEM

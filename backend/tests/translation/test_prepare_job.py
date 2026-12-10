@@ -7,10 +7,10 @@ from sqlalchemy import delete, event, update
 
 import app.core.proc as procs
 from app.core.config import RunnerConfig, Settings
-from app.db.models import Character, Job, JobEvent, Project, Proposal
+from app.db.models import Character, GlossaryEntry, Job, JobEvent, Project, Proposal
 from app.queries import latest_prepare_job
 from app.translation.events import stage_figures
-from app.translation.prepare import _glossary_proposal, prepare_runner_for, parse_glossary_reply
+from app.translation.prepare import SYSTEM, _glossary_proposal, prepare_runner_for, parse_glossary_reply
 from app.translation.candidates import Candidate
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -464,3 +464,37 @@ def test_rescan_proposes_family_name(project_ctx):
         messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
     assert "Proposed family name 常坂 (Tokisaka) for 一登: 5 lines." in messages
 
+
+
+PERSON_LINE = '"person" is a person\'s name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.'
+
+
+def _answer_other(req):
+    return {k: Reply(f"E{k}", f"why {k}", {"category": "other"}) for k in req.line_ids}
+
+
+def _tokisaka_setup(db):
+    db.add(Character(name_jp="常坂 二乃", family_en="Tokisaka"))
+    db.add(Character(name_jp="常坂 一登", family_en="Tokisaka"))
+
+
+def test_a_shared_surname_is_proposed_as_person(project_ctx):
+    rows = [("file1.ks", "常坂が笑う", None)] * 5 + [("file1.ks", "魔法陣が光る", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(_answer_other), setup=_tokisaka_setup)
+    stored = proposals(project_ctx, "glossary")
+    assert stored["常坂"].payload["category"] == "person"
+    assert stored["魔法陣"].payload["category"] == "other"
+
+
+def test_a_person_row_from_part_one_is_not_proposed_again(project_ctx):
+    def setup(db):
+        _tokisaka_setup(db)
+        db.add(GlossaryEntry(source_term="常坂", target_term="Tokisaka", category="person"))
+
+    rows = [("file1.ks", "常坂が笑う", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(_answer_other), setup=setup)
+    assert "常坂" not in proposals(project_ctx, "glossary")
+
+
+def test_the_scan_prompt_lists_person():
+    assert PERSON_LINE in SYSTEM and '"other", "person".' in SYSTEM

@@ -382,6 +382,11 @@ def rollback(db: Session, proposal: Proposal) -> None:
     db.flush()
 
 
+def is_person_proposal(p: Proposal) -> bool:
+    """A person-name proposal waits on Characters for the owner or the judge; bulk actions leave it alone."""
+    return p.kind == "glossary" and (p.payload or {}).get("category") == "person"
+
+
 def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) -> tuple[int, int]:
     props = (
         db.query(Proposal)
@@ -389,6 +394,7 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) ->
         .order_by(Proposal.id.asc())
         .all()
     )
+    props = [p for p in props if not is_person_proposal(p)]
     accepted = 0
     skipped = 0
     for p in props:
@@ -402,8 +408,9 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) ->
 
 
 def reject_remaining(db: Session) -> int:
-    """Rejects every pending or flagged proposal of every kind but the audit's: those are decided one at a time."""
+    """Rejects every pending or flagged proposal of every kind but the audit's and person-name glossary ones: those are decided one at a time."""
     props = db.query(Proposal).filter(Proposal.status.in_(OPEN_STATUSES), Proposal.kind != AUDIT_KIND).all()
+    props = [p for p in props if not is_person_proposal(p)]
     for p in props:
         reject(db, p)
     return len(props)

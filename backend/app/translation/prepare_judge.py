@@ -33,13 +33,15 @@ Prefer accept when the proposal is reasonable. A known character's name keeps th
 Reply with only one JSON object from each proposal number to:
 - "text": one short reason for your verdict.
 - "verdict": "accept", "edit" or "flag".
-- "english", "kind", "category" ("location", "item", "concept" or "other"), "entry_note": with "edit" only the fields you change; with "flag" an optional suggestion.
+- "english", "kind", "category" ("location", "item", "concept", "other" or "person"), "entry_note": with "edit" only the fields you change; with "flag" an optional suggestion.
+"person" is a person's name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.
 Write no other text.
 Example reply: {"1": {"text": "A setting term, the samples agree.", "verdict": "accept"}, "2": {"text": "Reads stiff; the samples use the shorter name.", "verdict": "edit", "english": "Hyouji"}, "3": {"text": "Two renderings fit the samples.", "verdict": "flag"}, "4": {"text": "The style guide drops the honorific; no sample shows a rendering.", "verdict": "flag", "english": "Mr. Boyfriend", "kind": "flexible"}}"""
 
 JUDGE_SUGGEST_SYSTEM = """You judge glossary proposals for a visual novel translation.
 Each proposal below was flagged for the owner, and its Reason line says why. Do not settle it: give the fields you would pick, so the owner can apply them in one click.
-- "english", "kind" ("fixed" for a term that names one thing, "flexible" for a way of speaking), "category" ("location", "item", "concept" or "other"), "entry_note": only the ones you would change.
+- "english", "kind" ("fixed" for a term that names one thing, "flexible" for a way of speaking), "category" ("location", "item", "concept", "other" or "person"), "entry_note": only the ones you would change.
+"person" is a person's name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.
 - You may suggest an English no sample shows; it is advice, so follow the style guide.
 - Answer "verdict": "flag" with those fields, or "verdict": "accept" with no fields only when the proposal is already right as it stands.
 Reply with only one JSON object from each proposal number to "text" (one short reason), "verdict" and the fields. Write no other text.

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from app.db.models import Character
-from app.person_names import expected_english, is_group, name_kind, name_part, owners, owners_of
+from app.person_names import expected_english, is_group, name_kind, name_part, name_term_filter, owners, owners_of
 
 
 def _char(
@@ -213,3 +213,37 @@ def test_tag_person_rows_tags_open_proposals(db):
     db.commit()
     got = {p.key: p.payload["category"] for p in db.query(Proposal)}
     assert got == {"灯莉": "person", "白河": "person", "灯莉さん": "other", "師匠": "other"}
+
+
+TERM_CAST = [
+    _char(1, "常坂 二乃", "Tokisaka", "Nino"),
+    _char(2, "常坂 一登", "Tokisaka", "Ichito"),
+    _char(3, "八坂 愛乃亜", "Yasaka", "Anoa"),
+    _char(4, "一登・二乃・愛乃亜"),
+    _char(5, "由岐子", "", "Yukiko"),
+]
+
+
+def test_name_term_filter_keeps_shared_surnames_and_family_compounds():
+    drop = name_term_filter(TERM_CAST)
+    assert not drop("常坂")  # two Tokisakas: shared
+    assert not drop("常坂家")  # starts with a family part
+    assert not drop("八坂家")  # one Yasaka, still a family compound
+    assert drop("八坂")  # one owner: covered
+    assert drop("常坂さん")  # address form of a shared surname
+    assert drop("一登くん")  # address form
+    assert drop("常坂一登")  # full name, one owner
+    assert drop("一登達")  # contains a given name, not a family start
+    assert drop("由岐子")  # one owner
+    assert not drop("学園")  # no name
+
+
+def test_name_term_filter_drops_family_plus_given_name_of_a_given_name_only_character():
+    drop = name_term_filter([_char(1, "常坂 二乃", "Tokisaka", "Nino"), _char(2, "一登", "", "Ichito")])
+    assert drop("常坂一登")  # not an owner (一登 has no family part), but 一登 follows the family part
+    assert not drop("常坂家")
+
+
+def test_name_term_filter_ignores_group_speakers():
+    drop = name_term_filter(TERM_CAST)
+    assert drop("一登")  # one owner: 常坂 一登; the group speaker is not a second owner

@@ -2,7 +2,7 @@
 
 Pure functions over in-memory rows. Nothing here reads or writes the database."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 import re
 from types import SimpleNamespace
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, character_keys
 from app.db.models import Character, GlossaryEntry, Proposal
-from app.translation.candidates import HONORIFICS
+from app.translation.candidates import HONORIFICS, name_keys
 
 # Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
 # is unchanged. The base guide renders 姉, 兄, 殿 and 嬢 as -nee, -nii, -dono and -jou.
@@ -182,3 +182,33 @@ def tag_person_rows(db: Session) -> tuple[int, int]:
             proposal.payload = {**proposal.payload, "category": "person"}  # a new dict: JSON changes are tracked by assignment
             tagged_proposals += 1
     return tagged_entries, tagged_proposals
+
+
+_ALL_KANJI = re.compile(r"[一-鿿々]+")
+
+
+def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
+    """A function that says whether a scan term is covered as a name (True: drop it). A name with one owner, an
+    address form and anything holding a name key are covered; a surname two characters share, and a family compound
+    such as 常坂家 (a family part and no name after it), stay candidates."""
+    keys = name_keys(characters)
+    starts: set[str] = set()
+    for character in characters:
+        parts = _parts(character.name_jp)
+        if len(parts) == 2 and not is_group(character, characters):
+            starts.update((parts[0], "".join(parts)))
+
+    def drop(term: str) -> bool:
+        found = owners(term, characters)
+        if found:
+            return bool(strip_honorifics(term)[1]) or len(found) == 1
+        if not any(key in term for key in keys):
+            return False
+        if not _ALL_KANJI.fullmatch(term):
+            return True
+        # a family compound (常坂家) has no name in what follows the family part; 常坂一登 is a name
+        return not any(
+            term.startswith(s) and len(term) > len(s) and not any(key in term[len(s):] for key in keys) for s in starts
+        )
+
+    return drop

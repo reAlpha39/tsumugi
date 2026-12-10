@@ -1,9 +1,7 @@
-from sqlalchemy import func
-
 from app.api import characters, glossary, projects, setup, vndb
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route, started
 from app.db.models import Character, GlossaryEntry, Project, Proposal
-from app.proposals import OPEN_STATUSES
+from app.reference_counts import reference_counts
 
 _BASE = '/api/projects/{slug}'
 
@@ -93,11 +91,6 @@ def _restore(env, args):
 
 def _rollback(env, args):
     return _proposal_result(call_route(setup.rollback_proposal, proposal_id=_checked_id(env, args), ctx=env.ctx), 'Rolled back')
-
-
-def _pending(db, *kinds, statuses=('pending',)):
-    count = db.query(func.count(Proposal.id)).filter(Proposal.status.in_(statuses))
-    return (count.filter(Proposal.kind.in_(kinds)) if kinds else count).scalar()
 
 
 def _accept_all(env, args):
@@ -249,12 +242,12 @@ def setup_names_tools():
               'back to pending; refused when that was edited since', _rollback,
               ('POST', f'{_BASE}/proposals/{{proposal_id}}/rollback'), {'proposal_id': {'type': 'integer'}}, ('proposal_id',),
               describe=lambda db, args: CardText(f'Roll back {_proposal_label(db, args)}')),
-        _tool('accept_all_proposals', 'Accept all proposals', 'Accept every pending glossary and character proposal; the style guide proposal is left',
+        _tool('accept_all_proposals', 'Accept all proposals', 'Accept every pending glossary and character proposal; the style guide proposal and person-name glossary proposals (they wait on the Characters tab) are left',
               _accept_all, ('POST', f'{_BASE}/proposals/accept-all'),
-              describe=lambda db, args: CardText(f"Accept all pending glossary and character proposals ({_pending(db, 'glossary', 'character')})")),
-        _tool('reject_remaining_proposals', 'Reject remaining proposals', 'Reject every pending proposal of every kind',
+              describe=lambda db, args: CardText(f"Accept all pending glossary and character proposals ({reference_counts(db)['accept_all']})")),
+        _tool('reject_remaining_proposals', 'Reject remaining proposals', 'Reject every pending proposal of every kind except person-name glossary proposals, which wait on the Characters tab',
               _reject_remaining, ('POST', f'{_BASE}/proposals/reject-remaining'),
-              describe=lambda db, args: CardText(f'Reject all {_pending(db, statuses=OPEN_STATUSES)} pending proposals')),
+              describe=lambda db, args: CardText(f"Reject all {reference_counts(db)['reject_all']} pending proposals")),
         _tool('add_glossary_entry', 'Add glossary entry', 'Add a glossary entry; the source term must not already be in the glossary',
               _add_entry, ('POST', f'{_BASE}/glossary'), _properties(glossary.GlossaryBody), glossary_body['required'], describe=_describe_add),
         _tool('edit_glossary_entry', 'Edit glossary entry', 'Change the given fields of a glossary entry; the others stay',

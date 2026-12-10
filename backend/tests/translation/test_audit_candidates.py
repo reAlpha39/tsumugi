@@ -13,11 +13,15 @@ from tests.fixtures import SAMPLE_CONFIG
 from tests.prepare_helpers import add_lines
 
 
-def cands(ctx, rows, entries=(), skip=frozenset(), names=frozenset()):
+def NO_NAMES(_term: str) -> bool:
+    return False
+
+
+def cands(ctx, rows, entries=(), skip=frozenset(), names=()):
     with ctx.Session() as db:
         lines = add_lines(db, rows)
         db.commit()
-        found, _ = audit_candidates(lines, SAMPLE_CONFIG, set(names), entries, set(skip))
+        found, _ = audit_candidates(lines, SAMPLE_CONFIG, lambda t: any(n in t for n in names), entries, set(skip))
         return {c.term: c.count for c in found}
 
 
@@ -55,7 +59,7 @@ def test_orphaned_lines_do_not_count(project_ctx):
     with project_ctx.Session() as db:
         lines = add_lines(db, [("a.ks", "ハネヤスミだ", "Haneyasumi.")] * 2)
         lines[1].status = "orphaned"
-        found, _ = audit_candidates(lines, SAMPLE_CONFIG, set(), [], set())
+        found, _ = audit_candidates(lines, SAMPLE_CONFIG, NO_NAMES, [], set())
     assert found == []
 
 
@@ -82,14 +86,14 @@ def test_the_audit_has_no_cap_by_default(project_ctx):
     rows = [("a.ks", t, "T.") for t in terms for _ in range(2)]
     with project_ctx.Session() as db:
         lines = add_lines(db, rows)
-        found, total = audit_candidates(lines, SAMPLE_CONFIG, set(), [], set())
+        found, total = audit_candidates(lines, SAMPLE_CONFIG, NO_NAMES, [], set())
     assert len(found) == total == n
 
 
 def test_find_candidates_defaults_are_unchanged(project_ctx):
     with project_ctx.Session() as db:
         lines = add_lines(db, [("a.ks", "ハネヤスミだ", None)] * 4 + [("a.ks", "別件の話", None)] * 5)
-        found, total = find_candidates(lines, SAMPLE_CONFIG, set(), set())
+        found, total = find_candidates(lines, SAMPLE_CONFIG, NO_NAMES, set())
     assert [c.term for c in found] == ["別件"] and total == 1
 
 
@@ -97,7 +101,7 @@ def terms_for(ctx, rows):
     with ctx.Session() as db:
         lines = add_lines(db, rows)
         db.commit()
-        found, _ = audit_candidates(lines, SAMPLE_CONFIG, set(), [], set())
+        found, _ = audit_candidates(lines, SAMPLE_CONFIG, NO_NAMES, [], set())
         return audit_terms(found, lines, SAMPLE_CONFIG)
 
 
@@ -142,7 +146,7 @@ def test_pick_samples_output_is_unchanged(project_ctx):
     with project_ctx.Session() as db:
         rows = [("a.ks", "秤事だ", None)] * 2 + [("b.ks", "秤事だ", "Hyouji")] * 3 + [("c.ks", "秤事だ", None)] * 4
         lines = add_lines(db, rows)
-        cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+        cand = find_candidates(lines, SAMPLE_CONFIG, NO_NAMES, set())[0][0]
         by_id = {l.id: l for l in lines}
         picked = pick_samples(cand, by_id, SAMPLE_CONFIG, 4)
     # round-robin in file order: a, b, c, then a again

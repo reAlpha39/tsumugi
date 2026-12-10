@@ -702,3 +702,9 @@ def test_a_flag_with_no_judged_key_at_all_is_asked(project_ctx):
         db.commit()
     rescan(project_ctx, suggesting(verdict="flag", kind="flexible"))
     assert proposals(project_ctx)[term(0)].payload["judged"] == {"suggest": {"kind": "flexible"}, "suggest_asked": True}
+
+
+def test_the_judge_prompts_list_person():
+    line = '"person" is a person\'s name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.'
+    for prompt in (JUDGE_SCAN_SYSTEM, JUDGE_SUGGEST_SYSTEM):
+        assert prompt.count(line) == 1 and '"other" or "person"' in prompt
