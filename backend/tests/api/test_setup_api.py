@@ -198,8 +198,8 @@ def test_get_proposals_lists_one_kind_with_pending_counts_by_kind_and_a_total(cl
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=character").json()
     assert [(i["key"], i["kind"]) for i in body["items"]] == [("愛乃亜", "character")]
     assert body["counts"] == {"pending": 1, "flagged": 0, "accepted": 0, "rejected": 0}
-    assert body["pending_by_kind"] == {"glossary": 1, "character": 1, "style_guide": 0} and body["total"] == 4
-    assert body["flagged_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0}
+    assert body["pending_by_kind"] == {"glossary": 1, "character": 1, "style_guide": 0, "family_name": 0} and body["total"] == 4
+    assert body["flagged_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0, "family_name": 0}
 
 
 def test_characters_are_listed_most_lines_first(client, project_slug, db_for):
@@ -514,8 +514,8 @@ def test_flagged_proposals_are_listed_and_counted_apart_from_the_pending_ones(cl
     seed(db_for, project_slug, [("甲", "pending"), ("乙", "flagged"), ("丙", "flagged"), ("丁", "accepted")])
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
     assert body["counts"] == {"pending": 1, "flagged": 2, "accepted": 1, "rejected": 0}
-    assert body["pending_by_kind"] == {"glossary": 1, "character": 0, "style_guide": 0}
-    assert body["flagged_by_kind"] == {"glossary": 2, "character": 0, "style_guide": 0} and body["total"] == 4
+    assert body["pending_by_kind"] == {"glossary": 1, "character": 0, "style_guide": 0, "family_name": 0}
+    assert body["flagged_by_kind"] == {"glossary": 2, "character": 0, "style_guide": 0, "family_name": 0} and body["total"] == 4
     assert {i["key"]: i["status"] for i in body["items"]} == {
         "甲": "pending", "乙": "flagged", "丙": "flagged", "丁": "accepted",
     }
@@ -753,8 +753,9 @@ def test_a_family_name_is_listed_and_accepted_with_an_edit(client, project_slug,
         db.commit()
         proposal_id = prop.id
     base = f"/api/projects/{project_slug}"
-    items = client.get(f"{base}/proposals?kind=family_name").json()["items"]
-    assert [i["key"] for i in items] == ["常坂一登"]
+    body = client.get(f"{base}/proposals?kind=family_name").json()
+    assert [i["key"] for i in body["items"]] == ["常坂一登"]
+    assert body["pending_by_kind"]["family_name"] == 1
     res = client.post(f"{base}/proposals/{proposal_id}/accept", json={"family_en": "Tokizaka"})
     assert res.status_code == 200 and res.json()["status"] == "accepted"
     with db_for(project_slug) as db:
