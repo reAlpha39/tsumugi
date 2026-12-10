@@ -92,7 +92,7 @@ def _translated(line: Line) -> bool:
 def audit_candidates(
     lines: Sequence[Line],
     config: ParserConfig,
-    names: set[str],
+    is_name: Callable[[str], bool],
     entries: Sequence[GlossaryEntry],
     skip: set[str],
 ) -> tuple[list[Candidate], int]:
@@ -100,7 +100,7 @@ def audit_candidates(
     return find_candidates(
         [line for line in lines if _translated(line)],
         config,
-        names,
+        is_name,
         skip,
         cap=AUDIT_CAP,
         min_lines_for=audit_min_lines,
