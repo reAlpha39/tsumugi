@@ -145,7 +145,7 @@ def test_get_proposals_leaves_audit_rows_out_of_its_items_and_total(client, proj
     for kind in ("glossary", "character", "style_guide"):
         body = client.get(f"/api/projects/{project_slug}/proposals?kind={kind}").json()
         assert body["total"] == 0 and body["items"] == []
-        assert body["pending_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0}
+        assert body["pending_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0, "family_name": 0}
     seed(db_for, project_slug, [("甲", "pending")])
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
     assert body["total"] == 1 and [i["key"] for i in body["items"]] == ["甲"]

@@ -451,15 +451,21 @@ def _flag_name_conflicts(env: _Env) -> None:
 
 
 def _propose_family_names(env: _Env) -> None:
-    with env.ctx.Session() as db:
+    shared = env.shared
+    with shared.lock, env.ctx.Session() as db:
         lines = db.query(Line).filter(Line.status != ORPHANED).order_by(Line.id).all()
-        for prop in propose_family_names(db, lines, env.config, env.job_id):
+        props = propose_family_names(db, lines, env.config, env.job_id)
+        for prop in props:
             payload = prop.payload
             message = (
                 f"Proposed family name {payload['family_jp']} ({payload['family_en']}) for {payload['name_jp']}: "
                 f"{payload['line_count']} lines."
             )
             record(db, env.job_id, PREPARE_STAGE, "judged", message)
+        if props:
+            shared.proposed += len(props)
+            job = db.get(Job, env.job_id)
+            job.summary = {**job.summary, "proposed": shared.proposed}
         db.commit()
 
 

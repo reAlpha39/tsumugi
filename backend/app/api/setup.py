@@ -36,6 +36,7 @@ from app.reference_counts import reference_counts
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
 from app.translation.events import runner_record
+from app.translation.family_detect import FAMILY_KIND
 from app.translation.name_job import run_name_speakers, speaker_lines
 from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
@@ -347,8 +348,8 @@ def get_proposals(
         )
 
         counts = {"pending": 0, "flagged": 0, "accepted": 0, "rejected": 0}
-        pending_by_kind = {k: 0 for k in KINDS}
-        flagged_by_kind = {k: 0 for k in KINDS}
+        pending_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND)}
+        flagged_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND)}
         total = 0
         for k, status, count in grouped:
             total += count
