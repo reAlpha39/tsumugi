@@ -19,6 +19,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
+from app.person_names import name_term_filter
 from app.projects import ProjectContext, parser_config
 from app.proposals import AUDIT_KIND, CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
@@ -28,7 +29,6 @@ from app.translation.candidates import (
     Sample,
     find_candidates,
     form_evidence,
-    name_keys,
     pick_samples,
     plain_text,
     sample_limit,
@@ -851,9 +851,8 @@ def _plan(
             db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind != "audit"))
 
         # Glossary batches
-        names = name_keys(characters)
         skip = _skipped_terms(db, entries, include_declined=include_declined)
-        candidates, total_candidates = find_candidates(lines, config, names, skip)
+        candidates, total_candidates = find_candidates(lines, config, name_term_filter(characters), skip)
         glossary_batches = [
             _Batch("glossary", tuple(candidates[i : i + BATCH]))
             for i in range(0, len(candidates), BATCH)

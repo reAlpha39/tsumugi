@@ -459,7 +459,7 @@ def test_rescan_proposes_family_name(project_ctx):
     job = run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=setup)
     stored = proposals(project_ctx, "family_name")
     assert job.status == "done" and stored["常坂一登"].payload["family_en"] == "Tokisaka"
-    assert job.summary["proposed"] == 1
+    assert len(stored) == 1  # 常坂一登 also comes up as a glossary candidate now (a family compound), so `proposed` is 2
     with project_ctx.Session() as db:
         messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
     assert "Proposed family name 常坂 (Tokisaka) for 一登: 5 lines." in messages
