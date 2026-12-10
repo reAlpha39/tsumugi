@@ -147,3 +147,20 @@ test('cancelling a name edit keeps the tab dirty while a style edit is dirty', a
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
   expect(screen.getAllByRole('button', { name: 'Edit', exact: true })[0]).toBeDisabled()
 })
+
+test('switching to another character shows only that character names', () => {
+  const ria = character({ id: 4, name_jp: '莉亜', name_en: 'Ria' })
+  const ken = character({ id: 5, name_jp: '健', name_en: 'Ken' })
+  const entries = [
+    entry({ id: 30, source_term: '莉亜', target_term: 'Ria', category: 'person', owner_ids: [4], name_kind: 'name', name_part: 'given' }),
+    entry({ id: 31, source_term: '莉亜さん', target_term: 'Ria-san', category: 'person', owner_ids: [4], name_kind: 'address' }),
+    entry({ id: 32, source_term: '健', target_term: 'Ken', category: 'person', owner_ids: [5], name_kind: 'name', name_part: 'given' }),
+  ]
+  const props = { ...show({ character: ria, entries, characters: [ria, ken] }) }
+  const { rerender } = render(<MemoryRouter><CharacterDetail {...props} /></MemoryRouter>)
+  document.body.firstElementChild?.remove()
+  rerender(<MemoryRouter><CharacterDetail {...props} character={ken} /></MemoryRouter>)
+  expect(screen.getAllByRole('group', { name: 'Names' })).toHaveLength(1)
+  expect(screen.queryByRole('group', { name: 'Address' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Ria-san/)).not.toBeInTheDocument()
+})

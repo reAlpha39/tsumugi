@@ -94,7 +94,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
-          <CharacterNames key={c.id} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} />
+          <CharacterNames key={`names-${c.id}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>
@@ -106,7 +106,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
               <p className={`text-body ${WRAP}`}>{c.notes}</p>
             </section>
           )}
-          <SampleLines key={c.id} slug={p.slug} params={{ character_id: c.id }} />
+          <SampleLines key={`lines-${c.id}`} slug={p.slug} params={{ character_id: c.id }} />
         </>
       ) : (
         styleChange
