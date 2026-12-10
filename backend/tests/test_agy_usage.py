@@ -43,13 +43,19 @@ def test_percentage_boundaries(percent, want):
 @pytest.mark.parametrize("bad", ["", " \n\r\n", "group\tlimit", f"group\t\t5%\t{STAMP}",
     f"\tlimit\t5%\t{STAMP}", f"group\tlimit\t5%\t{STAMP}\textra",
     *[f"group\tlimit\t{x}\t{STAMP}" for x in ["NaN%", "inf%", "-inf%", "-1%", "101%", "five%", "50", "50%%"]],
-    *[f"group\tlimit\t5%\t{x}" for x in ["tomorrow", "2026-11-13T01:00:00", ""]],
+    *[f"group\tlimit\t5%\t{x}" for x in ["tomorrow", "2026-11-13T01:00:00"]],
 ])
 def test_unreadable_output_fails_whole_read(bad):
     with pytest.raises(UsageReadError):
         parse_usage(bad)
     with pytest.raises(UsageReadError):
         parse_usage(SAMPLE + "\n" + (bad if bad.strip() else "bad row"))
+
+
+def test_empty_reset_means_no_reset_time():
+    # AGY 1.5.28 leaves the reset blank on a limit that is still full.
+    groups = parse_usage(SAMPLE + "\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n")
+    assert groups[1].limits[-1].resets_at is None
 
 
 @pytest.mark.parametrize("percent", [-1, 101, float("nan"), float("inf")])

@@ -18,7 +18,7 @@ from app.core.agy import AGY_NO_TOOLS, resolve_agy
 class UsageLimit(BaseModel):
     name: str
     remaining_percent: float = Field(ge=0, le=100, allow_inf_nan=False)
-    resets_at: AwareDatetime
+    resets_at: AwareDatetime | None  # None: AGY names no reset (a full limit)
 
 
 class UsageGroup(BaseModel):
@@ -51,7 +51,7 @@ def parse_usage(stdout: str) -> list[UsageGroup]:
             if not group.strip() or not name.strip() or not percent.endswith("%"):
                 raise ValueError
             limit = UsageLimit(name=name, remaining_percent=float(percent[:-1]),
-                               resets_at=datetime.fromisoformat(reset))
+                               resets_at=datetime.fromisoformat(reset) if reset else None)
             if group not in groups:
                 groups[group] = UsageGroup(name=group, limits=[])
             groups[group].limits.append(limit)

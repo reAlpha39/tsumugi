@@ -884,7 +884,7 @@ export interface OverviewData { progress: OverviewProgress; usage: { totals: Usa
 export interface AgyUsageLimit {
   name: string
   remaining_percent: number
-  resets_at: string
+  resets_at: string | null
 }
 
 export interface AgyUsageGroup {
