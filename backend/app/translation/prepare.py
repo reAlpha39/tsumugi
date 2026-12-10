@@ -100,6 +100,7 @@ KNOWN_ENTRIES = 40
 
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
 Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
+Propose a recurring person's name, shared surname or nickname with category "person".
 Never propose ordinary words, ordinary loanwords, or sound effects.
 Follow the style guide for honorifics and forms of address.
 Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
