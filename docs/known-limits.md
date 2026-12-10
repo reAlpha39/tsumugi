@@ -287,3 +287,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
   - Matching is by substring, so a key can hit inside a longer name; the 5-line floor limits it.
   - The Family name field is not part of the unsaved-edit guard.
   - The rest of part 2 (picking the owner at accept) is still open.
+- Part 2b (Reference run proposes person names):
+  - No owner is guessed for a name. A nickname or address term waits under People without a character until the owner links it.
+  - The family-name proposal for a surname the scan finds appears one Reference run after that surname is accepted.
+  - Accepting a shared surname (常坂) makes Re-check QC send back accepted lines whose English lacks it.
+  - The term audit gets the same name filter. Its category for a name is the model's; no code tags it.
+  - The name filter keeps a kanji compound that starts with a family name or a full name when the rest holds no name (常坂家, 八坂歩乃可, and also 常坂一登達). A full name of a given-name-only character (常坂一登) is dropped there and comes through the family-name proposal instead.
