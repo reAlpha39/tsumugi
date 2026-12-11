@@ -1,5 +1,5 @@
 import { Inbox } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type JSX } from 'react'
 import { Link } from 'react-router'
 import type { WaitingProject } from './projectList'
 
@@ -53,19 +53,23 @@ export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.E
     function outside(e: MouseEvent) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
+    // On the document, not the menu: Safari and Firefox do not focus a clicked button, so focus may be on the page.
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
     document.addEventListener('mousedown', outside)
-    return () => document.removeEventListener('mousedown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', escape)
+    }
   }, [open])
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open) return
-    e.preventDefault()
-    setOpen(false)
-    buttonRef.current?.focus()
-  }
-
   return (
-    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
+    <div ref={rootRef} className="relative">
       <button
         ref={buttonRef}
         type="button"
