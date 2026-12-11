@@ -1,14 +1,16 @@
 import { useSearchParams } from 'react-router'
-import { ENGINE_LABELS, SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
+import { ENGINE_LABELS, naturalDir, SORTS, STATUS_TABS, type SortDir, type SortKey, type StatusFilter } from './projectList'
 
 export interface ListFilters {
   q: string
   status: StatusFilter
   engine: string
   sort: SortKey
+  /** Left out of the address when it is the sort's natural direction. */
+  dir: SortDir
 }
 
-const DEFAULTS: ListFilters = { q: '', status: 'all', engine: '', sort: 'recent' }
+const DEFAULTS: ListFilters = { q: '', status: 'all', engine: '', sort: 'recent', dir: naturalDir('recent') }
 const KEYS = Object.keys(DEFAULTS) as (keyof ListFilters)[]
 
 export interface UseListFilters extends ListFilters {
@@ -23,19 +25,24 @@ export interface UseListFilters extends ListFilters {
 export function useListFilters(): UseListFilters {
   const [params, setParams] = useSearchParams()
   const status = params.get('status') as StatusFilter
-  const sort = params.get('sort') as SortKey
+  const asked = params.get('sort') as SortKey
+  const sort = SORTS.some((s) => s.key === asked) ? asked : DEFAULTS.sort
   const engine = params.get('engine') ?? ''
+  const dir = params.get('dir')
   const current: ListFilters = {
     q: params.get('q') ?? '',
     status: STATUS_TABS.some((t) => t.key === status) ? status : DEFAULTS.status,
     engine: Object.hasOwn(ENGINE_LABELS, engine) ? engine : DEFAULTS.engine,
-    sort: SORTS.some((s) => s.key === sort) ? sort : DEFAULTS.sort,
+    sort,
+    dir: dir === 'asc' || dir === 'desc' ? dir : naturalDir(sort),
   }
 
   function set(next: Partial<ListFilters>) {
-    const merged = { ...current, ...next }
+    // A new sort starts in its natural direction unless a direction comes with it.
+    const merged = { ...current, ...('sort' in next && !('dir' in next) ? { dir: naturalDir(next.sort ?? current.sort) } : {}), ...next }
+    const defaults = { ...DEFAULTS, dir: naturalDir(merged.sort) }
     const out = new URLSearchParams()
-    for (const key of KEYS) if (merged[key] !== DEFAULTS[key]) out.set(key, merged[key])
+    for (const key of KEYS) if (merged[key] !== defaults[key]) out.set(key, merged[key])
     // Each keystroke in the search box is not a history entry.
     setParams(out, { replace: 'q' in next })
   }
