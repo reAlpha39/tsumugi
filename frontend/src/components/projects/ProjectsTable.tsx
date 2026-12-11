@@ -123,7 +123,7 @@ function SortHeading({ label, sortKey, sort, dir, onSort, className = '' }: Sort
   const Arrow = dir === 'asc' ? ArrowUp : ArrowDown
   return (
     <th className={`${HEAD} ${className}`} aria-sort={sorted ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-      <button type="button" onClick={() => onSort(sortKey)} className={`inline-flex items-center gap-1 hover:text-ink ${sorted ? 'text-ink' : ''}`}>
+      <button type="button" onClick={() => onSort(sortKey)} className={`inline-flex w-full items-center gap-1 hover:text-ink ${sorted ? 'text-ink' : ''}`}>
         {label}
         {sorted && <Arrow size={14} aria-hidden="true" />}
       </button>
