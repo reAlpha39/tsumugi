@@ -30,3 +30,29 @@ test('setPage keeps the filters and leaves page 1 out of the address', () => {
   act(() => result.current.filters.setPage(1))
   expect(result.current.search).toBe('?q=a')
 })
+
+test('dir reads from the address, and an invalid or missing dir is the natural one', () => {
+  expect(at('/?sort=title&dir=desc').result.current.filters.dir).toBe('desc')
+  expect(at('/?sort=title&dir=bogus').result.current.filters.dir).toBe('asc')
+  expect(at('/?sort=lines').result.current.filters.dir).toBe('desc')
+  expect(at('/').result.current.filters.dir).toBe('desc')
+})
+
+test('dir is left out of the address when it is the natural one', () => {
+  const { result } = at('/?sort=title&dir=desc')
+  act(() => result.current.filters.set({ dir: 'asc' }))
+  expect(result.current.search).toBe('?sort=title')
+})
+
+test('flipping dir goes back to page 1', () => {
+  const { result } = at('/?sort=title&page=3')
+  act(() => result.current.filters.set({ dir: 'desc' }))
+  expect(result.current.search).toBe('?sort=title&dir=desc')
+})
+
+test('picking another sort drops an earlier dir', () => {
+  const { result } = at('/?sort=title&dir=desc')
+  act(() => result.current.filters.set({ sort: 'lines' }))
+  expect(result.current.search).toBe('?sort=lines')
+  expect(result.current.filters.dir).toBe('desc')
+})
