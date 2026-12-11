@@ -232,3 +232,8 @@ def test_card_run_by_lan_session_runs_with_lan_rights(lan_client, client, projec
     assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 202
     wait_idle(client, project_slug)
     assert [c.is_host for c in needs_registry] == [False, True]
+
+
+def test_list_runs_says_runs_of_every_kind_come_back():
+    description = default_registry().get('list_runs').description
+    assert 'kind' in description and 'Reference' in description

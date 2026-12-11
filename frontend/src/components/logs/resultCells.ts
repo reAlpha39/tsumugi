@@ -19,7 +19,7 @@ function count(counts: Counts, key: string): number {
 }
 
 function cells(counts: Counts, fields: [string, string][], crimson: string[] = []): ResultCell[] {
-  return fields.map(([key, label]) => {
+  return fields.filter(([key]) => typeof counts[key] === 'number').map(([key, label]) => {
     const n = count(counts, key)
     return crimson.includes(key) && n > 0
       ? { label, value: n.toLocaleString('en-US'), tone: 'crimson' }

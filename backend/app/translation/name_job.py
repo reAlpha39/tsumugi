@@ -44,7 +44,7 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         error = None
         while left := len(ask_order(tags, done)):
             if _locked_job(db, job_id).status == "cancelled":
-                _finish_job(db, _locked_job(db, job_id), "cancelled")
+                _finish(db, job_id, config, "cancelled")
                 return
             asked = min(left, MAX_SPEAKERS)
             record(db, job_id, NAMES_STAGE, "info", f"Naming {_speakers(asked)}")
@@ -58,7 +58,7 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             job = _locked_job(db, job_id)  # holds the write lock: a Stop cannot land before the commit below
             if job.status == "cancelled":
                 db.rollback()  # the characters this batch added
-                _finish_job(db, _locked_job(db, job_id), "cancelled")
+                _finish(db, job_id, config, "cancelled")
                 return
             _record_batch(db, job_id, job, naming, error, asked)
             if error is not None:
@@ -73,17 +73,22 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             if naming is None:  # every tag left became a character's alias
                 break
             done.update(naming.asked)
-        job = _locked_job(db, job_id)
-        names = (job.summary or {}).get("names") or {"named": 0}
-        unnamed = len(unnamed_tags(speaker_lines(db, config)))
-        job.summary = {**(job.summary or {}), "names": {**names, "unnamed": unnamed}}
-        _finish_job(db, job, "done_with_errors" if error is not None else "done")
+        _finish(db, job_id, config, "done_with_errors" if error is not None else "done")
+
+
+def _finish(db: Session, job_id: int, config, outcome: str) -> None:
+    """Ends the job with its result: the speakers named so far and the tags still unnamed now."""
+    job = _locked_job(db, job_id)
+    names = (job.summary or {}).get("names") or {}
+    unnamed = len(unnamed_tags(speaker_lines(db, config)))
+    job.summary = {**(job.summary or {}), "names": {"named": names.get("named", 0), "unnamed": unnamed}}
+    _finish_job(db, job, outcome)
 
 
 def _record_batch(db: Session, job_id: int, job: Job, naming: Naming | None, error: str | None, asked: int) -> None:
     named = len(naming.named) if naming is not None else 0
     so_far = (job.summary or {}).get("names") or {}
-    job.summary = {**(job.summary or {}), "names": {"named": so_far.get("named", 0) + named, "unnamed": 0}}
+    job.summary = {**(job.summary or {}), "names": {"named": so_far.get("named", 0) + named}}
     if error is not None:
         job.log = [*job.log, {"line_ids": [], "error": error}]
         record(db, job_id, NAMES_STAGE, "info", f"Could not name {_speakers(asked)} ({error})")

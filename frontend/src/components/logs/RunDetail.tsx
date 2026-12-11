@@ -56,7 +56,9 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
     }
   }, [])
 
-  const view: LogsView = picked ?? (job && job.log.length > 0 ? 'failures' : 'decisions')
+  // Name speakers and Extract log their result as plain steps, so a clean run of theirs opens on Verbose.
+  const quiet = job?.kind === 'names' || job?.kind === 'extract'
+  const view: LogsView = picked ?? (job && job.log.length > 0 ? 'failures' : quiet ? 'verbose' : 'decisions')
 
   const failures = useMemo(() => (job ? buildFailures(job.log, events) : []), [job, events])
 
@@ -122,7 +124,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
     const recovered = failures.filter((f) => f.kind === 'recovered').length
     countText =
       job.chunks_total > 0
-        ? `${failed} of ${job.chunks_total} chunks failed`
+        ? `${failed} of ${job.chunks_total} ${job.kind === 'prepare' || job.kind === 'audit' ? 'batches' : 'chunks'} failed`
         : `${failed} failed`
     if (recovered > 0) {
       countText += `, ${recovered} recovered`
