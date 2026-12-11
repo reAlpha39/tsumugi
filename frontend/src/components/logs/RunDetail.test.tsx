@@ -41,6 +41,29 @@ describe('RunDetail', () => {
     )
   }
 
+  it('a pipeline run keeps its strip', async () => {
+    showRun(job({ id: 30, status: 'done' }))
+    const strip = await screen.findByText('Failed chunks')
+    expect(strip).toBeInTheDocument()
+    for (const label of ['Lines', 'Average reply', 'Tokens']) expect(screen.getByText(label)).toBeInTheDocument()
+  })
+
+  it('an Audit terms run shows its result instead of lines and chunks', async () => {
+    showRun(job({ id: 31, kind: 'audit', status: 'done',
+      summary: { audit: { checked: 846, accepted: 22, judged: 8, declined: 3, waiting: 15, sent_back: 16 } } }))
+    expect(await screen.findByText('Sent back')).toBeInTheDocument()
+    expect(screen.getByText('846')).toBeInTheDocument()
+    expect(screen.queryByText('Failed chunks')).toBeNull()
+    expect(screen.queryByText('Lines')).toBeNull()
+  })
+
+  it('an Extract run names the scripts it could not read', async () => {
+    showRun(job({ id: 32, kind: 'extract', status: 'done',
+      summary: { import: { new: 1, kept: 0, moved: 0, orphaned: 0, unreadable: ['setup'] } } }))
+    expect(await screen.findByText('Unreadable')).toBeInTheDocument()
+    expect(screen.getByText('setup')).toBeInTheDocument()
+  })
+
   it("the strip shows the run's figures", async () => {
     const j = job({
       id: 12,

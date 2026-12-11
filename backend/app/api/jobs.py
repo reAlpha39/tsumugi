@@ -113,6 +113,7 @@ def _files(db: Session, job: Job) -> list[dict]:
 def job_out(db: Session, job: Job) -> dict:
     return {
         "id": job.id,
+        "kind": run_kind(job.options or {}),
         "stage": job.stage,
         "status": job.status,
         "chunks_done": job.chunks_done,

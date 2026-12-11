@@ -1539,3 +1539,11 @@ def test_quota_refuses_a_job_whose_question_was_cleared_to_none(client, project_
         db.commit()
     res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"})
     assert res.status_code == 409 and res.json()["detail"] == "no open quota question"
+
+
+def test_a_job_detail_carries_its_kind(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    audit = add_job(ctx, options={"audit": True})
+    other = add_job(ctx, options={})
+    assert client.get(f"/api/projects/{project_slug}/jobs/{audit}").json()["kind"] == "audit"
+    assert client.get(f"/api/projects/{project_slug}/jobs/{other}").json()["kind"] is None

@@ -18,6 +18,7 @@ import {
   type LogsView,
 } from './format'
 import { logText } from './logText'
+import { resultCells, unreadableOf } from './resultCells'
 import { useRunDetail } from './useRunDetail'
 
 export const COPY_STATUS_MS = 3000
@@ -135,6 +136,9 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
   }
 
   const decisionEvents = events.filter((e) => e.decision)
+  const pipeline = job.kind === null || job.kind === 'pipeline'
+  const results = pipeline ? [] : resultCells(job.kind ?? 'pipeline', job.summary)
+  const unreadable = job.kind === 'extract' ? unreadableOf(job.summary) : []
 
   return (
     <Card
@@ -153,16 +157,29 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           <dt className="text-meta text-muted">Runner</dt>
           <dd className="break-normal text-pane font-semibold">{job.runner.name ?? 'n/a'}</dd>
         </div>
-        <div className="border-r border-rule p-3">
-          <dt className="text-meta text-muted">Lines</dt>
-          <dd className="break-normal text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
-        </div>
-        <div className="border-r border-rule p-3">
-          <dt className="text-meta text-muted">Failed chunks</dt>
-          <dd className={`break-normal text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
-            {job.log.length}
-          </dd>
-        </div>
+        {pipeline ? (
+          <>
+            <div className="border-r border-rule p-3">
+              <dt className="text-meta text-muted">Lines</dt>
+              <dd className="break-normal text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
+            </div>
+            <div className="border-r border-rule p-3">
+              <dt className="text-meta text-muted">Failed chunks</dt>
+              <dd className={`break-normal text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
+                {job.log.length}
+              </dd>
+            </div>
+          </>
+        ) : (
+          results.map((cell) => (
+            <div key={cell.label} className="border-r border-rule p-3">
+              <dt className="text-meta text-muted">{cell.label}</dt>
+              <dd className={`break-normal text-pane font-semibold ${cell.tone === 'crimson' ? 'text-crimson' : ''}`}>
+                {cell.value}
+              </dd>
+            </div>
+          ))
+        )}
         <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Average reply</dt>
           <dd className="break-normal text-pane font-semibold">
@@ -178,6 +195,16 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           <dd className="break-normal text-pane font-semibold">{costText(job.stats)}</dd>
         </div>
       </dl>
+      {unreadable.length > 0 && (
+        <div className="border-b border-rule px-4 py-3">
+          <p className="text-meta text-muted">Could not read</p>
+          <ul className="mt-1 text-body">
+            {unreadable.map((name) => (
+              <li key={name} className="break-all">{name}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Bar */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
