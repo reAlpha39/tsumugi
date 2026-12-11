@@ -163,3 +163,24 @@ export function waitingRows(list: ProjectOut[]): WaitingRow[] {
   }
   return [...running, ...triage, ...proposals]
 }
+
+export const PAGE_SIZES = [10, 25, 50, 100] as const
+export const DEFAULT_PAGE_SIZE = 25
+
+export interface Page<T> {
+  rows: T[]
+  page: number
+  pages: number
+  /** 1-based positions of the first and last row shown; both 0 when there is none. */
+  first: number
+  last: number
+}
+
+/** One page of the list. A page past the end shows the last page, one below 1 the first. */
+export function pageOf<T>(items: T[], page: number, size: number): Page<T> {
+  const pages = Math.max(1, Math.ceil(items.length / size))
+  const current = Math.min(Math.max(1, page), pages)
+  const start = (current - 1) * size
+  const rows = items.slice(start, start + size)
+  return { rows, page: current, pages, first: rows.length ? start + 1 : 0, last: start + rows.length }
+}

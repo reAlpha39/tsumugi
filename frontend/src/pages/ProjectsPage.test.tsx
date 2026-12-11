@@ -147,7 +147,7 @@ test('search matches the folder and shows it under the title', async () => {
   expect(rowTitles()).toEqual(['Alpha'])
   const mark = screen.getByText('Sharing', { selector: 'mark' })
   expect(mark.parentElement).toHaveTextContent('E:/Sharing/alpha')
-  expect(screen.getByText('Showing 1 of 2 projects')).toBeInTheDocument()
+  expect(screen.getByText('1–1 of 1 project')).toBeInTheDocument()
 })
 
 test('status dropdown counts after the search, hides empty options, and filters projects', async () => {
@@ -266,15 +266,66 @@ test('New project links to /new', async () => {
 
 test('footer counts the projects', async () => {
   mount([named('a', 'A'), named('b', 'B')])
-  expect(await screen.findByText('2 projects')).toBeInTheDocument()
+  expect(await screen.findByText('1–2 of 2 projects')).toBeInTheDocument()
 })
 
-test('footer says project for one and counts of one', async () => {
+test('footer says project for one, and both page buttons are off', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])
-  expect(await screen.findByText('1 project')).toBeInTheDocument()
+  expect(await screen.findByText('1–1 of 1 project')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'alp')
-  expect(screen.getByText('Showing 1 of 1 project')).toBeInTheDocument()
+  expect(screen.getByText('1–1 of 1 project')).toBeInTheDocument()
+})
+
+const thirty = () => Array.from({ length: 30 }, (_, i) => named(`p${i + 1}`, `Project ${String(i + 1).padStart(2, '0')}`))
+
+test('shows 25 projects a page, with Previous and Next', async () => {
+  const user = userEvent.setup()
+  mount(thirty(), { url: '/?sort=title' })
+  expect(await screen.findByText('1–25 of 30 projects')).toBeInTheDocument()
+  expect(rowTitles()).toHaveLength(25)
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(screen.getByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(rowTitles()).toEqual(['Project 26', 'Project 27', 'Project 28', 'Project 29', 'Project 30'])
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('1–25 of 30 projects')).toBeInTheDocument()
+})
+
+test('Rows picks the page size and goes back to page 1', async () => {
+  const user = userEvent.setup()
+  mount(thirty(), { url: '/?page=2' })
+  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Rows' }), '10')
+  expect(screen.getByText('1–10 of 30 projects')).toBeInTheDocument()
+  expect(rowTitles()).toHaveLength(10)
+  localStorage.clear()
+})
+
+test('searching on page 2 goes back to page 1', async () => {
+  const user = userEvent.setup()
+  mount(thirty(), { url: '/?page=2' })
+  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'Project')
+  expect(screen.getByText('1–25 of 30 projects')).toBeInTheDocument()
+})
+
+test('a page past the end shows the last page', async () => {
+  mount(thirty(), { url: '/?page=9' })
+  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(rowTitles()).toHaveLength(5)
+})
+
+test('no match shows no range and no page buttons', async () => {
+  const user = userEvent.setup()
+  mount(thirty())
+  await user.type(await screen.findByRole('searchbox', { name: 'Search projects' }), 'zzz')
+  expect(screen.getByText(/No project matches/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Rows' })).not.toBeInTheDocument()
 })
 
 test('slash does not pull focus out of the delete dialog', async () => {
