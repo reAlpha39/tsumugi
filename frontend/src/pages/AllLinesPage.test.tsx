@@ -62,7 +62,7 @@ test('opens on the first scene with its lines and counts', async () => {
   expect(lastLinesCall()).toMatchObject({ file_id: 1 })
   const lines = screen.getByRole('region', { name: 'Lines' })
   expect(within(lines).getByRole('heading', { name: 'a.ks' })).toBeInTheDocument()
-  expect(screen.getByText('4 lines in 2 scenes. 2 accepted, 0 in Triage.')).toBeInTheDocument()
+  expect(screen.queryByText(/in 2 scenes\. /)).toBeNull()
   expect(await within(lines).findByRole('button', { name: 'Drafted 1' })).toBeInTheDocument()
 })
 

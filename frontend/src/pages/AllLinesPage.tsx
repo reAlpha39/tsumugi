@@ -255,10 +255,6 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
         ? lookupFailure.text
         : null
 
-  const totals = (files ?? []).reduce(
-    (sum, f) => ({ lines: sum.lines + f.lines, accepted: sum.accepted + sceneProgress(f).accepted, triage: sum.triage + f.triage }),
-    { lines: 0, accepted: 0, triage: 0 },
-  )
   const narrowFile = files?.find((f) => f.id === narrowId)
   const matchTotal = sceneMatches ? Object.values(sceneMatches).reduce((sum, count) => sum + count, 0) : 0
   const matchScenes = sceneMatches ? Object.values(sceneMatches).filter((count) => count > 0).length : 0
@@ -281,15 +277,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
 
   return (
     <div ref={root} data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
-      <header className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
-        <div className="min-w-0">
-          <h2 className="text-page font-semibold">Scripts</h2>
-          {files && (
-            <p className="text-meta text-muted">
-              {n(totals.lines)} {totals.lines === 1 ? 'line' : 'lines'} in {n(files.length)} {files.length === 1 ? 'scene' : 'scenes'}. {n(totals.accepted)} accepted, {n(totals.triage)} in Triage.
-            </p>
-          )}
-        </div>
+      <header className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
+        <h2 className="min-w-0 text-page font-semibold">Scripts</h2>
         <ProjectSearch
           value={url.q}
           onCommit={(q) => { url.setQuery(q); if (q) setListView('lines') }}
