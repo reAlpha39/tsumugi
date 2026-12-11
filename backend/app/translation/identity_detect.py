@@ -25,8 +25,10 @@ MAX_PAIRS = 20  # per Reference run
 MAX_WINDOWS = 5  # evidence windows per pair
 IDENTITY_BATCH = 5
 NOTE_CUT = 200
-# A statement that a name is someone's real, false or other name, or a correction such as 「瑞花ではない、由岐子様だ」.
-MARKERS = re.compile(r"本名|偽名|正体|同一人物|名乗|呼び名|旧姓|ではない|じゃない")
+# A statement that a name is someone's real, false or other name: both names may sit in nearby lines.
+MARKERS = re.compile(r"本名|偽名|正体|同一人物|名乗|呼び名|旧姓")
+# A correction such as 「瑞花ではない、由岐子様だ」: too common alone, so both names must be in that line.
+CORRECTIONS = re.compile(r"ではない|ではなく|じゃなくて")
 
 SYSTEM = """You help set up the characters of a visual novel translation.
 Each numbered pair is two characters the script lists separately, with the lines where both names occur near a statement about names.
@@ -94,9 +96,12 @@ def find_identity_pairs(db: Session, lines: Sequence[Line], config: ParserConfig
     found: dict[tuple[int, int], list[tuple[int, list[tuple[Line, str]]]]] = defaultdict(list)
     for rows in _texts(lines, config).values():
         for i, (line, text) in enumerate(rows):
-            if not MARKERS.search(text):
+            if MARKERS.search(text):
+                window = rows[max(0, i - WINDOW) : i + WINDOW + 1]
+            elif CORRECTIONS.search(text):
+                window = [(line, text)]
+            else:
                 continue
-            window = rows[max(0, i - WINDOW) : i + WINDOW + 1]
             joined = "\n".join(t for _, t in window)
             present = [c for c in characters if any(k in joined for k in keys[c.id])]
             for x in range(len(present)):

@@ -109,3 +109,15 @@ def test_same_without_notes_or_an_unknown_answer_is_unusable(db):
     assert collect_identity(7, [pair], {1: Reply("same", "", {"note_a": "", "note_b": "x"})}) == []
     assert collect_identity(7, [pair], {1: Reply("maybe", "", {})}) == []
     assert collect_identity(7, [pair], {}) == []
+
+
+def test_a_correction_counts_only_with_both_names_in_its_line(db):
+    _mizuha(db)
+    one_line = add_lines(db, [("a.ks", "瑞花ではない、由岐子様だ", None)])
+    assert len(_find(db, one_line)) == 1
+
+
+def test_a_correction_with_the_names_in_other_lines_gives_no_pair(db):
+    _mizuha(db)
+    lines = add_lines(db, [("b.ks", "由岐子様", None), ("b.ks", "そうじゃない", None), ("b.ks", "瑞花が来た", None)])
+    assert _find(db, lines) == []
