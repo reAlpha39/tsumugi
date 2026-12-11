@@ -30,8 +30,8 @@ function entryRowOf(row: GlossaryRow, rows: GlossaryRows): EntryRow | null {
 const allIds = (rows: GlossaryRows): string[] => [...rows.waiting, ...rows.live, ...rows.rejected].map((r) => r.id)
 
 /**
- * The tab's loader. The audit read is large (1.5 MB on dc5fl) and is only used for each entry's origin, which changes
- * only when an entry appears or goes away; so it is read again only then, not on every poll.
+ * The tab's loader. The audit is read only for each entry's origin, so only its accepted proposals; an origin changes
+ * only when an entry appears or goes away, so it is read again only then, not on every poll.
  */
 function useSourcesLoader(): (slug: string) => Promise<GlossarySources> {
   const cache = useRef<{ entryIds: string; audit: AuditProposal[] } | null>(null)
@@ -40,7 +40,7 @@ function useSourcesLoader(): (slug: string) => Promise<GlossarySources> {
       getGlossary(slug), getProposals(slug, 'glossary'), getPendingForms(slug), getEntryFlags(slug),
     ])
     const entryIds = entries.map((e) => e.id).sort((a, b) => a - b).join(',')
-    const audit = cache.current?.entryIds === entryIds ? cache.current.audit : (await getAudit(slug)).items
+    const audit = cache.current?.entryIds === entryIds ? cache.current.audit : (await getAudit(slug, 'accepted')).items
     cache.current = { entryIds, audit }
     return { entries, proposals: proposals.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'), forms, flags, audit }
   }

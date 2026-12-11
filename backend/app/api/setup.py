@@ -397,8 +397,12 @@ def _audit_order(prop: Proposal) -> tuple[bool, int, int]:
     return prop.status not in OPEN_STATUSES, -(prop.payload or {}).get("term_lines", 0), prop.id
 
 
+AuditStatus = Literal["pending", "flagged", "accepted", "declined", "rejected"]
+
+
 @router.get("/audit")
-def get_audit(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def get_audit(ctx: ProjectContext = Depends(project_ctx), status: AuditStatus | None = None) -> dict:
+    """Every audit proposal, or those in one status; `counts` always covers the whole project."""
     with ctx.Session() as db:
         project = _project(db, ctx)
         job = latest_audit_job(db)
@@ -412,7 +416,7 @@ def get_audit(ctx: ProjectContext = Depends(project_ctx)) -> dict:
                 "declined": by_status["declined"],
                 "rejected": by_status["rejected"],
             },
-            "items": _proposals_out(db, project, props),
+            "items": _proposals_out(db, project, [p for p in props if status is None or p.status == status]),
         }
 
 

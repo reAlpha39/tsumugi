@@ -1,3 +1,5 @@
+import pytest
+
 from app.db.models import GlossaryEntry, Job, Project, Proposal
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import seed
@@ -108,6 +110,18 @@ def test_get_audit_lists_every_status_waiting_first_then_most_lines(client, proj
     assert body["counts"] == {"waiting": 2, "accepted": 1, "declined": 1, "rejected": 1}
     assert body["items"][0].keys() >= {"id", "kind", "key", "status", "note", "payload", "samples"}
     assert {i["kind"] for i in body["items"]} == {"audit"}
+
+
+def test_get_audit_filters_items_by_status_and_keeps_counts_project_wide(client, project_slug, db_for):
+    seed_audit(db_for, project_slug, [("acc", "accepted", 9), ("pen", "pending", 2), ("acc2", "accepted", 1)])
+    body = client.get(f"/api/projects/{project_slug}/audit", params={"status": "accepted"}).json()
+    assert [i["key"] for i in body["items"]] == ["acc", "acc2"]
+    assert body["counts"] == {"waiting": 1, "accepted": 2, "declined": 0, "rejected": 0}
+
+
+@pytest.mark.parametrize("bad", ["", "done", "ACCEPTED"])
+def test_get_audit_refuses_an_unknown_status(client, project_slug, bad):
+    assert client.get(f"/api/projects/{project_slug}/audit", params={"status": bad}).status_code == 422
 
 
 def test_get_audit_orders_equal_line_counts_by_id(client, project_slug, db_for):
