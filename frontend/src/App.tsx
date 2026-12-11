@@ -13,6 +13,7 @@ import { NeedsYouPage } from './pages/NeedsYouPage'
 import { ReferencePage } from './pages/ReferencePage'
 import { SpotCheckPage } from './pages/SpotCheckPage'
 import { settingsRoute } from './pages/settings/settingsRoute'
+import { primeProjectFromUrl } from './services/projectPrefetch'
 import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
@@ -26,6 +27,7 @@ export default function App() {
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    primeProjectFromUrl(location.pathname, location.search) // before bootstrapSession strips ?token=
     bootstrapSession().then(setSession, () => setFailed(true))
   }, [])
 

@@ -46,3 +46,22 @@ test('a project opens on its overview', async () => {
   expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
   expect(router.state.location.pathname).toBe('/p/s/overview')
 })
+
+test('a project page reads its project while the session check is still pending', async () => {
+  let answer: (value: session.Session) => void = () => undefined
+  vi.spyOn(session, 'bootstrapSession').mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const get = vi.spyOn(api, 'getProject').mockResolvedValue(project())
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'done' }))
+  vi.spyOn(api, 'getChat').mockRejectedValue(new Error('no assistant'))
+  window.history.pushState({}, '', '/p/s/overview')
+  try {
+    render(<RouterProvider router={createMemoryRouter(appRoutes, { initialEntries: ['/p/s/overview'] })} />)
+    expect(get).toHaveBeenCalledWith('s')
+    answer({ ok: true, isHost: false, hostActions: false })
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(1)
+  } finally {
+    window.history.pushState({}, '', '/')
+  }
+})
