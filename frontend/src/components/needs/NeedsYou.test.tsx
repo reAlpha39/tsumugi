@@ -650,14 +650,15 @@ test('the header counts the whole queue while a chip filters', async () => {
   const { unmount } = page()
   const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
   await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
-  expect(await screen.findByText('24 lines the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.')).toBeInTheDocument()
-  expect(screen.getByText('9 waiting')).toBeInTheDocument()
+  expect(await screen.findByText('9 waiting')).toBeInTheDocument()
+  expect(screen.queryByText(/the agents could not settle/)).toBeNull()
 
   unmount()
   countsSpy.mockResolvedValue(needsCounts(1))
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
   page()
-  expect(await screen.findByText('1 line the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Triage' })).toBeInTheDocument()
+  expect(screen.queryByText(/the agents could not settle/)).toBeNull()
 })
 
 test('a reload keeps the queue scroll region', async () => {
@@ -891,15 +892,12 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
     })
   })
 
-  test('the header names the keys without a detail-bar hint', async () => {
+  test('the detail pane shows no key hint', async () => {
     vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
     vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
     const { unmount } = page()
     const pane = await screen.findByRole('region', { name: 'Line detail' })
 
-    expect(
-      screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates, Alt\+Q auto-fixes\./),
-    ).toBeInTheDocument()
 
     const hintText = 'Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'
     expect(within(pane).queryByText(hintText)).not.toBeInTheDocument()
@@ -1156,12 +1154,13 @@ describe('the Re-check QC panel on the page', () => {
     expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeEnabled()
   })
 
-  test('a read that fails shows a muted line and leaves the button enabled', async () => {
+  test('a project read that fails leaves the button enabled and shows no QC note', async () => {
     oneLine()
     vi.spyOn(api, 'getProject').mockRejectedValue(new Error('network'))
     page()
-    expect(await screen.findByText('Could not read the QC note.')).toBeInTheDocument()
+    await waitFor(() => expect(api.getProject).toHaveBeenCalled())
     expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeEnabled()
+    expect(screen.queryByText(/QC sent|QC note/)).toBeNull()
   })
 
   test('a preview on screen does not survive a change of project', async () => {
