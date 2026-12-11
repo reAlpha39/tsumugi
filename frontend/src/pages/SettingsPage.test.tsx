@@ -20,7 +20,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
-  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] } })
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
@@ -47,7 +47,7 @@ function renderSettings(
 ) {
   if (dump) vi.spyOn(api, 'getDump').mockResolvedValue(dump)
   if (vndbId !== null) {
-    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), vndb_id: vndbId, parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
+    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), vndb_id: vndbId, parser_config: { boundary_tags: ['p'] } })
   }
 
   const entry = path.startsWith('#') || path === '' ? `/p/s/settings${path}` : `/p/s/settings/${path}`

@@ -1,6 +1,6 @@
 from fastapi.encoders import jsonable_encoder
 
-from app.api import characters, glossary, jobs, lines, patch, projects, setup
+from app.api import characters, glossary, jobs, lines, patch, projects, setup, style_guide
 from app.assistant.tools.base import MAX_RESULT_CHARS, Tool, ToolError, ToolResult, call_route
 from app.translation.prepare_style import STYLE_GUIDE_CUT
 
@@ -96,7 +96,7 @@ def _list_runs(env, args):
 
 
 def _style(env, args):
-    return {'style_guide': call_route(projects.get_one, ctx=env.ctx)['style_guide']}
+    return {'style_guide': call_route(style_guide.history, ctx=env.ctx)['style_guide']}
 
 
 def _count_summary(data):
@@ -140,7 +140,7 @@ def read_tools():
         _tool('speakers_without_character', 'List speakers without a character', '/speakers', _simple(characters.speakers, 'items')),
         _tool('list_glossary', 'List glossary entries', '/glossary', _simple(glossary.list_glossary, 'items')),
         _tool('list_proposals', 'List reference proposals', '/proposals', _proposals, {'kind': {'type': 'string', 'enum': ['glossary', 'character', 'style_guide']}}, ('kind',)),
-        _tool('get_style_guide', 'Read the style guide', '', _style, result_limit=STYLE_RESULT_CHARS),
+        _tool('get_style_guide', 'Read the style guide', '/style-guide/history', _style, result_limit=STYLE_RESULT_CHARS),
         _tool('patch_readiness', 'Read whether the patch can be built and what it would hold', '/patch/readiness',
               lambda e, a: call_route(patch.get_readiness, ctx=e.ctx)),
     ]

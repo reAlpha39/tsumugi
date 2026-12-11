@@ -243,11 +243,11 @@ def test_a_style_guide_accept_is_409_while_the_guide_differs_and_works_once_it_m
     sid = seed_style_guide(db_for, project_slug, based_on="something else")
     stale = client.post(f"/api/projects/{project_slug}/proposals/{sid}/accept", json={})
     assert stale.status_code == 409 and stale.json()["detail"] == "the style guide changed since this was proposed"
-    current = client.get(f"/api/projects/{project_slug}").json()["style_guide"]
+    current = client.get(f"/api/projects/{project_slug}/style-guide/history").json()["style_guide"]
     with db_for(project_slug) as db:                                            # the row now matches the guide
         row = db.get(Proposal, sid); row.payload = {**row.payload, "based_on": current}; db.commit()
     ok = client.post(f"/api/projects/{project_slug}/proposals/{sid}/accept", json={"text": "New guide."})
-    assert ok.status_code == 200 and client.get(f"/api/projects/{project_slug}").json()["style_guide"] == "New guide."
+    assert ok.status_code == 200 and client.get(f"/api/projects/{project_slug}/style-guide/history").json()["style_guide"] == "New guide."
 
 
 def test_accept_all_takes_characters_and_leaves_the_style_guide(client, project_slug, db_for):

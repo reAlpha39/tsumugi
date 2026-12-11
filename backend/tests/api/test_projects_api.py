@@ -218,9 +218,16 @@ def test_patch_project_settings(client, project_slug):
     r = client.patch(f"/api/projects/{project_slug}", json=changes)
     assert r.status_code == 200
     out = r.json()
-    assert (out["chars_per_line"], out["lines_per_box"], out["style_guide"], out["stage_runners"]) == \
-        (48, 3, "Keep honorifics.", {"draft": "local"})
+    assert (out["chars_per_line"], out["lines_per_box"], out["stage_runners"]) == (48, 3, {"draft": "local"})
+    assert "style_guide" not in out
     assert client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 0}).status_code == 422
+
+
+def test_no_project_read_returns_the_style_guide(client, project_slug):
+    client.patch(f"/api/projects/{project_slug}", json={"style_guide": "Keep honorifics."})
+    assert all("style_guide" not in p for p in client.get("/api/projects").json())
+    assert "style_guide" not in client.get(f"/api/projects/{project_slug}").json()
+    assert client.get(f"/api/projects/{project_slug}/style-guide/history").json()["style_guide"] == "Keep honorifics."
 
 
 def test_patch_project_settings_accepts_empty_stage_runner(client, project_slug):
