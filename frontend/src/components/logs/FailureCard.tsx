@@ -22,9 +22,11 @@ function LineIds({ ids, slug }: { ids: number[]; slug?: string }) {
   )
 }
 
-export function FailureCard({ entry, slug }: { entry: FailureEntry; slug?: string }): JSX.Element {
+/** `batched`: a Reference, Audit terms or Name speakers run, whose failed batches carry no lines, so an entry
+ * with no lines is a batch or the run, and the card cannot say which. */
+export function FailureCard({ entry, slug, batched = false }: { entry: FailureEntry; slug?: string; batched?: boolean }): JSX.Element {
   const isRecovered = entry.kind === 'recovered'
-  const isRun = entry.kind === 'run'
+  const isRun = entry.kind === 'run' && !batched
 
   const pillTone = isRecovered ? 'ochre' : 'crimson'
   const pillLabel = isRun ? 'Run failed' : isRecovered ? 'Recovered' : 'Failed'
