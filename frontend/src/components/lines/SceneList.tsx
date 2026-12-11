@@ -52,7 +52,7 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
           })}
         </>}
       </div>
-      {files !== null && !failed && <footer className="flex justify-between gap-2 border-t border-rule px-5 py-3 max-[720px]:px-4 text-meta text-muted"><span>{matches === null ? shown.length : matching.length} of {files.length} {files.length === 1 ? 'scene' : 'scenes'}{matches !== null ? (matching.length === 1 ? ' matches' : ' match') : ''}</span><span>Sorted by name</span></footer>}
+      {files !== null && !failed && <footer className="flex justify-between gap-2 border-t border-rule px-5 py-3 max-[720px]:px-4 text-meta text-muted"><span>{matches === null ? shown.length : matching.length} of {files.length} {files.length === 1 ? 'scene' : 'scenes'}{matches !== null ? (matching.length === 1 ? ' matches' : ' match') : ''}</span></footer>}
     </Card>
   )
 }

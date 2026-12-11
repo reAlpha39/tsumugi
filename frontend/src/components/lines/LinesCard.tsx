@@ -93,7 +93,7 @@ export function LinesCard({ slug, scope, title, subtitle, onClearSearch, initial
       {children(filters, reportTotal)}
       {shown === 0 && (selected.status || selected.problem) && <p className="px-5 py-4 text-body text-muted">No lines match. Clear a filter to see more lines.</p>}
       <footer className="flex flex-wrap justify-between gap-4 border-t border-rule px-5 py-4 text-meta text-muted max-[720px]:px-4">
-        <span>{total !== null && scopeTotal !== undefined ? `Showing ${total.value.toLocaleString('en-US')} of ${scopeTotal.toLocaleString('en-US')} lines` : failed ? 'Line count unavailable' : 'Loading line count…'}</span><span className="max-[720px]:hidden">Click a line to edit it</span>
+        <span>{total !== null && scopeTotal !== undefined ? `Showing ${total.value.toLocaleString('en-US')} of ${scopeTotal.toLocaleString('en-US')} lines` : failed ? 'Line count unavailable' : 'Loading line count…'}</span>
       </footer>
     </section>
   )
