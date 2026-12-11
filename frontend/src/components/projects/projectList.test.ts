@@ -14,7 +14,7 @@ import {
   sortProjects,
   splitMatch,
   statusCounts,
-  waitingRows,
+  waitingProjects,
 } from './projectList'
 
 const run = (overrides: Partial<LastRun> = {}): LastRun => ({
@@ -228,55 +228,38 @@ describe('splitMatch', () => {
   })
 })
 
-describe('waitingRows', () => {
+describe('waitingProjects', () => {
   const at = new Date(2026, 10, 3, 9, 5).toISOString()
 
-  test('orders by kind then list order, with the exact copy', () => {
+  test('one entry per project: runs first, then Triage, then proposals only, each in list order', () => {
     const list = [
-      project({ needs_you: 1 }, { id: 'tri', title: 'Triage one' }),
-      project({}, { id: 'run', title: 'Running one', last_run: run({ status: 'running', created_at: at }) }),
-      project({ needs_you: 5 }, { id: 'both', title: 'Both', pending_proposals: 1 }),
-      project({}, { id: 'idle', title: 'Idle' }),
+      project({}, { id: 'prop', pending_proposals: 2 }),
+      project({ needs_you: 1 }, { id: 'tri' }),
+      project({}, { id: 'run', last_run: run({ status: 'running', created_at: at }) }),
+      project({ needs_you: 5 }, { id: 'all', pending_proposals: 1, last_run: run({ status: 'running', created_at: at }) }),
+      project({}, { id: 'idle' }),
     ]
-    const rows = waitingRows(list)
-    expect(rows.map((r) => [r.project.id, r.kind])).toEqual([
-      ['run', 'running'],
-      ['tri', 'triage'],
-      ['both', 'triage'],
-      ['both', 'proposals'],
-    ])
-    expect(rows[0]).toMatchObject({
-      label: 'Running',
-      detail: 'Pipeline started 09:05',
-      to: '/p/run/pipeline',
-      link: 'Open Pipeline',
-    })
-    expect(rows[1]).toMatchObject({
-      label: '1 in Triage',
-      detail: '1 line needs you',
-      to: '/p/tri/triage',
-      link: 'Open Triage',
-    })
-    expect(rows[2]).toMatchObject({ label: '5 in Triage', detail: '5 lines need you' })
-    expect(rows[3]).toMatchObject({
-      label: '1 proposal',
-      detail: 'Glossary, characters or style guide to review',
-      to: '/p/both/reference',
-      link: 'Open Reference',
-    })
+    expect(waitingProjects(list).map((w) => w.project.id)).toEqual(['run', 'all', 'tri', 'prop'])
   })
 
-  test('paused and queued use their own word; plural proposals', () => {
+  test('a project with a run, Triage lines and proposals carries all three', () => {
+    const [all] = waitingProjects([
+      project({ needs_you: 5 }, { id: 'all', pending_proposals: 1, last_run: run({ status: 'running', created_at: at }) }),
+    ])
+    expect(all).toMatchObject({ run: { label: 'Running', started: '09:05' }, triage: 5, proposals: 1 })
+  })
+
+  test('paused and queued use their own word; a finished run is no run', () => {
     const list = [
       project({}, { id: 'p', last_run: run({ status: 'paused', created_at: at }) }),
       project({}, { id: 'q', last_run: run({ status: 'queued', created_at: at }) }),
-      project({}, { id: 'r', pending_proposals: 3 }),
+      project({}, { id: 'd', pending_proposals: 3, last_run: run({ status: 'done', created_at: at }) }),
     ]
-    expect(waitingRows(list).map((r) => r.label)).toEqual(['Paused', 'Queued', '3 proposals'])
+    expect(waitingProjects(list).map((w) => w.run?.label ?? null)).toEqual(['Paused', 'Queued', null])
   })
 
-  test('a project with nothing waiting gives no rows', () => {
-    expect(waitingRows([project({ total: 10, translated: 5 }, { last_run: run({ status: 'done' }) })])).toEqual([])
+  test('a project with nothing waiting is left out', () => {
+    expect(waitingProjects([project({ total: 10, translated: 5 }, { last_run: run({ status: 'done' }) })])).toEqual([])
   })
 })
 
