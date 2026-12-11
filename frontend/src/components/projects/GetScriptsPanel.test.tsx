@@ -407,8 +407,7 @@ test('shows and starts the bundled tools, locking the other ways', async () => {
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText("Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game.")).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Extract with bundled tools' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Extract with bundled tools' }))
   expect(start).toHaveBeenCalledWith('s')
   expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
   expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object))
@@ -416,11 +415,12 @@ test('shows and starts the bundled tools, locking the other ways', async () => {
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
 })
 
-test('a kirikiri project keeps all three ways, and the bundled tools still name xp3-brute', async () => {
+test('a kirikiri project keeps all three ways, with no explainer lines', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   render(<GetScriptsPanel slug="s" engine="kirikiri" onImported={vi.fn()} />)
   expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeEnabled()
-  expect(screen.getByText('Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game.')).toBeInTheDocument()
+  expect(screen.queryByText(/Tries GARbro/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/saves the raw scripts it reads while you play/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
 })

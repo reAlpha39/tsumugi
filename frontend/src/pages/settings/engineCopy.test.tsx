@@ -24,7 +24,7 @@ describe('engine-aware settings copy', () => {
   it('gives a bgi project Extract with bundled tools in the Get the raw scripts card', async () => {
     withEngine('bgi', true, <GetScriptsSection slug="s" onImported={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
-    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/imported as soon as you have them/)).not.toBeInTheDocument()
     expect(screen.queryByText(/read straight out of its archives/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/For encrypted games/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /import raw scripts/i })).not.toBeInTheDocument()
@@ -39,7 +39,7 @@ describe('engine-aware settings copy', () => {
   it('gives a hibiki project Import raw scripts on a LAN device without host actions', async () => {
     withEngine('hibiki', false, <GetScriptsSection slug="s" onImported={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Import raw scripts' })).toBeInTheDocument()
-    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/imported as soon as you have them/)).not.toBeInTheDocument()
     expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
   })
 
@@ -68,20 +68,21 @@ describe('engine-aware settings copy', () => {
   it('gives a yu-ris project the card on a LAN device without host actions', async () => {
     withEngine('yuris', false, <GetScriptsSection slug="s" onImported={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
-    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/imported as soon as you have them/)).not.toBeInTheDocument()
     expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
   })
 
   it('gives a siglus project the card on a LAN device without host actions', async () => {
     withEngine('siglus', false, <GetScriptsSection slug="s" onImported={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
-    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/imported as soon as you have them/)).not.toBeInTheDocument()
     expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
   })
 
-  it('still shows the Kirikiri ways to a kirikiri project', () => {
+  it('still shows the Kirikiri ways to a kirikiri project', async () => {
     withEngine('kirikiri', true, <GetScriptsSection slug="s" onImported={() => {}} />)
-    expect(screen.getByText(/For encrypted games/i)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeInTheDocument()
+    expect(screen.queryByText(/For encrypted games/i)).not.toBeInTheDocument()
   })
 
   it('still keeps the Kirikiri ways behind the host switch on a LAN device', () => {

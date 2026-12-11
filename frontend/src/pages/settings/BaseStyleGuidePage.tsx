@@ -91,7 +91,6 @@ export function BaseStyleGuidePage(): JSX.Element {
   return (
     <SectionPage
       title="Base style guide"
-      help="New projects start from this guide on their first Reference run; the runner fills in the text in < >. It applies to every project."
       failed={failed}
     >
       {data && <BaseStyleGuideForm value={data} onDirtyChange={setDirty} />}

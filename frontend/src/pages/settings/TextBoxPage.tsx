@@ -132,7 +132,6 @@ export function TextBoxPage(): JSX.Element {
   return (
     <SectionPage
       title="Text box and parser"
-      help="The size of the game's message box, and the settings that decide where messages start and end."
       failed={failed}
     >
       {data && (

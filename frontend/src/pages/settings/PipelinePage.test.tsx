@@ -19,8 +19,9 @@ function renderPipelinePage() {
   )
 }
 
-test('the page help names one runner per stage and no longer explains the review gate', async () => {
+test('the page has no help line', async () => {
   renderPipelinePage()
-  expect(await screen.findByText(/Each stage uses one runner\./)).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Pipeline and runners' })).toBeInTheDocument()
+  expect(screen.queryByText(/Each stage uses one runner/)).not.toBeInTheDocument()
   expect(screen.queryByText(/only after review/)).not.toBeInTheDocument()
 })

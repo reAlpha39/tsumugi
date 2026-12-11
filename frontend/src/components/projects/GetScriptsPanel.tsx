@@ -124,7 +124,6 @@ function DumpByPlaying({
     <div className="flex flex-col gap-2">
       {ready && status && !running && (
         <>
-          <p className="text-muted">Starts the game and saves the raw scripts it reads while you play.</p>
           <div>
             <BusyButton className={primaryButton} disabled={busy || locked || !isHost} onClick={() => start()}>
               Dump by playing
@@ -196,7 +195,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
   onBusyChange: (busy: boolean) => void
   locked: boolean
   followJobId: number | null
-  intro: string
+  intro?: string
   buttonLabel: string
   workingText: string
   failureText: string
@@ -314,7 +313,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-muted">{intro}</p>
+      {intro && <p className="text-muted">{intro}</p>}
       {controls?.(busy || running || locked)}
       <div className="flex gap-2">
         <BusyButton
@@ -435,7 +434,6 @@ function KirikiriWays({ slug, onImported, onFailed, autoStart }: { slug: string;
     <div className="flex flex-col gap-4">
       {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} onFailed={onFailed} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
       {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} autoStart={autoStart && idle && !dumping && follow.job_id === null} startJob={(slug) => startCxdecExtract(slug)}
-        intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />}
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."

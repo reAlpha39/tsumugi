@@ -29,7 +29,6 @@ export function AssistantPage(): JSX.Element {
   return (
     <SectionPage
       title="Assistant"
-      help="A chat that reads this project and acts on it through the app's own screens. These settings apply to every project."
       failed={failed}
     >
       {data && (
