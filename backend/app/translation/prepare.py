@@ -476,7 +476,8 @@ def _propose_family_names(env: _Env) -> None:
 
 
 def _ask_identities(env: _Env) -> bool:
-    """Asks about the character pairs the script says may be one person. True when the run hit the failed limit."""
+    """Asks about the character pairs the script says may be one person. An optional step: its failures are
+    logged but never fail the run or skip the judge, so it counts its own failures and clears the halt after."""
     with env.ctx.Session() as db:
         pairs = find_identity_pairs(db, list(env.by_id.values()), env.config)
         if not pairs:
@@ -488,7 +489,13 @@ def _ask_identities(env: _Env) -> bool:
         names = ", ".join(f"{p.a_name} and {p.b_name}" for p in pairs)
         record(db, env.job_id, PREPARE_STAGE, "info", f"Asking whether these are one person: {names}")
         db.commit()
-    return _run_batches(env, batches)
+    env.shared.failed_in_a_row = 0
+    if _run_batches(env, batches):
+        env.shared.halted.clear()
+        with env.ctx.Session() as db:
+            record(db, env.job_id, PREPARE_STAGE, "warning", "Stopped asking about names after several failed replies.")
+            db.commit()
+    return False
 
 
 def _character_proposal(

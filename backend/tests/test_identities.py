@@ -69,3 +69,17 @@ def test_rollback_is_refused_when_a_note_was_edited(db):
     a.notes = "Rewritten by the owner."
     with pytest.raises(ProposalConflict):
         rollback(db, prop)
+
+
+def test_a_reused_id_with_another_character_is_refused(db):
+    _, b, prop = _setup(db)
+    b.name_jp, b.aliases = "別人", []
+    with pytest.raises(ProposalConflict):
+        accept(db, prop)
+
+
+def test_rollback_keeps_the_owners_line_breaks(db):
+    a, _, prop = _setup(db, notes_a="Line one.\nLine two.")
+    accept(db, prop)
+    rollback(db, prop)
+    assert a.notes == "Line one.\nLine two."

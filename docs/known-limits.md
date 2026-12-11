@@ -293,3 +293,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
   - Accepting a shared surname (常坂) makes Re-check QC send back accepted lines whose English lacks it.
   - The term audit gets the same name filter. Its category for a name is the model's; no code tags it.
   - The name filter keeps a kanji compound that starts with a family name or a full name when the rest holds no name (常坂家, 八坂歩乃可, and also 常坂一登達). A full name of a given-name-only character (常坂一登) is dropped there and comes through the family-name proposal instead.
+
+## One person under two names (2026-12-11)
+
+- An accepted identity proposal leaves the Characters list; Roll back is API-only (`POST /api/projects/{slug}/proposals/{id}/rollback`). In the UI, edit the two characters' notes instead.
+- No Judge phase: identity proposals wait for the owner.
+- The finder needs a marker (本名, 偽名, 正体, 同一人物, 名乗, 呼び名, 旧姓 near both names, or ではない/ではなく/じゃなくて with both names in one line). A link the script only shows by address (someone called by the other name) is not found.
+- Lines translated before a note was accepted are not redrafted; re-run the scenes.
