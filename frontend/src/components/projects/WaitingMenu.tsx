@@ -99,17 +99,19 @@ export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.E
         <section
           id={panelId}
           aria-labelledby={headingId}
-          className="absolute right-0 top-full z-20 mt-4 max-h-[70vh] w-[420px] overflow-y-auto rounded-card border border-rule bg-surface pb-2 shadow-md max-[720px]:fixed max-[720px]:inset-x-2 max-[720px]:top-14 max-[720px]:w-auto"
+          className="absolute right-0 top-full z-20 mt-4 flex max-h-[70vh] w-[420px] flex-col overflow-hidden rounded-card border border-rule bg-surface shadow-md max-[720px]:fixed max-[720px]:inset-x-2 max-[720px]:top-14 max-[720px]:w-auto"
         >
-          <div className="flex items-baseline justify-between px-4 pb-2 pt-3">
+          <div className="flex shrink-0 items-baseline justify-between px-4 pb-2 pt-3">
             <h2 id={headingId} className="text-pane font-semibold">Waiting on you</h2>
             {count > 0 && <span className="text-meta text-muted">{plural(count, 'project', 'projects')}</span>}
           </div>
           {count === 0 ? (
             <p className="border-t border-rule px-4 py-3 text-muted">Nothing waiting.</p>
           ) : (
+            <div className="min-h-0 overflow-y-auto pb-2">
             <table className="w-full table-fixed border-collapse text-body">
-              <thead className="border-b border-rule">
+              {/* Sticky inside the scroll box; the inset shadow is the rule, which a sticky border would leave behind. */}
+              <thead className="sticky top-0 z-10 [&_th]:bg-surface [&_th]:shadow-[inset_0_-1px_0_var(--rule)]">
                 <tr>
                   <th scope="col" className="pb-1.5 pl-4 text-left text-meta font-normal text-muted">Project</th>
                   <th scope="col" className={`${HEAD} w-20`}>
@@ -126,6 +128,7 @@ export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.E
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
       )}
