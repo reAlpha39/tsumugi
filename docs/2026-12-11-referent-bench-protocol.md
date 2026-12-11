@@ -31,7 +31,7 @@ Measured before any label:
 | T5 | a benefactive (くれ, あげ, もら, くださ) with he/she/they in Draft's English and no third-person word in the Japanese | 555 |
 | T1 | he/she/they in Draft's English, with no third-person word (彼, あいつ, あの人…) and no character name in the Japanese | 3,938 |
 
-A line in several strata belongs to the first in the order above (rarest first). The 9 known lines (#17818, 17819, 19387, 19514, 19515, 19523, 19527, 19528, 16632) are kept out of every draw; 8 of them fall in a stratum (#19528 in none). All strata together hold 4,649 lines (15.8%).
+The counts are each rule's own; a line in several strata belongs to the first in the order above (rarest first), which gives T3 84, T4 158, T2 506, T5 504, T1 3,397. The 9 known lines (#17818, 17819, 19387, 19514, 19515, 19523, 19527, 19528, 16632) are kept out of every draw; 8 of them fall in a stratum (#19528 in none). All strata together hold 4,649 lines (15.8%).
 
 **Expected yield is low.** The 2026-12-03 audit found 1 material error in 828 finished lines, and referent errors are only part of that. Even inside the strata the rate may be 1% or less. Hence two stages.
 

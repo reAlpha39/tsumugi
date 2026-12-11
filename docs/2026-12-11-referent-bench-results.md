@@ -15,6 +15,8 @@ Protocol: `2026-12-11-referent-bench-protocol.md` (with its Deviations). Records
 | T1 pronoun, no name in Japanese | 15 + 43 | 1 | 0 | |
 | **All** | **375** | **8** | **4** | |
 
+Strata sizes after each line is assigned to its first stratum (the draw used these): T3 84, T4 158, T2 506, T5 504, T1 3,397, 4,649 in all; the protocol's table gives each rule's own count (5,254 with overlaps). Weighted by the assigned sizes, the strata hold about 19 errors (0.4%).
+
 The strata do not gather errors usefully: T5, the best, runs at about 2% (3 of 143). T3, built for the past-self error that started this work (#16632), found none in 58.
 
 ## The confirmed errors
@@ -45,3 +47,9 @@ So 3 of the 4 survive to the final English in this copy: the pipeline after Draf
 ## What it means
 
 Referent errors are real but rare (about 1 in 100 Draft lines in the riskiest code strata, lower outside them), and no code trigger concentrates them. A dedicated referent check cannot be validated on dc5fl, and would spend a call on many lines to catch about one in a hundred. Play-testing and narrow fixes stay the route; the three surviving lines above can be fixed by hand.
+
+## Follow-up research round (2026-12-11)
+
+The outside research agent, given these results, agreed with stopping (85–90% confidence): at 0.4–1.1% prevalence any model-based detector's false flags would outnumber its catches several times over. It proposed three zero-call code checks, one per error shape, each with a frozen pass bar, and the aligned official English of DRACU-RIOT! and DOINAKA as the way to mine positives if the work reopens. Its 2026 citations were not checked.
+
+**Its first check, run dry on `dc5fl-try.db` (no model call):** a line whose Japanese holds an overt second-person word (キミ, あなた, 貴方, お前, あんた, 君 not after a name) while the English has no you-form and has a third-person pronoun. It fires on 7 lines of the whole game's Draft English (8 of the final), and only 1 is an error (#17336). The rest are reported speech turned indirect ("I'll tell him I'm so glad I fell in love with him" for 貴方を好きになって良かったって), an imperative ("Souma, walk her home"), or "both of us" for あたしとあんた. It also fires on one of the drawn correct lines (#7635). It fails its own bar (0 correct lines hit, at least 50% real), so it is not built. Its second and third checks were each fitted to one error (#20032, #8072) and were not run.
