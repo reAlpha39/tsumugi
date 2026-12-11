@@ -92,3 +92,14 @@ test('the button marks a run going, and only then', () => {
   mount([calm])
   expect(screen.getByRole('button', { name: /Waiting on you/ })).not.toHaveAttribute('data-running')
 })
+
+test('Escape closes the panel even when focus is not inside it', async () => {
+  const user = userEvent.setup()
+  mount([busy])
+  const button = screen.getByRole('button', { name: /Waiting on you/ })
+  await user.click(button)
+  button.blur() // Safari and Firefox on macOS do not focus a clicked button
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('region', { name: 'Waiting on you' })).not.toBeInTheDocument()
+  expect(button).toHaveFocus()
+})
