@@ -84,3 +84,9 @@ def test_bulk_counts_leave_person_proposals_out(db):
     db.flush()
     counts = reference_counts(db)
     assert (counts["accept_all"], counts["reject_all"], counts["characters"]) == (2, 2, 3)
+
+
+def test_an_open_identity_counts_on_characters_and_reject_all_only(db):
+    _proposal(db, "identity", "1-2", "pending"); _proposal(db, "identity", "3-4", "accepted")
+    counts = reference_counts(db)
+    assert counts["characters"] == 1 and counts["reject_all"] == 1 and counts["accept_all"] == 0

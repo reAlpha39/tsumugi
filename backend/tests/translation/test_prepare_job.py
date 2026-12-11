@@ -498,3 +498,22 @@ def test_a_person_row_from_part_one_is_not_proposed_again(project_ctx):
 
 def test_the_scan_prompt_lists_person():
     assert PERSON_LINE in SYSTEM and '"other", "person".' in SYSTEM
+
+
+def _same_person(req):
+    if "one person under two names" in req.system:
+        return {k: Reply("same", "says so", {"note_a": "Real name is 由岐子.", "note_b": "Same person as 瑞花."}) for k in req.line_ids}
+    return propose_all(req)
+
+
+def test_reference_run_proposes_one_person_under_two_names(project_ctx):
+    def setup(db):
+        db.add(Character(name_jp="桜来 瑞花", aliases=["瑞花"], name_en="Sakuragi Mizuha"))
+        db.add(Character(name_jp="由岐子", name_en="Yukiko"))
+
+    rows = [("file1.ks", "由岐子って瑞花の本名なんですか？", None)]
+    job = run_prepare_job(project_ctx, rows, PrepareRunner(_same_person), setup=setup)
+    stored = proposals(project_ctx, "identity")
+    (prop,) = stored.values()
+    assert job.status == "done" and prop.status == "pending" and prop.payload["note_a"] == "Real name is 由岐子."
+    assert job.summary["identity"] == {"pairs": 1}

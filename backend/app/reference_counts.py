@@ -7,7 +7,7 @@ from app.characters import unassigned_speakers
 from app.db.models import GlossaryForm, Proposal
 from app.proposals import OPEN_STATUSES
 
-_PROPOSAL_KINDS = ("glossary", "character", "style_guide", "audit", "family_name")
+_PROPOSAL_KINDS = ("glossary", "character", "style_guide", "audit", "family_name", "identity")
 _TABS = ("glossary", "characters", "style_guide", "audit")
 
 
@@ -31,11 +31,11 @@ def reference_counts(db: Session) -> dict:
     unnamed = sum(1 for tag, _ in unassigned_speakers(db, skip_orphans=True) if tag not in keyed)
     return {
         "glossary": total("glossary", OPEN_STATUSES) - person + open_forms,
-        "characters": total("character", OPEN_STATUSES) + total("family_name", OPEN_STATUSES) + person + unnamed,
+        "characters": sum(total(kind, OPEN_STATUSES) for kind in ("character", "family_name", "identity")) + person + unnamed,
         "style_guide": total("style_guide", OPEN_STATUSES),
         "audit": total("audit", OPEN_STATUSES),
         "accept_all": total("glossary", ("pending",)) - person_in(("pending",)) + total("character", ("pending",)),
-        "reject_all": sum(total(kind, OPEN_STATUSES) for kind in ("glossary", "character", "style_guide", "family_name")) - person,
+        "reject_all": sum(total(kind, OPEN_STATUSES) for kind in ("glossary", "character", "style_guide", "family_name", "identity")) - person,
         "declined": total("glossary", ("declined",)) + total("character", ("declined",)),
     }
 
