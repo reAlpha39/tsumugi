@@ -1,5 +1,5 @@
 import type { Chip } from '../common/FilterChips'
-import type { RunListItem } from '../../types'
+import type { RunKind, RunListItem } from '../../types'
 
 export type RunFilter = 'all' | 'done' | 'done_with_errors' | 'cancelled' | 'failed'
 
@@ -19,9 +19,26 @@ export function runChips(runs: RunListItem[]): Chip[] {
   }))
 }
 
-export function filterRuns(runs: RunListItem[], filter: RunFilter): RunListItem[] {
-  if (filter === 'all') return runs
-  return runs.filter((r) => r.status === filter)
+export type KindFilter = 'all' | RunKind
+
+export const KIND_LABELS: Record<RunKind, string> = {
+  pipeline: 'Pipeline',
+  prepare: 'Reference',
+  audit: 'Audit terms',
+  names: 'Name speakers',
+  extract: 'Extract',
+}
+
+export function kindChips(runs: RunListItem[]): Chip[] {
+  const kinds = Object.keys(KIND_LABELS) as RunKind[]
+  return [
+    { key: 'all', label: 'All', count: runs.length },
+    ...kinds.map((kind) => ({ key: kind, label: KIND_LABELS[kind], count: runs.filter((r) => r.kind === kind).length })),
+  ]
+}
+
+export function filterRuns(runs: RunListItem[], filter: RunFilter, kind: KindFilter = 'all'): RunListItem[] {
+  return runs.filter((r) => (filter === 'all' || r.status === filter) && (kind === 'all' || r.kind === kind))
 }
 
 export function pickRun(visible: RunListItem[], picked: number | null): number | null {
