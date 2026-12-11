@@ -120,7 +120,7 @@ function startedAt(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** One entry per project that waits on the owner: runs first, then Triage lines, then proposals only, each in list order. */
+/** One entry per project that waits on the owner: runs first, then the biggest Triage queues, then the most proposals. */
 export function waitingProjects(list: ProjectOut[]): WaitingProject[] {
   const entries = list.map((p): WaitingProject => {
     const r = p.last_run
@@ -128,7 +128,9 @@ export function waitingProjects(list: ProjectOut[]): WaitingProject[] {
     return { project: p, run, triage: p.progress.needs_you, proposals: p.pending_proposals }
   })
   const rank = (w: WaitingProject) => (w.run ? 0 : w.triage > 0 ? 1 : w.proposals > 0 ? 2 : 3)
-  return entries.filter((w) => rank(w) < 3).sort((a, b) => rank(a) - rank(b))
+  // Within a group the biggest count first; a run keeps list order.
+  const size = (w: WaitingProject) => (w.run ? 0 : w.triage > 0 ? w.triage : w.proposals)
+  return entries.filter((w) => rank(w) < 3).sort((a, b) => rank(a) - rank(b) || size(b) - size(a))
 }
 
 export const PAGE_SIZES = [10, 25, 50, 100] as const
