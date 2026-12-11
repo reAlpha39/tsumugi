@@ -1,7 +1,8 @@
 import { getProject } from './api'
+import { primeRead, takeRead } from './primedReads'
 import type { ProjectOut } from '../types'
 
-let primed: { slug: string; read: Promise<ProjectOut> } | null = null
+const projectKey = (slug: string) => `project:${slug}`
 
 /**
  * On a project page, starts reading the project while the session check is still on the wire, so the shell does not
@@ -17,15 +18,10 @@ export function primeProjectFromUrl(pathname: string, search: string): void {
   } catch {
     return // a malformed address: the shell reports it as usual
   }
-  const read = getProject(slug)
-  read.catch(() => undefined) // a read nobody takes must not surface as an unhandled rejection
-  primed = { slug, read }
+  primeRead(projectKey(slug), () => getProject(slug))
 }
 
 /** The primed read for this project, once; later reads go to the server again. */
 export function takePrimedProject(slug: string): Promise<ProjectOut> | undefined {
-  if (primed?.slug !== slug) return undefined
-  const { read } = primed
-  primed = null
-  return read
+  return takeRead<ProjectOut>(projectKey(slug))
 }
