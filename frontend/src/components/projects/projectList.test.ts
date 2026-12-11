@@ -243,6 +243,18 @@ describe('waitingProjects', () => {
     expect(waitingProjects(list).map((w) => w.project.id)).toEqual(['run', 'all', 'tri', 'prop'])
   })
 
+  test('within Triage the biggest queue comes first, then the most proposals; ties keep list order', () => {
+    const list = [
+      project({}, { id: 'p2', pending_proposals: 2 }),
+      project({ needs_you: 3 }, { id: 't3', pending_proposals: 50 }),
+      project({}, { id: 'p9', pending_proposals: 9 }),
+      project({ needs_you: 40 }, { id: 't40' }),
+      project({ needs_you: 3 }, { id: 't3b' }),
+      project({}, { id: 'p2b', pending_proposals: 2 }),
+    ]
+    expect(waitingProjects(list).map((w) => w.project.id)).toEqual(['t40', 't3', 't3b', 'p9', 'p2', 'p2b'])
+  })
+
   test('a project with a run, Triage lines and proposals carries all three', () => {
     const [all] = waitingProjects([
       project({ needs_you: 5 }, { id: 'all', pending_proposals: 1, last_run: run({ status: 'running', created_at: at }) }),

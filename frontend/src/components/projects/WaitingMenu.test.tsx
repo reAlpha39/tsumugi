@@ -36,19 +36,24 @@ test('one project reads "1 project"', () => {
   expect(screen.getByRole('button', { name: 'Waiting on you, 1 project' })).toBeInTheDocument()
 })
 
-test('opening shows one row per project with its links', async () => {
+test('opening shows a row per project, its name to Overview and its counts under Triage and Reference', async () => {
   const user = userEvent.setup()
   mount([busy, calm])
   await user.click(screen.getByRole('button', { name: /Waiting on you/ }))
   const panel = screen.getByRole('region', { name: 'Waiting on you' })
   expect(screen.getByRole('button', { name: /Waiting on you/ })).toHaveAttribute('aria-expanded', 'true')
-  const rows = within(panel).getAllByRole('listitem')
-  expect(rows).toHaveLength(2)
-  expect(within(rows[0]).getByText('Alpha')).toBeInTheDocument()
-  expect(within(rows[0]).getByRole('link', { name: 'Running 09:05' })).toHaveAttribute('href', '/p/a/pipeline')
-  expect(within(rows[0]).getByRole('link', { name: '3 in Triage' })).toHaveAttribute('href', '/p/a/triage')
-  expect(within(rows[0]).getByRole('link', { name: '1 proposal' })).toHaveAttribute('href', '/p/a/reference')
-  expect(within(rows[1]).getAllByRole('link').map((l) => l.textContent)).toEqual(['4 proposals'])
+  expect(within(panel).getByText('2 projects')).toBeInTheDocument()
+  expect(within(panel).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Project', 'Triage', 'Reference'])
+  const [, alpha, beta] = within(panel).getAllByRole('row')
+  expect(within(alpha).getByRole('link', { name: 'Alpha' })).toHaveAttribute('href', '/p/a/overview')
+  expect(within(alpha).getByRole('link', { name: 'Running 09:05' })).toHaveAttribute('href', '/p/a/pipeline')
+  const triage = within(alpha).getByRole('link', { name: '3 in Triage' })
+  expect(triage).toHaveAttribute('href', '/p/a/triage')
+  expect(triage).toHaveTextContent(/^3$/)
+  expect(triage).toHaveClass('rounded-full', 'bg-ochre-tint', 'text-ochre-ink') // the rail's count pill
+  expect(within(alpha).getByRole('link', { name: '1 proposal' })).toHaveAttribute('href', '/p/a/reference')
+  expect(within(beta).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent)).toEqual(['Beta', '4 proposals'])
+  expect(within(beta).getAllByRole('cell')[0]).toBeEmptyDOMElement() // no Triage lines: an empty cell, not a 0
 })
 
 test('Escape closes the panel and gives focus back to the button', async () => {

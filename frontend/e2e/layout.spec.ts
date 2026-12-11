@@ -459,6 +459,33 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('Projects: with 100 waiting, the Waiting on you heading and column heads stay put while the rows scroll', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects', async route => {
+      const [base] = (await (await route.fetch()).json()) as { progress: object }[]
+      await route.fulfill({ json: Array.from({ length: 100 }, (_, i) => ({ ...base, id: `p${i}`, slug: `p${i}`, title: `Project ${i + 1}`, pending_proposals: i % 3, progress: { ...base.progress, needs_you: 100 - i } })) })
+    })
+    await page.goto('/')
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.getByRole('button', { name: 'Waiting on you, 100 projects' }).click()
+      const panel = page.getByRole('region', { name: 'Waiting on you' })
+      await panel.getByRole('link', { name: 'Project 100', exact: true }).scrollIntoViewIfNeeded()
+      const spots = await panel.evaluate(el => {
+        const top = (q: Element) => q.getBoundingClientRect().top
+        const box = el.getBoundingClientRect()
+        const head = el.querySelector('h2')!, col = [...el.querySelectorAll('th')].find(t => t.textContent === 'Triage')!
+        const last = [...el.querySelectorAll('a')].find(a => a.textContent === 'Project 100')!
+        return { panelTop: box.top, panelBottom: box.bottom, height: innerHeight, head: top(head), col: top(col), colBottom: col.getBoundingClientRect().bottom, last: top(last) }
+      })
+      expect(spots.panelBottom, `panel bottom at ${width}px`).toBeLessThanOrEqual(spots.height)
+      expect(spots.head, `heading stays at ${width}px`).toBeGreaterThanOrEqual(spots.panelTop)
+      expect(spots.col, `column heads stay at ${width}px`).toBeGreaterThanOrEqual(spots.panelTop)
+      expect(spots.last, `last row shows under the column heads at ${width}px`).toBeGreaterThanOrEqual(spots.colBottom)
+      await page.keyboard.press('Escape')
+    }
+  })
+
   /** The Glossary tab's routes, mocked from layout-forms.json: one entry, a new form on it, an entry flag, a flagged proposal. */
   async function mockGlossaryTab(page: import('@playwright/test').Page) {
     const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
