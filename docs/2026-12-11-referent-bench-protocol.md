@@ -82,3 +82,10 @@ After Stage 2's labels, before any detector is built or run:
 - **Fewer than 12:** the evaluation draw is used for false flags only (its hard negatives); recall is reported on the known cases and planted swaps, marked as small. Before any later test, the owner decides whether to add a second game.
 
 Cost: no Gemini or DeepSeek call. Codex: about 6 to 16 sessions. The owner: about 20 to 40 minutes, depending on how many lines need reading.
+
+## Deviations (recorded after the runs)
+
+1. **Ids Codex mistyped.** Codex sometimes dropped a digit from a line id (12190 as 2190) and once changed one (17988 as 17888). An answer whose id was not marked in its session is mapped to the one unanswered marked id it matches with one digit dropped or changed, only when exactly one fits (`bench.py` `answers`). Checked by hand on #17988: the answer's text describes that line.
+2. **Fill sessions.** Lines a session left unanswered were sent again in a fill session for the same assessor (whole scenes, only those lines marked): Stage 1 `1a1fill`, `1a2fill`; Stage 2 `2a1fill`, `2a2fill`, then `2a1fill2`, `2a2fill2` for the four still missing. A dispute a fill created was adjudicated in a second adjudication session (`1adj2`).
+3. **Session count.** Stage 1 took 18 assessor sessions and Stage 2 took 54, not the 6 to 16 estimated: the drawn lines are spread over most scenes.
+4. **Owner labels.** For both stages the owner adopted Claude's reading of the lines the protocol sends to the owner ("use your recommendation"), so the owner column is Claude's read accepted by the owner, not an independent read.
