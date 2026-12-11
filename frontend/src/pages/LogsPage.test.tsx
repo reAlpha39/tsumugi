@@ -29,9 +29,9 @@ describe('LogsPage', () => {
     })
   }
 
-  const renderPage = (slug = 's') =>
+  const renderPage = (slug = 's', entry = '/p/s/logs') =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <LogsPage slug={slug} />
       </MemoryRouter>,
     )
@@ -49,12 +49,27 @@ describe('LogsPage', () => {
     renderPage()
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^All 5/ })).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Filter by status' })).getByRole('button', { name: /^All 5/ })).toBeInTheDocument()
     })
     expect(screen.getByRole('button', { name: /^Finished 2/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Had failures 1/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Stopped 0/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Failed 1/ })).toBeInTheDocument()
+  })
+
+  it('?run= selects that run', async () => {
+    mockRuns([runItem({ id: 8 }), runItem({ id: 7 }), runItem({ id: 6 })])
+    const getJobSpy = mockJob()
+    renderPage('s', '/p/s/logs?run=7')
+    await waitFor(() => expect(getJobSpy).toHaveBeenCalledWith('s', 7))
+    expect(getJobSpy).not.toHaveBeenCalledWith('s', 8)
+  })
+
+  it('?run= naming no listed run selects the newest', async () => {
+    mockRuns([runItem({ id: 8 }), runItem({ id: 7 })])
+    const getJobSpy = mockJob()
+    renderPage('s', '/p/s/logs?run=999')
+    await waitFor(() => expect(getJobSpy).toHaveBeenCalledWith('s', 8))
   })
 
   it('the newest run is selected and its detail loaded', async () => {
@@ -196,7 +211,7 @@ describe('LogsPage', () => {
 
     const runList = await screen.findByRole('region', { name: 'Run list' })
     expect(within(runList).getByText('Running')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^All 1/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'Filter by status' })).getByRole('button', { name: /^All 1/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Finished 0/ })).toBeInTheDocument()
 
     await act(async () => {

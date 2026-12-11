@@ -561,18 +561,35 @@ def add_job(ctx, **fields) -> int:
         return job.id
 
 
-def test_jobs_list_is_newest_first_and_only_pipeline_runs(client, project_slug, ctx_for):
+def test_jobs_list_is_newest_first_and_only_listed_runs(client, project_slug, ctx_for):
     ctx = ctx_for(project_slug)
     j1 = add_job(ctx)
     j2 = add_job(ctx)
-    add_job(ctx, options={"extract": True})
+    j3 = add_job(ctx, options={"extract": True})
     add_job(ctx, options={})
     j5 = add_job(ctx)
     res = client.get(f"/api/projects/{project_slug}/jobs")
     assert res.status_code == 200
     body = res.json()
-    assert body["total"] == 3
-    assert [i["id"] for i in body["items"]] == [j5, j2, j1]
+    assert body["total"] == 4
+    assert [i["id"] for i in body["items"]] == [j5, j3, j2, j1]
+
+
+def test_list_includes_every_run_kind(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    for flag in ("pipeline", "prepare", "audit", "name_speakers", "extract"):
+        add_job(ctx, options={flag: True})
+    body = client.get(f"/api/projects/{project_slug}/jobs").json()
+    assert body["total"] == 5
+    assert [i["kind"] for i in body["items"]] == ["extract", "names", "audit", "prepare", "pipeline"]
+
+
+def test_list_leaves_out_assistant_and_single_stage_jobs(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    add_job(ctx, stage="assistant", options={"assistant": True})
+    add_job(ctx, options={})
+    body = client.get(f"/api/projects/{project_slug}/jobs").json()
+    assert body == {"items": [], "total": 0}
 
 
 def test_jobs_list_pages(client, project_slug, ctx_for):
@@ -635,8 +652,10 @@ def test_jobs_list_item_fields(client, project_slug, ctx_for):
     assert datetime.fromisoformat(item["created_at"]) == created
     assert datetime.fromisoformat(item["started_at"]) == started
     assert datetime.fromisoformat(item["finished_at"]) == finished
+    assert item["kind"] == "pipeline"
     assert set(item.keys()) == {
         "id",
+        "kind",
         "stage",
         "status",
         "created_at",
@@ -1520,3 +1539,11 @@ def test_quota_refuses_a_job_whose_question_was_cleared_to_none(client, project_
         db.commit()
     res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"})
     assert res.status_code == 409 and res.json()["detail"] == "no open quota question"
+
+
+def test_a_job_detail_carries_its_kind(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    audit = add_job(ctx, options={"audit": True})
+    other = add_job(ctx, options={})
+    assert client.get(f"/api/projects/{project_slug}/jobs/{audit}").json()["kind"] == "audit"
+    assert client.get(f"/api/projects/{project_slug}/jobs/{other}").json()["kind"] is None

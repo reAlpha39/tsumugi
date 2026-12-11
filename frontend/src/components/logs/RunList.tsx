@@ -4,8 +4,8 @@ import { Card } from '../common/Card'
 import { FilterChips } from '../common/FilterChips'
 import { Pill } from '../common/Pill'
 import { ScrollRegion } from '../common/ScrollRegion'
-import { filterRuns, runChips, type RunFilter } from './filters'
-import { formatStarted, runPill, runSummary, runTitle, startedOf } from './format'
+import { filterRuns, KIND_LABELS, kindChips, runChips, type KindFilter, type RunFilter } from './filters'
+import { elapsedOf, formatStarted, runPill, runSummary, runTitle, startedOf } from './format'
 
 interface RowProps {
   run: RunListItem
@@ -23,6 +23,7 @@ function Row({ run, selected, onSelect }: RowProps): JSX.Element {
   }, [selected])
 
   const pill = runPill(run)
+  const pipeline = run.kind === 'pipeline'
 
   return (
     <li
@@ -43,8 +44,8 @@ function Row({ run, selected, onSelect }: RowProps): JSX.Element {
             {formatStarted(startedOf(run))}
           </span>
         </div>
-        <span className="truncate text-body">{runTitle(run)}</span>
-        <span className="truncate text-meta text-muted">{runSummary(run)}</span>
+        <span className="truncate text-body">{pipeline ? runTitle(run) : KIND_LABELS[run.kind]}</span>
+        <span className="truncate text-meta text-muted">{pipeline ? runSummary(run) : elapsedOf(run) ?? ''}</span>
       </button>
     </li>
   )
@@ -54,6 +55,8 @@ export interface RunListProps {
   runs: RunListItem[]
   filter: RunFilter
   onFilter: (filter: RunFilter) => void
+  kind?: KindFilter
+  onKind?: (kind: KindFilter) => void
   selectedId: number | null
   onSelect: (id: number) => void
   note?: string
@@ -63,11 +66,13 @@ export function RunList({
   runs,
   filter,
   onFilter,
+  kind = 'all',
+  onKind,
   selectedId,
   onSelect,
   note,
 }: RunListProps): JSX.Element {
-  const visible = filterRuns(runs, filter)
+  const visible = filterRuns(runs, filter, kind)
 
   return (
     <Card className="flex min-h-0 flex-col overflow-hidden">
@@ -78,6 +83,16 @@ export function RunList({
           active={filter}
           onChange={(key) => onFilter(key as RunFilter)}
         />
+        {onKind && (
+          <div className="mt-2">
+            <FilterChips
+              label="Filter by kind"
+              chips={kindChips(runs)}
+              active={kind}
+              onChange={(key) => onKind(key as KindFilter)}
+            />
+          </div>
+        )}
         {note && <p className="mt-2 text-meta text-muted">{note}</p>}
       </div>
 

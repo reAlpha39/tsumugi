@@ -517,8 +517,20 @@ def _import_dump(
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)
     if unreadable := summary.get("unreadable"):  # a skipped script is named here too, or a headless run is silent
         message += f", {len(unreadable)} {'script' if len(unreadable) == 1 else 'scripts'} could not be read"
-    _log(ctx, job_id, "info", message, summary)
+    with ctx.Session() as db:
+        job = db.get_one(Job, job_id)
+        job.summary = {**(job.summary or {}), "import": import_result(summary)}
+        record(db, job_id, STAGE, "info", message, data=summary)
+        db.commit()
     return "done"
+
+
+IMPORT_COUNTS = ("new", "kept", "moved", "orphaned")
+
+
+def import_result(summary: dict) -> dict:
+    """The part of an import summary the Logs page shows as an Extract run's result."""
+    return {**{k: summary.get(k, 0) for k in IMPORT_COUNTS}, "unreadable": list(summary.get("unreadable") or [])}
 
 
 def _import_failure(e: Exception) -> str | None:

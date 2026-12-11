@@ -55,7 +55,7 @@ export function ReferenceHeader({ slug, state, busy, onRun, onStop, onAudit, onS
           {line.logs && (
             <>
               <span aria-hidden="true">·</span>
-              <Link to={`/p/${slug}/logs`} className="text-indigo hover:underline">Logs</Link>
+              <Link to={state?.job ? `/p/${slug}/logs?run=${state.job.id}` : `/p/${slug}/logs`} className="text-indigo hover:underline">Logs</Link>
             </>
           )}
         </p>

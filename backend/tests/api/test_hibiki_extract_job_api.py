@@ -71,6 +71,8 @@ def test_run_hibiki_extract_streams_job_events_and_imports_lines(hibiki, ctx_for
 
     with db_for(slug) as db:
         assert db.get_one(Job, job_id).status == "done"
+        assert db.get_one(Job, job_id).summary["import"] == {
+            "new": 1, "kept": 0, "moved": 0, "orphaned": 0, "unreadable": []}
         events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
         assert any(e.data.get("exe") == "bride.exe" for e in events)
         assert any("key_method" in e.data for e in events)

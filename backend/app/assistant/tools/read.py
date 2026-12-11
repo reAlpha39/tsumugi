@@ -134,7 +134,7 @@ def read_tools():
         _tool('search_lines', 'Search project lines', '/lines', _window, {'q': _STRING, 'file_id': _INT, 'status': _STRING, 'qc': _STRING, 'speaker': _STRING, **_PAGE}),
         _tool('list_files', 'List script files', '/files', _simple(lines.files, 'items')),
         _tool('explain_line', 'Read a line and its history', '/lines/{line_id}/detail', _explain, {'line_id': _INT}, ('line_id',)),
-        _tool('list_runs', 'List pipeline runs', '/jobs', _list_runs, {'limit': _INT}),
+        _tool('list_runs', 'List runs: Pipeline, Reference, Audit terms, Name speakers and Extract; each item has a kind (pipeline, prepare, audit, names, extract), and files and lines count only for pipeline', '/jobs', _list_runs, {'limit': _INT}),
         _tool('get_run', 'Read a run and its decisions', '/jobs/{job_id}', _run, {'job_id': _INT}, ('job_id',)),
         _tool('list_characters', 'List characters', '/characters', _simple(characters.list_characters, 'items')),
         _tool('speakers_without_character', 'List speakers without a character', '/speakers', _simple(characters.speakers, 'items')),
