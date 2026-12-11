@@ -1,7 +1,7 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
-import type { CharacterProposal, FamilyNameProposal, GlossaryProposal, ProposalEdit } from '../../types'
+import type { CharacterProposal, FamilyNameProposal, GlossaryProposal, IdentityProposal, ProposalEdit } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
@@ -14,6 +14,7 @@ import { CharactersEmpty } from './CharactersEmpty'
 import { CharactersList } from './CharactersList'
 import { PersonDetail } from './CharacterNames'
 import { FamilyNameDetail } from './FamilyNameDetail'
+import { IdentityDetail } from './IdentityDetail'
 import { overlappingEntry } from './glossaryRows'
 import { ProposalView } from './ProposalView'
 import { NewCharacterView } from './NewCharacterView'
@@ -28,13 +29,14 @@ const isFilter = (value: string | null): value is CharacterFilter => FILTERS.som
 const allIds = (rows: CharacterRows): string[] => allCharacterRows(rows).map((r) => r.id)
 
 async function loadSources(slug: string): Promise<CharacterSources> {
-  const [characters, proposals, speakers, entries, glossary, family] = await Promise.all([
-    getCharacters(slug), getProposals(slug, 'character'), getSpeakers(slug), getGlossary(slug), getProposals(slug, 'glossary'), getProposals(slug, 'family_name'),
+  const [characters, proposals, speakers, entries, glossary, family, identity] = await Promise.all([
+    getCharacters(slug), getProposals(slug, 'character'), getSpeakers(slug), getGlossary(slug), getProposals(slug, 'glossary'), getProposals(slug, 'family_name'), getProposals(slug, 'identity'),
   ])
   return {
     characters, proposals: proposals.items.filter((p): p is CharacterProposal => p.kind === 'character'), speakers,
     entries, glossaryProposals: glossary.items.filter((p): p is GlossaryProposal => p.kind === 'glossary'),
     familyProposals: family.items.filter((p): p is FamilyNameProposal => p.kind === 'family_name'),
+    identityProposals: identity.items.filter((p): p is IdentityProposal => p.kind === 'identity'),
   }
 }
 
@@ -117,7 +119,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   // With no characters the empty state opens, not the first waiting row.
   const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
   const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
-  useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' || shownRow?.kind === 'familyName' ? shownRow.proposal.id : undefined })
+  useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' || shownRow?.kind === 'familyName' || shownRow?.kind === 'identity' ? shownRow.proposal.id : undefined })
 
   // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
   const character = shownRow?.kind === 'character' || shownRow?.kind === 'proposal' ? shownRow.character : null
@@ -172,6 +174,20 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
   }
   const restoreFamily = (proposal: FamilyNameProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`n${back.id}`))
+  // Accept adds the notes to both characters; the tab lands on the first.
+  const acceptIdentity = (proposal: IdentityProposal, change: ProposalEdit) => {
+    const rowId = `i${proposal.id}`
+    const next = nextAfter(rowId)
+    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+      url.setItem(out.kind === 'identity' ? `c${out.payload.character_ids[0]}` : next)
+    })
+  }
+  const rejectIdentity = (proposal: IdentityProposal) => {
+    const rowId = `i${proposal.id}`
+    const next = nextAfter(rowId)
+    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
+  }
+  const restoreIdentity = (proposal: IdentityProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`i${back.id}`))
   const restorePerson = (proposal: GlossaryProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`g${back.id}`))
   /** An entry another tab owns opens there; a person row opens here, under its character. */
   const openEntry = (id: number) => {
@@ -296,6 +312,21 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onAccept={(change) => void acceptFamily(shownRow.proposal, change)}
               onReject={() => void rejectFamily(shownRow.proposal)}
               onRestore={() => void restoreFamily(shownRow.proposal)}
+            />
+          ) : shownRow?.kind === 'identity' ? (
+            <IdentityDetail
+              key={shownRow.proposal.id}
+              slug={slug}
+              proposal={shownRow.proposal}
+              characters={[
+                sources.characters.find((c) => c.id === shownRow.proposal.payload.character_ids[0]) ?? null,
+                sources.characters.find((c) => c.id === shownRow.proposal.payload.character_ids[1]) ?? null,
+              ]}
+              busy={detailBusy}
+              error={detailError}
+              onAccept={(change) => void acceptIdentity(shownRow.proposal, change)}
+              onReject={() => void rejectIdentity(shownRow.proposal)}
+              onRestore={() => void restoreIdentity(shownRow.proposal)}
             />
           ) : shownRow?.kind === 'person' ? (
             <PersonDetail
