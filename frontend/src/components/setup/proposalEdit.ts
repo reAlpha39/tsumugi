@@ -19,5 +19,7 @@ export function initialEdit(item: Proposal): ProposalEdit {
       }
     case 'family_name':
       return { family_en: item.payload.family_en }
+    case 'identity':
+      return { note_a: item.payload.note_a, note_b: item.payload.note_b }
   }
 }

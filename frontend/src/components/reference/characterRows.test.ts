@@ -4,7 +4,7 @@ import {
   barWidth, buildCharacterRows as build, characterPill, characterSubline, filterCharacterRows, findCharacterRow, linesLabel,
   nameBoxOf, type CharacterRow, type CharacterSources,
 } from './characterRows'
-import { familyProposal } from './characterFixtures'
+import { familyProposal, identityProposal } from './characterFixtures'
 import { accepted, entry } from './entryFixtures'
 
 /** Most cases carry no glossary rows. */
@@ -257,5 +257,19 @@ describe('family name proposals', () => {
     expect(ids(filterCharacterRows(rows, 'all', '常坂一').waiting)).toEqual(['n7'])
     expect(ids(filterCharacterRows(rows, 'all', 'tokisaka').waiting)).toEqual(['n7'])
     expect(ids(filterCharacterRows(rows, 'all', 'nobody').waiting)).toEqual([])
+  })
+})
+
+describe('identity proposals', () => {
+  it('an open one waits as i<id> with its evidence count, a rejected one is Rejected, an accepted one is left out', () => {
+    const rows = buildCharacterRows({
+      characters: [ria], proposals: [], speakers: [],
+      identityProposals: [identityProposal({ id: 3 }), identityProposal({ id: 4, status: 'rejected' }), identityProposal({ id: 5, status: 'accepted' })],
+    })
+    expect(ids(rows.waiting)).toEqual(['i3'])
+    expect(ids(rows.rejected)).toEqual(['i4'])
+    expect(characterPill(rows.waiting[0])).toEqual({ label: 'Same person', tone: 'ochre' })
+    expect(characterSubline(rows.waiting[0], true)).toBe('2 lines')
+    expect(ids(filterCharacterRows(rows, 'all', '由岐子').waiting)).toEqual(['i3'])
   })
 })

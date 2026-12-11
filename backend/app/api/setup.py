@@ -37,6 +37,7 @@ from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
 from app.translation.events import runner_record
 from app.translation.family_detect import FAMILY_KIND
+from app.translation.identity_detect import IDENTITY_KIND
 from app.translation.name_job import run_name_speakers, speaker_lines
 from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
@@ -47,7 +48,7 @@ from app.translation.speakers import unnamed_tags
 router = APIRouter(prefix="/api/projects/{slug}")
 
 NON_DECLINED_STATUSES = ("pending", "flagged", "accepted", "rejected")
-Kind = Literal["glossary", "character", "style_guide", "family_name"]
+Kind = Literal["glossary", "character", "style_guide", "family_name", "identity"]
 
 
 class PrepareIn(BaseModel):
@@ -65,6 +66,8 @@ class ProposalEditIn(BaseModel):
     text: str | None = None
     rules: list[str] | None = None
     family_en: str | None = None
+    note_a: str | None = None
+    note_b: str | None = None
 
 
 def _frequency_order(prop: Proposal) -> tuple[int, int]:
@@ -349,8 +352,8 @@ def get_proposals(
         )
 
         counts = {"pending": 0, "flagged": 0, "accepted": 0, "rejected": 0}
-        pending_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND)}
-        flagged_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND)}
+        pending_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND)}
+        flagged_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND)}
         total = 0
         for k, status, count in grouped:
             total += count

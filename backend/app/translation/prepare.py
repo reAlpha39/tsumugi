@@ -40,6 +40,7 @@ from app.translation.events import (
     record_naming_reply,
 )
 from app.translation.family_detect import propose_family_names
+from app.translation.identity_detect import IDENTITY_BATCH, IDENTITY_KIND, IdentityPair, collect_identity, find_identity_pairs, identity_request
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
@@ -101,6 +102,7 @@ KNOWN_ENTRIES = 40
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
 Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
 Propose a recurring person's name, shared surname or nickname with category "person".
+For a place name the samples use with a suffix such as の国, give its full English in "entry_note" ("Land of Kagami" for カガミの国).
 Never propose ordinary words, ordinary loanwords, or sound effects.
 Follow the style guide for honorifics and forms of address.
 Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
@@ -278,7 +280,7 @@ _Item = TypeVar("_Item")
 @dataclass(frozen=True)
 class _Batch:
     kind: str
-    items: "tuple[Candidate | SpeakerCandidate | StyleAsk | AuditTerm, ...]"
+    items: "tuple[Candidate | SpeakerCandidate | StyleAsk | AuditTerm | IdentityPair, ...]"
 
 
 def _halves(batch: _Batch) -> list[_Batch]:
@@ -359,6 +361,8 @@ def _request_for(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _request_style_guide(env, ask, blocked=blocked)
+    if batch.kind == IDENTITY_KIND:
+        return identity_request(_items(batch, IdentityPair)), {}
     if batch.kind == AUDIT_KIND:
         from app.translation.audit import AuditTerm, audit_request  # it imports this module
 
@@ -471,6 +475,29 @@ def _propose_family_names(env: _Env) -> None:
         db.commit()
 
 
+def _ask_identities(env: _Env) -> bool:
+    """Asks about the character pairs the script says may be one person. An optional step: its failures are
+    logged but never fail the run or skip the judge, so it counts its own failures and clears the halt after."""
+    with env.ctx.Session() as db:
+        pairs = find_identity_pairs(db, list(env.by_id.values()), env.config)
+        if not pairs:
+            return False
+        batches = [_Batch(IDENTITY_KIND, tuple(pairs[i : i + IDENTITY_BATCH])) for i in range(0, len(pairs), IDENTITY_BATCH)]
+        job = db.get(Job, env.job_id)
+        job.chunks_total += len(batches)
+        job.summary = {**job.summary, "identity": {"pairs": len(pairs)}}
+        names = ", ".join(f"{p.a_name} and {p.b_name}" for p in pairs)
+        record(db, env.job_id, PREPARE_STAGE, "info", f"Asking whether these are one person: {names}")
+        db.commit()
+    env.shared.failed_in_a_row = 0
+    if _run_batches(env, batches):
+        env.shared.halted.clear()
+        with env.ctx.Session() as db:
+            record(db, env.job_id, PREPARE_STAGE, "warning", "Stopped asking about names after several failed replies.")
+            db.commit()
+    return False
+
+
 def _character_proposal(
     job_id: int, cand: SpeakerCandidate, parsed: CharacterReply, sample_line_ids: list[int]
 ) -> Proposal:
@@ -561,6 +588,8 @@ def _collect(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _collect_style_guide(env, ask, res, samples)
+    if batch.kind == IDENTITY_KIND:
+        return _harvest_of(collect_identity(env.job_id, _items(batch, IdentityPair), res.replies))
     if batch.kind == AUDIT_KIND:
         from app.translation.audit import AuditTerm, collect_audit  # it imports this module
 
@@ -589,6 +618,8 @@ def _describe(batch: _Batch) -> str:
         return f"{n} character{'' if n == 1 else 's'}"
     if batch.kind == AUDIT_KIND:
         return f"{n} audit term{'' if n == 1 else 's'}"
+    if batch.kind == IDENTITY_KIND:
+        return f"{n} name pair{'' if n == 1 else 's'}"
     return "the style guide"
 
 
@@ -1439,6 +1470,8 @@ def run_prepare(
             _align_proposals(env)
             _flag_name_conflicts(env)
             _propose_family_names(env)
+            if not _is_stopped(env):
+                hit_failed_limit = _ask_identities(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             judge_env = _with_judge_fallback(env, judge, fallback)
             _judge_proposals(judge_env, judge)
