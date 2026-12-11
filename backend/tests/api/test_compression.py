@@ -26,3 +26,9 @@ def test_the_job_stream_is_not_gzipped(client, project_slug, monkeypatch):
         assert "content-encoding" not in res.headers
         assert res.headers["content-type"].startswith("text/event-stream")
         assert any(line.startswith("data:") for line in res.iter_lines())
+
+
+def test_replies_are_compressed_at_level_6(client):
+    # Level 9 costs about 3x the CPU of level 6 for replies about 2% smaller.
+    gzip = [m for m in client.app.user_middleware if m.cls.__name__ == "GZipMiddleware"]
+    assert len(gzip) == 1 and gzip[0].kwargs.get("compresslevel") == 6
