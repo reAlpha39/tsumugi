@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.api import (
     assistant,
@@ -40,6 +41,10 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.settings = settings
     app.state.sessions = set()
     app.state.settings_lock = threading.Lock()
+    # Innermost, so it sees each reply whole and its 500-byte floor holds (the middlewares added after it stream
+    # every reply). Replies over 500 bytes go out gzip-compressed for slow links; Starlette leaves
+    # text/event-stream (the job stream) alone, which tests/api/test_compression.py pins.
+    app.add_middleware(GZipMiddleware)
     app.middleware("http")(host_origin_middleware)
     app.add_middleware(ProjectRequests)
     app.include_router(session.router)
