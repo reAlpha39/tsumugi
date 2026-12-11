@@ -28,11 +28,11 @@ Honorifics
 
 Japanese terms
 - Keep romanized: names, honorifics, glossary terms, and Japanese words common in English (ramen, sushi, mochi, onigiri, bento, kotatsu, yukata, miso soup).
-- For other terms, decide by what the line needs. If the term is only scenery, keep it romanized or use a short plain English name ("first shrine visit" for 初詣, "culture festival" for 文化祭). If the point of the line depends on what the term means or implies, the English must carry that meaning: translate it ("Should I make celebratory red rice?"), or carry the implication directly ("Should we celebrate tonight?"). Do not leave a bare romanized term whose meaning the line depends on.
+- For other terms, use a short plain English name the reader understands ("braised burdock root" for きんぴらごぼう, "meat-and-potato stew" for 肉じゃが, "first shrine visit" for 初詣). If the point of the line depends on what the term means or implies, the English must carry that meaning: translate it ("Should I make celebratory red rice?"), or carry the implication directly ("Should we celebrate tonight?"). A saying such as 風林火山 needs its meaning in the line ("wind, forest, fire, mountain"). Never leave a bare romanized term an English reader would not know.
 - Never swap in a Western equivalent (sekihan is not "a cake", onigiri is not "a sandwich").
 - A gloss is a few words inside the sentence, never a parenthesis or a definition. Gloss a term at most once per scene; after that, use the bare term.
 - Put background the line does not need (origin, custom details) in the note.
-- Review: translating a term faithfully, or carrying its implication, is not a style guide violation. Do not rewrite a line only to change a translated term into romaji, or romaji into a translation.
+- Review: translating a term faithfully, or carrying its implication, is not a style guide violation. Do not rewrite a translated term into romaji.
 
 Sound effects and interjections
 - Write interjections and sighs as English sounds: "Phew", "Hmm", "Huh?", "Hmh!". A short scream or cry may stay a transliteration ("Kyah!?").
