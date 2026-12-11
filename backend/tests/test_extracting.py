@@ -331,6 +331,9 @@ def test_the_import_log_line_names_the_scripts_it_could_not_read(ctx, settings, 
     [imported] = [e for e in events if e.kind == "info" and e.message.startswith("Imported:")]
     assert imported.message.endswith("1 script could not be read")
     assert imported.data["unreadable"] == ["ysbin/yst00193.ybn"]
+    job, _ = _job(ctx, job_id)
+    assert job.summary["import"] == {"new": 5, "kept": 1, "moved": 0, "orphaned": 0,
+                                     "unreadable": ["ysbin/yst00193.ybn"]}
 
 
 def test_the_import_log_line_says_nothing_about_unreadable_scripts_when_there_are_none(

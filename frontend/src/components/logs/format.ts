@@ -41,12 +41,14 @@ export function runSummary(run: RunListItem): string {
   if (run.accepted !== null) {
     parts.push(`${run.accepted.toLocaleString('en-US')} accepted`)
   }
-  if (run.finished_at !== null) {
-    const startMs = new Date(startedOf(run)).getTime()
-    const finishMs = new Date(run.finished_at).getTime()
-    parts.push(formatElapsed(finishMs - startMs))
-  }
+  const elapsed = elapsedOf(run)
+  if (elapsed !== null) parts.push(elapsed)
   return parts.join(', ')
+}
+
+export function elapsedOf(run: RunListItem): string | null {
+  if (run.finished_at === null) return null
+  return formatElapsed(new Date(run.finished_at).getTime() - new Date(startedOf(run)).getTime())
 }
 
 export interface RunPill {

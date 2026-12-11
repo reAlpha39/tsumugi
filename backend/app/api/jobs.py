@@ -22,7 +22,7 @@ from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
-from app.queries import PIPELINE_RUN, latest_pipeline_job
+from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
@@ -113,6 +113,7 @@ def _files(db: Session, job: Job) -> list[dict]:
 def job_out(db: Session, job: Job) -> dict:
     return {
         "id": job.id,
+        "kind": run_kind(job.options or {}),
         "stage": job.stage,
         "status": job.status,
         "chunks_done": job.chunks_done,
@@ -130,6 +131,15 @@ def job_out(db: Session, job: Job) -> dict:
     }
 
 
+RUN_KINDS = (("pipeline", "pipeline"), ("prepare", "prepare"), ("audit", "audit"), ("name_speakers", "names"),
+             ("extract", "extract"))
+
+
+def run_kind(options: dict) -> str | None:
+    """The Logs page's kind of a run, from the flag its route set in `options`; None for a run Logs does not list."""
+    return next((kind for flag, kind in RUN_KINDS if options.get(flag) is True), None)
+
+
 def run_item(row) -> dict:
     get = (lambda k, d=None: row.get(k, d)) if isinstance(row, dict) else (lambda k, d=None: getattr(row, k, d))
     runner_val = get("runner")
@@ -142,8 +152,10 @@ def run_item(row) -> dict:
     if failed_chunks is None:
         log = get("log") or []
         failed_chunks = len(log)
+    options_val = get("options")
     return {
         "id": get("id"),
+        "kind": run_kind(options_val if isinstance(options_val, dict) else {}),
         "stage": get("stage"),
         "status": get("status"),
         "created_at": get("created_at"),
@@ -306,7 +318,7 @@ def list_jobs(
 ) -> dict:
     limit = min(limit, MAX_LIMIT)
     with ctx.Session() as db:
-        total = db.scalar(select(func.count(Job.id)).where(PIPELINE_RUN)) or 0
+        total = db.scalar(select(func.count(Job.id)).where(LISTED_RUN)) or 0
         stmt = (
             select(
                 Job.id,
@@ -317,9 +329,10 @@ def list_jobs(
                 Job.finished_at,
                 Job.runner,
                 Job.summary,
+                Job.options,
                 func.coalesce(func.json_array_length(Job.log), 0).label("failed_chunks"),
             )
-            .where(PIPELINE_RUN)
+            .where(LISTED_RUN)
             .order_by(Job.id.desc())
             .offset(offset)
             .limit(limit)

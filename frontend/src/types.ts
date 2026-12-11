@@ -301,6 +301,7 @@ export interface JobStage {
 
 export interface JobOut {
   id: number
+  kind: RunKind | null
   stage: string
   status: JobStatus
   chunks_done: number
@@ -324,8 +325,11 @@ export interface JobQuota {
   decided: 'wait' | 'fallback' | null
 }
 
+export type RunKind = 'pipeline' | 'prepare' | 'audit' | 'names' | 'extract'
+
 export interface RunListItem {
   id: number
+  kind: RunKind
   stage: string
   status: JobStatus
   created_at: string

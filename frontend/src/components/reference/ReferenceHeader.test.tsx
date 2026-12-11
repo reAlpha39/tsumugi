@@ -122,8 +122,8 @@ test('a click outside closes the menu', async () => {
 })
 
 test('the failed line links to Logs', () => {
-  setup(stateOf({ job: job({ status: 'done_with_errors', errors: 2 }) }))
-  expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs')
+  setup(stateOf({ job: job({ id: 12, status: 'done_with_errors', errors: 2 }) }))
+  expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs?run=12')
   expect(screen.getByText('2 batches failed')).toHaveClass('text-crimson')
 })
 

@@ -18,6 +18,7 @@ from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.base import ImportFailed
 from app.engines.hibiki.adapter import ImportCancelled
+from app.extracting import import_result
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 from app.translation.events import record
@@ -77,4 +78,6 @@ def run_hibiki_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> 
                 outcome = "done"
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
+            if outcome == "done":
+                job.summary = {**(job.summary or {}), "import": import_result(summary)}
             _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)
