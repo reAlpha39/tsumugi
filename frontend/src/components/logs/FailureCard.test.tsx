@@ -144,6 +144,20 @@ describe('FailureCard', () => {
     expect(screen.queryByText(/Lines/)).not.toBeInTheDocument()
   })
 
+  it('in a batched run, an entry with no lines reads Failed, not Run failed', () => {
+    render(
+      <MemoryRouter>
+        <ul>
+          <FailureCard batched entry={entry({ kind: 'run', at: null, file: null, chunk: null, lineIds: [],
+            error: 'HTTP 403', detail: null, steps: [] })} />
+        </ul>
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Failed')).toBeInTheDocument()
+    expect(screen.queryByText('Run failed')).toBeNull()
+    expect(screen.queryByText('Whole run')).toBeNull()
+  })
+
   it('107 line ids show and 99 more; one line gives 1 line', () => {
     const lineIds107 = Array.from({ length: 107 }, (_, i) => i + 1)
     const { rerender } = renderCard(
