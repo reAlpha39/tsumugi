@@ -392,6 +392,32 @@ test.describe('layout sweep', () => {
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
   })
 
+  test('Projects: the Waiting on you panel stays inside the screen at 390, 896 and 1440 in both themes', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/')
+    const button = page.getByRole('button', { name: /^Waiting on you/ })
+    await expect(button).toBeVisible()
+    for (const theme of ['light', 'dark']) {
+      await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 844 })
+        await button.click()
+        const panel = page.getByRole('region', { name: 'Waiting on you' })
+        await expect(panel).toBeVisible()
+        const box = await panel.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return { left: r.left, right: r.right, bottom: r.bottom, width: innerWidth, height: innerHeight }
+        })
+        expect(box.left, `panel left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(box.right, `panel right at ${width}px in ${theme}`).toBeLessThanOrEqual(box.width)
+        expect(box.bottom, `panel bottom at ${width}px in ${theme}`).toBeLessThanOrEqual(box.height)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.keyboard.press('Escape')
+        await expect(panel).toBeHidden()
+      }
+    }
+  })
+
   /** The Glossary tab's routes, mocked from layout-forms.json: one entry, a new form on it, an entry flag, a flagged proposal. */
   async function mockGlossaryTab(page: import('@playwright/test').Page) {
     const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
