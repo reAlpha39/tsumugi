@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { secondaryButton } from '../components/common/buttons'
 import { Card } from '../components/common/Card'
@@ -8,16 +8,28 @@ import { RunDetail } from '../components/logs/RunDetail'
 import { RunList } from '../components/logs/RunList'
 import { useRunList } from '../components/logs/useRunList'
 
+function runParam(value: string | null): number | null {
+  if (value === null || !/^\d+$/.test(value)) return null
+  return Number(value)
+}
+
 export function LogsPage({ slug }: { slug: string }): JSX.Element {
   const { runs, status, reload } = useRunList(slug)
   const [filter, setFilter] = useState<RunFilter>('all')
   const [kind, setKind] = useState<KindFilter>('all')
-  const [picked, setPicked] = useState<number | null>(null)
+  const [params, setParams] = useSearchParams()
+  const picked = runParam(params.get('run'))
+  const setPicked = (id: number | null) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (id === null) next.delete('run')
+      else next.set('run', String(id))
+      return next
+    }, { replace: true })
 
   const [prevSlug, setPrevSlug] = useState(slug)
   if (prevSlug !== slug) {
     setPrevSlug(slug)
-    setPicked(null)
     setFilter('all')
     setKind('all')
   }
