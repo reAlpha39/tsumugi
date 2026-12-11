@@ -14,12 +14,11 @@ describe('resultCells', () => {
       { label: 'Declined', value: '2' },
     ])
     const judged = resultCells('prepare', { ...base, judge: { asked: 9, accepted: 5, edited: 1, flagged: 2, failed: 1 } })
-    expect(judged.slice(3)).toEqual([
-      { label: 'Judge accepted', value: '5' },
-      { label: 'Judge edited', value: '1' },
-      { label: 'Judge flagged', value: '2' },
-      { label: 'Judge failed', value: '1', tone: 'crimson' },
-    ])
+    expect(judged.slice(3)).toEqual([{ label: 'Judge', value: '5 accepted, 1 edited, 2 flagged, 1 failed', tone: 'crimson' }])
+    const quiet = resultCells('prepare', { ...base, judge: { asked: 4, accepted: 4, edited: 0, flagged: 0, failed: 0 } })
+    expect(quiet.slice(3)).toEqual([{ label: 'Judge', value: '4 accepted' }])
+    const none = resultCells('prepare', { ...base, judge: { asked: 0, accepted: 0, edited: 0, flagged: 0, failed: 0 } })
+    expect(none.slice(3)).toEqual([{ label: 'Judge', value: '0 accepted' }])
   })
 
   it('shows an Audit terms run', () => {

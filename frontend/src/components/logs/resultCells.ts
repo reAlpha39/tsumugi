@@ -32,10 +32,16 @@ function reference(summary: Counts): ResultCell[] {
   const own = cells(summary, [['asked', 'Asked'], ['proposed', 'Proposed'], ['declined', 'Declined']])
   const judge = block(summary, 'judge')
   if (judge === null) return own
-  return [
-    ...own,
-    ...cells(judge, [['accepted', 'Judge accepted'], ['edited', 'Judge edited'], ['flagged', 'Judge flagged'], ['failed', 'Judge failed']], ['failed']),
-  ]
+  return [...own, judgeCell(judge)]
+}
+
+/** The judge's tallies in one cell: the counts above zero, accepted always; crimson when a call failed. */
+function judgeCell(judge: Counts): ResultCell {
+  const parts = (['accepted', 'edited', 'flagged', 'failed'] as const)
+    .filter((key) => key === 'accepted' || count(judge, key) > 0)
+    .map((key) => `${count(judge, key).toLocaleString('en-US')} ${key}`)
+  const cell: ResultCell = { label: 'Judge', value: parts.join(', ') }
+  return count(judge, 'failed') > 0 ? { ...cell, tone: 'crimson' } : cell
 }
 
 function extract(summary: Counts): ResultCell[] {

@@ -292,3 +292,24 @@ describe('logText', () => {
     expect(noteMatches).toHaveLength(1)
   })
 })
+
+describe('logText for a Reference run', () => {
+  beforeEach(() => {
+    freezeNow()
+  })
+
+  it('heads with its kind and result, and calls a lineless failure Failed', () => {
+    const text = logText({
+      job: job({ id: 55, kind: 'prepare', stage: 'prepare', status: 'failed', runner: { name: 'zz-broken' },
+        summary: { asked: 200, proposed: 0, declined: 0 }, log: [{ line_ids: [], error: 'HTTP 403' }] }),
+      view: 'failures',
+      events: [],
+      failures: [{ key: 'f', kind: 'run', at: null, file: null, chunk: null, lineIds: [], error: 'HTTP 403', detail: null, steps: [] }],
+    })
+    const [line1, line2] = text.split('\n')
+    expect(line1).toMatch(/^Run #55, Reference, zz-broken, /)
+    expect(line2).toMatch(/^Asked 200, proposed 0, declined 0, average reply /)
+    expect(text).toContain('\nFailed\n  HTTP 403')
+    expect(text).not.toContain('Run failed')
+  })
+})
