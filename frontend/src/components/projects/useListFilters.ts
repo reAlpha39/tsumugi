@@ -12,7 +12,10 @@ const DEFAULTS: ListFilters = { q: '', status: 'all', engine: '', sort: 'recent'
 const KEYS = Object.keys(DEFAULTS) as (keyof ListFilters)[]
 
 export interface UseListFilters extends ListFilters {
+  /** 1-based page of the list; not one of the filters, so any filter change drops it. */
+  page: number
   set: (next: Partial<ListFilters>) => void
+  setPage: (page: number) => void
   clear: () => void
 }
 
@@ -37,5 +40,13 @@ export function useListFilters(): UseListFilters {
     setParams(out, { replace: 'q' in next })
   }
 
-  return { ...current, set, clear: () => set(DEFAULTS) }
+  function setPage(page: number) {
+    const out = new URLSearchParams(params)
+    if (page > 1) out.set('page', String(page))
+    else out.delete('page')
+    setParams(out)
+  }
+
+  const page = /^[1-9]\d*$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1
+  return { ...current, page, set, setPage, clear: () => set(DEFAULTS) }
 }
