@@ -34,7 +34,7 @@ EXPECTED_TOOLS = {
     ('speakers_without_character', ('GET', '/api/projects/{slug}/speakers')),
     ('list_glossary', ('GET', '/api/projects/{slug}/glossary')),
     ('list_proposals', ('GET', '/api/projects/{slug}/proposals')),
-    ('get_style_guide', ('GET', '/api/projects/{slug}')),
+    ('get_style_guide', ('GET', '/api/projects/{slug}/style-guide/history')),
     ('patch_readiness', ('GET', '/api/projects/{slug}/patch/readiness')),
     ('start_run', ('POST', '/api/projects/{slug}/pipeline')),
     ('pause_run', ('POST', '/api/projects/{slug}/jobs/{job_id}/pause')),

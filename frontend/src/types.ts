@@ -36,7 +36,6 @@ export interface ProjectOut {
   lines_per_box: number
   parser_config: Record<string, unknown>
   reads_ks: boolean // the import reads .ks scripts, so Detect speakers applies
-  style_guide: string
   stage_runners: Record<string, string>
   fluency_guard_standalone_honorifics: boolean
   check_rereview_restores: boolean

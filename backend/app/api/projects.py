@@ -61,6 +61,7 @@ _HIDDEN_COLUMNS = {
     "assistant_mode",
     "extract_mode",
     "assistant_usage",
+    "style_guide",  # no screen reads it here (Style guide reads /style-guide/history), and it was most of each read
 }
 
 # One lock per project, held by import, run start, patch build, install, uninstall and dump start and finish.

@@ -14,7 +14,7 @@ def test_restore_puts_the_old_text_back_as_the_current_version(client, project_s
     res = client.post(f"{url}/style-guide/versions/{oldest['id']}/restore")
     assert res.status_code == 200 and res.json()["style_guide"] == "Narration\n- A."
     assert res.json()["items"][0]["event"] == "restore"
-    assert client.get(url).json()["style_guide"] == "Narration\n- A."
+    assert client.get(f"{url}/style-guide/history").json()["style_guide"] == "Narration\n- A."
 
 
 def test_restore_of_an_unknown_version_is_404(client, project_slug):
