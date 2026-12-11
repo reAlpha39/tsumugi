@@ -45,6 +45,7 @@ describe('RunDetail', () => {
     showRun(job({ id: 33, kind: 'prepare', status: 'done_with_errors', chunks_total: 21,
       summary: { asked: 10, proposed: 1, declined: 0 }, log: [{ line_ids: [], error: 'HTTP 429' }] }))
     expect(await screen.findByText('1 of 21 batches failed')).toBeInTheDocument()
+    expect(screen.queryByText('Run failed')).toBeNull()
   })
 
   it('a Name speakers run with no failures opens on Verbose', async () => {

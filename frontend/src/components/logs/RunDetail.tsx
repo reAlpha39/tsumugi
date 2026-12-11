@@ -58,6 +58,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
   // Name speakers and Extract log their result as plain steps, so a clean run of theirs opens on Verbose.
   const quiet = job?.kind === 'names' || job?.kind === 'extract'
+  const batched = job?.kind === 'prepare' || job?.kind === 'audit' || job?.kind === 'names'
   const view: LogsView = picked ?? (job && job.log.length > 0 ? 'failures' : quiet ? 'verbose' : 'decisions')
 
   const failures = useMemo(() => (job ? buildFailures(job.log, events) : []), [job, events])
@@ -315,7 +316,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
             ) : (
               <ol className="space-y-3">
                 {failures.map((entry) => (
-                  <FailureCard key={entry.key} entry={entry} slug={slug} />
+                  <FailureCard key={entry.key} entry={entry} slug={slug} batched={batched} />
                 ))}
               </ol>
             )

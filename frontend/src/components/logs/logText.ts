@@ -2,6 +2,8 @@ import type { EventOut, JobOut } from '../../types'
 import { formatTime } from '../run/figures'
 import { stageOf } from '../run/stages'
 import { type FailureEntry, lineIdsText } from './failures'
+import { KIND_LABELS } from './filters'
+import { resultCells } from './resultCells'
 import {
   type LogsView,
   formatStarted,
@@ -27,8 +29,16 @@ export function logText(input: {
     failed_chunks: job.log.length,
   })
 
-  const line1 = `Run #${job.id}, ${stageOf(job.stage).label}, ${job.runner.name ?? 'n/a'}, started ${formatStarted(startedOf(job))}, ${pill.label}`
-  const line2 = `Lines ${linesOf(job)}, failed chunks ${job.log.length}, average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}, cost ${costText(job.stats)}`
+  const pipeline = job.kind === null || job.kind === 'pipeline'
+  const title = pipeline || job.kind === null ? stageOf(job.stage).label : KIND_LABELS[job.kind]
+  const line1 = `Run #${job.id}, ${title}, ${job.runner.name ?? 'n/a'}, started ${formatStarted(startedOf(job))}, ${pill.label}`
+  const figures = `average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}, cost ${costText(job.stats)}`
+  const result = pipeline || job.kind === null ? [] : resultCells(job.kind, job.summary)
+  const counts = pipeline
+    ? `Lines ${linesOf(job)}, failed chunks ${job.log.length}`
+    : result.map((c, i) => `${i === 0 ? c.label : c.label.toLowerCase()} ${c.value}`).join(', ')
+  const line2 = counts ? `${counts}, ${figures}` : figures.charAt(0).toUpperCase() + figures.slice(1)
+  const batched = job.kind === 'prepare' || job.kind === 'audit' || job.kind === 'names'
 
   const bodyLines: string[] = []
 
@@ -41,7 +51,7 @@ export function logText(input: {
         const lines: string[] = []
 
         let label = 'Failed'
-        if (entry.kind === 'run') {
+        if (entry.kind === 'run' && !batched) {
           label = 'Run failed'
         } else if (entry.kind === 'recovered') {
           label = 'Recovered'
