@@ -69,3 +69,5 @@ Measured on a copy of dc5fl before any model call (`find_identity_pairs` over 29
 - **Counts.** `job.summary["identity"]` is `{"pairs": n}`; the asked pairs are logged by name, and `proposed`/`declined` count with the other batches.
 - **Place names.** The glossary scan's candidates are found by code, so the prompt cannot add カガミの国 as a term; the sentence asks for the full English in the entry's `entry_note` ("Land of Kagami" for カガミの国). 国 as "land" against "nation" is left to that note.
 - **Row id** `i<proposal id>`, pill "Same person", subline the evidence line count.
+- **From the branch review.** Accept and Roll back check that each id still holds the proposed name (SQLite reuses an id after a delete). The identity step counts its own failures: a bad reply is logged and can end the run as `done_with_errors`, never `failed`, and the judge phases still run. Roll back keeps the owner's line breaks.
+- **Known limits.** An accepted identity proposal leaves the Characters list, so Roll back is reachable only through the API (`POST /proposals/{id}/rollback`); in the UI, edit the two characters' notes. The run line's batch count grows when the identity step starts.

@@ -17,7 +17,7 @@ def _characters(db: Session, payload: Mapping[str, Any]) -> tuple[Character, Cha
     found = []
     for character_id, name in zip(payload["character_ids"], payload["names"], strict=True):
         c = db.get(Character, character_id)
-        if c is None:
+        if c is None or name not in (c.name_jp, *(c.aliases or [])):  # an id SQLite reused after a delete
             raise ProposalConflict(f'"{name}" is no longer a character')
         found.append(c)
     return found[0], found[1]
@@ -60,7 +60,8 @@ def _without(c: Character, note: str) -> str:
     notes = c.notes or ""
     if note not in notes:
         raise ProposalConflict(f'the notes of "{c.name_jp}" changed since it was accepted')
-    return " ".join(notes.replace(note, "", 1).split())
+    joined = f" {note}"  # as Accept appended it, after the notes it found
+    return (notes.replace(joined, "", 1) if joined in notes else notes.replace(note, "", 1)).strip()
 
 
 def rollback_identity(db: Session, proposal: Proposal) -> None:
