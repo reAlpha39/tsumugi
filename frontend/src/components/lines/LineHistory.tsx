@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { getLineHistory } from '../../services/api'
+import { historyKey, takeRead } from '../../services/primedReads'
 import type { HistoryEntry } from '../../types'
 import { HistoryEntryItem } from './HistoryEntryItem'
 import { describeHistory } from './historyModel'
@@ -31,13 +32,19 @@ export function LineHistory({
     setToggled({ scope: shownScope, open: { ...choices, [id]: !isOpen(id, index) } })
 
   const onCountRef = useRef(onCount)
+  const readScopeRef = useRef<string | null>(null)
   useEffect(() => { onCountRef.current = onCount })
 
   const views = useMemo(() => describeHistory(entries ?? []), [entries])
 
   useEffect(() => {
     let current = true
-    getLineHistory(slug, lineId).then(
+    // A read primed with the detail is taken only when this line first shows; a refresh must read after the change.
+    const primed = takeRead<{ entries: HistoryEntry[] }>(historyKey(slug, lineId))
+    const firstShow = readScopeRef.current !== scope
+    readScopeRef.current = scope
+    const read = (firstShow ? primed : undefined) ?? getLineHistory(slug, lineId)
+    read.then(
       (data) => {
         if (!current) return
         setLoaded({ scope, entries: data.entries })

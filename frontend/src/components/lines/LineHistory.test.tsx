@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { historyEntry } from '../../test/factories'
 import type { HistoryEntry } from '../../types'
+import { historyKey, primeRead } from '../../services/primedReads'
 import { LineHistory } from './LineHistory'
 
 describe('LineHistory', () => {
@@ -445,4 +446,15 @@ describe('LineHistory', () => {
     const expandedButtons = screen.getAllByRole('button', { expanded: true })
     expect(expandedButtons).toHaveLength(1)
   })
+})
+
+test('a refresh reads History again, never an early read primed before it', async () => {
+  const get = vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+  const { rerender } = render(<LineHistory slug="s" lineId={1} refresh={0} />)
+  await screen.findByText('No history yet')
+  const stale = vi.fn().mockResolvedValue({ entries: [] })
+  primeRead(historyKey('s', 1), stale) // primed while this line was already on screen (j/k away and back)
+  rerender(<LineHistory slug="s" lineId={1} refresh={1} />)
+  await act(async () => undefined)
+  expect(get).toHaveBeenCalledTimes(2)
 })

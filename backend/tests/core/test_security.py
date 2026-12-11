@@ -103,6 +103,20 @@ def test_spa_fallback_serves_index_without_session(app, tmp_path, monkeypatch):
     assert c.get("/api/nope").status_code == 404
 
 
+def test_spa_hashed_assets_cache_forever_and_pages_always_recheck(app, tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "assets" / "index-abc123.js").write_text("js")
+    (dist / "favicon.svg").write_text("<svg/>")
+    (dist / "index.html").write_text("<html>spa</html>")
+    monkeypatch.setattr(main_app, "FRONTEND_DIST", dist)
+    c = fresh(main_app.create_app(app.state.settings))
+    assert c.get("/assets/index-abc123.js").headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert c.get("/p/x/triage").headers["cache-control"] == "no-cache"
+    assert c.get("/index.html").headers["cache-control"] == "no-cache"
+    assert c.get("/favicon.svg").headers["cache-control"] == "no-cache"
+
+
 def test_session_reports_host_actions(client, lan_client):
     assert client.get("/api/session").json() == {"is_host": True, "host_actions": True}
     assert lan_client.get("/api/session").json() == {"is_host": False, "host_actions": False}
