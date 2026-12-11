@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { onTestFinished } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { HostActionsContext } from '../context'
 import * as api from '../services/api'
@@ -294,6 +295,28 @@ test('shows 25 projects a page, with Previous and Next', async () => {
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Previous' }))
   expect(screen.getByText('1–25 of 30 projects')).toBeInTheDocument()
+})
+
+test('page numbers jump to a page, First and Last to the ends', async () => {
+  const user = userEvent.setup()
+  localStorage.setItem('tsumugi.projects.pageSize', '10')
+  onTestFinished(() => localStorage.clear())
+  const many = Array.from({ length: 80 }, (_, i) => named(`p${i + 1}`, `Project ${String(i + 1).padStart(2, '0')}`))
+  mount(many, { url: '/?sort=title&page=5' })
+  expect(await screen.findByText('41–50 of 80 projects')).toBeInTheDocument()
+  const nav = screen.getByRole('navigation', { name: 'Pages' })
+  expect(within(nav).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label')))
+    .toEqual(['First', 'Previous', '3', '4', '5', '6', '7', 'Next', 'Last'])
+  expect(within(nav).getAllByText('…')).toHaveLength(2)
+  expect(within(nav).getByRole('button', { name: '5' })).toHaveAttribute('aria-current', 'page')
+  await user.click(within(nav).getByRole('button', { name: '7' }))
+  expect(screen.getByText('61–70 of 80 projects')).toBeInTheDocument()
+  await user.click(within(nav).getByRole('button', { name: 'Last' }))
+  expect(screen.getByText('71–80 of 80 projects')).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: 'Last' })).toBeDisabled()
+  await user.click(within(nav).getByRole('button', { name: 'First' }))
+  expect(screen.getByText('1–10 of 80 projects')).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: 'First' })).toBeDisabled()
 })
 
 test('Rows picks the page size and goes back to page 1', async () => {
