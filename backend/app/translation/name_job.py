@@ -73,10 +73,17 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             if naming is None:  # every tag left became a character's alias
                 break
             done.update(naming.asked)
-        _finish_job(db, _locked_job(db, job_id), "done_with_errors" if error is not None else "done")
+        job = _locked_job(db, job_id)
+        names = (job.summary or {}).get("names") or {"named": 0}
+        unnamed = len(unnamed_tags(speaker_lines(db, config)))
+        job.summary = {**(job.summary or {}), "names": {**names, "unnamed": unnamed}}
+        _finish_job(db, job, "done_with_errors" if error is not None else "done")
 
 
 def _record_batch(db: Session, job_id: int, job: Job, naming: Naming | None, error: str | None, asked: int) -> None:
+    named = len(naming.named) if naming is not None else 0
+    so_far = (job.summary or {}).get("names") or {}
+    job.summary = {**(job.summary or {}), "names": {"named": so_far.get("named", 0) + named, "unnamed": 0}}
     if error is not None:
         job.log = [*job.log, {"line_ids": [], "error": error}]
         record(db, job_id, NAMES_STAGE, "info", f"Could not name {_speakers(asked)} ({error})")
