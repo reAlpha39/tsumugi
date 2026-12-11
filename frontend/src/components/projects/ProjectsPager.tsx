@@ -1,6 +1,6 @@
-import type { JSX } from 'react'
-import { secondaryButton } from '../common/buttons'
-import { PAGE_SIZES, type Page } from './projectList'
+import type { JSX, ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
+import { PAGE_SIZES, pageWindow, type Page } from './projectList'
 import { SELECT } from './ProjectsToolbar'
 
 interface ProjectsPagerProps {
@@ -12,9 +12,21 @@ interface ProjectsPagerProps {
   onSize: (size: number) => void
 }
 
-/** The list's footer: which projects show, rows per page, and Previous / Next. */
+const STEP = 'inline-flex h-8 min-w-7 items-center justify-center rounded-control px-1.5 text-body tabular-nums'
+const IDLE = `${STEP} text-ink hover:bg-paper disabled:opacity-40 disabled:hover:bg-transparent`
+const CURRENT = `${STEP} bg-indigo-solid text-white`
+
+/** The list's footer: which projects show, rows per page, and the pages. */
 export function ProjectsPager({ paged, count, size, onPage, onSize }: ProjectsPagerProps): JSX.Element {
   const noun = count === 1 ? 'project' : 'projects'
+  const { page, pages } = paged
+  const near = pageWindow(page, pages)
+  const step = (label: string, to: number, off: boolean, icon: ReactNode) => (
+    <button type="button" aria-label={label} className={IDLE} disabled={off} onClick={() => onPage(to)}>
+      {icon}
+    </button>
+  )
+  const gap = <span aria-hidden="true" className="w-4 text-center">…</span>
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-rule px-5 py-2.5 text-meta text-muted">
       <p className="mr-auto">{`${paged.first}–${paged.last} of ${count} ${noun}`}</p>
@@ -26,14 +38,20 @@ export function ProjectsPager({ paged, count, size, onPage, onSize }: ProjectsPa
           ))}
         </select>
       </label>
-      <div className="flex gap-2">
-        <button type="button" className={secondaryButton} disabled={paged.page <= 1} onClick={() => onPage(paged.page - 1)}>
-          Previous
-        </button>
-        <button type="button" className={secondaryButton} disabled={paged.page >= paged.pages} onClick={() => onPage(paged.page + 1)}>
-          Next
-        </button>
-      </div>
+      <nav aria-label="Pages" className="flex items-center gap-1">
+        {step('First', 1, page <= 1, <ChevronsLeft size={16} />)}
+        {step('Previous', page - 1, page <= 1, <ChevronLeft size={16} />)}
+        {near.before && gap}
+        {near.pages.map((n) => (
+          <button key={n} type="button" className={n === page ? CURRENT : IDLE}
+            aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)}>
+            {n}
+          </button>
+        ))}
+        {near.after && gap}
+        {step('Next', page + 1, page >= pages, <ChevronRight size={16} />)}
+        {step('Last', pages, page >= pages, <ChevronsRight size={16} />)}
+      </nav>
     </div>
   )
 }
