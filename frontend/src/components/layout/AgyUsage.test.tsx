@@ -181,6 +181,25 @@ test('a limit with no reset time shows a dash with no timestamp', async () => {
   expect(screen.getByText('100%')).toBeInTheDocument()
 })
 
+test('a disabled limit reads Off, shows AGY\'s reason on hover and never counts as low', async () => {
+  fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Limit', remaining_percent: null, resets_at: null, disabled: true, description: 'Weekly limit hit.' }] }] }))
+  render(<AgyUsage />)
+  await open()
+  const row = within(panel()).getByText('Off').closest('tr')!
+  expect(within(row).getByText('Limit')).toHaveAttribute('title', 'Weekly limit hit.')
+  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+})
+
+test('a limit AGY gave no readable percent shows a dash', async () => {
+  fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Odd limit', remaining_percent: null, resets_at: null, disabled: false, description: null }] }] }))
+  render(<AgyUsage />)
+  await open()
+  const row = within(panel()).getByText('Odd limit').closest('tr')!
+  expect(within(row).getAllByText('-')).toHaveLength(2)
+  expect(within(row).getByText('Odd limit')).not.toHaveAttribute('title')
+  expect(within(panel()).queryByText('Off')).not.toBeInTheDocument()
+})
+
 test('a near reset passes exactly on time without a read or changing its percent', async () => {
   fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Limit', remaining_percent: 7, resets_at: '2026-11-13T12:00:01Z' }] }] }))
   const { unmount } = render(<AgyUsage />)

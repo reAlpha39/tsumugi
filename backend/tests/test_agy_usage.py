@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from threading import Event
@@ -16,6 +17,61 @@ SAMPLE = "\n".join([
     "Claude and GPT models\tFive Hour Limit Remaining\t100%\t2026-11-13T08:59:57Z",
     "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t81%\t2026-11-14T03:25:19Z",
 ])
+
+
+GEMINI_OFF = "You have hit your weekly limit, the 5-hour limit does not currently apply."
+# AGY 1.5.29 `-p /usage --output-format json`, trimmed.
+JSON_SAMPLE = json.dumps({"status": "SUCCESS", "response": "ignored when command data is present", "command": {
+    "name": "usage", "data": {"description": "Within each group ...", "groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+             "remaining_fraction": 0, "reset_time": "2026-12-12T22:40:49Z"},
+            {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+             "description": GEMINI_OFF, "disabled": True, "remaining_fraction": 1}]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-weekly", "name": "Weekly Limit Remaining", "remaining_fraction": 0.1275},
+            {"id": "3p-5h", "name": "Five Hour Limit Remaining", "remaining_fraction": 1}]}]}}})
+
+
+def bucket_json(*buckets, group="Group"):
+    return json.dumps({"command": {"data": {"groups": [{"name": group, "buckets": list(buckets)}]}}})
+
+
+def test_json_groups_buckets_percent_reset_and_disabled():
+    groups = parse_usage(JSON_SAMPLE)
+    assert [g.name for g in groups] == ["Gemini Models", "Claude and GPT models"]
+    weekly, five = groups[0].limits
+    assert (weekly.name, weekly.remaining_percent, weekly.disabled) == ("Weekly Limit Remaining", 0, False)
+    assert weekly.resets_at == datetime(2026, 12, 12, 22, 40, 49, tzinfo=timezone.utc)
+    assert (five.remaining_percent, five.disabled, five.resets_at, five.description) == (None, True, None, GEMINI_OFF)
+    assert [x.remaining_percent for x in groups[1].limits] == [12.75, 100]
+
+
+def test_json_odd_fields_keep_the_row_with_blanks():
+    groups = parse_usage(bucket_json(
+        {"name": "Bad fraction", "remaining_fraction": "most", "reset_time": "tomorrow"},
+        {"name": "Over one", "remaining_fraction": 1.5, "reset_time": "2026-12-12T22:40:49"},
+        {"name": "Not a bool", "disabled": "yes", "remaining_fraction": 0.5, "description": 7},
+        {"id": "only-id", "remaining_fraction": 0.25},
+        {"remaining_fraction": 0.5}, "not a bucket"))
+    limits = groups[0].limits
+    assert [x.name for x in limits] == ["Bad fraction", "Over one", "Not a bool", "only-id"]
+    assert [x.remaining_percent for x in limits] == [None, None, 50, 25]
+    assert all(x.resets_at is None and not x.disabled and x.description is None for x in limits)
+
+
+def test_json_unknown_group_shapes_are_skipped_but_some_row_is_required():
+    good = {"name": "Group", "buckets": [{"name": "Limit", "remaining_fraction": 1}]}
+    data = {"command": {"data": {"groups": ["odd", {"buckets": "odd"}, {"buckets": [{"name": "Unnamed group"}]}, good]}}}
+    assert [g.name for g in parse_usage(json.dumps(data))] == ["Other", "Group"]
+    for empty in [{"command": {"data": {"groups": []}}}, {"command": {"data": {"groups": [{"name": "G", "buckets": []}]}}},
+                  {"status": "SUCCESS"}, [], "text"]:
+        with pytest.raises(UsageReadError):
+            parse_usage(json.dumps(empty))
+
+
+def test_json_without_command_data_falls_back_to_its_text_response():
+    assert parse_usage(json.dumps({"status": "SUCCESS", "response": SAMPLE})) == parse_usage(SAMPLE)
 
 
 def one(group="Other", percent="12.5%"):
@@ -56,6 +112,14 @@ def test_empty_reset_means_no_reset_time():
     # AGY 1.5.28 leaves the reset blank on a limit that is still full.
     groups = parse_usage(SAMPLE + "\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n")
     assert groups[1].limits[-1].resets_at is None
+
+
+def test_disabled_limit_has_no_percent():
+    # AGY 1.5.29 prints "disabled" for the Gemini five-hour limit once the weekly one is spent.
+    groups = parse_usage(SAMPLE + "\nGemini Models\tFive Hour Limit Remaining\tdisabled\t\n")
+    assert groups[0].limits[-1].remaining_percent is None
+    assert groups[0].limits[-1].disabled
+    assert groups[0].limits[-1].resets_at is None
 
 
 @pytest.mark.parametrize("percent", [-1, 101, float("nan"), float("inf")])
@@ -186,7 +250,7 @@ def child(monkeypatch):
             if state.fail is not None and len(state.waits) == 1:
                 raise state.fail
             self.returncode = state.code
-            return SAMPLE, "private diagnostic"
+            return JSON_SAMPLE, "private diagnostic"
     process = Child()
     def popen(argv, **kwargs):
         state.argv, state.options = argv, kwargs
@@ -212,8 +276,8 @@ def test_usage_command_has_no_model_shell_or_project_context(child):
     from pathlib import Path
     from app.core import proc
     from app.core.agy import AGY_NO_TOOLS
-    assert read_usage("configured-agy") == parse_usage(SAMPLE)
-    assert child.argv == ["/server/agy.exe", "-p", "/usage", "--settings", AGY_NO_TOOLS]
+    assert read_usage("configured-agy") == parse_usage(JSON_SAMPLE)
+    assert child.argv == ["/server/agy.exe", "-p", "/usage", "--output-format", "json", "--settings", AGY_NO_TOOLS]
     assert child.options == {"cwd": child.options["cwd"], "stdout": -1, "stderr": -1,
         "text": True, "encoding": "utf-8", "errors": "replace", **proc.NEW_GROUP}
     assert not Path(child.options["cwd"]).exists()
