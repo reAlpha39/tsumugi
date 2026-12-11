@@ -78,12 +78,16 @@ export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.E
         aria-controls={panelId}
         data-running={running || undefined}
         onClick={() => setOpen(!open)}
-        className="relative flex h-8 items-center gap-1.5 rounded-control px-2 text-muted hover:bg-paper"
+        className="flex h-8 items-center gap-1.5 rounded-control px-2 text-muted hover:bg-paper"
       >
-        <Inbox size={16} aria-hidden="true" />
-        {count > 0 && <span className="font-medium text-ink">{count}</span>}
-        {running && (
-          <span aria-hidden="true" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-indigo-solid motion-safe:animate-pulse" />
+        <span className="relative flex">
+          <Inbox size={16} aria-hidden="true" />
+          {running && (
+            <span aria-hidden="true" className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-indigo-solid motion-safe:animate-pulse" />
+          )}
+        </span>
+        {count > 0 && (
+          <span className="min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold leading-4 text-ochre-ink">{count}</span>
         )}
       </button>
       {open && (
