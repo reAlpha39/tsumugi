@@ -151,3 +151,12 @@ export function pageOf<T>(items: T[], page: number, size: number): Page<T> {
   const rows = items.slice(start, start + size)
   return { rows, page: current, pages, first: rows.length ? start + 1 : 0, last: start + rows.length }
 }
+
+const WINDOW = 5
+
+/** The page numbers the pager shows around `page`, and whether pages lie hidden before or after them. */
+export function pageWindow(page: number, pages: number): { pages: number[]; before: boolean; after: boolean } {
+  const start = Math.max(1, Math.min(page - Math.floor(WINDOW / 2), pages - WINDOW + 1))
+  const end = Math.min(pages, start + WINDOW - 1)
+  return { pages: Array.from({ length: end - start + 1 }, (_, i) => start + i), before: start > 1, after: end < pages }
+}
