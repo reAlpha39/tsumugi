@@ -418,6 +418,33 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('Projects: the page numbers fit at 390, 896 and 1440 in both themes', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects', async route => {
+      const real = (await (await route.fetch()).json()) as { slug: string; title: string }[]
+      const many = Array.from({ length: 120 }, (_, i) => ({ ...real[i % real.length], slug: `p${i}`, title: `Project ${i}` }))
+      await route.fulfill({ json: many })
+    })
+    await page.addInitScript(() => localStorage.setItem('tsumugi.projects.pageSize', '10'))
+    await page.goto('/?page=6')
+    const nav = page.getByRole('navigation', { name: 'Pages' })
+    await expect(nav.getByRole('button', { name: '8' })).toBeVisible()
+    for (const theme of ['light', 'dark']) {
+      await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 844 })
+        const box = await nav.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          return { left: r.left, right: r.right, width: innerWidth, rows: new Set([...el.querySelectorAll("button")].map(c => Math.round(c.getBoundingClientRect().top))).size }
+        })
+        expect(box.left, `pager left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(box.right, `pager right at ${width}px in ${theme}`).toBeLessThanOrEqual(box.width)
+        expect(box.rows, `pager on one row at ${width}px in ${theme}`).toBe(1)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
   /** The Glossary tab's routes, mocked from layout-forms.json: one entry, a new form on it, an entry flag, a flagged proposal. */
   async function mockGlossaryTab(page: import('@playwright/test').Page) {
     const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
