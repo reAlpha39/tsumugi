@@ -15,6 +15,10 @@ from app.proposals import OPEN_STATUSES
 PIPELINE_RUN = Job.options["pipeline"].as_boolean()
 PREPARE_RUN = Job.options["prepare"].as_boolean()
 AUDIT_RUN = Job.options["audit"].as_boolean()
+NAMES_RUN = Job.options["name_speakers"].as_boolean()
+EXTRACT_RUN = Job.options["extract"].as_boolean()
+# The runs the Logs page lists; the assistant job and single-stage runs stay out.
+LISTED_RUN = or_(PIPELINE_RUN, PREPARE_RUN, AUDIT_RUN, NAMES_RUN, EXTRACT_RUN)
 
 
 def refuse_if_pipeline_running(db: Session) -> None:
