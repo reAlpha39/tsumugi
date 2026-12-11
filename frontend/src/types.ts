@@ -775,7 +775,6 @@ export interface AuditProposal {
   status: AuditStatus
   note: string | null
   payload: AuditPayload
-  samples: ProposalSample[]
   created_at: string
   decided_at: string | null
 }

@@ -138,10 +138,11 @@ class _LiveReader:
         return self.style_guide(prop) if prop.kind == "style_guide" else None
 
 
-def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> list[dict]:
+def _proposals_out(db: Session, project: Project, props: Sequence[Proposal], *, with_samples: bool = True) -> list[dict]:
+    """The proposals as the API sends them; without `with_samples` the items carry no `samples` and no line is read."""
     config = parser_config(project)
     all_sample_ids: set[int] = set()
-    for prop in props:
+    for prop in props if with_samples else ():
         for lid in prop.payload.get("sample_line_ids") or []:
             all_sample_ids.add(lid)
 
@@ -188,7 +189,7 @@ def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> 
             "status": prop.status,
             "note": prop.note,
             "payload": payload,
-            "samples": samples,
+            **({"samples": samples} if with_samples else {}),
             "created_at": prop.created_at.isoformat(),
             "decided_at": prop.decided_at.isoformat() if prop.decided_at else None,
         })
@@ -416,7 +417,7 @@ def get_audit(ctx: ProjectContext = Depends(project_ctx), status: AuditStatus | 
                 "declined": by_status["declined"],
                 "rejected": by_status["rejected"],
             },
-            "items": _proposals_out(db, project, [p for p in props if status is None or p.status == status]),
+            "items": _proposals_out(db, project, [p for p in props if status is None or p.status == status], with_samples=False),
         }
 
 

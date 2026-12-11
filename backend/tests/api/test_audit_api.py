@@ -108,7 +108,8 @@ def test_get_audit_lists_every_status_waiting_first_then_most_lines(client, proj
     body = client.get(f"/api/projects/{project_slug}/audit").json()
     assert [i["status"] for i in body["items"]] == ["flagged", "pending", "accepted", "declined", "rejected"]
     assert body["counts"] == {"waiting": 2, "accepted": 1, "declined": 1, "rejected": 1}
-    assert body["items"][0].keys() >= {"id", "kind", "key", "status", "note", "payload", "samples"}
+    assert body["items"][0].keys() >= {"id", "kind", "key", "status", "note", "payload"}
+    assert "samples" not in body["items"][0]  # no screen reads an audit's samples; they were 60% of the reply
     assert {i["kind"] for i in body["items"]} == {"audit"}
 
 
