@@ -1,40 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
-import type { QcRecheckRecord, RecheckPreview, RecheckResult } from '../../types'
+import type { RecheckPreview, RecheckResult } from '../../types'
 import { QcRecheck } from './QcRecheck'
 
 describe('QcRecheck', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-  })
-
-  test('no record shows no note', () => {
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
-    expect(screen.queryByText(/QC sent/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeInTheDocument()
-  })
-
-  test('a record shows the note with 1 line and 2 lines pluralised', () => {
-    const record1: QcRecheckRecord = {
-      at: new Date(Date.now() - 120_000).toISOString(),
-      cause: 'Re-check QC',
-      checked: 10,
-      sent_back: 1,
-      by_reason: { Glossary: 1 },
-    }
-    const { rerender } = render(<QcRecheck slug="s" record={record1} runActive={false} onApplied={() => {}} />)
-    expect(screen.getByText(/QC sent 1 line back, 2 minutes ago, after Re-check QC: Glossary 1/)).toBeInTheDocument()
-
-    const record2: QcRecheckRecord = {
-      at: new Date(Date.now() - 120_000).toISOString(),
-      cause: 'box settings',
-      checked: 10,
-      sent_back: 2,
-      by_reason: { 'Too long for box': 2 },
-    }
-    rerender(<QcRecheck slug="s" record={record2} runActive={false} onApplied={() => {}} />)
-    expect(screen.getByText(/QC sent 2 lines back, 2 minutes ago, after box settings: Too long for box 2/)).toBeInTheDocument()
   })
 
   test('a preview of 0 applies without a confirm step', async () => {
@@ -53,7 +25,7 @@ describe('QcRecheck', () => {
     const applySpy = vi.spyOn(api, 'applyQcRecheck').mockResolvedValue(result)
     const onApplied = vi.fn()
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={onApplied} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={onApplied} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(prevSpy).toHaveBeenCalledWith('s')
@@ -78,7 +50,7 @@ describe('QcRecheck', () => {
     vi.spyOn(api, 'previewQcRecheck').mockResolvedValue(preview)
     vi.spyOn(api, 'applyQcRecheck').mockResolvedValue(result)
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(screen.getByText('Re-checked 0 lines: none sent back')).toBeInTheDocument()
@@ -96,7 +68,7 @@ describe('QcRecheck', () => {
     vi.spyOn(api, 'previewQcRecheck').mockResolvedValue(preview)
     const applySpy = vi.spyOn(api, 'applyQcRecheck')
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(screen.getByText(/Too long for box: 2/)).toBeInTheDocument()
@@ -114,7 +86,7 @@ describe('QcRecheck', () => {
   test('Re-check QC asks for one preview even when clicked twice before React re-renders', () => {
     const prevSpy = vi.spyOn(api, 'previewQcRecheck').mockReturnValue(new Promise(() => {}))
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     const button = screen.getByRole('button', { name: 'Re-check QC' })
     act(() => {
       fireEvent.click(button)
@@ -140,7 +112,7 @@ describe('QcRecheck', () => {
     const applySpy = vi.spyOn(api, 'applyQcRecheck').mockReturnValue(applyPromise)
     const onApplied = vi.fn()
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={onApplied} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={onApplied} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     // Both clicks land before React re-renders, so only the ref guard (not `disabled`) can stop the second.
@@ -165,7 +137,7 @@ describe('QcRecheck', () => {
     vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 10, would_send_back: 0, by_reason: {}, samples: [] })
     vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({ checked: 10, sent_back: 3, by_reason: { Glossary: 3 } })
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(await screen.findByText('sent back 3')).toBeInTheDocument()
@@ -176,7 +148,7 @@ describe('QcRecheck', () => {
     vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 1, would_send_back: 0, by_reason: {}, samples: [] })
     vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({ checked: 1, sent_back: 0, by_reason: {} })
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(await screen.findByText('Re-checked 1 line: none sent back')).toBeInTheDocument()
@@ -190,7 +162,7 @@ describe('QcRecheck', () => {
       samples: [],
     })
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(screen.getByText('Would send back 1 line')).toBeInTheDocument()
@@ -211,7 +183,7 @@ describe('QcRecheck', () => {
       samples,
     })
 
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     const region = screen.getByRole('region', { name: 'Sample lines' })
@@ -221,7 +193,7 @@ describe('QcRecheck', () => {
   })
 
   test('disabled while runActive', () => {
-    render(<QcRecheck slug="s" record={null} runActive={true} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={true} onApplied={() => {}} />)
     const btn = screen.getByRole('button', { name: 'Re-check QC' })
     expect(btn).toBeDisabled()
     expect(btn).toHaveAttribute('title', 'A run is in progress')
@@ -232,7 +204,7 @@ describe('QcRecheck', () => {
       new api.ApiError(409, { detail: 'a run is in progress; wait for it to finish' }),
     )
 
-    const { rerender } = render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    const { rerender } = render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('a run is in progress; wait for it to finish')
@@ -248,7 +220,7 @@ describe('QcRecheck', () => {
       new api.ApiError(409, { detail: 'a run is in progress; wait for it to finish' }),
     )
 
-    rerender(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    rerender(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
     await userEvent.click(screen.getByRole('button', { name: /Send back 1 line/ }))
 
@@ -258,7 +230,7 @@ describe('QcRecheck', () => {
   test('Re-check QC spins while its preview is out', async () => {
     let finish: (value: RecheckPreview) => void = () => {}
     vi.spyOn(api, 'previewQcRecheck').mockReturnValue(new Promise((resolve) => (finish = resolve)))
-    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     const button = screen.getByRole('button', { name: 'Re-check QC' })
     await userEvent.click(button)
     expect(button).toHaveAttribute('aria-busy', 'true')

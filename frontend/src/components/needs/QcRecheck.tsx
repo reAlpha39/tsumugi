@@ -1,9 +1,8 @@
 import { useRef, useState, type JSX } from 'react'
 import { ApiError, applyQcRecheck, previewQcRecheck } from '../../services/api'
-import type { QcRecheckRecord, RecheckPreview, RecheckResult } from '../../types'
+import type { RecheckPreview, RecheckResult } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
-import { relativeTime } from '../common/relativeTime'
 import { ScrollRegion } from '../common/ScrollRegion'
 
 const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
@@ -13,18 +12,13 @@ const describeResult = (res: RecheckResult) =>
 
 export interface QcRecheckProps {
   slug: string
-  record: QcRecheckRecord | null
-  /** The project could not be read, so the note and the run state are unknown; the server still refuses during a run. */
-  noteFailed?: boolean
   runActive: boolean
   onApplied: () => void
 }
 
-/** The Re-check QC trigger, preview, and latest recheck note for Triage. */
+/** The Re-check QC trigger and preview for Triage. */
 export function QcRecheck({
   slug,
-  record,
-  noteFailed = false,
   runActive,
   onApplied,
 }: QcRecheckProps): JSX.Element {
@@ -33,16 +27,6 @@ export function QcRecheck({
   const [resultText, setResultText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
-
-  const note = record
-    ? `QC sent ${lines(record.sent_back)} back, ${relativeTime(record.at)}, after ${record.cause}${
-        Object.keys(record.by_reason).length > 0
-          ? `: ${Object.entries(record.by_reason)
-              .map(([label, count]) => `${label} ${count}`)
-              .join(', ')}`
-          : ''
-      }`
-    : null
 
   async function handleRecheckClick() {
     if (inFlightRef.current || runActive) return
@@ -96,13 +80,7 @@ export function QcRecheck({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        {noteFailed ? (
-          <p className="text-body text-muted">Could not read the QC note.</p>
-        ) : note ? (
-          <p className="text-body text-muted">{note}</p>
-        ) : (
-          <div />
-        )}
+        <div />
         <div className="flex items-center gap-3">
           {resultText ? <span className="text-meta text-muted">{resultText}</span> : null}
           <BusyButton

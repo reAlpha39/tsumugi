@@ -53,7 +53,6 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [project, setProject] = useState<ProjectOut | null>(null)
   const [projectReads, setProjectReads] = useState(0)
-  const [projectFailed, setProjectFailed] = useState(false)
 
   useAssistantFocus({ line_id: queue?.selected ?? undefined })
   useAssistantChanges(() => {
@@ -116,9 +115,9 @@ export function NeedsYouPage({ slug }: { slug: string }) {
         if (!current) return
         setProject(data)
         setAccepted(data.progress.accepted)
-        setProjectFailed(false)
       },
-      () => current && setProjectFailed(true),
+      // The page works without the project read; the Re-check QC route still refuses during a run.
+      () => undefined,
     )
     return () => {
       current = false
@@ -191,7 +190,6 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     })),
   ]
   const chipsNote = countsFailed && counts === null ? 'Could not load the reason counts.' : undefined
-  const totalCount = counts?.total ?? queue.total
 
   return (
     <div className={empty ? 'p-6 text-body' : 'flex h-full min-h-0 flex-col gap-3.5 p-5'}>
@@ -203,17 +201,11 @@ export function NeedsYouPage({ slug }: { slug: string }) {
               ? 'Nothing to triage.'
               : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
           </p>
-        ) : (
-          <p className="text-body text-muted">
-            {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.
-          </p>
-        )}
+        ) : null}
         <div className={empty ? 'mt-2' : undefined}>
           <QcRecheck
             key={slug}
             slug={slug}
-            record={project?.last_qc_recheck ?? null}
-            noteFailed={projectFailed}
             runActive={runActive}
             onApplied={handleRecheckApplied}
           />
