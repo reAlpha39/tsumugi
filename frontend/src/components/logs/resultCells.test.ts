@@ -33,6 +33,10 @@ describe('resultCells', () => {
     ])
   })
 
+  it('leaves out a count the run has not written yet', () => {
+    expect(resultCells('names', { names: { named: 39 } })).toEqual([{ label: 'Named', value: '39' }])
+  })
+
   it('shows a Name speakers run', () => {
     expect(resultCells('names', { names: { named: 92, unnamed: 8 } })).toEqual([
       { label: 'Named', value: '92' },

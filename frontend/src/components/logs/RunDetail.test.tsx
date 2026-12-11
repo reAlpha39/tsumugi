@@ -41,6 +41,18 @@ describe('RunDetail', () => {
     )
   }
 
+  it('a Reference run counts failed batches, not chunks', async () => {
+    showRun(job({ id: 33, kind: 'prepare', status: 'done_with_errors', chunks_total: 21,
+      summary: { asked: 10, proposed: 1, declined: 0 }, log: [{ line_ids: [], error: 'HTTP 429' }] }))
+    expect(await screen.findByText('1 of 21 batches failed')).toBeInTheDocument()
+  })
+
+  it('a Name speakers run with no failures opens on Verbose', async () => {
+    showRun(job({ id: 34, kind: 'names', status: 'done', summary: { names: { named: 1, unnamed: 0 } } }),
+      [ev({ id: 1, kind: 'info', decision: false, message: 'Named 1 speaker: 少女 → Girl' })])
+    expect(await screen.findByText('Named 1 speaker: 少女 → Girl')).toBeInTheDocument()
+  })
+
   it('a pipeline run keeps its strip', async () => {
     showRun(job({ id: 30, status: 'done' }))
     const strip = await screen.findByText('Failed chunks')

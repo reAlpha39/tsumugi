@@ -439,6 +439,22 @@ def test_a_name_speakers_job_lists_on_logs_as_names(client, project_slug, db_for
     assert job["summary"]["names"] == {"named": 1, "unnamed": 0}
 
 
+def test_a_stopped_name_speakers_job_counts_what_is_still_unnamed(client, project_slug, db_for, ctx_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    tag_a_line(db_for, project_slug)
+    job_id = client.post(f"/api/projects/{project_slug}/name-speakers").json()["id"]
+
+    def stopped_mid_call(*args, **kwargs):
+        client.post(f"/api/projects/{project_slug}/jobs/{job_id}/stop")
+        return None
+    monkeypatch.setattr("app.translation.name_job.name_speakers", stopped_mid_call)
+    run_name_speakers(ctx_for(project_slug), job_id, FakeRunner(names={1: "Girl"}))
+
+    job = client.get(f"/api/projects/{project_slug}/jobs/{job_id}").json()
+    assert job["status"] == "cancelled"
+    assert job["summary"]["names"] == {"named": 0, "unnamed": 1}
+
+
 def test_a_name_speakers_job_counts_the_tags_it_left_unnamed(client, project_slug, db_for, ctx_for, monkeypatch):
     stub_name_runner(monkeypatch)
     tag_a_line(db_for, project_slug)
