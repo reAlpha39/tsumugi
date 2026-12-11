@@ -21,7 +21,10 @@ describe('RunList kinds', () => {
     const list = screen.getByRole('list')
     expect(within(list).getByText('Audit terms')).toBeInTheDocument()
     expect(within(list).queryByText(/0 lines/)).toBeNull()
-    await userEvent.click(within(screen.getByRole('group', { name: 'Filter by kind' })).getByRole('button', { name: 'Audit terms 1' }))
+    const select = screen.getByRole('combobox', { name: 'Filter by kind' })
+    expect(within(select).getByRole('option', { name: 'All kinds (2)' })).toBeInTheDocument()
+    expect(within(select).getByRole('option', { name: 'Audit terms (1)' })).toBeInTheDocument()
+    await userEvent.selectOptions(select, 'audit')
     expect(onKind).toHaveBeenCalledWith('audit')
   })
 
