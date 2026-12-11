@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Navigate, Route, Routes, useParams } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { HostActionsContext, IsHostContext } from './context'
 import { AllLinesPage } from './pages/AllLinesPage'
@@ -26,10 +26,22 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [failed, setFailed] = useState(false)
 
+  const navigate = useNavigate()
+  const routerSearch = useLocation().search
+
   useEffect(() => {
     primeProjectFromUrl(location.pathname, location.search) // before bootstrapSession strips ?token=
     bootstrapSession().then(setSession, () => setFailed(true))
   }, [])
+
+  // bootstrapSession strips ?token= with history.replaceState, which the router never sees; without this,
+  // the router's next setSearchParams would put the token back in the address bar.
+  useEffect(() => {
+    const stripped = !new URLSearchParams(location.search).has('token')
+    if ((session || failed) && stripped && new URLSearchParams(routerSearch).has('token')) {
+      navigate(location.pathname + location.search + location.hash, { replace: true })
+    }
+  }, [session, failed, routerSearch, navigate])
 
   // Runs after the shell's own first effect (children's effects run first), so a read it did not take is dropped.
   useEffect(() => {
