@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { secondaryButton } from '../components/common/buttons'
 import { Card } from '../components/common/Card'
-import { filterRuns, pickRun, type RunFilter } from '../components/logs/filters'
+import { filterRuns, pickRun, type KindFilter, type RunFilter } from '../components/logs/filters'
 import { RunDetail } from '../components/logs/RunDetail'
 import { RunList } from '../components/logs/RunList'
 import { useRunList } from '../components/logs/useRunList'
@@ -11,6 +11,7 @@ import { useRunList } from '../components/logs/useRunList'
 export function LogsPage({ slug }: { slug: string }): JSX.Element {
   const { runs, status, reload } = useRunList(slug)
   const [filter, setFilter] = useState<RunFilter>('all')
+  const [kind, setKind] = useState<KindFilter>('all')
   const [picked, setPicked] = useState<number | null>(null)
 
   const [prevSlug, setPrevSlug] = useState(slug)
@@ -18,9 +19,10 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
     setPrevSlug(slug)
     setPicked(null)
     setFilter('all')
+    setKind('all')
   }
 
-  const visible = filterRuns(runs, filter)
+  const visible = filterRuns(runs, filter, kind)
   const selectedId = pickRun(visible, picked)
   useAssistantFocus({ job_id: selectedId ?? undefined })
 
@@ -55,6 +57,8 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
             runs={runs}
             filter={filter}
             onFilter={setFilter}
+            kind={kind}
+            onKind={setKind}
             selectedId={selectedId}
             onSelect={setPicked}
             note={status === 'failed' ? 'Could not refresh the list.' : undefined}

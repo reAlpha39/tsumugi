@@ -49,7 +49,7 @@ describe('LogsPage', () => {
     renderPage()
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^All 5/ })).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Filter by status' })).getByRole('button', { name: /^All 5/ })).toBeInTheDocument()
     })
     expect(screen.getByRole('button', { name: /^Finished 2/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Had failures 1/ })).toBeInTheDocument()
@@ -196,7 +196,7 @@ describe('LogsPage', () => {
 
     const runList = await screen.findByRole('region', { name: 'Run list' })
     expect(within(runList).getByText('Running')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^All 1/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'Filter by status' })).getByRole('button', { name: /^All 1/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Finished 0/ })).toBeInTheDocument()
 
     await act(async () => {

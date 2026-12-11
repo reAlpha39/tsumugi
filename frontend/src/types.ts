@@ -324,8 +324,11 @@ export interface JobQuota {
   decided: 'wait' | 'fallback' | null
 }
 
+export type RunKind = 'pipeline' | 'prepare' | 'audit' | 'names' | 'extract'
+
 export interface RunListItem {
   id: number
+  kind: RunKind
   stage: string
   status: JobStatus
   created_at: string
