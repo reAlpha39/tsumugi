@@ -32,6 +32,8 @@ from app.core.security import host_origin_middleware, require_session
 from app.project_requests import ProjectRequests
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+_RECHECK = {"Cache-Control": "no-cache"}  # index.html must name the newest bundle after a deploy
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -73,10 +75,11 @@ def create_app(settings: Settings) -> FastAPI:
         root = FRONTEND_DIST.resolve()
         target = (root / path).resolve()
         if target.is_file() and target.is_relative_to(root):
-            return FileResponse(target)
+            hashed = target.is_relative_to(root / "assets")  # Vite puts a content hash in these names
+            return FileResponse(target, headers=_IMMUTABLE if hashed else _RECHECK)
         index = root / "index.html"
         if not index.is_file():
             raise HTTPException(status_code=404)
-        return FileResponse(index)
+        return FileResponse(index, headers=_RECHECK)
 
     return app
