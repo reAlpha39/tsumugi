@@ -149,7 +149,7 @@ test('search matches the folder and shows it under the title', async () => {
   expect(rowTitles()).toEqual(['Alpha'])
   const mark = screen.getByText('Sharing', { selector: 'mark' })
   expect(mark.parentElement).toHaveTextContent('E:/Sharing/alpha')
-  expect(screen.getByText('1–1 of 1 project')).toBeInTheDocument()
+  expect(screen.getByText('1–1 of 1')).toBeInTheDocument()
 })
 
 test('status dropdown counts after the search, hides empty options, and filters projects', async () => {
@@ -266,19 +266,23 @@ test('New project links to /new', async () => {
   expect(await screen.findByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new')
 })
 
-test('footer counts the projects', async () => {
+test('footer counts the projects: Rows, then the pages, then the range', async () => {
   mount([named('a', 'A'), named('b', 'B')])
-  expect(await screen.findByText('1–2 of 2 projects')).toBeInTheDocument()
+  const range = await screen.findByText('1–2 of 2')
+  const rows = screen.getByRole('combobox', { name: 'Rows' })
+  const pages = screen.getByRole('navigation', { name: 'Pages' })
+  expect(rows.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(pages.compareDocumentPosition(range) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-test('footer says project for one, and both page buttons are off', async () => {
+test('one project gives one page, with every page button off', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])
-  expect(await screen.findByText('1–1 of 1 project')).toBeInTheDocument()
+  expect(await screen.findByText('1–1 of 1')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'alp')
-  expect(screen.getByText('1–1 of 1 project')).toBeInTheDocument()
+  expect(screen.getByText('1–1 of 1')).toBeInTheDocument()
 })
 
 const thirty = () => Array.from({ length: 30 }, (_, i) => named(`p${i + 1}`, `Project ${String(i + 1).padStart(2, '0')}`))
@@ -286,15 +290,15 @@ const thirty = () => Array.from({ length: 30 }, (_, i) => named(`p${i + 1}`, `Pr
 test('shows 25 projects a page, with Previous and Next', async () => {
   const user = userEvent.setup()
   mount(thirty(), { url: '/?sort=title' })
-  expect(await screen.findByText('1–25 of 30 projects')).toBeInTheDocument()
+  expect(await screen.findByText('1–25 of 30')).toBeInTheDocument()
   expect(rowTitles()).toHaveLength(25)
   expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Next' }))
-  expect(screen.getByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(screen.getByText('26–30 of 30')).toBeInTheDocument()
   expect(rowTitles()).toEqual(['Project 26', 'Project 27', 'Project 28', 'Project 29', 'Project 30'])
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Previous' }))
-  expect(screen.getByText('1–25 of 30 projects')).toBeInTheDocument()
+  expect(screen.getByText('1–25 of 30')).toBeInTheDocument()
 })
 
 test('page numbers jump to a page, First and Last to the ends', async () => {
@@ -303,28 +307,28 @@ test('page numbers jump to a page, First and Last to the ends', async () => {
   onTestFinished(() => localStorage.clear())
   const many = Array.from({ length: 80 }, (_, i) => named(`p${i + 1}`, `Project ${String(i + 1).padStart(2, '0')}`))
   mount(many, { url: '/?sort=title&page=5' })
-  expect(await screen.findByText('41–50 of 80 projects')).toBeInTheDocument()
+  expect(await screen.findByText('41–50 of 80')).toBeInTheDocument()
   const nav = screen.getByRole('navigation', { name: 'Pages' })
   expect(within(nav).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label')))
     .toEqual(['First', 'Previous', '3', '4', '5', '6', '7', 'Next', 'Last'])
   expect(within(nav).getAllByText('…')).toHaveLength(2)
   expect(within(nav).getByRole('button', { name: '5' })).toHaveAttribute('aria-current', 'page')
   await user.click(within(nav).getByRole('button', { name: '7' }))
-  expect(screen.getByText('61–70 of 80 projects')).toBeInTheDocument()
+  expect(screen.getByText('61–70 of 80')).toBeInTheDocument()
   await user.click(within(nav).getByRole('button', { name: 'Last' }))
-  expect(screen.getByText('71–80 of 80 projects')).toBeInTheDocument()
+  expect(screen.getByText('71–80 of 80')).toBeInTheDocument()
   expect(within(nav).getByRole('button', { name: 'Last' })).toBeDisabled()
   await user.click(within(nav).getByRole('button', { name: 'First' }))
-  expect(screen.getByText('1–10 of 80 projects')).toBeInTheDocument()
+  expect(screen.getByText('1–10 of 80')).toBeInTheDocument()
   expect(within(nav).getByRole('button', { name: 'First' })).toBeDisabled()
 })
 
 test('Rows picks the page size and goes back to page 1', async () => {
   const user = userEvent.setup()
   mount(thirty(), { url: '/?page=2' })
-  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(await screen.findByText('26–30 of 30')).toBeInTheDocument()
   await user.selectOptions(screen.getByRole('combobox', { name: 'Rows' }), '10')
-  expect(screen.getByText('1–10 of 30 projects')).toBeInTheDocument()
+  expect(screen.getByText('1–10 of 30')).toBeInTheDocument()
   expect(rowTitles()).toHaveLength(10)
   localStorage.clear()
 })
@@ -332,14 +336,14 @@ test('Rows picks the page size and goes back to page 1', async () => {
 test('searching on page 2 goes back to page 1', async () => {
   const user = userEvent.setup()
   mount(thirty(), { url: '/?page=2' })
-  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(await screen.findByText('26–30 of 30')).toBeInTheDocument()
   await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'Project')
-  expect(screen.getByText('1–25 of 30 projects')).toBeInTheDocument()
+  expect(screen.getByText('1–25 of 30')).toBeInTheDocument()
 })
 
 test('a page past the end shows the last page', async () => {
   mount(thirty(), { url: '/?page=9' })
-  expect(await screen.findByText('26–30 of 30 projects')).toBeInTheDocument()
+  expect(await screen.findByText('26–30 of 30')).toBeInTheDocument()
   expect(rowTitles()).toHaveLength(5)
 })
 

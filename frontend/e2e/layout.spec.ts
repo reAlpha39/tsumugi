@@ -440,6 +440,20 @@ test.describe('layout sweep', () => {
         expect(box.left, `pager left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
         expect(box.right, `pager right at ${width}px in ${theme}`).toBeLessThanOrEqual(box.width)
         expect(box.rows, `pager on one row at ${width}px in ${theme}`).toBe(1)
+        const spot = await nav.evaluate(el => {
+          const bar = el.parentElement!.getBoundingClientRect()
+          const r = el.getBoundingClientRect()
+          const rows = el.parentElement!.querySelector('label')!.getBoundingClientRect()
+          const range = el.parentElement!.querySelector('p')!.getBoundingClientRect()
+          return { middle: r.left + r.width / 2 - (bar.left + bar.width / 2), rowsLeft: rows.left - bar.left, rangeRight: bar.right - range.right, rowsRight: rows.right, rangeLeft: range.left, left: r.left, right: r.right }
+        })
+        expect(Math.abs(spot.middle), `pages centred at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(spot.rowsLeft, `Rows at the left at ${width}px in ${theme}`).toBeLessThanOrEqual(24)
+        expect(spot.rangeRight, `range at the right at ${width}px in ${theme}`).toBeLessThanOrEqual(24)
+        if (width > 720) {
+          expect(spot.rowsRight, `Rows before the pages at ${width}px in ${theme}`).toBeLessThan(spot.left)
+          expect(spot.right, `pages before the range at ${width}px in ${theme}`).toBeLessThan(spot.rangeLeft)
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
       }
     }
