@@ -544,3 +544,27 @@ describe('NeedsDetail switching lines', () => {
     expect(await screen.findByText('Could not load the line.')).toBeInTheDocument()
   })
 })
+
+describe('NeedsDetail History read', () => {
+  test('starts with the line detail, not after it, and reads once', async () => {
+    let answer: (value: ReturnType<typeof detail>) => void = () => undefined
+    vi.spyOn(api, 'getLineDetail').mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const history = vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+    render(<NeedsDetail slug="s" lineId={1} onDone={vi.fn()} draft={null} onDraft={vi.fn()} />)
+    expect(history).toHaveBeenCalledWith('s', 1)
+    await act(async () => answer(detail(1)))
+    expect(await screen.findByText('No history yet')).toBeInTheDocument()
+    expect(history).toHaveBeenCalledTimes(1)
+  })
+
+  test('the next line reads its history while its detail is still pending', async () => {
+    const get = vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1))
+    const history = vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+    const props = { slug: 's', onDone: vi.fn(), draft: null, onDraft: vi.fn() }
+    const { rerender } = render(<NeedsDetail {...props} lineId={1} />)
+    await screen.findByText('No history yet')
+    get.mockReturnValue(new Promise(() => undefined))
+    rerender(<NeedsDetail {...props} lineId={2} />)
+    expect(history).toHaveBeenLastCalledWith('s', 2)
+  })
+})

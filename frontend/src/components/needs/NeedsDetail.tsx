@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ApiError, approveLine, autofixLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
+import { ApiError, approveLine, autofixLine, editLine, getLineDetail, getLineHistory, retranslateLine } from '../../services/api'
+import { dropRead, historyKey, primeRead } from '../../services/primedReads'
 import type { LineDetail, LineOut } from '../../types'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -75,6 +76,13 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       current = false
     }
   }, [slug, lineId, reads])
+
+  // History is read with the detail, not after it: LineHistory takes this read when the detail has arrived.
+  useEffect(() => {
+    const key = historyKey(slug, lineId)
+    primeRead(key, () => getLineHistory(slug, lineId))
+    return () => dropRead(key)
+  }, [slug, lineId])
 
   async function act(name: string, failure: string, run: () => Promise<void>) {
     if (busyRef.current?.scope === scope) return

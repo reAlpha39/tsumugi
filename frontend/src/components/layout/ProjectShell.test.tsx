@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { EngineContext, useShellRefresh } from '../../context'
 import * as api from '../../services/api'
 import { job, project } from '../../test/factories'
+import { primeProjectFromUrl } from '../../services/projectPrefetch'
 import { ProjectShell } from './ProjectShell'
 
 beforeEach(() => {
@@ -172,3 +173,12 @@ test('the shell hands its pages the project engine, so engine-specific copy foll
 function EngineName() {
   return <p>{`engine: ${useContext(EngineContext)}`}</p>
 }
+
+test('the shell takes the project read started before the session check, instead of reading again', async () => {
+  const get = vi.spyOn(api, 'getProject').mockResolvedValue(project({ needs_you: 7 }))
+  primeProjectFromUrl('/p/s/triage', '')
+  expect(get).toHaveBeenCalledTimes(1)
+  shell()
+  expect(await screen.findByText('7')).toBeInTheDocument()
+  expect(get).toHaveBeenCalledTimes(1)
+})

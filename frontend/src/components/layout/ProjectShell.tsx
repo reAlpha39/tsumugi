@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
 import { EngineContext, type ShellContext } from '../../context'
 import { ApiError, getProject } from '../../services/api'
+import { takePrimedProject } from '../../services/projectPrefetch'
 import { OPEN_LINK_MESSAGE } from '../../services/session'
 import type { ProjectOut } from '../../types'
 import { AssistantPanel } from '../assistant/AssistantPanel'
@@ -30,7 +31,8 @@ export function ProjectShell() {
 
   useEffect(() => {
     let current = true
-    getProject(slug)
+    const read = takePrimedProject(slug) ?? getProject(slug) // the first read may already be on the wire
+    read
       .then((loaded) => {
         if (!current) return
         setProject(loaded)
