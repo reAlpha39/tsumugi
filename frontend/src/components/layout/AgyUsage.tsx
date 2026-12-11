@@ -2,7 +2,7 @@ import { ChartNoAxesColumn, RefreshCw, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ApiError, getAgyUsage } from '../../services/api'
 import { OPEN_LINK_MESSAGE } from '../../services/session'
-import type { AgyUsageSnapshot } from '../../types'
+import type { AgyUsageLimit, AgyUsageSnapshot } from '../../types'
 
 function resetDuration(timestamp: string, now: number): string {
   const remaining = new Date(timestamp).getTime() - now
@@ -18,6 +18,11 @@ function limitLabel(name: string): string {
   if (name === 'Weekly Limit Remaining' || name === 'Gemini 4 Argon Weekly Limit') return 'Weekly'
   if (name === 'Five Hour Limit Remaining') return 'Five-hour'
   return name
+}
+
+function remaining(limit: AgyUsageLimit): string {
+  if (limit.disabled) return 'Off'
+  return limit.remaining_percent === null ? '-' : `${limit.remaining_percent}%`
 }
 
 export function AgyUsage() {
@@ -94,7 +99,7 @@ export function AgyUsage() {
     return () => clearTimeout(timer)
   }, [open, snapshot, now])
 
-  const low = snapshot?.groups.some(group => group.limits.some(limit => limit.remaining_percent <= 10))
+  const low = snapshot?.groups.some(group => group.limits.some(limit => limit.remaining_percent !== null && limit.remaining_percent <= 10))
   return (
     <div ref={root}>
       <button ref={control} type="button" title="AGY usage" aria-label="AGY usage" aria-expanded={open} aria-controls={id}
@@ -133,8 +138,8 @@ export function AgyUsage() {
             {snapshot.groups.map((group, index) => <tbody key={group.name} className={index ? 'border-t border-rule' : ''}>
               <tr><th scope="rowgroup" colSpan={3} className="break-words pt-2 pb-1 text-meta font-semibold [overflow-wrap:anywhere]">{group.name}</th></tr>
               {group.limits.map(limit => <tr key={limit.name}>
-                <td className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
-                <td className={`py-[3px] text-right font-medium ${limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{limit.remaining_percent}%</td>
+                <td title={limit.description ?? undefined} className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
+                <td className={`py-[3px] text-right font-medium ${limit.remaining_percent === null ? 'text-muted' : limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{remaining(limit)}</td>
                 <td className="py-[3px] text-right text-meta text-muted">{limit.resets_at ? <time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time> : '-'}</td>
               </tr>)}
               <tr aria-hidden="true"><td colSpan={3} className="h-2" /></tr>
