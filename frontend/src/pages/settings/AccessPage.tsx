@@ -16,7 +16,6 @@ export function AccessPage(): JSX.Element {
   return (
     <SectionPage
       title="Host and access"
-      help="Where the server listens, the tools it runs, and the access token."
       failed={failed}
     >
       {data && (

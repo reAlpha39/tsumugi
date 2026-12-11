@@ -85,12 +85,12 @@ export function GameSection({
                   ? 'Not used for Hibiki: scripts are read directly from the game folder.'
                   : extractsByJob(project.engine)
                     ? 'Set by Extract with bundled tools below.'
-                    : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
+                    : undefined
               }
               value={extracted}
               onChange={setExtracted}
             />
-            <Path id="game-exe" label="Game exe" help="Inside the game folder. Launch starts it." value={exe} onChange={setExe} />
+            <Path id="game-exe" label="Game exe" value={exe} onChange={setExe} />
           </div>
           <SaveRow
             label="Save game"
@@ -129,11 +129,6 @@ export function GetScriptsSection({ slug, onImported }: { slug: string; onImport
     <PartCard id="get-scripts" title="Get the raw scripts">
       {byJob || hostActions ? (
         <>
-          <p className="mb-3 text-muted">
-            {byJob
-              ? 'The raw scripts are imported as soon as you have them.'
-              : 'For encrypted games. The raw scripts are imported as soon as you have them.'}
-          </p>
           <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (
@@ -165,7 +160,6 @@ export function GamePage(): JSX.Element {
   return (
     <SectionPage
       title="Game and raw scripts"
-      help="Where the game and its raw scripts are, and how to read the raw scripts again."
       failed={failed}
     >
       {data && (

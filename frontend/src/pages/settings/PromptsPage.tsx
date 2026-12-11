@@ -303,7 +303,6 @@ export function PromptsPage(): JSX.Element {
   return (
     <SectionPage
       title="Prompts"
-      help="Edit the prompt each stage sends, see it for one line, and try it before saving."
       failed={failed || loadFailed}
     >
       {data && stages && (

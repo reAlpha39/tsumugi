@@ -99,7 +99,6 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
               id="extracted-dir"
               label="Raw scripts folder"
               placeholder="Leave empty to get them in the next step"
-              help="Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract."
               value={extractedDir}
               disabled={creating}
               onChange={setExtractedDir}
