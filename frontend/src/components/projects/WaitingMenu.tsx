@@ -27,7 +27,7 @@ function WaitingRow({ item, onFollow }: { item: WaitingProject; onFollow: () => 
       <th scope="row" className="max-w-0 py-1.5 pl-4 pr-2 text-left font-normal">
         <span className="flex min-w-0 items-center gap-2">
           {item.run && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-indigo-solid motion-safe:animate-pulse" />}
-          <Link to={`${base}/overview`} onClick={onFollow} className="truncate font-medium text-ink hover:underline">
+          <Link to={`${base}/overview`} onClick={onFollow} className="truncate text-ink hover:underline">
             {item.project.title}
           </Link>
           {item.run && (
