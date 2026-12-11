@@ -12,7 +12,7 @@ Protocol: `docs/2026-12-11-scene-notes-protocol.md` (frozen 2026-12-11T08:24:20Z
 | r2 | hit | miss | miss | miss | 1 | 0 |
 | r3 | hit | miss | miss | miss | 1 | 1 |
 
-**Arm 1 fails** (the bar is 3 of 4 points in 2 of 3 runs). Under the rule the idea now waits for arm 2 (`gemini-4-neon-high`, after the agy quota resets, about 2026-12-12 22:40 UTC).
+**Arm 1 fails** (the bar is 3 of 4 points in 2 of 3 runs). Arm 2 was cancelled (below), so the idea stops here.
 
 - **P1:** each run noted on #17816 that 由岐子さん is Mizuha. The key names #17816, so these count.
 - **P3:** each run noted the same on #19513, the line that introduces the name in f180, but no note sits on P3's own lines (#19514 to #19528). Counted as a miss by the frozen key. Counting it as a hit would give 2 of 4 per run, which still fails.
@@ -24,4 +24,4 @@ Protocol: `docs/2026-12-11-scene-notes-protocol.md` (frozen 2026-12-11T08:24:20Z
 
 ## Arm 2
 
-Not run yet.
+Cancelled 2026-12-12 by the owner, before it ran: the referent test set (`2026-12-11-referent-bench-results.md`) found 4 referent errors in 375 Draft lines, so even a pass could reach only a handful of errors per game. The Windows task and its folder are deleted; arm 1's records are in `.superpowers/story-notes/arm1/`.
