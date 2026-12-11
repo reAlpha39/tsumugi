@@ -8,7 +8,6 @@ import { LinesCard } from '../components/lines/LinesCard'
 import { ProjectSearch } from '../components/lines/ProjectSearch'
 import { SceneList } from '../components/lines/SceneList'
 import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
-import { sceneProgress } from '../components/lines/scriptsModel'
 import { useScriptsUrl } from '../components/lines/useScriptsUrl'
 import { useShellRefresh } from '../context'
 import { ApiError, getFiles, getLineCounts, getLineDetail } from '../services/api'
@@ -266,9 +265,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
       : shownMatches === 0
         ? 'No lines match'
         : `${n(shownMatches)} ${shownMatches === 1 ? 'line' : 'lines'} in ${narrowFile ? 1 : n(matchScenes)} ${narrowFile || matchScenes === 1 ? 'scene' : 'scenes'}`
-    : file
-      ? `${n(sceneProgress(file).accepted)} of ${n(file.lines)} accepted, ${n(file.triage)} in Triage`
-      : ''
+    : ''
 
   // ponytail: a fixed floor, so a short window (a phone in landscape) scrolls the page instead of squeezing the rows to nothing.
   const cards = open

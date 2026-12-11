@@ -80,7 +80,7 @@ export function LinesCard({ slug, scope, title, subtitle, onClearSearch, initial
           </button>
         )}
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0"><h2 className="font-semibold text-ink">{title}</h2><p className="mt-1 text-meta text-muted">{subtitle}</p></div>
+          <div className="min-w-0"><h2 className="font-semibold text-ink">{title}</h2>{subtitle && <p className="mt-1 text-meta text-muted">{subtitle}</p>}</div>
           {scope.q && <button type="button" onClick={onClearSearch} className="text-meta text-indigo">Clear search</button>}
         </div>
         {counts ? <div data-layout-scroll aria-busy={countsBusy || undefined} className={`mt-4 ${countsBusy ? 'opacity-55' : ''} flex flex-col gap-4 max-[720px]:-mx-4 max-[720px]:flex-row max-[720px]:gap-3 max-[720px]:overflow-x-auto max-[720px]:px-4`}>
