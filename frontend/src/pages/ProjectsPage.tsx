@@ -7,8 +7,8 @@ import { AppHeader } from '../components/layout/AppHeader'
 import { DeleteDialog } from '../components/projects/DeleteDialog'
 import { ProjectsTable } from '../components/projects/ProjectsTable'
 import { ProjectsToolbar } from '../components/projects/ProjectsToolbar'
-import { WaitingCard } from '../components/projects/WaitingCard'
-import { filterProjects, pageOf, sortProjects, statusCounts, waitingRows } from '../components/projects/projectList'
+import { WaitingMenu } from '../components/projects/WaitingMenu'
+import { filterProjects, pageOf, sortProjects, statusCounts, waitingProjects } from '../components/projects/projectList'
 import { ProjectsPager } from '../components/projects/ProjectsPager'
 import { usePageSize } from '../components/projects/usePageSize'
 import { useListFilters } from '../components/projects/useListFilters'
@@ -43,7 +43,7 @@ export function ProjectsPage() {
     const searched = filterProjects(projects ?? [], { q, status: 'all', engine })
     return { counts: statusCounts(searched), shown: sortProjects(filterProjects(searched, { q, status, engine }), sort) }
   }, [projects, q, status, engine, sort])
-  const waiting = useMemo(() => waitingRows(projects ?? []), [projects])
+  const waiting = useMemo(() => waitingProjects(projects ?? []), [projects])
 
   const total = projects?.length ?? 0
   const [size, setSize] = usePageSize()
@@ -51,7 +51,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <AppHeader />
+      <AppHeader actions={projects && projects.length > 0 ? <WaitingMenu projects={waiting} /> : undefined} />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 p-4 min-[720px]:p-6">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-page font-semibold">Projects</h1>
@@ -61,7 +61,6 @@ export function ProjectsPage() {
         {projects?.length === 0 && <p className="text-muted">No projects yet.</p>}
         {projects && total > 0 && (
           <>
-            <WaitingCard rows={waiting} />
             <Card as="section" aria-labelledby="all-projects">
               <h2 id="all-projects" className="sr-only">All projects</h2>
               <ProjectsToolbar counts={counts} filters={filters} searchRef={searchRef} />

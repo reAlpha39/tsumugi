@@ -118,23 +118,24 @@ test('the list is on a card and the theme switch is in the header', async () => 
   expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
 })
 
-test('shows a waiting row per reason with its link', async () => {
+test('the header button opens Waiting on you with a row per project', async () => {
+  const user = userEvent.setup()
   const running = named('a', 'Runner')
   running.last_run = { id: 1, status: 'running', created_at: '2026-11-03T14:02:00', finished_at: null }
   const triage = named('b', 'Triager', {}, { needs_you: 2 })
   mount([running, triage])
-  const waiting = await screen.findByRole('region', { name: 'Waiting on you' })
-  expect(within(waiting).getByText('Running')).toBeInTheDocument()
-  expect(within(waiting).getByRole('link', { name: 'Open Pipeline' })).toHaveAttribute('href', '/p/a/pipeline')
-  expect(within(waiting).getByText('2 in Triage')).toBeInTheDocument()
-  expect(within(waiting).getByText('2 lines need you')).toBeInTheDocument()
-  expect(within(waiting).getByRole('link', { name: 'Open Triage' })).toHaveAttribute('href', '/p/b/triage')
+  const button = await screen.findByRole('button', { name: 'Waiting on you, 2 projects' })
+  expect(screen.queryByRole('region', { name: 'Waiting on you' })).not.toBeInTheDocument()
+  await user.click(button)
+  const waiting = screen.getByRole('region', { name: 'Waiting on you' })
+  expect(within(waiting).getByRole('link', { name: 'Running 14:02' })).toHaveAttribute('href', '/p/a/pipeline')
+  expect(within(waiting).getByRole('link', { name: '2 in Triage' })).toHaveAttribute('href', '/p/b/triage')
 })
 
-test('hides Waiting on you when nothing waits', async () => {
-  mount([named('a', 'Calm')])
-  await screen.findByRole('link', { name: 'Calm' })
-  expect(screen.queryByRole('region', { name: 'Waiting on you' })).not.toBeInTheDocument()
+test('no Waiting on you button without projects', async () => {
+  mount([])
+  await screen.findByText('No projects yet.')
+  expect(screen.queryByRole('button', { name: /Waiting on you/ })).not.toBeInTheDocument()
 })
 
 test('search matches the folder and shows it under the title', async () => {
