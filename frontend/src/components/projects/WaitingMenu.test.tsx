@@ -27,6 +27,7 @@ test('the button names how many projects wait and starts closed', () => {
   const button = screen.getByRole('button', { name: 'Waiting on you, 2 projects' })
   expect(button).toHaveAttribute('aria-expanded', 'false')
   expect(button).toHaveTextContent('2')
+  expect(within(button).getByText('2')).toHaveClass('rounded-full', 'bg-ochre-tint', 'text-ochre-ink') // the rail's Triage count
   expect(screen.queryByRole('region', { name: 'Waiting on you' })).not.toBeInTheDocument()
 })
 
