@@ -68,7 +68,7 @@ test('overlappingEntry picks the lowest id among the matches, whatever the order
 
 test('waiting rows put proposals first, then forms and flags by date; an audit proposal is an origin when no glossary one is', () => {
   const audit: AuditProposal = {
-    id: 8, kind: 'audit', key: '叔母さん', status: 'accepted', note: null, samples: [],
+    id: 8, kind: 'audit', key: '叔母さん', status: 'accepted', note: null,
     created_at: '2026-12-01T00:00:00Z', decided_at: null,
     payload: {
       english: 'Auntie Mio', category: 'concept', entry_note: '', kind: 'fixed', suggested: '', decision: 'majority',

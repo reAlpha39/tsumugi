@@ -808,3 +808,9 @@ def test_accepting_a_family_name_for_a_renamed_character_is_409_and_changes_noth
         c = db.query(Character).one()
         assert (c.name_jp, c.family_en, c.name_en) == ("一登 改", "", "Ichito")
         assert db.get(Proposal, proposal_id).status == "pending"
+
+
+def test_a_style_guide_proposal_still_carries_samples(client, project_slug, db_for):
+    seed_style_guide(db_for, project_slug)
+    items = client.get(f"/api/projects/{project_slug}/proposals?kind=style_guide").json()["items"]
+    assert len(items) == 1 and "samples" in items[0]

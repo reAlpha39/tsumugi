@@ -27,7 +27,7 @@ export const accepted = (over: Partial<GlossaryProposal> = {}): GlossaryProposal
   ...over,
 })
 export const audited = (accepted_by: 'audit' | 'judge'): AuditProposal => ({
-  id: 9, kind: 'audit', key: '常連さん', status: 'accepted', note: null, samples: [],
+  id: 9, kind: 'audit', key: '常連さん', status: 'accepted', note: null,
   created_at: '2026-11-22T00:00:00Z', decided_at: '2026-11-22T00:00:00Z',
   payload: {
     english: 'regular', category: 'concept', entry_note: '', kind: 'fixed', suggested: 'regular', decision: 'accept', groups: [],
