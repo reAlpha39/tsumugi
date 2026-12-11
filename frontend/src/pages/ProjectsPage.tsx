@@ -38,11 +38,11 @@ export function ProjectsPage() {
 
   useSearchShortcut(searchRef, !deleting)
 
-  const { q, status, engine, sort } = filters
+  const { q, status, engine, sort, dir } = filters
   const { shown, counts } = useMemo(() => {
     const searched = filterProjects(projects ?? [], { q, status: 'all', engine })
-    return { counts: statusCounts(searched), shown: sortProjects(filterProjects(searched, { q, status, engine }), sort) }
-  }, [projects, q, status, engine, sort])
+    return { counts: statusCounts(searched), shown: sortProjects(filterProjects(searched, { q, status, engine }), sort, dir) }
+  }, [projects, q, status, engine, sort, dir])
   const waiting = useMemo(() => waitingProjects(projects ?? []), [projects])
 
   const total = projects?.length ?? 0
@@ -65,7 +65,15 @@ export function ProjectsPage() {
               <h2 id="all-projects" className="sr-only">All projects</h2>
               <ProjectsToolbar counts={counts} filters={filters} searchRef={searchRef} />
               {shown.length > 0 ? (
-                <ProjectsTable projects={paged.rows} query={q} canDelete={hostActions} onDelete={setDeleting} />
+                <ProjectsTable
+                  projects={paged.rows}
+                  query={q}
+                  canDelete={hostActions}
+                  onDelete={setDeleting}
+                  sort={sort}
+                  dir={dir}
+                  onSort={(key) => filters.set(key === sort ? { dir: dir === 'asc' ? 'desc' : 'asc' } : { sort: key })}
+                />
               ) : (
                 <p className="px-5 py-8 text-center text-muted">
                   {q.trim() ? `No project matches "${q.trim()}".` : 'No project here.'}{' '}

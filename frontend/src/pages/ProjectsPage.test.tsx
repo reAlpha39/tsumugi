@@ -92,13 +92,15 @@ test('keeps focus inside while deletion is pending', async () => {
   expect(await screen.findByText(/No projects yet/)).toBeInTheDocument()
 })
 
-test('lists projects with progress, triage, patch and last run, linking to the overview', async () => {
+test('lists projects with progress, lines, triage and last run, linking to the overview', async () => {
   const first = project({ total: 200, accepted: 50, reviewed: 5, approved: 10, needs_you: 7 }, { installed_patch_name: 'patch.xp3' })
   first.last_run = { id: 1, status: 'cancelled', created_at: '2026-10-20T10:00:00Z', finished_at: '2026-10-21T10:00:00Z' }
   mount([first, { ...project(), id: 't', title: 'Other' }])
   expect(await screen.findByRole('link', { name: 'Sample' })).toHaveAttribute('href', '/p/s/overview')
   expect(screen.getByText('65 of 200 lines')).toBeInTheDocument() // your edits count as done too
-  expect(screen.getByText('Installed')).toBeInTheDocument()
+  expect(screen.queryByText('Installed')).toBeNull()
+  expect(screen.queryByRole('columnheader', { name: 'Patch' })).toBeNull()
+  expect(screen.getAllByRole('cell').map((c) => c.textContent)).toContain('Lines: 200')
   expect(screen.getByText(/Stopped, 21 Oct 2026/)).toBeInTheDocument()
   expect(screen.getByText('Never')).toBeInTheDocument()
   expect(screen.getAllByText('Kirikiri').length).toBeGreaterThan(0)
@@ -364,4 +366,34 @@ test('slash does not pull focus out of the delete dialog', async () => {
   expect(cancel).toHaveFocus()
   await user.keyboard('/')
   expect(cancel).toHaveFocus()
+})
+
+test('clicking a heading sorts by it, and a second click flips the direction', async () => {
+  const user = userEvent.setup()
+  const list = [named('a', 'Beta', {}, { needs_you: 1 }), named('b', 'Alpha', {}, { needs_you: 9 })]
+  mount(list)
+  await screen.findByRole('link', { name: 'Alpha' })
+  const game = () => screen.getByRole('columnheader', { name: 'Game' })
+  expect(game()).not.toHaveAttribute('aria-sort')
+  expect(screen.getByRole('columnheader', { name: 'Last run' })).toHaveAttribute('aria-sort', 'descending')
+
+  await user.click(screen.getByRole('button', { name: 'Game' }))
+  expect(rowTitles()).toEqual(['Alpha', 'Beta'])
+  expect(game()).toHaveAttribute('aria-sort', 'ascending')
+
+  await user.click(screen.getByRole('button', { name: 'Game' }))
+  expect(rowTitles()).toEqual(['Beta', 'Alpha'])
+  expect(game()).toHaveAttribute('aria-sort', 'descending')
+
+  await user.click(screen.getByRole('button', { name: 'Triage' }))
+  expect(rowTitles()).toEqual(['Alpha', 'Beta'])
+  expect(screen.getByRole('columnheader', { name: 'Triage' })).toHaveAttribute('aria-sort', 'descending')
+  expect(game()).not.toHaveAttribute('aria-sort')
+})
+
+test('the Sort select lists Lines and Triage', async () => {
+  mount([named('a', 'Alpha')])
+  await screen.findByRole('link', { name: 'Alpha' })
+  const options = within(screen.getByRole('combobox', { name: 'Sort' })).getAllByRole('option').map((o) => o.textContent)
+  expect(options).toEqual(['Last activity', 'Title', 'Progress', 'Lines', 'Triage'])
 })

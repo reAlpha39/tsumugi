@@ -1,9 +1,9 @@
-import { Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import type { JSX } from 'react'
 import { Link } from 'react-router'
 import type { JobStatus, ProjectOut } from '../../types'
 import { RowMenu } from './RowMenu'
-import { doneLines, ENGINE_LABELS, matchesSearch, splitMatch } from './projectList'
+import { doneLines, ENGINE_LABELS, matchesSearch, splitMatch, type SortDir, type SortKey } from './projectList'
 
 const LAST_RUN: Record<JobStatus, { word: string; icon: LucideIcon; color?: string }> = {
   done: { word: 'Finished', icon: Check },
@@ -97,10 +97,8 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
         )}
       </td>
       <td className={`${CELL} ${FULL}`}><Progress project={project} /></td>
+      <td className={`${CELL} ${FULL}`}><Prefix>Lines</Prefix>{project.progress.total.toLocaleString('en-GB')}</td>
       <td className={`${CELL} ${FULL} ${needs > 0 ? 'font-semibold text-ochre-ink' : 'text-muted'}`}><Prefix>Triage</Prefix>{needs}</td>
-      <td className={`${CELL} ${FULL} ${project.installed_patch_name ? 'text-moss-ink' : 'text-muted'}`}>
-        <Prefix>Patch</Prefix>{project.installed_patch_name ? 'Installed' : 'Not installed'}
-      </td>
       <td className={`${CELL} ${FULL}`}><Prefix>Last run</Prefix><LastRun run={project.last_run} /></td>
       <td className={`${CELL} pr-3 text-right max-[720px]:col-start-2 max-[720px]:row-start-1`}>
         <RowMenu project={project} canDelete={canDelete} onDelete={onDelete} />
@@ -109,25 +107,52 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
   )
 }
 
+const HEAD = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium text-muted'
+
+interface SortHeadingProps {
+  label: string
+  sortKey: SortKey
+  sort: SortKey
+  dir: SortDir
+  onSort: (key: SortKey) => void
+  className?: string
+}
+
+function SortHeading({ label, sortKey, sort, dir, onSort, className = '' }: SortHeadingProps): JSX.Element {
+  const sorted = sortKey === sort
+  const Arrow = dir === 'asc' ? ArrowUp : ArrowDown
+  return (
+    <th className={`${HEAD} ${className}`} aria-sort={sorted ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => onSort(sortKey)} className={`inline-flex items-center gap-1 hover:text-ink ${sorted ? 'text-ink' : ''}`}>
+        {label}
+        {sorted && <Arrow size={14} aria-hidden="true" />}
+      </button>
+    </th>
+  )
+}
+
 interface ProjectsTableProps {
   projects: ProjectOut[]
   query: string
   canDelete: boolean
   onDelete: (project: ProjectOut) => void
+  sort: SortKey
+  dir: SortDir
+  onSort: (key: SortKey) => void
 }
 
-export function ProjectsTable({ projects, query, canDelete, onDelete }: ProjectsTableProps): JSX.Element {
-  const head = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium text-muted'
+export function ProjectsTable({ projects, query, canDelete, onDelete, sort, dir, onSort }: ProjectsTableProps): JSX.Element {
+  const heading = { sort, dir, onSort }
   return (
     <table className="w-full border-collapse text-left">
       <thead className="max-[720px]:hidden">
         <tr>
-          <th className={`${head} pl-5`}>Game</th>
-          <th className={head}>Progress</th>
-          <th className={head}>Triage</th>
-          <th className={head}>Patch</th>
-          <th className={head}>Last run</th>
-          <th className={head}><span className="sr-only">Actions</span></th>
+          <SortHeading label="Game" sortKey="title" className="pl-5" {...heading} />
+          <SortHeading label="Progress" sortKey="progress" {...heading} />
+          <SortHeading label="Lines" sortKey="lines" {...heading} />
+          <SortHeading label="Triage" sortKey="triage" {...heading} />
+          <SortHeading label="Last run" sortKey="recent" {...heading} />
+          <th className={HEAD}><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>

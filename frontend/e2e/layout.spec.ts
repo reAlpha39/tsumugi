@@ -366,7 +366,7 @@ test.describe('layout sweep', () => {
           return { x, y, width, height, right }
         }
         const toolbar = input.parentElement!.parentElement!
-        const selects = [...toolbar.querySelectorAll('select')]
+        const selects = [...toolbar.querySelectorAll('select')].filter(s => s.checkVisibility())
         const items = selects.map(box)
         const style = getComputedStyle(selects[0])
         return {
@@ -375,17 +375,22 @@ test.describe('layout sweep', () => {
           toolbar: box(toolbar),
         }
       })
+      expect(measured.filters, `Sort select hidden at ${width}px`).toHaveLength(2)
       expect(measured.filters.every(item => Math.abs(item.y - measured.search.y) <= 1), `filter row at ${width}px`).toBe(true)
       expect(Math.max(...measured.filters.map(item => item.width)) - Math.min(...measured.filters.map(item => item.width))).toBeLessThanOrEqual(1)
       expect(measured.search.width).toBeGreaterThan(measured.filters[0].width)
       expect(measured.filters[0].x).toBeGreaterThanOrEqual(measured.search.right + 8)
-      expect(measured.toolbar.right - measured.filters[2].right).toBeLessThanOrEqual(18)
+      expect(measured.toolbar.right - measured.filters[measured.filters.length - 1].right).toBeLessThanOrEqual(18)
       expect(measured.paddingRight).toBeGreaterThanOrEqual(24)
     }
 
     await page.setViewportSize({ width: 680, height: 900 })
     const narrow = await search.evaluate(input => ({ search: input.getBoundingClientRect(), filter: document.querySelector('select[aria-label="Status"]')!.getBoundingClientRect() }))
     expect(narrow.filter.y).toBeGreaterThan(narrow.search.y)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('combobox', { name: 'Sort' })).toBeVisible()
+    await expect(page.locator('thead').first()).toBeHidden()
 
     await search.focus()
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineStyle)).toBe('solid')
