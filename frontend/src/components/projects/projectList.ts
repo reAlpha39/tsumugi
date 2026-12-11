@@ -1,7 +1,8 @@
 import type { ProjectOut } from '../../types'
 
 export type ProjectStatus = 'running' | 'waiting' | 'progress' | 'new' | 'done'
-export type SortKey = 'recent' | 'title' | 'progress' | 'lines'
+export type SortKey = 'recent' | 'title' | 'progress' | 'lines' | 'triage'
+export type SortDir = 'asc' | 'desc'
 export type StatusFilter = 'all' | ProjectStatus
 
 export const STATUS_TABS: { key: StatusFilter; label: string }[] = [
@@ -17,7 +18,8 @@ export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'recent', label: 'Last activity' },
   { key: 'title', label: 'Title' },
   { key: 'progress', label: 'Progress' },
-  { key: 'lines', label: 'Most lines' },
+  { key: 'lines', label: 'Lines' },
+  { key: 'triage', label: 'Triage' },
 ]
 
 export const ENGINE_LABELS: Record<string, string> = {
@@ -82,18 +84,24 @@ function doneRatio(p: ProjectOut): number {
   return p.progress.total > 0 ? doneLines(p) / p.progress.total : 0
 }
 
-export function sortProjects(list: ProjectOut[], key: SortKey): ProjectOut[] {
-  const out = [...list]
-  switch (key) {
-    case 'recent':
-      return out.sort((a, b) => lastActivity(b) - lastActivity(a))
-    case 'title':
-      return out.sort((a, b) => a.title.localeCompare(b.title, 'ja'))
-    case 'progress':
-      return out.sort((a, b) => doneRatio(b) - doneRatio(a))
-    case 'lines':
-      return out.sort((a, b) => b.progress.total - a.progress.total)
-  }
+/** Ascending order of each sort key. */
+const ASCENDING: Record<SortKey, (a: ProjectOut, b: ProjectOut) => number> = {
+  recent: (a, b) => lastActivity(a) - lastActivity(b),
+  title: (a, b) => a.title.localeCompare(b.title, 'ja'),
+  progress: (a, b) => doneRatio(a) - doneRatio(b),
+  lines: (a, b) => a.progress.total - b.progress.total,
+  triage: (a, b) => a.progress.needs_you - b.progress.needs_you,
+}
+
+/** The direction a sort takes first: titles A to Z, everything else largest or newest first. */
+export function naturalDir(key: SortKey): SortDir {
+  return key === 'title' ? 'asc' : 'desc'
+}
+
+/** A sorted copy; ties keep the order of `list` in both directions. */
+export function sortProjects(list: ProjectOut[], key: SortKey, dir: SortDir = naturalDir(key)): ProjectOut[] {
+  const sign = dir === 'asc' ? 1 : -1
+  return [...list].sort((a, b) => sign * ASCENDING[key](a, b))
 }
 
 export function splitMatch(text: string, query: string): [before: string, match: string, after: string] | null {
