@@ -266,7 +266,7 @@ test.describe('layout sweep', () => {
         for (const run of [2, 1]) {
           await page.goto(`/p/layout/logs?run=${run}`)
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-          await expect(page.getByText(run === 2 ? 'Orphaned' : 'Judge flagged')).toBeVisible()
+          await expect(page.getByText(run === 2 ? 'Orphaned' : '5 accepted, 1 edited, 2 flagged, 1 failed')).toBeVisible()
           expect(await sweep(page)).toEqual([])
         }
       })

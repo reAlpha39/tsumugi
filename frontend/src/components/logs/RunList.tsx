@@ -84,14 +84,18 @@ export function RunList({
           onChange={(key) => onFilter(key as RunFilter)}
         />
         {onKind && (
-          <div className="mt-2">
-            <FilterChips
-              label="Filter by kind"
-              chips={kindChips(runs)}
-              active={kind}
-              onChange={(key) => onKind(key as KindFilter)}
-            />
-          </div>
+          <select
+            aria-label="Filter by kind"
+            className="mt-2 w-full rounded-control border border-rule bg-surface px-2.5 py-2 text-body text-ink"
+            value={kind}
+            onChange={(event) => onKind(event.target.value as KindFilter)}
+          >
+            {kindChips(runs).map((chip) => (
+              <option key={chip.key} value={chip.key}>
+                {`${chip.key === 'all' ? 'All kinds' : chip.label} (${chip.count})`}
+              </option>
+            ))}
+          </select>
         )}
         {note && <p className="mt-2 text-meta text-muted">{note}</p>}
       </div>
