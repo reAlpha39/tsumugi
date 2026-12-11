@@ -40,12 +40,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <div>
-        <h1 className="whitespace-nowrap text-page font-semibold">Logs</h1>
-        <p className="text-body text-muted">
-          Past runs of this project. The Pipeline page keeps showing the latest one live.
-        </p>
-      </div>
+      <h1 className="whitespace-nowrap text-page font-semibold">Logs</h1>
 
       {status === 'loading' && runs.length === 0 ? null : status === 'failed' && runs.length === 0 ? (
         <div>
