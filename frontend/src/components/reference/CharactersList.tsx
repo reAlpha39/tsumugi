@@ -49,6 +49,7 @@ const titleOf = (row: CharacterRow): string => {
     case 'person': return row.entry.source_term
     case 'personProposal': return row.proposal.key
     case 'familyName': return row.proposal.key
+    case 'identity': return row.proposal.payload.names.join(' = ')
   }
 }
 

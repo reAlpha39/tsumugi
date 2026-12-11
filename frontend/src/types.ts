@@ -565,7 +565,7 @@ export interface SpotCheck {
 }
 
 // Proposals and prepare
-export type ProposalKind = 'glossary' | 'character' | 'style_guide' | 'family_name'
+export type ProposalKind = 'glossary' | 'character' | 'style_guide' | 'family_name' | 'identity'
 export type ProposalStatus = 'pending' | 'flagged' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
@@ -719,7 +719,26 @@ export interface FamilyNameProposal {
   decided_at: string | null
 }
 
-export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal | FamilyNameProposal
+/** Two characters the script says are one person: Accept appends a note to each, naming the other. */
+export interface IdentityProposal {
+  id: number
+  kind: 'identity'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: {
+    character_ids: [number, number]
+    names: [string, string]
+    note_a: string
+    note_b: string
+    sample_line_ids: number[]
+  }
+  samples: ProposalSample[]
+  created_at: string
+  decided_at: string | null
+}
+
+export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal | FamilyNameProposal | IdentityProposal
 
 export interface PrepareJob {
   id: number
@@ -817,6 +836,8 @@ export interface ProposalEdit {
   style?: string
   text?: string
   family_en?: string
+  note_a?: string
+  note_b?: string
 }
 
 
