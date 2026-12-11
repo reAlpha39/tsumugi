@@ -235,6 +235,44 @@ test.describe('layout sweep', () => {
     await expect(panel).toHaveCount(0)
   })
 
+  for (const theme of ['light', 'dark']) {
+    for (const width of [896, 1440]) {
+      test(`Logs shows a Reference and an Extract run in ${theme} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+        const at = '2026-12-11T01:00:00Z'
+        const item = (id: number, kind: string, status: string) => ({
+          id, kind, stage: kind, status, created_at: at, started_at: at, finished_at: '2026-12-11T01:04:00Z',
+          runner: 'vertex-deepseek-4.1-flash', files: 0, lines: 0, failed_chunks: 0, accepted: null,
+        })
+        const detail = (id: number, kind: string, status: string, summary: object, log: object[] = []) => ({
+          id, kind, stage: kind, status, chunks_done: 3, chunks_total: 21, created_at: at, started_at: at,
+          finished_at: '2026-12-11T01:04:00Z', log, summary, runner: { name: 'vertex-deepseek-4.1-flash' },
+          stats: { lines_processed: 0, accepted: 0, retries: 0, tokens_in: 120000, tokens_out: 8000, avg_latency_ms: 21000 },
+          files: [], stages: [], quota: null,
+        })
+        const unreadable = ['setup', 'room_click_h_' + 'nana'.repeat(12)]
+        const jobs: Record<number, object> = {
+          2: detail(2, 'extract', 'done', { import: { new: 750, kept: 36409, moved: 0, orphaned: 0, unreadable } }),
+          1: detail(1, 'prepare', 'done_with_errors',
+            { asked: 1200, proposed: 14, declined: 2, judge: { asked: 9, accepted: 5, edited: 1, flagged: 2, failed: 1 } },
+            [{ line_ids: [], error: 'Request failed: HTTP 429 ' + 'quota '.repeat(30) }]),
+        }
+        await page.route('**/api/projects/layout/jobs?*', route => route.fulfill({
+          json: { items: [item(2, 'extract', 'done'), item(1, 'prepare', 'done_with_errors')], total: 2 } }))
+        await page.route(/\/api\/projects\/layout\/jobs\/\d+\/log/, route => route.fulfill({ json: [] }))
+        await page.route(/\/api\/projects\/layout\/jobs\/\d+$/, route =>
+          route.fulfill({ json: jobs[Number(route.request().url().split('/').pop())] }))
+        for (const run of [2, 1]) {
+          await page.goto(`/p/layout/logs?run=${run}`)
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await expect(page.getByText(run === 2 ? 'Orphaned' : 'Judge flagged')).toBeVisible()
+          expect(await sweep(page)).toEqual([])
+        }
+      })
+    }
+  }
+
   test('log prose stays whole while paths wrap inside a narrow pane', async ({ page }) => {
     await page.setViewportSize({ width: 896, height: 900 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
