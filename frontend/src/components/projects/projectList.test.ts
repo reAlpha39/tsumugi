@@ -11,6 +11,7 @@ import {
   filterProjects,
   lastActivity,
   matchesSearch,
+  naturalDir,
   projectStatus,
   sortProjects,
   splitMatch,
@@ -37,8 +38,8 @@ describe('constants', () => {
       'Not started',
       'Done',
     ])
-    expect(SORTS.map((s) => s.key)).toEqual(['recent', 'title', 'progress', 'lines'])
-    expect(SORTS.map((s) => s.label)).toEqual(['Last activity', 'Title', 'Progress', 'Most lines'])
+    expect(SORTS.map((s) => s.key)).toEqual(['recent', 'title', 'progress', 'lines', 'triage'])
+    expect(SORTS.map((s) => s.label)).toEqual(['Last activity', 'Title', 'Progress', 'Lines', 'Triage'])
   })
 
   test('engine labels', () => {
@@ -200,6 +201,34 @@ describe('sortProjects', () => {
   test('lines sorts by total, descending', () => {
     const list = [project({ total: 5 }, { id: 'a' }), project({ total: 50 }, { id: 'b' })]
     expect(sortProjects(list, 'lines').map((p) => p.id)).toEqual(['b', 'a'])
+  })
+
+  test('natural direction: title ascending, the rest descending', () => {
+    expect(naturalDir('title')).toBe('asc')
+    for (const key of ['recent', 'progress', 'lines', 'triage'] as const) expect(naturalDir(key)).toBe('desc')
+  })
+
+  test('triage sorts by needs_you, descending by default', () => {
+    const list = [project({ needs_you: 1 }, { id: 'a' }), project({ needs_you: 9 }, { id: 'b' })]
+    expect(sortProjects(list, 'triage').map((p) => p.id)).toEqual(['b', 'a'])
+  })
+
+  test('asc and desc reverse every key', () => {
+    const list = [
+      project({ total: 5, needs_you: 2, accepted: 5 }, { id: 'a', title: 'Alpha', updated_at: '2026-10-01T00:00:00Z' }),
+      project({ total: 50, needs_you: 7, accepted: 5 }, { id: 'b', title: 'Beta', updated_at: '2026-11-01T00:00:00Z' }),
+    ]
+    for (const key of ['recent', 'title', 'progress', 'lines', 'triage'] as const) {
+      const asc = sortProjects(list, key, 'asc').map((p) => p.id)
+      expect(sortProjects(list, key, 'desc').map((p) => p.id)).toEqual([...asc].reverse())
+    }
+    expect(sortProjects(list, 'title', 'desc').map((p) => p.id)).toEqual(['b', 'a'])
+  })
+
+  test('ties keep the input order in both directions', () => {
+    const list = [project({ needs_you: 3 }, { id: 'x' }), project({ needs_you: 3 }, { id: 'y' })]
+    expect(sortProjects(list, 'triage', 'asc').map((p) => p.id)).toEqual(['x', 'y'])
+    expect(sortProjects(list, 'triage', 'desc').map((p) => p.id)).toEqual(['x', 'y'])
   })
 
   test('returns a new array and leaves the input alone', () => {
