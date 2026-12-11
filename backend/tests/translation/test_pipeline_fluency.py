@@ -548,10 +548,17 @@ def _fluency_sizes(ctx, lines, make_job_ctx, chunk_size):
     return [len(req.line_ids) for req in runner.requests]
 
 
-def test_fluency_chunks_are_at_most_five_lines(ctx_with_lines, make_job_ctx):
+def test_fluency_chunks_are_at_most_ten_lines(ctx_with_lines, make_job_ctx):
     from app.translation.chunker import FLUENCY_LINES
     ctx, lines = ctx_with_lines
-    assert FLUENCY_LINES == 5
+    assert FLUENCY_LINES == 10
+    assert _fluency_sizes(ctx, lines, make_job_ctx, 30) == [6]
+
+
+def test_fluency_cap_splits_a_larger_runner_chunk(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import pipeline
+    monkeypatch.setattr(pipeline, "FLUENCY_LINES", 5)
+    ctx, lines = ctx_with_lines
     assert _fluency_sizes(ctx, lines, make_job_ctx, 30) == [5, 1]
 
 
