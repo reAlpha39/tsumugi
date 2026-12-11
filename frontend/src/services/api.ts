@@ -1,4 +1,5 @@
 import type {
+  AuditStatus,
   AuditOut,
   ReferenceState,
   AgyUsageSnapshot,
@@ -240,7 +241,9 @@ export const startPrepare = (slug: string, includeDeclined = false) =>
   request<{ id: number }>('POST', `${base(slug)}/prepare`, { include_declined: includeDeclined })
 export const startAudit = (slug: string) => request<{ id: number }>('POST', `${base(slug)}/audit`)
 export const getReferenceState = (slug: string) => request<ReferenceState>('GET', `${base(slug)}/reference/state`)
-export const getAudit = (slug: string) => request<AuditOut>('GET', `${base(slug)}/audit`)
+/** Every audit proposal, or those in one status (counts stay project-wide). */
+export const getAudit = (slug: string, status?: AuditStatus) =>
+  request<AuditOut>('GET', `${base(slug)}/audit${status ? `?status=${status}` : ''}`)
 export const getProposals = (slug: string, kind: ProposalKind = 'glossary') =>
   request<ProposalsOut>('GET', `${base(slug)}/proposals${query({ kind })}`)
 export const acceptProposal = (slug: string, id: number, edit?: ProposalEdit) =>

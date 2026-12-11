@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import type { AuditOut, EntryFlag, GlossaryOut, GlossaryProposal, LinesPage, PendingForm, ProposalsOut } from '../../types'
-import { flag, listed, pendingForm } from './entryFixtures'
+import { audited, flag, listed, pendingForm } from './entryFixtures'
 import { GlossaryTab } from './GlossaryTab'
 
 const entry = (id: number, source: string, target: string): GlossaryOut => ({
@@ -605,6 +605,17 @@ test('Delete with a typed when-note leaves nothing reported unsaved', async () =
   const lastTrue = calls.lastIndexOf('dirty:true', urlAt)
   expect(calls.indexOf('dirty:false', lastTrue)).toBeGreaterThan(-1)
   expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
+})
+
+test('the tab reads only the accepted audit proposals, and an entry the audit made shows it in History', async () => {
+  mockApi([entry(1, '常連さん', 'regular')], [])
+  const made = audited('audit')
+  const live = { ...made, payload: { ...made.payload, live: { state: 'same', entry: { id: 1 } } } }
+  vi.mocked(api.getAudit).mockResolvedValue({ items: [live] } as unknown as AuditOut)
+  renderTab('/p/s/reference?item=e1')
+  expect(await screen.findByText(/^Term audit · /)).toBeInTheDocument()
+  expect(api.getAudit).toHaveBeenCalledWith('s', 'accepted')
+  expect(vi.mocked(api.getAudit).mock.calls.every((call) => call[1] === 'accepted')).toBe(true)
 })
 
 test('a reload reads the audit again only when an entry appeared or went away', async () => {
