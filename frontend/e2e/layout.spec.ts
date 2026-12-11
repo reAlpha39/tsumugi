@@ -384,6 +384,22 @@ test.describe('layout sweep', () => {
       expect(measured.paddingRight).toBeGreaterThanOrEqual(24)
     }
 
+    // Each sort heading's button fills its cell's content box, and the heading row stays on one line.
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const heads = await page.locator('thead th').evaluateAll(ths => ths.map(th => {
+        const button = th.querySelector('button')
+        const style = getComputedStyle(th)
+        const content = th.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        return { y: th.getBoundingClientRect().y, button: button ? button.getBoundingClientRect().width : null, content, height: button?.getBoundingClientRect().height ?? 0 }
+      }))
+      const sortable = heads.filter(h => h.button !== null)
+      expect(sortable, `sort headings at ${width}px`).toHaveLength(5)
+      for (const h of sortable) expect(Math.abs(h.button! - h.content), `heading button fills its cell at ${width}px`).toBeLessThanOrEqual(1)
+      expect(heads.every(h => Math.abs(h.y - heads[0].y) <= 1), `heading row at ${width}px`).toBe(true)
+      expect(Math.max(...sortable.map(h => h.height)), `headings on one line at ${width}px`).toBeLessThanOrEqual(24)
+    }
+
     await page.setViewportSize({ width: 680, height: 900 })
     const narrow = await search.evaluate(input => ({ search: input.getBoundingClientRect(), filter: document.querySelector('select[aria-label="Status"]')!.getBoundingClientRect() }))
     expect(narrow.filter.y).toBeGreaterThan(narrow.search.y)
