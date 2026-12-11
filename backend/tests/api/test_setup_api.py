@@ -436,6 +436,18 @@ def test_a_name_speakers_job_lists_on_logs_as_names(client, project_slug, db_for
     assert [e["message"] for e in log] == ["Naming 1 speaker", "Named 1 speaker: 少女 → Girl", "Reply in 0.0 s: speaker names"]
     job = client.get(f"/api/projects/{project_slug}/jobs/{job_id}").json()
     assert (job["stage"], job["status"]) == ("names", "done")
+    assert job["summary"]["names"] == {"named": 1, "unnamed": 0}
+
+
+def test_a_name_speakers_job_counts_the_tags_it_left_unnamed(client, project_slug, db_for, ctx_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    tag_a_line(db_for, project_slug)
+    job_id = client.post(f"/api/projects/{project_slug}/name-speakers").json()["id"]
+
+    run_name_speakers(ctx_for(project_slug), job_id, FakeRunner(names={}))
+
+    job = client.get(f"/api/projects/{project_slug}/jobs/{job_id}").json()
+    assert job["summary"]["names"] == {"named": 0, "unnamed": 1}
 
 
 def test_a_prepare_job_records_its_runner(client, project_slug, db_for, monkeypatch):
