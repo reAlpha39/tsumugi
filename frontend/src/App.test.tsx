@@ -86,3 +86,21 @@ test('a project read primed for an address that opened no project page is not ha
     window.history.pushState({}, '', '/')
   }
 })
+
+test('the router forgets ?token= once the session check has stripped it from the address bar', async () => {
+  vi.spyOn(session, 'bootstrapSession').mockImplementation(async () => {
+    window.history.replaceState(null, '', '/?page=2')
+    return { ok: true, isHost: false, hostActions: false }
+  })
+  vi.spyOn(api, 'listProjects').mockResolvedValue([])
+  window.history.pushState({}, '', '/?token=abc&page=2')
+  try {
+    const router = createMemoryRouter(appRoutes, { initialEntries: ['/?token=abc&page=2'] })
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=2')
+  } finally {
+    window.history.pushState({}, '', '/')
+  }
+})
