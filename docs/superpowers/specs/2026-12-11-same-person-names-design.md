@@ -1,6 +1,6 @@
 # Reference: one person under two names
 
-Status: design, approved in outline by the owner (2026-12-11, "yes do both"); plan not yet written.
+Status: built 2026-12-11 on `feat/same-person-names` (owner: "merge it and build the feature"); see "Amended while building" at the end.
 
 ## Why
 
@@ -57,3 +57,15 @@ The same play-test found カガミ, ミズ and サクラの国 rendered "Land of
 ## Field check
 
 On a copy of dc5fl: a Reference run proposes 瑞花 = 由岐子 with #17585 and #19617 as evidence and no other pair of the main cast; Accept puts a note on both; Prompt Studio's Draft render of #17818 shows both notes; a re-run of `5fd_mzh19610123d` gives "Tokiko strips me…" and "You were away…". The Characters tab fits in Light and Dark at 896 and 1440 px and on a phone.
+
+## Amended while building (2026-12-11)
+
+Measured on a copy of dc5fl before any model call (`find_identity_pairs` over 29,382 lines):
+
+- **Markers.** With ではない/じゃない as general markers the finder gave 20 pairs of ordinary conversation and left 瑞花 = 由岐子 out. Now the strong markers (本名, 偽名, 正体, 同一人物, 名乗, 呼び名, 旧姓) take names from ±3 lines, and a correction (ではない, ではなく, じゃなくて) counts only when both names are in that same line; 名前 and sentence-final じゃない are not markers. Result: 17 pairs, 4 calls, with 白河 灯莉 / あいか (あいか posed as 灯莉, #3166, #3715) and 桜来 瑞花 / 由岐子 ranked first; the model answers "different" for the rest.
+- **No line-count minimum per character.** The marker is the filter; a pair whose notes already name each other is skipped too.
+- **No Judge phase in this part.** Identity proposals wait for the owner on the Characters tab (a few per game). The code gate is the finder itself: no marker line, no pair.
+- **No `mention_lines`.** The detail shows the evidence lines (`sample_line_ids`, the marker lines) instead.
+- **Counts.** `job.summary["identity"]` is `{"pairs": n}`; the asked pairs are logged by name, and `proposed`/`declined` count with the other batches.
+- **Place names.** The glossary scan's candidates are found by code, so the prompt cannot add カガミの国 as a term; the sentence asks for the full English in the entry's `entry_note` ("Land of Kagami" for カガミの国). 国 as "land" against "nation" is left to that note.
+- **Row id** `i<proposal id>`, pill "Same person", subline the evidence line count.
