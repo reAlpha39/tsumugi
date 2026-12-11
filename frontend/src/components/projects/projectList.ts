@@ -104,13 +104,12 @@ export function splitMatch(text: string, query: string): [before: string, match:
   return [text.slice(0, at), text.slice(at, at + q.length), text.slice(at + q.length)]
 }
 
-export type WaitingRow = {
+export interface WaitingProject {
   project: ProjectOut
-  kind: 'running' | 'triage' | 'proposals'
-  label: string
-  detail: string
-  to: string
-  link: string
+  /** The run going now: Running, Paused or Queued, and its local start time. */
+  run: { label: string; started: string } | null
+  triage: number
+  proposals: number
 }
 
 const RUN_LABELS: Record<string, string> = { running: 'Running', paused: 'Paused', queued: 'Queued' }
@@ -121,47 +120,15 @@ function startedAt(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
-export function waitingRows(list: ProjectOut[]): WaitingRow[] {
-  const running: WaitingRow[] = []
-  const triage: WaitingRow[] = []
-  const proposals: WaitingRow[] = []
-  for (const p of list) {
-    const run = p.last_run
-    if (run && RUNNING_STATUSES.includes(run.status)) {
-      running.push({
-        project: p,
-        kind: 'running',
-        label: RUN_LABELS[run.status],
-        detail: `Pipeline started ${startedAt(run.created_at)}`,
-        to: `/p/${p.id}/pipeline`,
-        link: 'Open Pipeline',
-      })
-    }
-    const n = p.progress.needs_you
-    if (n > 0) {
-      triage.push({
-        project: p,
-        kind: 'triage',
-        label: `${n} in Triage`,
-        detail: `${plural(n, 'line needs', 'lines need')} you`,
-        to: `/p/${p.id}/triage`,
-        link: 'Open Triage',
-      })
-    }
-    if (p.pending_proposals > 0) {
-      proposals.push({
-        project: p,
-        kind: 'proposals',
-        label: plural(p.pending_proposals, 'proposal', 'proposals'),
-        detail: 'Glossary, characters or style guide to review',
-        to: `/p/${p.id}/reference`,
-        link: 'Open Reference',
-      })
-    }
-  }
-  return [...running, ...triage, ...proposals]
+/** One entry per project that waits on the owner: runs first, then Triage lines, then proposals only, each in list order. */
+export function waitingProjects(list: ProjectOut[]): WaitingProject[] {
+  const entries = list.map((p): WaitingProject => {
+    const r = p.last_run
+    const run = r && RUNNING_STATUSES.includes(r.status) ? { label: RUN_LABELS[r.status], started: startedAt(r.created_at) } : null
+    return { project: p, run, triage: p.progress.needs_you, proposals: p.pending_proposals }
+  })
+  const rank = (w: WaitingProject) => (w.run ? 0 : w.triage > 0 ? 1 : w.proposals > 0 ? 2 : 3)
+  return entries.filter((w) => rank(w) < 3).sort((a, b) => rank(a) - rank(b))
 }
 
 export const PAGE_SIZES = [10, 25, 50, 100] as const
