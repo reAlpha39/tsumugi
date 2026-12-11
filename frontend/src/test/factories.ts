@@ -67,6 +67,7 @@ export function project(
 export function job(overrides: Partial<JobOut> = {}): JobOut {
   return {
     id: 1,
+    kind: 'pipeline',
     stage: 'draft',
     status: 'running',
     chunks_done: 0,

@@ -301,6 +301,7 @@ export interface JobStage {
 
 export interface JobOut {
   id: number
+  kind: RunKind | null
   stage: string
   status: JobStatus
   chunks_done: number
