@@ -34,9 +34,9 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isF
 const BATCH_STAGES = new Set(['draft', 'review', 'fluency'])
 
 /**
- * Draft's wait for its OpenRouter batches: progress summed over the batches still out (a null count when any of
- * them reports none), or null when nothing is being waited for. A Stop or a halt leaves a batch row non-terminal,
- * so only a running or paused job counts.
+ * The wait for a batch stage's OpenRouter batches (Draft, Review or Fluency, never the re-review): progress summed
+ * over the batches still out (a null count when any of them reports none), or null when nothing is being waited for.
+ * A Stop or a halt leaves a batch row non-terminal, so only a running or paused job counts.
  */
 export function batchWait(job: JobOut | null): BatchWait | null {
   if (!job || (job.status !== 'running' && job.status !== 'paused')) return null
