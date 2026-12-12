@@ -363,30 +363,6 @@ def test_a_plain_submit_failure_fails_the_stage(two_files, make_job_ctx, saved):
     assert failed.message == "Run stopped: Batch submit failed: HTTP 402: no credits"
 
 
-def test_rereview_with_a_batch_review_runner_makes_normal_calls(ctx_with_lines, make_job_ctx):
-    ctx, lines = ctx_with_lines
-    with ctx.Session() as db:
-        for line in lines[1:3]:
-            db.get(Line, line.id).status = "drafted"
-            db.get(Line, line.id).translation = "Draft text"
-            apply_qc(db.get(Line, line.id), SAMPLE_CONFIG)
-        for line in lines[3:]:
-            db.get(Line, line.id).status = "accepted"
-            db.get(Line, line.id).translation = "Accepted"
-        db.commit()
-    client = FakeBatchClient()
-    inner = FakeReviewRunner()
-    job_id = _job(make_job_ctx, ctx)
-    with ctx.Session() as db:  # Auto-fix repaired a line in this job, so the re-review has something to read
-        db.add(AiResponse(job_id=job_id, line_id=lines[1].id, stage="autofix", author="test", action="fixed"))
-        db.commit()
-
-    outcome = run_job(ctx, job_id, BatchRunner(inner, client), stage="review", repairs_only=True)
-
-    assert outcome == "done" and client.submits == [] and client.gets == []
-    assert inner.requests  # translate was called
-
-
 def test_autofix_fallback_to_a_batch_draft_runner_makes_normal_calls(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
@@ -660,6 +636,39 @@ def test_one_unreadable_answer_falls_back_as_a_normal_call(two_files, make_job_c
     assert [req.line_ids for req in inner.requests] == [tuple(chunks[2])]
     infos = [e.message for e in _events(ctx, job_id, "info")]
     assert any(m.startswith("Batch failed chunk 3 (unreadable answer") for m in infos)
+
+
+def _empty(n):
+    return {"custom_id": str(n), "response": {"choices": [{"message": {"content": "{}"}}], "usage": {}}, "error": None}
+
+
+def test_mostly_empty_answers_do_not_fall_back(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    results = [_ok(n, ids) if n in (1, 2) else _empty(n) for n, ids in enumerate(chunks, 1)]
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(inner, FakeBatchClient([_done(results)])))
+
+    assert outcome == "failed" and inner.requests == []
+    (failed,) = _events(ctx, job_id, "failed")
+    assert "4 of 6 chunks failed" in failed.message
+
+
+def test_one_empty_answer_falls_back_as_a_normal_call(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    results = [_empty(n) if n == 3 else _ok(n, ids) for n, ids in enumerate(chunks, 1)]
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(inner, FakeBatchClient([_done(results)])))
+
+    assert outcome == "done"
+    assert [req.line_ids for req in inner.requests] == [tuple(chunks[2])]
+    infos = [e.message for e in _events(ctx, job_id, "info")]
+    assert any(m.startswith("Batch failed chunk 3 (no usable entry") for m in infos)
 
 
 def test_an_unreadable_answers_cost_is_still_counted(two_files, make_job_ctx):

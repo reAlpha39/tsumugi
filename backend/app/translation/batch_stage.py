@@ -139,8 +139,11 @@ def save_batch(
             completion, b.request, model=run.runner.model, latency_ms=None,
             openrouter=is_openrouter(run.runner.config.base_url), api_key=key,
         )
-        if result.diagnostic_reason and not result.replies:  # not JSON: no answer, the guard counts it as failed
-            problems[cid] = f"unreadable answer ({redact(result.diagnostic_reason, key, 200)})"
+        if not result.replies:  # no usable entry (not JSON, `{}`, wrong keys...): the guard counts it as failed
+            problems[cid] = (
+                f"unreadable answer ({redact(result.diagnostic_reason, key, 200)})" if result.diagnostic_reason
+                else "no usable entry"
+            )
             unreadable.append((b, replace(result, batch=True)))
             continue
         answers[cid] = replace(result, batch=True)
@@ -148,8 +151,6 @@ def save_batch(
     no_calls = guard is not None or run.streaks.halted.is_set()
     own_cost = any(result.cost is not None for result in [*answers.values(), *(r for _, r in unreadable)])
     with ctx.Session() as db:
-        job = db.get(Job, run.job_id)
-        project = db.get(Project, ctx.slug)
         message = f"Batch {batch_id} {state.status} in {_took(elapsed_s)}: {len(answers)} answered, {len(problems)} failed"
         if state.cost is not None:
             message += f", cost {_money(state.cost)}"

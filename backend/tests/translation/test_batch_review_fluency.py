@@ -133,6 +133,22 @@ def test_batch_fluency_saves_a_rewrite_through_the_guard(two_files, make_job_ctx
         assert db.get(Job, job_id).summary["fluency"]["rewrote"] == 1
 
 
+def test_review_answers_with_no_usable_entry_fail_the_stage(two_files, make_job_ctx):
+    ctx = two_files
+    ids = _draft(ctx)
+    chunks = _chunks(ids, 2)
+    answers = [_keep(c) if n <= 2 else {str(c[0]): {"action": "maybe"}} for n, c in enumerate(chunks, 1)]
+    client = FakeBatchClient([_done([_entry(n, a) for n, a in enumerate(answers, 1)])])
+    inner = FakeReviewRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = run_job(ctx, job_id, BatchRunner(inner, client), chunk_size=2, stage="review")
+
+    assert outcome == "failed" and inner.requests == []
+    (failed,) = _events(ctx, job_id, "failed")
+    assert "4 of 6 chunks failed" in failed.message
+
+
 def test_rereview_with_a_batch_review_runner_makes_normal_calls(two_files, make_job_ctx):
     ctx = two_files
     ids = _draft(ctx)
