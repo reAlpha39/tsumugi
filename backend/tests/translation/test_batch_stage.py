@@ -8,8 +8,8 @@ from app.qc.punctuation import with_dialogue_quotes
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision, ScriptFile
 from app.qc.rules import apply_qc
-from app.translation import batch_draft
-from app.translation.batch_draft import is_batch_runner
+from app.translation import batch_stage
+from app.translation.batch_stage import is_batch_runner
 from app.translation.openrouter_batch import BatchError, BatchState, Submitted
 from app.translation.pipeline import run_job, run_pipeline
 from tests.fakes import FakeReviewRunner, FakeRunner
@@ -81,10 +81,10 @@ def saved(monkeypatch):
     """Replaces save_batch (Task 5) with a recorder."""
     calls = []
 
-    def fake(ctx, run, chunks_by_id, state, client, *, batch_id, elapsed_s, policies_by_id):
-        calls.append({"chunks": chunks_by_id, "state": state, "batch_id": batch_id})
+    def fake(ctx, run, built, state, client, *, batch_id, elapsed_s):
+        calls.append({"chunks": built, "state": state, "batch_id": batch_id})
 
-    monkeypatch.setattr(batch_draft, "save_batch", fake)
+    monkeypatch.setattr(batch_stage, "save_batch", fake)
     return calls
 
 
@@ -363,7 +363,7 @@ def test_a_plain_submit_failure_fails_the_stage(two_files, make_job_ctx, saved):
     assert failed.message == "Run stopped: Batch submit failed: HTTP 402: no credits"
 
 
-def test_review_slot_batch_runner_makes_normal_calls(ctx_with_lines, make_job_ctx):
+def test_rereview_with_a_batch_review_runner_makes_normal_calls(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         for line in lines[1:3]:
@@ -377,8 +377,11 @@ def test_review_slot_batch_runner_makes_normal_calls(ctx_with_lines, make_job_ct
     client = FakeBatchClient()
     inner = FakeReviewRunner()
     job_id = _job(make_job_ctx, ctx)
+    with ctx.Session() as db:  # Auto-fix repaired a line in this job, so the re-review has something to read
+        db.add(AiResponse(job_id=job_id, line_id=lines[1].id, stage="autofix", author="test", action="fixed"))
+        db.commit()
 
-    outcome = run_job(ctx, job_id, BatchRunner(inner, client), stage="review")
+    outcome = run_job(ctx, job_id, BatchRunner(inner, client), stage="review", repairs_only=True)
 
     assert outcome == "done" and client.submits == [] and client.gets == []
     assert inner.requests  # translate was called
@@ -709,7 +712,7 @@ def test_batch_done_event(two_files, make_job_ctx, monkeypatch):
     ctx = two_files
     chunks = _chunk_ids(ctx)
     clock = iter([0.0, 552.0])
-    monkeypatch.setattr(batch_draft, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None))
+    monkeypatch.setattr(batch_stage, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None))
     results = [_err(4) if n == 4 else _ok(n, ids) for n, ids in enumerate(chunks, 1)]
     client = FakeBatchClient([_done(results, cost=1.84)])
     job_id = _job(make_job_ctx, ctx)
