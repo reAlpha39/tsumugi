@@ -16,7 +16,8 @@ const PARALLEL = '2'
 const LINES_PER_CALL = '30'
 const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
 const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high']
-const BATCH_LABEL = 'Batch: about half price, answers in minutes to hours. Draft stage only; other stages make normal calls.'
+const STAGE_PILLS = [['draft', 'Draft'], ['review', 'Review'], ['fluency', 'Fluency']] as const
+const BATCH_LABEL = 'Batch: about half price, answers in minutes to hours. Draft, Review and Fluency; other stages make normal calls.'
 
 /** Mirrors the backend: the host is openrouter.ai or a subdomain of it. */
 function isOpenRouter(baseUrl: string): boolean {
@@ -147,12 +148,12 @@ interface RunnerEditorProps {
   runners: RunnerView[]
   /** The runners as the server saved them. */
   onSaved: (runners: RunnerView[]) => void
-  usedByDraft?: string
+  usedBy?: Partial<Record<'draft' | 'review' | 'fluency', string>>
   onDirtyChange?: (dirty: boolean) => void
 }
 
 /** The runner cards with add, remove and save, and a key field for each saved runner. */
-export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: RunnerEditorProps) {
+export function RunnerEditor({ runners, onSaved, usedBy, onDirtyChange }: RunnerEditorProps) {
   const nextId = useRef(runners.length)
   const [rows, setRows] = useState<Row[]>(() => runners.map((runner, i) => toRow(i, runner)))
   const [busy, setBusy] = useState(false)
@@ -293,7 +294,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
             const isApi = row.type === 'api'
             const modelHint = `runner-${row.id}-model-hint`
             const reasoningHint = `runner-${row.id}-reasoning-hint`
-            const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
+            const usedStages = STAGE_PILLS.filter(([stage]) => row.saved && usedBy?.[stage] === row.saved.name)
 
             return (
               <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="@container flex flex-col p-0">
@@ -470,9 +471,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                   </label>
                 )}
 
-                {isUsedByDraft && (
-                  <div>
-                    <Pill tone="indigo">Used by Draft</Pill>
+                {usedStages.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {usedStages.map(([stage, label]) => (
+                      <Pill key={stage} tone="indigo">{`Used by ${label}`}</Pill>
+                    ))}
                   </div>
                 )}
                 <div className="flex items-center gap-3">

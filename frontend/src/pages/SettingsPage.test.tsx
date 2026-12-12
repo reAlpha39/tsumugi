@@ -636,7 +636,10 @@ describe('Pipeline and runners', () => {
       ...settings,
       runners: [settings.runners[0], other],
     })
-    const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'other' } })
+    const upd = vi.spyOn(api, 'updateProject').mockImplementation(async (_slug, patch) => ({
+      ...project(),
+      stage_runners: patch.stage_runners ?? {},
+    }))
 
     renderSettings('pipeline')
     const select = await screen.findByLabelText('Draft runner')
@@ -655,8 +658,18 @@ describe('Pipeline and runners', () => {
     await userEvent.click(within(card1).getByRole('button', { name: 'Edit' }))
     expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
 
-    // Failed save leaves it on other
+    // Fluency's pill follows the Fluency select (card 1 is open); Draft's stays on card 2
+    expect(within(card1).queryByText('Used by Fluency')).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'local')
+    expect(upd).toHaveBeenLastCalledWith('s', { stage_runners: { draft: 'other', fluency: 'local' } })
+    expect(within(card1).getByText('Used by Fluency')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'other')
+    expect(within(card1).queryByText('Used by Fluency')).not.toBeInTheDocument()
     await userEvent.click(within(card2).getByRole('button', { name: 'Edit' }))
+    expect(within(card2).getByText('Used by Fluency')).toBeInTheDocument()
+    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+
+    // Failed save leaves it on other
     upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
     await userEvent.selectOptions(select, 'local')
     expect(await screen.findByRole('alert')).toHaveTextContent('nope')
