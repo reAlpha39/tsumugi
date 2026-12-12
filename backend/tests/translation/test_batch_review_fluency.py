@@ -2,11 +2,13 @@
 request and saved through the stage's own path; the re-review never batches."""
 
 import json
+import threading
 
 import pytest
 
 from app.db.models import AiResponse, Job, Line
 from app.qc.rules import apply_qc
+from app.translation import pipeline
 from app.translation.pipeline import run_job
 from tests.fakes import FakeReviewRunner
 from tests.fixtures import SAMPLE_CONFIG
@@ -15,7 +17,18 @@ from tests.translation.test_batch_stage import (  # noqa: F401 (two_files is a f
     FakeBatchClient,
     _done,
     _events,
+    _set_status,
     two_files,
+)
+from tests.translation.test_pipeline_judge import (
+    OPTION_TEXT,
+    PICK_ADD,
+    FakeJudgeRunner,
+    _ask,
+    _forms,
+    _judge_rows,
+    _translation,
+    _world,
 )
 
 
@@ -171,3 +184,108 @@ def test_english_changed_during_the_wait_is_not_overwritten(two_files, make_job_
 
     with ctx.Session() as db:
         assert db.get(Line, target).translation == "Edited"
+
+
+def test_batch_fluency_asks_the_judge_before_saving(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    answer = {str(line_id): {"action": "rewrite", "text": "Atashi-chan-sama is here!", "note": "smoother",
+                             "ask": _ask(entry_id)}}
+    client = FakeBatchClient([_done([_entry(1, answer)])])
+    inner, judge = FakeReviewRunner(), FakeJudgeRunner(PICK_ADD)
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = run_job(ctx, job_id, BatchRunner(inner, client), chunk_size=30, stage="fluency",
+                      judge=judge, judge_gate=threading.Semaphore(2))
+
+    assert outcome == "done"
+    assert len(judge.requests) == 1  # asked once, as a normal call
+    assert inner.requests == []
+    assert _translation(ctx, line_id) == OPTION_TEXT  # the judge's pick is what was saved
+    (row,) = _judge_rows(ctx)
+    assert row.action == "picked" and row.line_id == line_id
+    assert [f.text for f in _forms(ctx, entry_id, "listed")] == ["the great me"]
+
+
+def _record_saves(monkeypatch, after=None):
+    """Wraps pipeline._save: records (file id, chunk index) per call and runs `after(index)` once it has saved."""
+    saves = []
+    real = pipeline._save
+
+    def save(db, run, job, chunk, *args, **kwargs):
+        real(db, run, job, chunk, *args, **kwargs)
+        saves.append((chunk[0].file_id, run.chunk_index))
+        if after:
+            after(run.chunk_index)
+
+    monkeypatch.setattr(pipeline, "_save", save)
+    return saves
+
+
+def test_batch_review_saves_files_in_parallel_each_in_order(two_files, make_job_ctx, monkeypatch):
+    ctx = two_files
+    ids = _draft(ctx)
+    chunks = _chunks(ids, 2)
+    client = FakeBatchClient([_done([_entry(n, _keep(c)) for n, c in enumerate(chunks, 1)])])
+    saves = _record_saves(monkeypatch)
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = run_job(ctx, job_id, BatchRunner(FakeReviewRunner(), client), chunk_size=2, stage="review")
+
+    assert outcome == "done"
+    by_file = {}
+    for file_id, index in saves:
+        by_file.setdefault(file_id, []).append(index)
+    assert sorted(by_file.values()) == [[1, 2, 3], [4, 5, 6]]
+
+
+def test_pause_during_the_save_holds_before_the_next_chunk(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines  # one file, so no other worker is mid-save when the pause lands
+    ids = _draft(ctx)
+    chunks = _chunks(ids, 2)
+    client = FakeBatchClient([_done([_entry(n, _keep(c)) for n, c in enumerate(chunks, 1)])])
+    job_id = _job(make_job_ctx, ctx)
+    status_at_save = {}
+
+    def after(index):
+        with ctx.Session() as db:
+            status_at_save[index] = db.get(Job, job_id).status
+        if index == 1:
+            _set_status(ctx, job_id, "paused")
+
+    _record_saves(monkeypatch, after)
+    ticks = []
+
+    def sleep(seconds):
+        ticks.append(seconds)
+        if len(ticks) == 2:
+            _set_status(ctx, job_id, "running")
+
+    outcome = run_job(ctx, job_id, BatchRunner(FakeReviewRunner(), client), chunk_size=2, stage="review", sleep=sleep)
+
+    assert outcome == "done" and len(ticks) >= 2
+    assert set(status_at_save) == {1, 2, 3}
+    assert all(status == "running" for index, status in status_at_save.items() if index != 1)
+
+
+def test_stop_during_the_save_saves_without_follow_up_calls(two_files, make_job_ctx, monkeypatch):
+    ctx = two_files
+    ids = _draft(ctx)
+    chunks = _chunks(ids, 2)
+    left_out = chunks[2][1]  # would be resent as a normal call if the save still made calls
+    answers = [{str(i): {"action": "rewrite", "text": f"Better {i}", "note": "why"} for i in c if i != left_out}
+               for c in chunks]
+    client = FakeBatchClient([_done([_entry(n, a) for n, a in enumerate(answers, 1)])])
+    inner = FakeReviewRunner()
+    job_id = _job(make_job_ctx, ctx)
+    _record_saves(monkeypatch, lambda index: _set_status(ctx, job_id, "cancelled") if index == 1 else None)
+
+    outcome = run_job(ctx, job_id, BatchRunner(inner, client), chunk_size=2, stage="review")
+
+    assert outcome == "cancelled"
+    assert inner.requests == []  # no resend, no judge
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "cancelled"
+        for i in ids:
+            expected = f"Draft {i}" if i == left_out else f"Better {i}"
+            assert db.get(Line, i).translation.strip('"') == expected  # a speech line gets quotes
