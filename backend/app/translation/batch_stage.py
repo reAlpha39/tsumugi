@@ -158,7 +158,8 @@ def save_batch(
         if guard is not None:
             _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard)
         elif not no_calls:
-            _fall_back(db, run, job, project, built, problems)
+            with procs.owned_by((ctx.slug, run.job_id)):  # so Stop can kill a fallback chunk's calls, as in a worker
+                _fall_back(db, run, job, project, built, problems)
         if state.status == "completed":
             _delete(db, run, client, batch_id)
         db.commit()
