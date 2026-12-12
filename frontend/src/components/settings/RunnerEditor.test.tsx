@@ -756,20 +756,24 @@ test('no runners shows No runners yet.', () => {
   expect(screen.getByText('No runners yet.')).toBeInTheDocument()
 })
 
-test('usedByDraft puts Used by Draft pill on the matching saved runner only, and not on unsaved new row', async () => {
-  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} usedByDraft="local" />)
+test('usedBy puts one pill per slot on the matching saved runner, and none on an unsaved new row', async () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} usedBy={{ draft: 'local', review: 'local', fluency: 'gemini' }} />)
   const r1 = screen.getByRole('region', { name: 'Runner 1' })
   const r2 = screen.getByRole('region', { name: 'Runner 2' })
   await userEvent.click(within(r1).getByRole('button', { name: 'Edit' }))
   expect(within(r1).getByText('Used by Draft')).toBeInTheDocument()
+  expect(within(r1).getByText('Used by Review')).toBeInTheDocument()
+  expect(within(r1).queryByText('Used by Fluency')).not.toBeInTheDocument()
   // Open Runner 2 so the negative is about an open non-matching card, not a collapsed one.
   await userEvent.click(within(r2).getByRole('button', { name: 'Edit' }))
+  expect(within(r2).getByText('Used by Fluency')).toBeInTheDocument()
   expect(within(r2).queryByText('Used by Draft')).not.toBeInTheDocument()
+  expect(within(r2).queryByText('Used by Review')).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
   const r3 = screen.getByRole('region', { name: 'Runner 3' })
   await userEvent.type(within(r3).getByLabelText('Runner 3 name'), 'local')
-  expect(within(r3).queryByText('Used by Draft')).not.toBeInTheDocument()
+  expect(within(r3).queryByText(/Used by/)).not.toBeInTheDocument()
 })
 
 test('onDirtyChange reports dirty state for edits, adds, removes, restores, and saves', async () => {
@@ -828,7 +832,7 @@ test('shows the batch box only for an OpenRouter endpoint', async () => {
   expect(screen.getByLabelText(batchLabel(1))).toBeInTheDocument()
   expect(screen.queryByLabelText(batchLabel(2))).not.toBeInTheDocument()
   expect(screen.queryByLabelText(batchLabel(3))).not.toBeInTheDocument()
-  expect(screen.getByText('Batch: about half price, answers in minutes to hours. Draft stage only; other stages make normal calls.')).toBeInTheDocument()
+  expect(screen.getByText('Batch: about half price, answers in minutes to hours. Draft, Review and Fluency; other stages make normal calls.')).toBeInTheDocument()
 })
 
 test('shows the batch box for an openrouter.ai subdomain but not a look-alike host', async () => {

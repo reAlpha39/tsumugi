@@ -17,7 +17,7 @@ function PipelineSection({
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const [runners, setRunners] = useState<RunnerView[]>(data.settings.runners)
-  const [draftRunner, setDraftRunner] = useState<string | undefined>(data.project.stage_runners.draft)
+  const [stageRunners, setStageRunners] = useState<Record<string, string>>(data.project.stage_runners)
 
   return (
     <div className="flex flex-col gap-6">
@@ -29,12 +29,12 @@ function PipelineSection({
         quotaAction={data.project.quota_action}
         quotaMaxWaitMin={data.project.quota_max_wait_min}
         runners={runners}
-        onChanged={(stageRunners) => setDraftRunner(stageRunners.draft)}
+        onChanged={setStageRunners}
       />
       <RunnerEditor
         runners={runners}
         onSaved={setRunners}
-        usedByDraft={draftRunner}
+        usedBy={{ draft: stageRunners.draft, review: stageRunners.review, fluency: stageRunners.fluency }}
         onDirtyChange={onDirtyChange}
       />
     </div>

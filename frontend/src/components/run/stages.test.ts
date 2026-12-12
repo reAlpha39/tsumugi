@@ -122,9 +122,16 @@ describe('batchWait', () => {
     expect(batchWait(waiting([row({ status: 'completed' }), row({ status: 'failed' }), row({ status: 'expired' })]))).toBeNull()
   })
 
-  test('returns null when the current stage is not draft', () => {
-    const review = [{ key: 'review' as const, label: 'Review', state: 'current' as const, done: 1, total: 2 }]
-    expect(batchWait(waiting([row()], { stages: review }))).toBeNull()
+  test('counts an open batch during Review and Fluency', () => {
+    for (const key of ['review', 'fluency'] as const) {
+      const stages = [{ key, label: key, state: 'current' as const, done: 0, total: 980 }]
+      expect(batchWait(waiting([row()], { stages, summary: { stage: key, batch: [row()] } }))).toEqual({ done: 412, total: 980 })
+    }
+  })
+
+  test('batchWait returns null during the re-review', () => {
+    const stages = [{ key: 'rereview' as const, label: 'Re-review', state: 'current' as const, done: 0, total: 5 }]
+    expect(batchWait(waiting([row()], { stages }))).toBeNull()
   })
 
   test('returns null for a cancelled job that still has an in_progress batch row', () => {
@@ -161,6 +168,11 @@ describe('stageCount and stageText', () => {
     const draft = stage({ key: 'draft', label: 'Draft' })
     expect(stageCount(draft, { done: 412, total: 980 })).toBe('waiting for batch, 412 of 980')
     expect(stageCount(stage({ key: 'draft', label: 'Draft', state: 'done' }), { done: 1, total: 2 })).toBe('4 of 10')
+  })
+
+  test('stageText words a current Review or Fluency batch wait like Draft', () => {
+    expect(stageText(stage({ key: 'fluency', label: 'Fluency' }), { done: 5, total: 9 })).toBe('Fluency · waiting for batch, 5 of 9')
+    expect(stageText(stage({ key: 'review', label: 'Review' }), { done: 5, total: 9 })).toBe('Review · waiting for batch, 5 of 9')
   })
 
   test('stageText joins the label and the count', () => {

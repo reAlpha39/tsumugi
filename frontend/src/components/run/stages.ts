@@ -30,6 +30,9 @@ export interface BatchWait {
 const DONE_BATCH = new Set(['completed', 'failed', 'expired', 'cancelled'])
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+// The stages that can go by batch; the re-review (`rereview`) never does.
+const BATCH_STAGES = new Set(['draft', 'review', 'fluency'])
+
 /**
  * Draft's wait for its OpenRouter batches: progress summed over the batches still out (a null count when any of
  * them reports none), or null when nothing is being waited for. A Stop or a halt leaves a batch row non-terminal,
@@ -38,7 +41,7 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isF
 export function batchWait(job: JobOut | null): BatchWait | null {
   if (!job || (job.status !== 'running' && job.status !== 'paused')) return null
   const stage = currentStage(job)?.key ?? job.summary?.stage
-  if (stage !== 'draft') return null
+  if (typeof stage !== 'string' || !BATCH_STAGES.has(stage)) return null
   const rows = job.summary?.batch
   if (!Array.isArray(rows)) return null
   const open = rows.filter(
@@ -65,7 +68,7 @@ export const batchWaitText = (wait: BatchWait): string => `waiting for batch, ${
 /** The count a stage shows beside its label: "4 of 10", "3,152 checked", "3,152 lines", or null when it has none yet. */
 export function stageCount(s: JobStage, wait: BatchWait | null = null): string | null {
   const count = (n: number) => n.toLocaleString('en-US')
-  if (wait && s.key === 'draft' && s.state === 'current') return batchWaitText(wait)
+  if (wait && BATCH_STAGES.has(s.key) && s.state === 'current') return batchWaitText(wait)
   if (s.key === 'qc') return `${count(s.done ?? 0)} checked`
   // A null total means the stage does not know its count yet: no count, not a count of 0.
   if (s.total === null) return null
@@ -77,7 +80,7 @@ export function stageCount(s: JobStage, wait: BatchWait | null = null): string |
 export function stageText(s: JobStage, wait: BatchWait | null = null): string {
   const count = stageCount(s, wait)
   if (count === null) return s.label
-  return wait && s.key === 'draft' && s.state === 'current' ? `${s.label} · ${count}` : `${s.label} ${count}`
+  return wait && BATCH_STAGES.has(s.key) && s.state === 'current' ? `${s.label} · ${count}` : `${s.label} ${count}`
 }
 
 /** Narrow `summary.fallback` (typed loosely) to its counts; null when the run never used the fallback runner. */
