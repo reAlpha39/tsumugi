@@ -263,6 +263,16 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Draft's schema lists `term_notes` keys for every glossary entry the chunk mentions, fixed entries included, whose ids the prompt shows only for flexible entries.
 - Not measured: whether large schemas (30 or more required keys with nested maps) are refused by Gemini or slow a reply; the field check uses each runner's real `chunk_size`.
 
+## Review and Fluency by batch
+
+- A batch Review or Fluency request carries the earlier English and the term and character blocks as they were when it was submitted. Lines saved while it waits are not reflected.
+- A run can wait up to three times, when Draft, Review and Fluency all hold batch cards. The re-review, Auto-fix and Escalate between and after them make normal calls. B1 measured a 7-minute median wait; OpenRouter expires a batch after up to 24 hours.
+- A server restart during any wait fails the job. The batch is billed and its answers are lost; the next run sends those lines again. With three waits this is more likely. Resuming stays a later part.
+- A batch card must name a model id, not an OpenRouter preset, because `/batches` refuses presets. A slot that uses a preset needs a second card with the model id and the reasoning level written out.
+- Every project's Review and Fluency slots now hold `gemini-4-hydrogen-medium`, an agy runner with no batch mode. Review and Fluency save nothing by batch until an OpenRouter batch card is put in those slots.
+- The batch provider is OpenRouter's choice (the cheapest that serves the model in batch), so a batch Review or Fluency may run on a different provider than the same card's normal calls.
+- A batch answer that cannot be read at all counts as a failed chunk for the more-than-half guard, in Draft too. Its tokens and cost are still recorded.
+
 ## Re-review check
 
 - Safety was tested on 40 blatant and 40 subtle planted errors, and every one was caught where neon answered. Real subtle errors outside those classes are untested.
