@@ -1166,8 +1166,9 @@ def _save_review(
     config: ParserConfig,
     results: list[RunnerResult],
     checks: Checks | None = None,
+    selected: dict[int, str | None] | None = None,
 ) -> None:
-    selected_translations = {line.id: line.translation for line in chunk}
+    selected_translations = selected if selected is not None else {line.id: line.translation for line in chunk}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
     for line_id, (decision, note) in (checks or {}).items():
         reply = replies.get(line_id)
@@ -1207,8 +1208,9 @@ def _save_fluency(
     chunk: list[Line],
     config: ParserConfig,
     results: list[RunnerResult],
+    selected: dict[int, str | None] | None = None,
 ) -> None:
-    selected_translations = {line.id: line.translation for line in chunk}
+    selected_translations = selected if selected is not None else {line.id: line.translation for line in chunk}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
@@ -1457,6 +1459,7 @@ def _save(
     judged: Judged | None = None,
     policies: dict | None = None,
     checks: Checks | None = None,
+    selected: dict[int, str | None] | None = None,
 ) -> None:
     """One transaction: the chunk's translations, its events, its failures and its progress."""
     # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
@@ -1474,9 +1477,9 @@ def _save(
     elif run.stage == "review":
         if checks:
             _record_checks(db, run, job, checks)
-        _save_review(db, run, job, chunk, config, results, checks)
+        _save_review(db, run, job, chunk, config, results, checks, selected)
     elif run.stage == "fluency":
-        _save_fluency(db, run, job, chunk, config, results)
+        _save_fluency(db, run, job, chunk, config, results, selected)
     elif run.stage == "escalate":
         _save_escalate(db, run, job, chunk, config, results)
         selected = {line.id: line.translation for line in chunk}
@@ -1637,7 +1640,7 @@ def _prepare_pipeline_stage(
 def _fallback_for(runner: Runner, fallback: Runner | None) -> Runner | None:
     """The fallback a stage may use: none when there is none, when it is the stage's own runner, or for a batch
     draft runner (its answers come back apart from the chunk loop)."""
-    from app.translation.batch_draft import is_batch_runner  # it imports this module
+    from app.translation.batch_stage import is_batch_runner  # it imports this module
 
     if fallback is None or fallback.name == runner.name or is_batch_runner(runner):
         return None
@@ -1988,10 +1991,10 @@ def _run(
         check=check,
         check_gate=check_gate,
     )
-    from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
+    from app.translation.batch_stage import batch_stage, is_batch_runner, run_batch_stage  # it imports this module
 
-    if stage == "draft" and is_batch_runner(runner):  # the other stages make normal calls even with a batch runner
-        run_batch_draft(ctx, run, by_file, runner.batch_client(), sleep=sleep)
+    if is_batch_runner(runner) and batch_stage(stage, repairs_only):  # the other stages make normal calls
+        run_batch_stage(ctx, run, by_file, runner.batch_client(), sleep=sleep)
     else:
         with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
             list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error

@@ -1,11 +1,13 @@
-"""Draft by OpenRouter batch: every chunk of the Draft stage goes out as one batch (or a few, when the endpoint
-answers 413), the stage polls until each batch ends, and the answers are then saved like a normal draft.
-Pause holds the polling. Stop ends the stage at once: the batch keeps running at OpenRouter and is billed."""
+"""A stage by OpenRouter batch (Draft, first Review, Fluency): every chunk of the stage goes out as one batch (or a
+few, when the endpoint answers 413), the stage polls until each batch ends, and the answers are then saved like a
+normal call's. Pause holds the polling. Stop ends the stage at once: the batch keeps running at OpenRouter and is
+billed."""
 
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
+from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
@@ -14,7 +16,7 @@ from app.engines.kirikiri.ks_parser import ParseError
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import reimport_message
 from app.translation import pipeline
-from app.translation.chunker import build_context
+from app.translation.chunker import ChunkContext, build_context
 from app.translation.events import record
 from app.translation.openrouter_batch import BatchClient, BatchError, BatchState, Submitted
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
@@ -32,8 +34,24 @@ BATCH_POLL_S = 30
 POLL_ERROR_LIMIT = 10  # failed polls in a row, per batch, that fail the stage
 TERMINAL = {"completed", "failed", "expired", "cancelled"}
 
-ChunkEntry = tuple[int, list[Line]]  # the chunk's 1-based index in the job and its lines
-Built = dict[str, tuple[ChunkEntry, ChunkRequest, object, dict[int, PolicyStamp]]]
+
+
+class BuiltChunk(NamedTuple):
+    index: int  # the chunk's 1-based index in the job (= custom_id)
+    lines: list[Line]
+    request: ChunkRequest  # the stage's real request; answers are parsed against it
+    context: ChunkContext | None
+    policies: dict[int, PolicyStamp]
+    selected: dict[int, str | None]  # each line's translation when the request was built
+
+
+Built = dict[str, BuiltChunk]  # keyed by custom_id (str(index))
+
+
+def batch_stage(stage: str, repairs_only: bool) -> bool:
+    """Whether the stage may go by batch: Draft, Fluency and first Review. Re-review reads the earlier English and
+    its check and judge steps need the answers one chunk at a time, so it makes normal calls."""
+    return stage in ("draft", "fluency") or (stage == "review" and not repairs_only)
 
 
 def is_batch_runner(runner: Runner) -> bool:
@@ -94,33 +112,31 @@ def _guard(batch_id: str, state: BatchState, bad: int, total: int) -> str | None
 def save_batch(
     ctx: ProjectContext,
     run: "pipeline._Run",
-    chunks_by_id: dict[str, ChunkEntry],
+    built: Built,
     state: BatchState,
     client: BatchClient,
     *,
     batch_id: str,
     elapsed_s: float,
-    policies_by_id: dict[str, dict[int, PolicyStamp]],
 ) -> None:
-    """Saves an ended batch's answers like a normal draft, sends the few failed chunks as normal calls after them,
+    """Saves an ended batch's answers like a normal call's, sends the few failed chunks as normal calls after them,
     then deletes a completed batch. A systematic failure, or a run already halted, makes no normal call."""
     entries = {str(e.get("custom_id")): e for e in state.results or [] if isinstance(e, dict)}
     answers: dict[str, RunnerResult] = {}
     problems: dict[str, str | None] = {}  # chunk -> why its entry is no answer (None: no entry at all)
     key = getattr(run.runner, "_api_key", None)
-    for cid, (_, chunk) in chunks_by_id.items():
+    for cid, b in built.items():
         entry = entries.get(cid)
         completion, why = _completion(entry) if entry is not None else (None, "")
         if completion is None:
             problems[cid] = redact(why, key, 200) if entry is not None else None
             continue
-        request = ChunkRequest("", "", tuple(line.id for line in chunk))  # only the ids are read to parse a reply
         result = result_from_completion(
-            completion, request, model=run.runner.model, latency_ms=None,
+            completion, b.request, model=run.runner.model, latency_ms=None,
             openrouter=is_openrouter(run.runner.config.base_url), api_key=key,
         )
         answers[cid] = replace(result, batch=True)
-    guard = _guard(batch_id, state, len(problems), len(chunks_by_id))
+    guard = _guard(batch_id, state, len(problems), len(built))
     no_calls = guard is not None or run.streaks.halted.is_set()
     own_cost = any(result.cost is not None for result in answers.values())
     with ctx.Session() as db:
@@ -133,23 +149,24 @@ def save_batch(
         record(db, run.job_id, run.stage, "batch_done", message, data=data)
         db.commit()
         for cid in _sort(answers):
-            index, chunk = chunks_by_id[cid]
+            b = built[cid]
+            chunk = b.lines
             db.expire_all()  # fresh neighbour lines, parser settings and style guide, as in a worker
             config = parser_config(project)
-            chunk_run = replace(run, chunk_index=index)
+            chunk_run = replace(run, chunk_index=b.index)
             results, failures = [answers[cid]], []
-            policies = policies_by_id[cid]
+            policies = b.policies
             current = all(policy_matches(db, lid, stamp) for lid, stamp in policies.items())
             if not no_calls and current:  # lines the answer left out are retried alone
                 try:
                     results, failures = pipeline._finish(db, chunk_run, job, project, config, chunk, answers[cid])
                 except pipeline._Stopped:
                     pass  # the answer is paid for: keep it
-            pipeline._save(db, chunk_run, job, chunk, config, results, failures, policies=policies)
+            pipeline._save(db, chunk_run, job, chunk, config, results, failures, policies=policies, selected=b.selected)
         if guard is not None:
             _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard)
         elif not no_calls:
-            _fall_back(db, run, job, project, chunks_by_id, problems)
+            _fall_back(db, run, job, project, built, problems)
         if state.status == "completed":
             _delete(db, run, client, batch_id)
         db.commit()
@@ -160,14 +177,14 @@ def _fall_back(
     run: "pipeline._Run",
     job: Job,
     project: Project,
-    chunks_by_id: dict[str, ChunkEntry],
+    built: Built,
     problems: dict[str, str | None],
 ) -> None:
     """The chunks the batch did not answer, as normal calls with fresh history, in file order."""
     for cid in _sort(problems):
         if not pipeline._proceed(db, job, run):
             return
-        index, chunk = chunks_by_id[cid]
+        index, chunk = built[cid].index, built[cid].lines
         what = "returned no answer for" if problems[cid] is None else "failed"
         why = "" if problems[cid] is None else f" ({problems[cid]})"
         message = f"Batch {what} chunk {index}{why}. Sending it as a normal call"
@@ -204,7 +221,7 @@ def _count(n: int, word: str) -> str:
     return f"{n:,} {word}" if n == 1 else f"{n:,} {word}s"
 
 
-def _build(ctx: ProjectContext, db: Session, run: "pipeline._Run", job: Job, entries: list[ChunkEntry]) -> Built:
+def _build(ctx: ProjectContext, db: Session, run: "pipeline._Run", job: Job, entries: pipeline.FileChunks) -> Built:
     """Every chunk's request, built up front. A chunk whose source no longer parses is failed here, as in a run."""
     project = db.get(Project, ctx.slug)
     config = parser_config(project)
@@ -212,12 +229,17 @@ def _build(ctx: ProjectContext, db: Session, run: "pipeline._Run", job: Job, ent
     for index, chunk in entries:
         try:
             context = build_context(db, chunk, config, engine=project.engine)
-            request = pipeline._request(db, project, chunk, context, config)
+            if run.stage == "draft":
+                request = pipeline._request(db, project, chunk, context, config)
+            else:  # first Review and Fluency: the stage's own request, as a normal call builds it
+                request = run.build_request(db, project, chunk, config, None, True)
         except ParseError as e:
             failure = pipeline.Failure([line.id for line in chunk], reimport_message(e.reason))
             pipeline._save(db, replace(run, chunk_index=index), job, chunk, config, [], [failure])
             continue
-        built[str(index)] = ((index, chunk), request, context, {line.id: capture_policy(project, line) for line in chunk})
+        policies = {line.id: capture_policy(project, line) for line in chunk}
+        selected = {line.id: line.translation for line in chunk}
+        built[str(index)] = BuiltChunk(index, chunk, request, context, policies, selected)
     return built
 
 
@@ -227,7 +249,7 @@ def _submit(
     """One POST (or a few); None when it failed, with the stage halted and any batch already created named."""
     runner = run.runner
     try:
-        submitted = client.submit([(cid, runner._payload(request)) for cid, (_, request, _, _) in built.items()])
+        submitted = client.submit([(cid, runner._payload(b.request)) for cid, b in built.items()])
     except BatchError as e:
         created = e.submitted  # a split submit that failed late: these exist at OpenRouter and are billed
         _set_rows(job, {sub.id: _row(sub, "submitted") for sub in created})
@@ -239,7 +261,7 @@ def _submit(
         return None
     _set_rows(job, {sub.id: _row(sub, "submitted") for sub in submitted})
     for sub in submitted:
-        lines = sum(len(built[cid][0][1]) for cid in sub.custom_ids)
+        lines = sum(len(built[cid].lines) for cid in sub.custom_ids)
         message = (
             f"Batch sent: {_count(len(sub.custom_ids), 'chunk')}, {_count(lines, 'line')}, "
             f"{runner.name} ({runner.model}), batch {sub.id}"
@@ -247,8 +269,8 @@ def _submit(
         data = {"batch_id": sub.id, "chunks": len(sub.custom_ids), "lines": lines}
         record(db, run.job_id, run.stage, "batch_sent", message, data=data)
     project = db.get(Project, ctx.slug)
-    for (index, chunk), request, context, _policies in built.values():
-        pipeline._announce(db, replace(run, chunk_index=index), project, index, chunk, request, context)
+    for b in built.values():
+        pipeline._announce(db, replace(run, chunk_index=b.index), project, b.index, b.lines, b.request, b.context)
     db.commit()
     return submitted
 
@@ -340,16 +362,16 @@ def _wait(
     return True
 
 
-def run_batch_draft(
+def run_batch_stage(
     ctx: ProjectContext,
     run: "pipeline._Run",
-    by_file: list[list[ChunkEntry]],
+    by_file: list[pipeline.FileChunks],
     client: BatchClient,
     *,
     poll_s: float = BATCH_POLL_S,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """The Draft stage for a batch runner, in place of the per-file workers. Returns with the answers saved, or
+    """The stage (Draft, first Review or Fluency) for a batch runner, in place of the per-file workers. Returns with the answers saved, or
     without saving anything when the run was stopped or halted (the caller reads job.status and run.streaks)."""
     entries = [entry for file_chunks in by_file for entry in file_chunks]
     if not entries:
@@ -374,6 +396,5 @@ def run_batch_draft(
     for sub in submitted:
         if sub.id not in finals:
             continue
-        chunks = {cid: built[cid][0] for cid in sub.custom_ids}
-        save_batch(ctx, run, chunks, finals[sub.id], client, batch_id=sub.id, elapsed_s=elapsed[sub.id],
-                   policies_by_id={cid: built[cid][3] for cid in sub.custom_ids})
+        chunks = {cid: built[cid] for cid in sub.custom_ids}
+        save_batch(ctx, run, chunks, finals[sub.id], client, batch_id=sub.id, elapsed_s=elapsed[sub.id])
