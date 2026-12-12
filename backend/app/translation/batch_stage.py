@@ -6,11 +6,14 @@ billed."""
 import time
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from itertools import groupby
 from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
+from app.core import proc as procs
 from app.db.models import Job, Line, Project
 from app.engines.kirikiri.ks_parser import ParseError
 from app.projects import ProjectContext, parser_config
@@ -148,21 +151,10 @@ def save_batch(
         data = {"batch_id": batch_id, "cost": state.cost, "counted": not own_cost, "batch": True}
         record(db, run.job_id, run.stage, "batch_done", message, data=data)
         db.commit()
-        for cid in _sort(answers):
-            b = built[cid]
-            chunk = b.lines
-            db.expire_all()  # fresh neighbour lines, parser settings and style guide, as in a worker
-            config = parser_config(project)
-            chunk_run = replace(run, chunk_index=b.index)
-            results, failures = [answers[cid]], []
-            policies = b.policies
-            current = all(policy_matches(db, lid, stamp) for lid, stamp in policies.items())
-            if not no_calls and current:  # lines the answer left out are retried alone
-                try:
-                    results, failures = pipeline._finish(db, chunk_run, job, project, config, chunk, answers[cid])
-                except pipeline._Stopped:
-                    pass  # the answer is paid for: keep it
-            pipeline._save(db, chunk_run, job, chunk, config, results, failures, policies=policies, selected=b.selected)
+    _save_files(ctx, run, [(built[cid], answers[cid]) for cid in _sort(answers)], calls=not no_calls)
+    with ctx.Session() as db:
+        job = db.get(Job, run.job_id)
+        project = db.get(Project, ctx.slug)
         if guard is not None:
             _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard)
         elif not no_calls:
@@ -170,6 +162,64 @@ def save_batch(
         if state.status == "completed":
             _delete(db, run, client, batch_id)
         db.commit()
+
+
+def _save_chunk(
+    db: Session,
+    run: "pipeline._Run",
+    job: Job,
+    project: Project,
+    b: BuiltChunk,
+    answer: RunnerResult,
+    *,
+    calls: bool,
+) -> None:
+    """One answered chunk: the lines the answer left out are retried alone, the judge is asked, then the save.
+    `calls` False (a Stop, a halt or a guard) saves the answer as it is; a Pause holds here, before the calls."""
+    calls = calls and pipeline._proceed(db, job, run)
+    db.expire_all()  # fresh neighbour lines, parser settings and style guide, as in a worker
+    config = parser_config(project)
+    chunk_run = replace(run, chunk_index=b.index)
+    results, failures, judged = [answer], [], None
+    calls = calls and all(policy_matches(db, lid, stamp) for lid, stamp in b.policies.items())
+    if calls:
+        db.commit()  # never hold a write lock over a runner call
+        try:
+            results, failures = pipeline._finish(db, chunk_run, job, project, config, b.lines, answer)
+        except pipeline._Stopped:
+            pass  # the answer is paid for: keep it
+        else:
+            db.commit()
+            judged = pipeline._ask_judge(db, chunk_run, job, project, b.lines, config, results)
+    pipeline._save(db, chunk_run, job, b.lines, config, results, failures, judged,
+                   policies=b.policies, selected=b.selected)
+
+
+def _save_file(ctx: ProjectContext, run: "pipeline._Run", answers: list[tuple[BuiltChunk, RunnerResult]], calls: bool) -> None:
+    """One file's answers, in chunk order, like `_work_file`."""
+    with procs.owned_by((ctx.slug, run.job_id)):
+        try:
+            with ctx.Session() as db:
+                job = db.get(Job, run.job_id)
+                project = db.get(Project, ctx.slug)
+                for b, answer in answers:
+                    _save_chunk(db, run, job, project, b, answer, calls=calls)
+        except Exception:
+            run.crashed.set()  # the job fails, so the other workers stop making calls
+            raise
+
+
+def _save_files(
+    ctx: ProjectContext, run: "pipeline._Run", answers: list[tuple[BuiltChunk, RunnerResult]], *, calls: bool
+) -> None:
+    """The answers saved file by file, files in parallel up to the runner's limit. Each worker sees a Stop or a halt
+    for itself, so every file's remaining answers are saved without further calls."""
+    files = [list(group) for _, group in groupby(sorted(answers, key=lambda a: a[0].lines[0].file_id),
+                                                   key=lambda a: a[0].lines[0].file_id)]
+    if not files:
+        return
+    with ThreadPoolExecutor(min(run.runner.max_concurrency, len(files))) as pool:
+        list(pool.map(lambda file_answers: _save_file(ctx, run, file_answers, calls), files))  # re-raises a worker's error
 
 
 def _fall_back(

@@ -503,7 +503,10 @@ def test_file_chunks_saved_in_order(two_files, make_job_ctx):
 
     with ctx.Session() as db:
         order = [r.line_id for r in db.query(Revision).filter_by(job_id=job_id).order_by(Revision.id)]
-    assert order == [i for ids in chunks for i in ids]  # chunk 1 first, whatever order the results came in
+    # files are saved in parallel, so only each file's own chunks are in order, whatever order the results came in
+    for file_chunks in (chunks[:3], chunks[3:]):
+        wanted = [i for ids in file_chunks for i in ids]
+        assert [i for i in order if i in wanted] == wanted
 
 
 def test_missing_ids_retried_as_a_normal_call(two_files, make_job_ctx):

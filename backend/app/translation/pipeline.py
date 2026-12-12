@@ -1482,10 +1482,10 @@ def _save(
         _save_fluency(db, run, job, chunk, config, results, selected)
     elif run.stage == "escalate":
         _save_escalate(db, run, job, chunk, config, results)
-        selected = {line.id: line.translation for line in chunk}
-        blocked_ids = {lid for failure in failures if failure.blocked for lid in failure.line_ids} & selected.keys()
+        escalate_selected = {line.id: line.translation for line in chunk}
+        blocked_ids = {lid for failure in failures if failure.blocked for lid in failure.line_ids} & escalate_selected.keys()
         for line in db.query(Line).filter(Line.id.in_(blocked_ids)).populate_existing().all():
-            outcome = apply_blocked(db, line, selected=selected[line.id], author=run.runner.author, job_id=run.job_id)
+            outcome = apply_blocked(db, line, selected=escalate_selected[line.id], author=run.runner.author, job_id=run.job_id)
             if outcome is not None:
                 _record_outcome(db, run, line, outcome)
         failures = [failure for failure in failures if not failure.blocked]
@@ -1639,7 +1639,7 @@ def _prepare_pipeline_stage(
 
 def _fallback_for(runner: Runner, fallback: Runner | None) -> Runner | None:
     """The fallback a stage may use: none when there is none, when it is the stage's own runner, or for a batch
-    draft runner (its answers come back apart from the chunk loop)."""
+    runner (its answers come back apart from the chunk loop)."""
     from app.translation.batch_stage import is_batch_runner  # it imports this module
 
     if fallback is None or fallback.name == runner.name or is_batch_runner(runner):
