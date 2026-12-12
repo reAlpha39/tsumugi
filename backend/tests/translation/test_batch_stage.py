@@ -629,6 +629,39 @@ def test_half_failed_batch_still_falls_back(two_files, make_job_ctx):
     assert outcome == "done" and len(inner.requests) == 3  # three of six is not more than half
 
 
+def _unreadable(n):
+    return {"custom_id": str(n), "response": {"choices": [{"message": {"content": "not json"}}], "usage": {}}, "error": None}
+
+
+def test_mostly_unreadable_batch_does_not_fall_back(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    results = [_ok(n, ids) if n in (1, 2) else _unreadable(n) for n, ids in enumerate(chunks, 1)]
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(inner, FakeBatchClient([_done(results)])))
+
+    assert outcome == "failed" and inner.requests == []
+    (failed,) = _events(ctx, job_id, "failed")
+    assert "4 of 6 chunks failed" in failed.message
+
+
+def test_one_unreadable_answer_falls_back_as_a_normal_call(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    results = [_unreadable(n) if n == 3 else _ok(n, ids) for n, ids in enumerate(chunks, 1)]
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(inner, FakeBatchClient([_done(results)])))
+
+    assert outcome == "done"
+    assert [req.line_ids for req in inner.requests] == [tuple(chunks[2])]
+    infos = [e.message for e in _events(ctx, job_id, "info")]
+    assert any(m.startswith("Batch failed chunk 3 (unreadable answer") for m in infos)
+
+
 @pytest.mark.parametrize("status", ["expired", "failed", "cancelled"])
 def test_ended_badly_batch_does_not_fall_back(two_files, make_job_ctx, status):
     ctx = two_files
