@@ -138,6 +138,9 @@ def save_batch(
             completion, b.request, model=run.runner.model, latency_ms=None,
             openrouter=is_openrouter(run.runner.config.base_url), api_key=key,
         )
+        if result.diagnostic_reason and not result.replies:  # not JSON: no answer, the guard counts it as failed
+            problems[cid] = f"unreadable answer ({redact(result.diagnostic_reason, key, 200)})"
+            continue
         answers[cid] = replace(result, batch=True)
     guard = _guard(batch_id, state, len(problems), len(built))
     no_calls = guard is not None or run.streaks.halted.is_set()
