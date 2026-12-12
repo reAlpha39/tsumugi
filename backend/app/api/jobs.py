@@ -18,6 +18,7 @@ from app.api.lines import MAX_LIMIT
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
 from app.core import proc as procs
 from app.core.agy import AgyPathError
+from app.core.secrets import get_key
 from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -25,6 +26,7 @@ from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
+from app.translation.runners import is_openrouter
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -182,6 +184,23 @@ def event_out(event: JobEvent) -> dict:
     }
 
 
+PIPELINE_SLOTS = ("draft", "autofix", "review", "fluency", "escalate", "fallback", "judge")
+
+
+def _refuse_keyless(settings, project, *, pipeline: bool) -> None:
+    """Refuses a run whose OpenRouter runner has no stored key, before any call: OpenRouter answers every keyless call
+    with 401. Other endpoints may need no key (a local server), so only OpenRouter is checked."""
+    slots = project.stage_runners or {}
+    for stage in PIPELINE_SLOTS if pipeline else ("draft",):
+        name = slots.get(stage) or (slots.get("draft") if stage == "autofix" else None)
+        config = next((r for r in settings.runners if r.name == name), None)
+        if config is None or config.type != "api" or not is_openrouter(config.base_url):
+            continue
+        if get_key(config.name, config.base_url) is None:
+            label = "Auto-fix" if stage == "autofix" else stage.capitalize()
+            raise HTTPException(status_code=409, detail=f'{label} runner "{name}" has no API key.')
+
+
 def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool) -> dict:
     # Held while checking and inserting, so neither an import nor a second start lands in between.
     lock = _import_lock(ctx.dir)
@@ -247,6 +266,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no judge runner") from None
+            _refuse_keyless(request.app.state.settings, project, pipeline=pipeline)
             options = body.options.model_dump() | (
                 {
                     "pipeline": True,
