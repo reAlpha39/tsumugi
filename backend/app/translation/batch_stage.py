@@ -126,6 +126,7 @@ def save_batch(
     then deletes a completed batch. A systematic failure, or a run already halted, makes no normal call."""
     entries = {str(e.get("custom_id")): e for e in state.results or [] if isinstance(e, dict)}
     answers: dict[str, RunnerResult] = {}
+    unreadable: list[tuple[BuiltChunk, RunnerResult]] = []  # paid for, but no answer: only their usage is kept
     problems: dict[str, str | None] = {}  # chunk -> why its entry is no answer (None: no entry at all)
     key = getattr(run.runner, "_api_key", None)
     for cid, b in built.items():
@@ -140,11 +141,12 @@ def save_batch(
         )
         if result.diagnostic_reason and not result.replies:  # not JSON: no answer, the guard counts it as failed
             problems[cid] = f"unreadable answer ({redact(result.diagnostic_reason, key, 200)})"
+            unreadable.append((b, replace(result, batch=True)))
             continue
         answers[cid] = replace(result, batch=True)
     guard = _guard(batch_id, state, len(problems), len(built))
     no_calls = guard is not None or run.streaks.halted.is_set()
-    own_cost = any(result.cost is not None for result in answers.values())
+    own_cost = any(result.cost is not None for result in [*answers.values(), *(r for _, r in unreadable)])
     with ctx.Session() as db:
         job = db.get(Job, run.job_id)
         project = db.get(Project, ctx.slug)
@@ -153,6 +155,8 @@ def save_batch(
             message += f", cost {_money(state.cost)}"
         data = {"batch_id": batch_id, "cost": state.cost, "counted": not own_cost, "batch": True}
         record(db, run.job_id, run.stage, "batch_done", message, data=data)
+        for b, result in unreadable:  # their tokens and cost count once, here: no save path records them
+            pipeline._record_reply(db, replace(run, chunk_index=b.index), result)
         db.commit()
     _save_files(ctx, run, [(built[cid], answers[cid]) for cid in _sort(answers)], calls=not no_calls)
     with ctx.Session() as db:

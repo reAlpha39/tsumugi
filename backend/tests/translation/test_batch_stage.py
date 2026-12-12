@@ -662,6 +662,27 @@ def test_one_unreadable_answer_falls_back_as_a_normal_call(two_files, make_job_c
     assert any(m.startswith("Batch failed chunk 3 (unreadable answer") for m in infos)
 
 
+def test_an_unreadable_answers_cost_is_still_counted(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    bad = {"custom_id": "3", "response": {"choices": [{"message": {"content": "not json"}}],
+                                          "usage": {"prompt_tokens": 40, "completion_tokens": 10, "cost": 0.01}}, "error": None}
+    results = [bad if n == 3 else _ok(n, ids, cost=0.01) for n, ids in enumerate(chunks, 1)]
+    inner = FakeRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(inner, FakeBatchClient([_done(results, cost=0.06)])))
+
+    assert [req.line_ids for req in inner.requests] == [tuple(chunks[2])]  # still a normal call
+    (done,) = _events(ctx, job_id, "batch_done")
+    assert done.data["cost"] == 0.06 and done.data["counted"] is False
+    assert [e.data["cost"] for e in _events(ctx, job_id, "reply") if e.data.get("batch")] == [0.01] * 6
+    with ctx.Session() as db:
+        from app.translation.events import event_figures
+
+        assert event_figures(db, job_id)["cost"] == pytest.approx(0.06)
+
+
 @pytest.mark.parametrize("status", ["expired", "failed", "cancelled"])
 def test_ended_badly_batch_does_not_fall_back(two_files, make_job_ctx, status):
     ctx = two_files
