@@ -547,6 +547,26 @@ def test_error_entry_falls_back(two_files, make_job_ctx):
         assert db.get(Job, job_id).chunks_done == 6
 
 
+def test_a_fallback_chunk_runs_owned_by_the_job_so_stop_can_kill_its_calls(two_files, make_job_ctx):
+    from app.core import proc as procs
+
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    client = FakeBatchClient([_done([_err(n) if n == 4 else _ok(n, ids) for n, ids in enumerate(chunks, 1)])])
+    owners = []
+
+    class Recording(FakeRunner):
+        def translate(self, req, on_retry=None):
+            owners.append(procs.current_owner.get())
+            return super().translate(req, on_retry)
+
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(Recording(), client))
+
+    assert owners == [(ctx.slug, job_id)]
+
+
 def test_fallback_runs_after_all_batch_answers_are_saved(two_files, make_job_ctx):
     ctx = two_files
     chunks = _chunk_ids(ctx)
