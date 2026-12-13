@@ -53,6 +53,18 @@ describe('NeedsDetail Auto-fix', () => {
     expect(screen.queryByTestId('button-spinner')).toBeNull()
   })
 
+  test('a reason whose message repeats its label shows the label once', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { translation: 'Hi', ...qcWarn }),
+        reasons: [{ kind: 'qc', label: 'Glossary', message: 'Glossary: いっくん should be Ikkun' }],
+      }),
+    )
+    renderDetail()
+    const reason = (await screen.findByText(/いっくん should be Ikkun/)).closest('li')
+    expect(reason).toHaveTextContent(/^Glossary: いっくん should be Ikkun$/)
+  })
+
   test('Auto-fix button is disabled for a clean line', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }),

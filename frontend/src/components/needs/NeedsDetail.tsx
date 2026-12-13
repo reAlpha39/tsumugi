@@ -20,6 +20,10 @@ const secondary = secondaryButton
 
 const issues = (line: LineOut) => line.qc_issues.map((issue) => issue.message).join('; ')
 
+/** The glossary QC message carries its own "Glossary: " (Scripts and Auto-fix show it bare), so the bar drops it after the label. */
+const withoutLabel = (message: string, label: string) =>
+  message.startsWith(`${label}: `) ? message.slice(label.length + 2) : message
+
 function Heading({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 text-pane font-semibold">{children}</h3>
 }
@@ -248,7 +252,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
               >
                 <div>
-                  {reason.label}: <MaskedText text={reason.message} />
+                  {reason.label}: <MaskedText text={withoutLabel(reason.message, reason.label)} />
                 </div>
                 {reason.kind === 'qc' && reason.rule && !orphaned && (
                   <QcIssueActions
