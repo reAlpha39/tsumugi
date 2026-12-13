@@ -103,6 +103,7 @@ def _write_agent(folder: Path) -> None:
     agents = folder / ".agents" / "agents"
     try:
         agents.mkdir(parents=True, exist_ok=True)
+        # text mode, as the screen wrote it: CRLF on Windows (screened there), LF on macOS (probed there)
         (agents / f"{AGY_AGENT_NAME}.md").write_text(AGY_AGENT, encoding="utf-8")
     except OSError as e:
         raise RunnerError(f"could not write the agy agent file: {e}") from e
