@@ -212,6 +212,22 @@ describe('RunDetail', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Decisions' })).toHaveAttribute('aria-pressed', 'true'))
   })
 
+  it('a whole-run failure shows its error details', async () => {
+    const stop = 'Run stopped: Batch b-1: 2 of 2 chunks failed; they were not sent as normal calls'
+    const j = job({ id: 18, log: [{ line_ids: [], error: stop }] })
+    const events: EventOut[] = [
+      ev({
+        id: 1, kind: 'failed', line_ids: [], message: stop,
+        data: { diagnostics: { runner: 'batchy', attempts: [{ title: 'Chunk 3', response: null, reason: '400: bad body' }] } },
+      }),
+    ]
+    showRun(j, events)
+    await waitFor(() => expect(entries()).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Error details'))
+    expect(screen.getByText('Chunk 3')).toBeInTheDocument()
+    expect(screen.getByText('Rejection reason: 400: bad body')).toBeInTheDocument()
+  })
+
   it('Failures lists failed and recovered chunks and counts only the failed ones', async () => {
     const j = job({
       id: 17,
