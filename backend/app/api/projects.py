@@ -32,6 +32,7 @@ from app.engines.base import (
     NeedsExtraction,
     promote_source,
 )
+from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
@@ -440,8 +441,11 @@ def _import(
         project.engine = adapter.engine_name()  # detection wins: the row follows the game folder, not the reverse
         # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
         name = project.installed_patch_name
-        ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
-        excluded = frozenset([name]) if ours else frozenset()
+        if name == krkrpatch.RECORD_NAME:  # four files are ours; only patch.xp3 is an archive the import could read
+            excluded = krkrpatch.our_archives(game_path, project.installed_files)
+        else:
+            ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
+            excluded = frozenset([name]) if ours else frozenset()
         hooks = ({"on_event": on_event, "cancelled": cancelled, "installed_files": dict(project.installed_files or {})}
                  if isinstance(adapter, HibikiAdapter) else {})
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,

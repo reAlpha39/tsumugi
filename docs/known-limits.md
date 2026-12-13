@@ -320,3 +320,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **The prompt filter may behave differently.** Google's filter judges the whole prompt, and the agent removes about 24k of neutral system text, so the rate of blocked calls on adult scenes may change.
 - **Not changed:** the assistant's agy chat (`agy_chat.py`) still sends agy's full prompt.
 - **The Draft quota saving was not measured.** It is 83% of the 5h quota per re-review call (`docs/2026-12-13-agy-bare-quota-results.md`). Draft calls are output-heavy, so their saving is smaller.
+
+## KrkrPatch install (2026-12-13)
+
+- **Locale Emulator wraps the loader** (`<LE> -run <game>\KrkrPatchLoader.exe`). Whether the locale reaches the game the loader starts is unverified until the field check; if it does not, drop the wrap for KrkrPatch games.
+- **A KrkrPatch file that is there but not recorded as ours is refused**, even when it is byte for byte the bundled one, so Uninstall never deletes a file the owner placed. Move it out, then Install.
+- **Uninstall follows the install record, not the current method.** A file a person changed after install stays in the game folder; its name is logged as a warning and the route still answers 204.
+- **A stale file from a failed install.** An install that fails between two renames can leave a file no record names; the next Install refuses it until the owner moves it out of the game folder.
