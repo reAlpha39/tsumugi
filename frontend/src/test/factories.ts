@@ -51,6 +51,7 @@ export function project(
     quota_action: 'ask',
     quota_max_wait_min: 60,
     needs_unencrypted_dll: false,
+    install_method: 'version_dll',
     installed_dll: false,
     installed_patch_name: null,
     created_at: '2026-10-22T00:00:00Z',

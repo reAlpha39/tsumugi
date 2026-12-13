@@ -42,6 +42,7 @@ export interface ProjectOut {
   quota_action: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min: number
   needs_unencrypted_dll: boolean
+  install_method: InstallMethod
   installed_dll: boolean
   installed_patch_name: string | null
   created_at: string
@@ -61,6 +62,8 @@ export interface ProjectIn {
   game_exe?: string | null
 }
 
+export type InstallMethod = 'version_dll' | 'krkrpatch'
+
 export interface ProjectPatch {
   chars_per_line?: number
   lines_per_box?: number
@@ -71,6 +74,7 @@ export interface ProjectPatch {
   quota_action?: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min?: number
   style_guide?: string
+  install_method?: InstallMethod
 }
 
 /** PATCH /api/projects/{slug}/game (host only). Unsent fields keep their value; null or '' clears the two optional ones. */

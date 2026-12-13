@@ -3,7 +3,7 @@ import { useLocation, useParams } from 'react-router'
 import { LAN_HINT } from '../../components/common/hostActions'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../../components/projects/ImportPanel'
-import { fieldLabel, input } from '../../components/settings/fieldStyles'
+import { control, fieldLabel, input } from '../../components/settings/fieldStyles'
 import { PartCard } from '../../components/settings/PartCard'
 import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
 import { SectionPage } from '../../components/settings/SectionPage'
@@ -11,8 +11,8 @@ import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { EngineContext, HostActionsContext, extractsByJob, useShellRefresh } from '../../context'
-import { updateGame } from '../../services/api'
-import type { ProjectOut } from '../../types'
+import { updateGame, updateProject } from '../../services/api'
+import type { InstallMethod, ProjectOut } from '../../types'
 
 function Path({
   id,
@@ -106,6 +106,43 @@ export function GameSection({
   )
 }
 
+/** Which loader the built patch is installed through. Only a Kirikiri game that needs the unencrypted-script DLL has
+ * a choice; a server refusal (a patch is installed) shows in the save row. */
+export function LoaderSection({
+  project,
+  onDirtyChange,
+}: {
+  project: ProjectOut
+  onDirtyChange?: (dirty: boolean) => void
+}): JSX.Element | null {
+  const state = useProjectSave()
+  const [method, setMethod] = useState<InstallMethod>(project.install_method)
+  const { dirty, markSaved } = useBaseline({ method })
+  useReportDirty(dirty, onDirtyChange)
+
+  if (project.engine !== 'kirikiri' || !(project.needs_unencrypted_dll || project.install_method === 'krkrpatch')) return null
+
+  const onSave = async () => {
+    const saved = await state.save(() => updateProject(project.id, { install_method: method }))
+    if (saved) markSaved({ method })
+  }
+
+  return (
+    <PartCard id="loader" title="Patch loader">
+      <div className="flex max-w-xl flex-col gap-1">
+        <label htmlFor="install-method" className={fieldLabel}>
+          Loader for the patch
+        </label>
+        <select id="install-method" className={control} value={method} onChange={(e) => setMethod(e.target.value as InstallMethod)}>
+          <option value="version_dll">version.dll (built-in)</option>
+          <option value="krkrpatch">KrkrPatch loader (for games that reject version.dll)</option>
+        </select>
+      </div>
+      <SaveRow label="Save loader" state={state} onSave={() => void onSave()} />
+    </PartCard>
+  )
+}
+
 /** The script import again, after the game folders or the parser settings changed. Kirikiri only: a BGI or Yu-ris
  * game's scripts come only from the extraction job, which imports them itself, and no parser setting applies. */
 export function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
@@ -169,6 +206,7 @@ export function GamePage(): JSX.Element {
             project={data.project}
             onDirtyChange={reportToSettings}
           />
+          <LoaderSection project={data.project} onDirtyChange={reportToSettings} />
           <ReimportSection slug={slug} onImported={onImported} />
           <GetScriptsSection slug={slug} onImported={onImported} />
         </>
