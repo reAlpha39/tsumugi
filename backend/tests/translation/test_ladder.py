@@ -138,3 +138,20 @@ def test_streaks_rescued_resets_only_blocked(monkeypatch):
     s.rescued()
     s.blocked("filter")  # the blocked count went back to 0
     assert not s.halted.is_set()
+
+
+def test_a_halt_keeps_the_tripping_call_as_its_diagnostics(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    s = Streaks()
+    s.failed("first", {"attempts": [{"reason": "first"}]})
+    assert s.diagnostics is None
+    s.failed("second", {"attempts": [{"reason": "second"}]})
+    s.failed("third", {"attempts": [{"reason": "third"}]})
+    assert s.diagnostics == {"attempts": [{"reason": "second"}]}
+
+
+def test_a_blocked_halt_keeps_its_diagnostics(monkeypatch):
+    monkeypatch.setattr(ladder, "BLOCKED_LIMIT", 1)
+    s = Streaks()
+    s.blocked("one", {"attempts": [{"reason": "one"}]})
+    assert s.diagnostics == {"attempts": [{"reason": "one"}]}

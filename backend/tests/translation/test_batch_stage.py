@@ -595,6 +595,66 @@ def test_mostly_failed_batch_does_not_fall_back(two_files, make_job_ctx):
         assert db.query(Line).filter_by(status="drafted").count() == 4  # the two answered chunks are kept
 
 
+def _stop_details(ctx, job_id):
+    (failed,) = _events(ctx, job_id, "failed")
+    return failed.data["diagnostics"]
+
+
+def test_a_mostly_failed_batch_names_each_failed_chunk(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    results = [_ok(n, ids) if n in (1, 2) else _err(n) for n, ids in enumerate(chunks, 1)]
+    results[5] = _unreadable(6)
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(FakeRunner(), FakeBatchClient([_done(results[:5] + results[5:])])))
+
+    details = _stop_details(ctx, job_id)
+    assert details["runner"] == "batchy"
+    assert [a["title"] for a in details["attempts"]] == ["Chunk 3", "Chunk 4", "Chunk 5", "Chunk 6"]
+    assert details["attempts"][0] == {
+        "title": "Chunk 3", "runner": "batchy", "line_ids": chunks[2], "response": None,
+        "reason": "invalid_request_error: bad body",
+    }
+    assert details["attempts"][3]["response"] == "not json"
+    assert details["attempts"][3]["reason"].startswith("unreadable answer")
+
+
+def test_a_batch_that_ended_badly_names_the_chunks_it_left(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    state = BatchState("expired", 2, 6, [_ok(1, chunks[0]), _ok(2, chunks[1])], None, "ran out of time")
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(FakeRunner(), FakeBatchClient([state])))
+
+    attempts = _stop_details(ctx, job_id)["attempts"]
+    assert [a["title"] for a in attempts] == ["Chunk 3", "Chunk 4", "Chunk 5", "Chunk 6"]
+    assert attempts[0]["reason"] == "No answer in the batch (expired: ran out of time)"
+
+
+def test_a_submit_failure_carries_the_error_as_details(two_files, make_job_ctx, saved):
+    ctx = two_files
+    client = FakeBatchClient(submit_error=BatchError("HTTP 402: no credits", fatal=True, status=402))
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(FakeRunner(), client))
+
+    (attempt,) = _stop_details(ctx, job_id)["attempts"]
+    assert attempt["title"] == "Submit" and attempt["reason"] == "HTTP 402: no credits"
+    assert attempt["line_ids"] == [i for ids in _chunk_ids(ctx) for i in ids]
+
+
+def test_poll_errors_carry_the_last_error_as_details(two_files, make_job_ctx, saved):
+    ctx = two_files
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(FakeRunner(), FakeBatchClient([BatchError("network")])))
+
+    (attempt,) = _stop_details(ctx, job_id)["attempts"]
+    assert attempt["title"] == "Status check" and attempt["reason"] == "network"
+
+
 def test_half_failed_batch_still_falls_back(two_files, make_job_ctx):
     ctx = two_files
     chunks = _chunk_ids(ctx)

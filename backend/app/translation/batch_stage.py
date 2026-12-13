@@ -128,6 +128,7 @@ def save_batch(
     answers: dict[str, RunnerResult] = {}
     unreadable: list[tuple[BuiltChunk, RunnerResult]] = []  # paid for, but no answer: only their usage is kept
     problems: dict[str, str | None] = {}  # chunk -> why its entry is no answer (None: no entry at all)
+    responses: dict[str, str | None] = {}  # chunk -> the unreadable answer's text, for the error details
     key = getattr(run.runner, "_api_key", None)
     for cid, b in built.items():
         entry = entries.get(cid)
@@ -145,6 +146,7 @@ def save_batch(
                 else "no usable entry"
             )
             unreadable.append((b, replace(result, batch=True)))
+            responses[cid] = result.diagnostic_response
             continue
         answers[cid] = replace(result, batch=True)
     guard = _guard(batch_id, state, len(problems), len(built))
@@ -164,7 +166,8 @@ def save_batch(
         job = db.get(Job, run.job_id)
         project = db.get(Project, ctx.slug)
         if guard is not None:
-            _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard)
+            _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard,
+                  _chunk_details(run, built, problems, responses, state))
         elif not no_calls:
             with procs.owned_by((ctx.slug, run.job_id)):  # so Stop can kill a fallback chunk's calls, as in a worker
                 _fall_back(db, run, job, project, built, problems)
@@ -262,9 +265,28 @@ def _delete(db: Session, run: "pipeline._Run", client: BatchClient, batch_id: st
         record(db, run.job_id, run.stage, "info", message)
 
 
-def _halt(run: "pipeline._Run", message: str) -> None:
+def _halt(run: "pipeline._Run", message: str, diagnostics: dict | None = None) -> None:
     run.streaks.message = message
+    run.streaks.diagnostics = diagnostics  # the "Run stopped" event's error details
     run.streaks.halted.set()  # _run writes the failed event from this
+
+
+def _details(run: "pipeline._Run", attempts: list[dict]) -> dict | None:
+    name = run.runner.name
+    return {"runner": name, "attempts": [{**a, "runner": name} for a in attempts]} if attempts else None
+
+
+def _chunk_details(
+    run: "pipeline._Run", built: Built, problems: dict[str, str | None], responses: dict[str, str | None],
+    state: BatchState,
+) -> dict | None:
+    """One attempt per chunk the batch did not answer, with why."""
+    ended = "" if state.status == "completed" else f" ({state.status}{f': {state.error}' if state.error else ''})"
+    return _details(run, [
+        {"title": f"Chunk {built[cid].index}", "line_ids": [line.id for line in built[cid].lines],
+         "response": responses.get(cid), "reason": problems[cid] or f"No answer in the batch{ended}"}
+        for cid in _sort(problems)
+    ])
 
 
 def _row(sub: Submitted, status: str, done: int | None = None, total: int | None = None) -> dict:
@@ -315,7 +337,8 @@ def _submit(
         message = f"Batch submit failed: {e}"
         if created:
             message += f". Batches already created at OpenRouter and billed: {', '.join(s.id for s in created)}"
-        _halt(run, message)
+        ids = [line.id for cid in _sort(built) for line in built[cid].lines]
+        _halt(run, message, _details(run, [{"title": "Submit", "line_ids": ids, "response": None, "reason": str(e)}]))
         db.commit()
         return None
     _set_rows(job, {sub.id: _row(sub, "submitted") for sub in submitted})
@@ -397,6 +420,7 @@ def _wait(
                             run,
                             f"Batch {sub.id}: OpenRouter could not be reached {POLL_ERROR_LIMIT} times in a row; "
                             f"{_keep_running(running)}",
+                            _details(run, [{"title": "Status check", "response": None, "reason": str(e)}]),
                         )
                         return False
                     record(db, run.job_id, run.stage, "info", f"Batch {sub.id}: status check failed ({e}). Trying again")

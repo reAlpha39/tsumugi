@@ -274,3 +274,19 @@ def test_a_fallback_reply_that_parses_to_nothing_is_booked_under_fallback(projec
     replies = events(project_ctx, "reply")
     assert fb.requests and len(replies) == len(fb.requests)
     assert all(d["fallback"] is True for _, _, d in replies)
+
+
+def test_a_failed_request_carries_both_runners_errors_as_details(project_ctx, run):
+    fb = named(lambda req: RunnerError("bang", reason="failed", diagnostic_response="half a reply"))
+    run(rows_for(1), PrepareRunner(lambda req: RunnerError("boom", reason="failed")), fb)
+    [(_, _, data)] = events(project_ctx, "failed")
+    assert data["diagnostics"] == {"runner": None, "attempts": [
+        {"runner": "fake", "response": None, "reason": "boom"},
+        {"title": "Fallback", "runner": "fb", "response": "half a reply", "reason": "bang"},
+    ]}
+
+
+def test_a_failed_request_without_a_fallback_names_its_runner(project_ctx, run):
+    run(rows_for(1), PrepareRunner(lambda req: RunnerError("boom", reason="failed")), None)
+    [(_, _, data)] = events(project_ctx, "failed")
+    assert data["diagnostics"] == {"runner": "fake", "attempts": [{"runner": "fake", "response": None, "reason": "boom"}]}

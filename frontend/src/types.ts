@@ -359,7 +359,7 @@ export interface EventOut {
 
 export interface FailureDiagnostics {
   runner?: string
-  attempts: { runner?: string; response: string | null; reason?: string; line_ids?: number[] }[]
+  attempts: { title?: string; runner?: string; response: string | null; reason?: string; line_ids?: number[] }[]
 }
 
 export interface RunScope {

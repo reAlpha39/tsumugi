@@ -8,6 +8,7 @@ import math
 import re
 import threading
 import time
+import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -421,10 +422,14 @@ def _call_once(
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
                 raise _Stopped()
+            trace = {"runner": runner.name, "attempts": [{
+                "runner": runner.name, "line_ids": list(request.line_ids), "response": e.diagnostic_response,
+                "reason": (e.diagnostic_reason or str(e))[:300],
+            }]}
             if e.reason in ("failed", "timeout"):  # a quota error is the gate's business, never a streak
-                run.streaks.failed(str(e)[:200])
+                run.streaks.failed(str(e)[:200], trace)
             elif e.reason == "blocked":
-                run.streaks.blocked((e.detail or str(e))[:200])
+                run.streaks.blocked((e.detail or str(e))[:200], trace)
             raise
     if is_fallback:  # an id nobody asked for is not an answer
         asked = set(request.line_ids)
@@ -963,6 +968,8 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult, stage: str | Non
     message = f"{took}: {count} lines{tokens}"
     record(db, run.job_id, stage or run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
+
+TRACE_CHARS = 3000  # the end of an internal error's traceback, kept in its failed event
 
 STAGE_FAILURE_PREFIXES = {"review": "Review failed", "fluency": "Fluency failed"}
 
@@ -1909,7 +1916,9 @@ def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
         with ctx.Session() as db:  # fresh: the failing session may be mid-transaction
             job = _locked_job(db, job_id)  # a Stop cannot land between this read and the final status
             job.log = [*job.log, {"line_ids": [], "error": error}]
-            record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error})
+            trace = traceback.format_exc().strip()[-TRACE_CHARS:]  # where it broke, folded in the error details
+            details = {"attempts": [{"title": "Traceback", "response": trace, "reason": error}]}
+            record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error, "diagnostics": details})
             _finish_job(db, job, "cancelled" if job.status == "cancelled" else "failed")
         raise
     finally:
@@ -2005,7 +2014,10 @@ def _run(
         if run.streaks.halted.is_set():
             message = f"Run stopped: {run.streaks.message}"
             job.log = [*job.log, {"line_ids": [], "error": message}]
-            record(db, job_id, run.stage, "failed", message, data={"note": run.streaks.message})
+            data = {"note": run.streaks.message}
+            if run.streaks.diagnostics is not None:
+                data["diagnostics"] = run.streaks.diagnostics
+            record(db, job_id, run.stage, "failed", message, data=data)
             db.commit()
             return "failed"
         if stage == "review" and by_file:

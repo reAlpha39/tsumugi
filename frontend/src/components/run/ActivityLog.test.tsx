@@ -79,7 +79,33 @@ test('Errors shows an existing failure detail when no diagnostic trace was captu
   const event = ev({ kind: 'failed', message: 'Line failed', data: { detail: 'Runner returned an empty reply' } })
   render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
   expect(screen.getByText('Runner returned an empty reply')).toBeInTheDocument()
-  expect(screen.getByText('Error details are unavailable for this failure.')).toBeInTheDocument()
+  expect(screen.queryByText('Error details')).toBeNull()
+})
+
+test('a failure with no attempt captured shows no error details', () => {
+  const event = ev({ kind: 'failed', message: 'Run stopped: x', data: { diagnostics: { runner: null, attempts: [] } } })
+  render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
+  expect(screen.queryByText('Error details')).toBeNull()
+})
+
+test('an attempt with no runner known has no runner line', async () => {
+  const event = ev({ kind: 'failed', data: { diagnostics: { attempts: [{ title: 'Traceback', response: 'File "x.py"', reason: 'Internal error' }] } } })
+  render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
+  await userEvent.click(screen.getByText('Error details'))
+  expect(screen.getByText('File "x.py"')).toBeInTheDocument()
+  expect(screen.queryByText(/Runner:/)).toBeNull()
+})
+
+test('attempts with their own title are headed by it', async () => {
+  const event = ev({ kind: 'failed', data: { diagnostics: { runner: 'batchy', attempts: [
+    { title: 'Chunk 3', runner: 'batchy', response: null, reason: '400: bad body' },
+    { title: 'Chunk 4', runner: 'batchy', response: null, reason: 'No answer in the batch' },
+  ] } } })
+  render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
+  await userEvent.click(screen.getByText('Error details'))
+  expect(screen.getByText('Chunk 3')).toBeInTheDocument()
+  expect(screen.getByText('Chunk 4')).toBeInTheDocument()
+  expect(screen.queryByText(/Retry response/)).toBeNull()
 })
 
 test('empty decisions view points to Verbose', () => {

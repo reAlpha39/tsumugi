@@ -376,6 +376,22 @@ def test_failed_streak_still_halts_with_a_working_fallback(ctx_with_lines, make_
     assert any(m.startswith("Run stopped: agy keeps failing") for m in _events(ctx, job_id, "failed"))
 
 
+def test_a_streak_halt_carries_the_tripping_call_as_details(ctx_with_lines, make_job_ctx, monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "timeout")
+
+    job_id, _, _ = _go(ctx, make_job_ctx, monkeypatch, runner, FB(fail=lambda req, n: None), chunk_size=2,
+                       entry=run_pipeline)
+
+    with ctx.Session() as db:
+        (stopped,) = [e for e in db.query(JobEvent).filter_by(job_id=job_id, kind="failed")
+                      if e.message.startswith("Run stopped: agy keeps failing")]
+    (attempt,) = stopped.data["diagnostics"]["attempts"]
+    assert attempt["runner"] == "fake" and attempt["reason"] == "boom 2"
+    assert attempt["line_ids"] == list(runner.requests[1].line_ids)
+
+
 def test_fallback_calls_respect_its_concurrency(ctx_with_lines, make_job_ctx, monkeypatch):
     ctx, _ = ctx_with_lines
     with ctx.Session() as db:

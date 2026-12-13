@@ -19,6 +19,7 @@ class Streaks:
         self._blocked = 0
         self.halted = threading.Event()
         self.message: str = ""
+        self.diagnostics: dict | None = None  # the call that tripped the halt, for the "Run stopped" event's details
 
     def reply(self) -> None:
         with self._lock:
@@ -30,22 +31,23 @@ class Streaks:
         with self._lock:
             self._blocked = 0
 
-    def failed(self, error: str) -> None:
+    def failed(self, error: str, diagnostics: dict | None = None) -> None:
         with self._lock:
             self._failed += 1
             if self._failed >= FAILED_LIMIT:
-                if not self.message:
-                    self.message = f"agy keeps failing: {error}"
-                self.halted.set()
+                self._halt(f"agy keeps failing: {error}", diagnostics)
 
-    def blocked(self, text: str) -> None:
+    def blocked(self, text: str, diagnostics: dict | None = None) -> None:
         with self._lock:
             self._failed = 0
             self._blocked += 1
             if self._blocked >= BLOCKED_LIMIT:
-                if not self.message:
-                    self.message = f"agy blocks every prompt: {text}"
-                self.halted.set()
+                self._halt(f"agy blocks every prompt: {text}", diagnostics)
+
+    def _halt(self, message: str, diagnostics: dict | None) -> None:
+        if not self.message:  # the first halt is the one told
+            self.message, self.diagnostics = message, diagnostics
+        self.halted.set()
 
 
 @dataclass(frozen=True)
