@@ -295,7 +295,10 @@ def test_unexpected_error_fails_the_job_and_stops_the_run(ctx_with_lines, make_j
         assert "figures" in job.summary
         assert job.log == [{"line_ids": [], "error": "Internal error: ValueError: boom"}]
         last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
-        assert (last.kind, last.decision, last.data) == ("failed", True, {"note": "Internal error: ValueError: boom"})
+        assert (last.kind, last.decision, last.data["note"]) == ("failed", True, "Internal error: ValueError: boom")
+        (trace,) = last.data["diagnostics"]["attempts"]
+        assert trace["title"] == "Traceback" and trace["reason"] == "Internal error: ValueError: boom"
+        assert "in translate" in trace["response"] and trace["response"].endswith("ValueError: boom")
     assert len(runner.requests) == 1  # the second file was never sent
 
 

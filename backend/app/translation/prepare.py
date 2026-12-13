@@ -644,6 +644,21 @@ def _note_answered_by(env: _Env, harvest: _Harvest, kind: _FallbackKind) -> None
         proposal.note = f"{proposal.note or ''} {sentence}".strip()
 
 
+def _failure_details(
+    env: _Env, error: Exception | None, fallback_error: tuple[str, Exception | None] | None
+) -> dict:
+    """The failed event's error details: each runner's response and why it was refused."""
+
+    def attempt(runner: str, err: Exception | None) -> dict:
+        reason = getattr(err, "diagnostic_reason", None) or _error_text(err)
+        return {"runner": runner, "response": getattr(err, "diagnostic_response", None), "reason": reason[:300]}
+
+    attempts = [attempt(env.runner.name, error)]
+    if fallback_error is not None:
+        attempts.append({"title": "Fallback", **attempt(*fallback_error)})
+    return {"runner": env.runner.name if fallback_error is None else None, "attempts": attempts}
+
+
 def _log_failed_request(
     env: _Env, error: Exception | None, fallback_error: tuple[str, Exception | None] | None = None
 ) -> None:
@@ -661,6 +676,7 @@ def _log_failed_request(
             data["detail"] = error.detail
         if fb_detail:
             data["fallback_detail"] = fb_detail
+        data["diagnostics"] = _failure_details(env, error, fallback_error)
         record(db, env.job_id, PREPARE_STAGE, "failed", f"Request failed: {error_msg}", data=data)
         db.commit()
 
