@@ -97,6 +97,7 @@ class ProjectPatch(BaseModel):
     check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
     quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
+    install_method: Literal["version_dll", "krkrpatch"] | None = None
 
 
 class GamePatch(BaseModel):
@@ -273,6 +274,7 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
             raise HTTPException(status_code=422, detail=str(e)) from None
     with ctx.Session() as db, ExitStack() as locks:
         project = _locked_project(db, ctx) if "parser_config" in changes else _project(db, ctx)
+        holds_lock = False
         if "parser_config" in changes:
             config = ParserConfig.from_dict(changes["parser_config"])
             old_config = parser_config(project)
@@ -280,6 +282,7 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
                 old_config.semantic_macros, masking_context_key(old_config)
             ):
                 locks.enter_context(_project_lock(ctx))
+                holds_lock = True
                 _refuse_semantic_activity(db, ctx)
                 _check_semantic_engine(config, project.engine)
                 if config.semantic_macros:
@@ -287,6 +290,11 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
                         Line.status != ORPHANED, Line.line_type.in_(("dialogue", "narration")))
                     for line, path in rows:
                         _check_collision(line.source_raw, config, path, line.ordinal)
+        if "install_method" in changes and changes["install_method"] != project.install_method:
+            if not holds_lock:  # the route takes the non-blocking project lock once
+                locks.enter_context(_project_lock(ctx))
+                db.refresh(project)  # read installed/dump state as written under the lock
+            _check_install_method(project, changes["install_method"])
         old_cpl = project.chars_per_line
         old_lpb = project.lines_per_box
         for key, value in changes.items():
@@ -486,6 +494,15 @@ def _locked_project(db: Session, ctx: ProjectContext) -> Project:
     if (project := db.get(Project, ctx.slug, populate_existing=True)) is None:
         raise HTTPException(status_code=404, detail="project not found")
     return project
+
+
+def _check_install_method(project: Project, method: str) -> None:
+    if method == "krkrpatch" and project.engine != "kirikiri":
+        raise HTTPException(status_code=422, detail="KrkrPatch is for Kirikiri games only")
+    if project.installed_patch_name is not None or project.installed_dll:
+        raise HTTPException(status_code=409, detail="uninstall the patch before changing the loader")
+    if project.dump_state is not None:
+        raise HTTPException(status_code=409, detail="finish the dump before changing the loader")
 
 
 def _check_semantic_engine(config: ParserConfig, engine: str) -> None:

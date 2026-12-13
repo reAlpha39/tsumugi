@@ -232,6 +232,15 @@ def test_open_db_adds_installed_files_to_an_older_database(tmp_path):
         assert db.get(Project, "old").installed_files == {}
 
 
+def test_open_db_adds_install_method_to_an_older_database(tmp_path):
+    path = tmp_path / "old-method.sqlite"
+    _create_old_table(path, Project.__table__, without="install_method")
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO project (id, title, game_path) VALUES ('old', 'Old', '/g')")
+    with open_db(path)() as db:
+        assert db.get(Project, "old").install_method == "version_dll"
+
+
 def test_open_db_adds_missing_indexes(tmp_path):
     # The review and polish checks look up ai_response by line_id once per line; without the index each lookup
     # scans the whole table, so a run's selection and finish grow with lines times responses.
