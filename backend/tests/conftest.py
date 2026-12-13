@@ -196,6 +196,9 @@ def fake_tools(tmp_path, request):
     (tools / "Xp3Pack.exe").write_bytes(b"MZ")
     (tools / "KirikiriDescrambler.exe").write_bytes(b"MZ")
     (tools / "version.dll").write_bytes(b"bundled dll")
+    (tools / "KrkrPatch").mkdir()
+    (tools / "KrkrPatch" / "KrkrPatchLoader.exe").write_bytes(b"MZ loader")
+    (tools / "KrkrPatch" / "KrkrPatch.dll").write_bytes(b"MZ krkrpatch dll")
     settings = load_settings().model_copy(update={"tool_dir": tools})
     save_settings(settings)
     if "app" in request.fixturenames:  # that app was built with the settings from before
