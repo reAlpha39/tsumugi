@@ -375,3 +375,22 @@ e2d76f4b40867dc3c3923c3194e8f84cc1f22c415d028f74557bc961f18ea0bc  tools/xp3-brut
 059c0d469cec9f906f9e604a79fe4228daf05062fe5a87fae0cca39fb3c5859f  tools/xp3-brute/third_party/retrowin32/NOTICE.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  tools/xp3-brute/third_party/retrowin32/LICENSE-APACHE-2.0.txt
 ```
+
+## KrkrPatch
+
+[KrkrPatch](https://github.com/crskycode/KrkrPatch), tag `v1.2` (release published 2026-02-25), is GPL-3.0
+licensed; see `KrkrPatch/LICENSE-KrkrPatch.txt` (the repository's `LICENSE.txt` at that tag). `KrkrPatchLoader.exe`
+and `KrkrPatch.dll` are the author's prebuilt release asset (`KrkrPatch_v1.2.zip`), unmodified, not our build.
+`KrkrPatch-1.2-source.zip` beside them is GitHub's archive of the same tag (`archive/refs/tags/v1.2.zip`).
+
+The loader starts a game and injects `KrkrPatch.dll`, which serves the game's reads from a plain `patch.xp3`; it is
+used for Kirikiri games that reject `version.dll`.
+
+SHA-256 (`shasum -a 256`):
+
+```
+012187290bc61f38f2cd8b31eaa524c9e74689cb939a512098408d2660d6a059  tools/KrkrPatch/KrkrPatchLoader.exe
+27fdd7b525f4d9ab5b7a7e5913d5fdf201f45d6b0b04725d14f9d231fe49e5ff  tools/KrkrPatch/KrkrPatch.dll
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  tools/KrkrPatch/LICENSE-KrkrPatch.txt
+3384fa988cdbe9959746dec356a78066f84b52a45cb79a2d11686de5940320c7  tools/KrkrPatch/KrkrPatch-1.2-source.zip
+```
