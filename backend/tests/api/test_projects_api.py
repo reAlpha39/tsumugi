@@ -640,6 +640,24 @@ def test_the_game_folder_cannot_change_while_a_patch_is_installed(client, projec
     assert client.patch(url, json={"game_exe": "game.exe"}).status_code == 200  # the same folder is still editable
 
 
+def test_the_game_exe_cannot_change_while_krkrpatch_is_installed(client, project_slug, tmp_path):
+    # KrkrPatch.json names the exe, so a changed exe would leave a stale record
+    with session_for(project_slug) as db:
+        db.get_one(Project, project_slug).installed_patch_name = "krkrpatch"
+        db.commit()
+    url = f"/api/projects/{project_slug}/game"
+    r = client.patch(url, json={"game_exe": "other.exe"})
+    assert r.status_code == 409 and r.json()["detail"] == "uninstall the patch before changing the game exe"
+    assert client.patch(url, json={"game_exe": "game.exe"}).status_code == 200  # the same exe is still fine
+
+
+def test_the_game_exe_can_change_while_a_version_dll_patch_is_installed(client, project_slug):
+    with session_for(project_slug) as db:
+        db.get_one(Project, project_slug).installed_patch_name = "patch2.xp3"
+        db.commit()
+    assert client.patch(f"/api/projects/{project_slug}/game", json={"game_exe": "game.exe"}).status_code == 200
+
+
 def test_import_api_saves_the_decided_keys(client, sample_game, tmp_path):
     ext = tmp_path / 'scripts'
     ext.mkdir()

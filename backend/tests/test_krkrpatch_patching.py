@@ -113,6 +113,14 @@ def test_launch_with_krkrpatch_wraps_the_loader_in_locale_emulator(ctx, game, mo
     assert calls == [(["C:/LE/LEProc.exe", "-run", str(game / "KrkrPatchLoader.exe")], game)]
 
 
+def test_launch_with_krkrpatch_needs_the_loader_installed(ctx, monkeypatch):
+    _set(ctx, install_method="krkrpatch")
+    calls = _spy_popen(monkeypatch)
+    with pytest.raises(ValueError, match="install the patch first: KrkrPatchLoader.exe is not in the game folder"):
+        launch(ctx, load_settings())
+    assert calls == []
+
+
 def test_launch_with_version_dll_runs_the_game_exe(ctx, game, monkeypatch):
     calls = _spy_popen(monkeypatch)
     launch(ctx, load_settings())

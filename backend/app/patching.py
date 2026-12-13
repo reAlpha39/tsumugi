@@ -270,7 +270,8 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
         db.commit()
 
 
-def launch(ctx: ProjectContext, settings: Settings) -> None:
+def launch(ctx: ProjectContext, settings: Settings, *, use_loader: bool = True) -> None:
+    """use_loader=False starts the game exe even for a KrkrPatch project (a dump runs on version.dll)."""
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
     if not project.game_exe:
@@ -280,7 +281,7 @@ def launch(ctx: ProjectContext, settings: Settings) -> None:
     exe = game_path / project.game_exe
     if not exe.is_file():
         raise ValueError(f"game executable not found: {exe}")
-    if uses_krkrpatch(project):
+    if use_loader and uses_krkrpatch(project):
         args = krkrpatch.launch_args(game_path, settings.locale_emulator_path)
     else:
         args = [settings.locale_emulator_path, "-run", str(exe)] if settings.locale_emulator_path else [str(exe)]

@@ -58,7 +58,7 @@ def start_dump(ctx: ProjectContext, settings: Settings) -> dict:
             if bundled:
                 shutil.copyfile(bundled, game_path / DLL)
             (game_path / DUMP_TRIGGER).touch()
-            patching.launch(ctx, settings)
+            patching.launch(ctx, settings, use_loader=False)
         except BaseException:
             (game_path / DUMP_TRIGGER).unlink(missing_ok=True)
             if bundled:

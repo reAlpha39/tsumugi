@@ -60,6 +60,14 @@ def test_start_dump(ctx, sample_game, launched):
     assert dump_status(ctx)["scripts_seen"] == 2  # suffixes match in any case; old.ks.scn was there before
 
 
+def test_start_dump_launches_the_game_exe_for_a_krkrpatch_project(ctx, sample_game, launched):
+    with ctx.Session() as db:  # a dump runs on version.dll, so it needs no loader and starts the exe
+        db.get_one(Project, ctx.slug).install_method = "krkrpatch"
+        db.commit()
+    start_dump(ctx, load_settings())
+    assert launched == [[str(sample_game / "game.exe")]]
+
+
 def _nothing_written(ctx, sample_game, launched) -> None:
     assert not (sample_game / DUMP_TRIGGER).exists() and not (sample_game / "version.dll").exists()
     assert launched == []

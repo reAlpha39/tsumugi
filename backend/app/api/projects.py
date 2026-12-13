@@ -334,6 +334,12 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         # The patch stays in the old folder, and uninstall would look for it in the new one and forget it.
         if project.installed_patch_name is not None and Path(fields["game_path"]) != Path(project.game_path):
             raise HTTPException(status_code=409, detail="uninstall the patch before changing the game folder")
+        # KrkrPatch.json names the exe; a changed exe would leave it stale.
+        if project.installed_patch_name == krkrpatch.RECORD_NAME and (
+            (Path(fields["game_exe"]) if fields["game_exe"] else None)
+            != (Path(project.game_exe) if project.game_exe else None)
+        ):
+            raise HTTPException(status_code=409, detail="uninstall the patch before changing the game exe")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
         adapter = _checked_adapter(
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
