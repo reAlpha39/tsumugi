@@ -72,7 +72,7 @@ export function FailureCard({ entry, slug, batched = false }: { entry: FailureEn
         <p className="mt-1 whitespace-pre-wrap break-words text-meta text-muted">{entry.detail}</p>
       )}
 
-      {entry.kind === 'failed' && <FailureDiagnostics data={entry.diagnostics} slug={slug} />}
+      <FailureDiagnostics data={entry.diagnostics} slug={slug} />
 
       {entry.steps.length > 0 && (
         <ul className="mt-2 space-y-1">

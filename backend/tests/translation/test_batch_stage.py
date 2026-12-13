@@ -633,6 +633,21 @@ def test_a_batch_that_ended_badly_names_the_chunks_it_left(two_files, make_job_c
     assert attempts[0]["reason"] == "No answer in the batch (expired: ran out of time)"
 
 
+def test_two_failed_batches_keep_both_batches_chunks_in_the_details(two_files, make_job_ctx):
+    ctx = two_files
+    states = {
+        "batch-1": [BatchState("completed", 3, 3, [_err(n) for n in (1, 2, 3)], None, None)],
+        "batch-2": [BatchState("completed", 3, 3, [_err(n) for n in (4, 5, 6)], None, None)],
+    }
+    job_id = _job(make_job_ctx, ctx)
+
+    _run(ctx, job_id, BatchRunner(FakeRunner(), FakeBatchClient(states, split=True)))
+
+    (failed,) = _events(ctx, job_id, "failed")
+    assert "batch-1" in failed.message and "batch-2" in failed.message
+    assert [a["title"] for a in failed.data["diagnostics"]["attempts"]] == [f"Chunk {n}" for n in range(1, 7)]
+
+
 def test_a_submit_failure_carries_the_error_as_details(two_files, make_job_ctx, saved):
     ctx = two_files
     client = FakeBatchClient(submit_error=BatchError("HTTP 402: no credits", fatal=True, status=402))

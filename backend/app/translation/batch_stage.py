@@ -166,8 +166,11 @@ def save_batch(
         job = db.get(Job, run.job_id)
         project = db.get(Project, ctx.slug)
         if guard is not None:
-            _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard,
-                  _chunk_details(run, built, problems, responses, state))
+            details = _chunk_details(run, built, problems, responses, state)
+            if run.streaks.message:  # an earlier batch of a split submit already halted: tell both
+                _halt(run, f"{run.streaks.message}; {guard}", _joined(run.streaks.diagnostics, details))
+            else:
+                _halt(run, guard, details)
         elif not no_calls:
             with procs.owned_by((ctx.slug, run.job_id)):  # so Stop can kill a fallback chunk's calls, as in a worker
                 _fall_back(db, run, job, project, built, problems)
@@ -274,6 +277,12 @@ def _halt(run: "pipeline._Run", message: str, diagnostics: dict | None = None) -
 def _details(run: "pipeline._Run", attempts: list[dict]) -> dict | None:
     name = run.runner.name
     return {"runner": name, "attempts": [{**a, "runner": name} for a in attempts]} if attempts else None
+
+
+def _joined(earlier: dict | None, later: dict | None) -> dict | None:
+    if earlier is None or later is None:
+        return earlier or later
+    return {**later, "attempts": [*earlier["attempts"], *later["attempts"]]}
 
 
 def _chunk_details(
