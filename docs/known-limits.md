@@ -327,3 +327,4 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **A KrkrPatch file that is there but not recorded as ours is refused**, even when it is byte for byte the bundled one, so Uninstall never deletes a file the owner placed. Move it out, then Install.
 - **Uninstall follows the install record, not the current method.** A file a person changed after install stays in the game folder; its name is logged as a warning and the route still answers 204.
 - **A stale file from a failed install.** An install that fails between two renames can leave a file no record names; the next Install refuses it until the owner moves it out of the game folder.
+- **`KrkrPatch.json` is written with ASCII escapes** (`\u...`) for a non-ASCII exe name. Whether the loader reads them is unverified: no test game has a Japanese exe name.
