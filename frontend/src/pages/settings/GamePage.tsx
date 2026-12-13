@@ -181,6 +181,9 @@ export function GamePage(): JSX.Element {
   const { data, failed, refreshProject } = useSettingsData(slug)
   const refreshShell = useShellRefresh()
   const { setDirty: reportToSettings } = useSettings()
+  const [gameDirty, setGameDirty] = useState(false)
+  const [loaderDirty, setLoaderDirty] = useState(false)
+  useReportDirty(gameDirty || loaderDirty, reportToSettings)
 
   const onImported = () => {
     refreshShell()
@@ -204,9 +207,9 @@ export function GamePage(): JSX.Element {
           <GameSection
             key={data.project.extracted_dir ?? ''}
             project={data.project}
-            onDirtyChange={reportToSettings}
+            onDirtyChange={setGameDirty}
           />
-          <LoaderSection project={data.project} onDirtyChange={reportToSettings} />
+          <LoaderSection project={data.project} onDirtyChange={setLoaderDirty} />
           <ReimportSection slug={slug} onImported={onImported} />
           <GetScriptsSection slug={slug} onImported={onImported} />
         </>
