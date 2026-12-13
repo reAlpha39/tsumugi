@@ -41,3 +41,17 @@ def test_xp3_brute_is_bundled_with_its_license_and_provenance():
         assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/xp3-brute/{name}" in readme
     assert "MIT License" in (tool_dir / "xp3-brute" / "LICENSE-xp3-brute.txt").read_text(encoding="utf-8")
     assert "c82cb14302138125640478556723705aa720007b" in readme
+
+
+def test_krkrpatch_is_bundled_with_its_license_source_and_provenance():
+    tool_dir = Path(__file__).resolve().parents[2] / "tools"
+    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
+    sizes = {"KrkrPatchLoader.exe": 224_768, "KrkrPatch.dll": 391_680}
+    for name in ("KrkrPatchLoader.exe", "KrkrPatch.dll", "LICENSE-KrkrPatch.txt", "KrkrPatch-1.2-source.zip"):
+        path = tool_dir / "KrkrPatch" / name
+        assert path.is_file(), name
+        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/KrkrPatch/{name}" in readme, name
+        if name in sizes:
+            assert path.stat().st_size == sizes[name], name
+    assert "GNU GENERAL PUBLIC LICENSE" in (tool_dir / "KrkrPatch" / "LICENSE-KrkrPatch.txt").read_text(encoding="utf-8")
+    assert "crskycode/KrkrPatch" in readme and "v1.2" in readme
