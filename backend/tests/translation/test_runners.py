@@ -188,6 +188,38 @@ def test_retries_429_with_retry_after_then_succeeds():
     assert hooks == [(1, 3, "429"), (2, 3, "429")]
 
 
+OPENROUTER_429 = {"error": {"message": "Provider returned error", "code": 429, "metadata": {
+    "raw": "google/gemini-4-hydrogen is temporarily rate-limited upstream.\n  Please retry shortly.",
+    "provider_name": "Google"}}}
+
+
+def test_429_reason_carries_the_providers_error_text():
+    calls, hooks = [], []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(429, json=OPENROUTER_429) if len(calls) == 1 else _ok('{"1": "A"}')
+    _runner(handler, sleep=lambda s: None).translate(
+        ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append(why))
+    assert hooks == ["429 (Google: google/gemini-4-hydrogen is temporarily rate-limited upstream. Please retry shortly.)"]
+
+
+def test_given_up_error_names_the_last_error_text_without_the_key():
+    key = "sk-SECRET-0123456789"
+    r = _runner(lambda req: httpx.Response(503, text=f"overloaded, key {key}"), key, sleep=lambda s: None)
+    with pytest.raises(RunnerError) as caught:
+        r.translate(ChunkRequest("s", "u", (1,)))
+    assert str(caught.value).endswith("gave up after 5 attempts: 503 (overloaded, key ***)")
+
+
+def test_long_error_text_is_cut():
+    hooks = []
+    r = _runner(lambda req: httpx.Response(429, json={"error": {"message": "m" * 500}}), sleep=lambda s: None)
+    with pytest.raises(RunnerError):
+        r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append(why))
+    assert hooks[0] == "429 (" + "m" * 200 + "...)"
+
+
 @pytest.mark.parametrize("status", [503, 520])  # spec 5.4: any 5xx is retried
 def test_gives_up_after_five_attempts(status):
     sleeps, hooks = [], []

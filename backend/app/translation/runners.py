@@ -312,6 +312,27 @@ def redact(text: str, api_key: str | None, limit: int = 300) -> str:
     return text[:limit]
 
 
+ERROR_DETAIL_CHARS = 200
+
+
+def _error_detail(response: httpx.Response, api_key: str | None) -> str:
+    """The provider's own words for a failed call, one line, key removed: OpenRouter's error JSON names the
+    upstream provider and its raw message; any other body is taken as text."""
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, AttributeError):
+        error = {}
+    if isinstance(error, dict) and error:
+        meta = error.get("metadata") if isinstance(error.get("metadata"), dict) else {}
+        text = str(meta.get("raw") or error.get("message") or "")
+        if provider := meta.get("provider_name"):
+            text = f"{provider}: {text}"
+    else:
+        text = response.text
+    text = " ".join(redact(text, api_key, limit=len(text)).split())
+    return text if len(text) <= ERROR_DETAIL_CHARS else text[:ERROR_DETAIL_CHARS] + "..."
+
+
 def send_with_retry(
     client: httpx.Client,
     method: str,
@@ -357,7 +378,8 @@ def send_with_retry(
                     response.close()
             if status != 429 and not 500 <= status <= 599:
                 raise make_error(f"HTTP {status}: {redact(response.text, api_key)}", status)
-            reason = str(status)
+            detail = _error_detail(response, api_key)
+            reason = f"{status} ({detail})" if detail else str(status)
             if (header_wait := _retry_after(response)) is not None:
                 wait = header_wait
         if proc.is_cancelled():
