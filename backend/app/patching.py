@@ -18,6 +18,7 @@ from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
 from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
+from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import macro_problems
 from app.projects import ProjectContext, check_inputs, parser_config
@@ -33,6 +34,11 @@ def adapter_for(engine: str | None) -> type[EngineAdapter]:
     if engine is not None and engine not in BY_ENGINE:
         logger.warning("engine %r has no adapter; falling back to Kirikiri", engine)
     return BY_ENGINE.get(engine or FALLBACK_ENGINE, BY_ENGINE[FALLBACK_ENGINE])
+
+
+def uses_krkrpatch(project: Project) -> bool:
+    """Only a Kirikiri project installs through KrkrPatch; the setting means nothing once the game folder is another engine's."""
+    return project.engine == "kirikiri" and project.install_method == "krkrpatch"
 
 
 def _adapter(settings: Settings, engine: str | None) -> EngineAdapter:
@@ -218,14 +224,21 @@ def _install(ctx: ProjectContext, settings: Settings) -> InstallResult:
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        result = adapter.install_patch(
-            patch,
-            game_path,
-            project.needs_unencrypted_dll,
-            project.installed_patch_name,
-            project.installed_patch_sha256,
-            project.installed_files,
-        )
+        krkr = uses_krkrpatch(project)
+        if project.installed_patch_name and (project.installed_patch_name == krkrpatch.RECORD_NAME) != krkr:
+            raise ValueError("uninstall the patch first")  # the other route's files would load beside this one
+        if krkr:
+            result = krkrpatch.install(settings, patch, game_path, project.game_exe, project.installed_files,
+                                       ctx.dir / "build")
+        else:
+            result = adapter.install_patch(
+                patch,
+                game_path,
+                project.needs_unencrypted_dll,
+                project.installed_patch_name,
+                project.installed_patch_sha256,
+                project.installed_files,
+            )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
         project.installed_files = result.files
         project.installed_dll = project.installed_dll or result.dll_installed  # a DLL stays until uninstall
@@ -240,13 +253,17 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        _adapter(settings, project.engine).uninstall_patch(
-            game_path,
-            project.installed_patch_name,
-            project.installed_patch_sha256,
-            project.installed_dll,
-            project.installed_files,
-        )
+        if project.installed_patch_name == krkrpatch.RECORD_NAME:  # the record decides, not the current method
+            for name in krkrpatch.uninstall(game_path, project.installed_files):
+                logger.warning("KrkrPatch uninstall left %s in the game folder: it was changed after install", name)
+        else:
+            _adapter(settings, project.engine).uninstall_patch(
+                game_path,
+                project.installed_patch_name,
+                project.installed_patch_sha256,
+                project.installed_dll,
+                project.installed_files,
+            )
         project.installed_patch_name = project.installed_patch_sha256 = None
         project.installed_files = {}
         project.installed_dll = False
@@ -263,7 +280,8 @@ def launch(ctx: ProjectContext, settings: Settings) -> None:
     exe = game_path / project.game_exe
     if not exe.is_file():
         raise ValueError(f"game executable not found: {exe}")
-    args = [str(exe)]
-    if settings.locale_emulator_path:
-        args = [settings.locale_emulator_path, "-run", str(exe)]
+    if uses_krkrpatch(project):
+        args = krkrpatch.launch_args(game_path, settings.locale_emulator_path)
+    else:
+        args = [settings.locale_emulator_path, "-run", str(exe)] if settings.locale_emulator_path else [str(exe)]
     subprocess.Popen(args, cwd=game_path)

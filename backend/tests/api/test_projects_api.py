@@ -343,6 +343,17 @@ def test_reimport_skips_our_installed_patch(client, project_slug, sample_game): 
         {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False, "unreadable": []}
 
 
+def test_reimport_skips_our_krkrpatch_archive(client, project_slug, sample_game):  # Review Focus 1
+    patch = sample_game / "patch.xp3"
+    write_xp3(patch, {"first.ks": ks_bytes("Ours[p]\r\n", "cp932")})
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.installed_patch_name = "krkrpatch"
+        project.installed_files = {"patch.xp3": hashlib.sha256(patch.read_bytes()).hexdigest()}
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).json()["new"] == 0
+
+
 def test_reimport_reads_an_official_patch_that_replaced_ours(client, project_slug, sample_game):
     write_xp3(sample_game / "patch2.xp3", {"first.ks": ks_bytes("Official[p]\r\n", "cp932")})  # an updater's
     with session_for(project_slug) as db:
