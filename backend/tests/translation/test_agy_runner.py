@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import proc
-from app.core.agy import AGY_NO_TOOLS
+from app.core.agy import AGY_AGENT, AGY_AGENT_NAME, AGY_NO_TOOLS
 from app.core.config import RunnerConfig
 from app.translation.agy_runner import (
     BLOCKED,
@@ -90,9 +90,15 @@ def test_it_is_a_runner_named_after_its_config():
 def test_command_is_one_argument_per_value():
     prompt = '「こんにちは」 "quotes" %f;\nsecond line'
     assert runner().command(prompt) == [
-        AGY, "-p", prompt, "--model", MODEL, "--output-format", "json", "--print-timeout", "600s",
-        "--settings", AGY_NO_TOOLS,
+        AGY, "-p", prompt, "--model", MODEL, "--output-format", "json", "--agent=tsumugi-runner",
+        "--print-timeout", "600s", "--settings", AGY_NO_TOOLS,
     ]
+
+
+def test_the_agent_flag_is_one_element_naming_the_bare_agent():
+    # as two elements (`--agent tsumugi-runner`) agy refuses the call
+    command = runner().command("p")
+    assert f"--agent={AGY_AGENT_NAME}" in command and "--agent" not in command
 
 
 def test_command_pins_an_empty_allow_list():
@@ -325,17 +331,47 @@ def test_missing_agy_path_is_an_error(agy):
     assert agy.launched == []
 
 
-def test_runs_in_an_empty_temp_folder_that_is_removed(agy):
+def test_runs_in_a_temp_folder_holding_only_the_agent_file_and_removes_it(agy):
     seen = []
 
     def look():
         cwd = Path(agy.launched[0][1]["cwd"])
-        seen.append((cwd, cwd.is_dir() and not any(cwd.iterdir())))
+        files = sorted(str(f.relative_to(cwd)).replace("\\", "/") for f in cwd.rglob("*") if f.is_file())
+        agent = cwd / ".agents" / "agents" / f"{AGY_AGENT_NAME}.md"
+        seen.append((cwd, files, agent.read_text(encoding="utf-8")))
 
     agy.fake = FakeProc((envelope(), ""), during=look)
     runner().translate(REQ)
-    (cwd, was_empty), = seen
-    assert was_empty and not cwd.exists()
+    (cwd, files, text), = seen
+    assert files == [f".agents/agents/{AGY_AGENT_NAME}.md"]
+    assert text == AGY_AGENT
+    assert not cwd.exists()
+
+
+def test_the_agent_text_has_no_tools_and_inherits_nothing():
+    head = AGY_AGENT.split("---")[1]
+    for line in ("name: tsumugi-runner", "mainAgent: true", "subagent: false", "tools: []",
+                 "inheritCustomizations: false", "inheritMcp: false", "skills: []", "plugins: []", "mcpServers: []"):
+        assert line in head.splitlines()
+
+
+def test_an_agent_file_that_cannot_be_written_fails_before_starting(agy, monkeypatch):
+    def refuse(self, *a, **k):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert "agent file" in str(raised.value)
+    assert agy.launched == []
+
+
+def test_an_unknown_agent_is_a_runner_failure(agy):
+    agy.fake = FakeProc(("", f'error: unknown agent "{AGY_AGENT_NAME}"'), returncode=1)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "failed"
+    assert f'unknown agent "{AGY_AGENT_NAME}"' in str(raised.value)
 
 
 def test_the_temp_folder_is_removed_after_an_error_too(agy):

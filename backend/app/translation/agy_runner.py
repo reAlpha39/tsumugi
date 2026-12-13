@@ -1,5 +1,6 @@
 """The agy runner: a chunk goes through the Antigravity CLI instead of an HTTP API, and the pipeline sees the same
-Runner. The agent gets no tools and no folder: an empty temporary one is its working directory."""
+Runner. The agent gets no tools and no folder: a temporary one is its working directory, holding only the bare agent
+file that replaces agy's own system prompt."""
 
 import json
 import logging
@@ -9,9 +10,10 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from app.core import proc
-from app.core.agy import AGY_NO_TOOLS, NO_AGY
+from app.core.agy import AGY_AGENT, AGY_AGENT_NAME, AGY_NO_TOOLS, NO_AGY
 from app.core.config import RunnerConfig
 from app.translation.runners import (
     ChunkRequest,
@@ -96,6 +98,16 @@ def _stop(p: subprocess.Popen) -> None:
         logger.exception("could not stop agy (pid %s)", p.pid)
 
 
+def _write_agent(folder: Path) -> None:
+    """Writes the bare agent where agy looks for workspace agents; without it agy fails the call itself."""
+    agents = folder / ".agents" / "agents"
+    try:
+        agents.mkdir(parents=True, exist_ok=True)
+        (agents / f"{AGY_AGENT_NAME}.md").write_text(AGY_AGENT, encoding="utf-8")
+    except OSError as e:
+        raise RunnerError(f"could not write the agy agent file: {e}") from e
+
+
 class AgyRunner:
     def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic):
         self._config = config
@@ -111,13 +123,15 @@ class AgyRunner:
         """One argument per value and no shell, so quotes, %, newlines and Japanese reach agy as they are."""
         return [
             self._agy_path, "-p", prompt, "--model", self.model, "--output-format", "json",
+            f"--agent={AGY_AGENT_NAME}",  # one element: agy refuses `--agent <name>` as two
             "--print-timeout", f"{math.ceil(self._config.timeout_s)}s", "--settings", AGY_NO_TOOLS,
         ]
 
     def _run(self, argv: list[str]) -> tuple[str, str, int]:
-        """Runs agy in an empty folder and returns its stdout, stderr and exit code; the process is in the live set
+        """Runs agy in a folder holding only the agent file and returns its stdout, stderr and exit code; the process is in the live set
         until it has ended, so the server kills it at exit, and a timeout or any error kills its whole tree."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
+            _write_agent(Path(tmp))
             try:
                 p = subprocess.Popen(
                     argv, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

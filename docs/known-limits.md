@@ -310,3 +310,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - No Judge phase: identity proposals wait for the owner.
 - The finder needs a marker (本名, 偽名, 正体, 同一人物, 名乗, 呼び名, 旧姓 near both names, or ではない/ではなく/じゃなくて with both names in one line). A link the script only shows by address (someone called by the other name) is not found.
 - Lines translated before a note was accepted are not redrafted; re-run the scenes.
+
+## agy bare agent (2026-12-13)
+
+- **The agent keys are undocumented.** Every agy runner call writes `.agents/agents/tsumugi-runner.md` into its temp folder and passes `--agent=tsumugi-runner`, which replaces agy's own system prompt (about 24k input tokens per call). The frontmatter keys (`inheritCustomizations`, `inheritMcp`, `skills`, `plugins`, `mcpServers`) were found in the agy 1.5.27 binary, not in its docs. A later agy may ignore them without an error, and the overhead would come back.
+  - Check: the median `tokens_in` per agy call should stay under about 10k on a normal chunk.
+- **There is no switch.** Every agy runner uses the agent, so undoing it means a revert and a deploy.
+- **Not screened:** first Review, Fluency, Auto-fix, Escalate, Judge and Reference. The screen covered Draft on 6 hard lines and the re-review safety set (`docs/2026-12-09-agy-bare-agent-screen-results.md`).
+- **The prompt filter may behave differently.** Google's filter judges the whole prompt, and the agent removes about 24k of neutral system text, so the rate of blocked calls on adult scenes may change.
+- **Not changed:** the assistant's agy chat (`agy_chat.py`) still sends agy's full prompt.
+- **The Draft quota saving was not measured.** It is 83% of the 5h quota per re-review call (`docs/2026-12-13-agy-bare-quota-results.md`). Draft calls are output-heavy, so their saving is smaller.
