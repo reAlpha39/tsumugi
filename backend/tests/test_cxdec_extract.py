@@ -675,7 +675,7 @@ def test_cancelled_worker_owns_extract_resources_until_finished(ready, fake_tool
     assert not thread.is_alive()
     monkeypatch.setattr(threading, 'Thread', lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
     monkeypatch.setattr('app.dumping.dll_to_place', lambda *args: None)
-    monkeypatch.setattr('app.dumping.patching.launch', lambda *args: None)
+    monkeypatch.setattr('app.dumping.patching.launch', lambda *args, **kwargs: None)
     assert client.post(f'/api/projects/{project_slug}/dump/start').status_code == 200
     with db_for(project_slug) as db:
         db.get_one(Project, project_slug).dump_state = None
