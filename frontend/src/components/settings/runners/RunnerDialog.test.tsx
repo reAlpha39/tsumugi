@@ -154,3 +154,47 @@ test('focus goes back to the opener on close', () => {
   expect(screen.getByText('opener')).toHaveFocus()
   opener.unmount()
 })
+
+test('Escape during IME composition does nothing', async () => {
+  const { props } = show()
+  const event = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })
+  window.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
+  expect(props.onClose).not.toHaveBeenCalled()
+})
+
+test('Escape and Tab belong to the leave-page prompt while it shows', async () => {
+  const { props, user } = show()
+  await user.type(screen.getByLabelText('Model'), 'x')
+  render(<div role="alertdialog">leave</div>)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByText('Discard changes?')).toBeNull()
+  screen.getByRole('button', { name: 'Save' }).focus()
+  const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+  window.dispatchEvent(tab)
+  expect(tab.defaultPrevented).toBe(false)
+  expect(props.onClose).not.toHaveBeenCalled()
+})
+
+test('Close works while only the Remove question shows', async () => {
+  const { props, user } = show()
+  await user.click(screen.getByRole('button', { name: 'Remove runner' }))
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(props.onClose).toHaveBeenCalledTimes(1)
+})
+
+test('a throwing save leaves the popup open without an unhandled rejection', async () => {
+  const { props, user } = show({ onSave: vi.fn().mockRejectedValue(new Error('boom')) })
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(props.onSave).toHaveBeenCalled()
+  expect(props.onClose).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+test('a throwing remove leaves the popup open', async () => {
+  const { props, user } = show({ onRemove: vi.fn().mockRejectedValue(new Error('boom')) })
+  await user.click(screen.getByRole('button', { name: 'Remove runner' }))
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(props.onClose).not.toHaveBeenCalled()
+  expect(screen.queryByText(/^Remove fake\?/)).toBeNull()
+})
