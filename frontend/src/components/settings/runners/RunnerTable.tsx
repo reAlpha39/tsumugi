@@ -12,7 +12,8 @@ const REASONING_LABELS: Record<Reasoning, string> = { default: 'Default', off: '
 // Between 720 and 960 px the number columns and Reasoning fold into the Model cell; below 720 px each row stacks.
 const NUM = '@max-[960px]:hidden'
 const CELL = 'border-b border-rule px-3 py-2.5 align-middle whitespace-nowrap @max-[720px]:border-0 @max-[720px]:p-0 @max-[720px]:whitespace-normal'
-const FULL = '@max-[720px]:col-span-full'
+// The mockup's td.full: these cells wrap once the table folds; the model text itself stays ellipsized.
+const FULL = '@max-[960px]:whitespace-normal @max-[720px]:col-span-full'
 const HEAD = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium whitespace-nowrap text-muted'
 const DASH = <span className="text-muted">–</span>
 
