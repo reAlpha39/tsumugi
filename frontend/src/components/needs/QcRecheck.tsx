@@ -4,6 +4,7 @@ import type { RecheckPreview, RecheckResult } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ScrollRegion } from '../common/ScrollRegion'
+import { showError } from '../common/toast'
 
 const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
@@ -25,14 +26,12 @@ export function QcRecheck({
   const [inFlight, setInFlight] = useState(false)
   const [preview, setPreview] = useState<RecheckPreview | null>(null)
   const [resultText, setResultText] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
 
   async function handleRecheckClick() {
     if (inFlightRef.current || runActive) return
     inFlightRef.current = true
     setInFlight(true)
-    setError(null)
     setResultText(null)
     setPreview(null)
     try {
@@ -46,7 +45,7 @@ export function QcRecheck({
       }
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || 'Could not complete QC re-check.')
+      showError(detail || 'Could not complete QC re-check.')
     } finally {
       inFlightRef.current = false
       setInFlight(false)
@@ -57,7 +56,6 @@ export function QcRecheck({
     if (inFlightRef.current || runActive) return
     inFlightRef.current = true
     setInFlight(true)
-    setError(null)
     try {
       const res = await applyQcRecheck(slug)
       setPreview(null)
@@ -65,7 +63,7 @@ export function QcRecheck({
       onApplied()
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || 'Could not apply QC re-check.')
+      showError(detail || 'Could not apply QC re-check.')
     } finally {
       inFlightRef.current = false
       setInFlight(false)
@@ -74,7 +72,6 @@ export function QcRecheck({
 
   function handleCancel() {
     setPreview(null)
-    setError(null)
   }
 
   return (
@@ -94,7 +91,6 @@ export function QcRecheck({
         </div>
       </div>
 
-      {error ? <p role="alert" className="text-meta text-crimson">{error}</p> : null}
 
       {preview && preview.would_send_back > 0 ? (
         <div className="rounded-card border border-rule bg-surface p-4 text-body text-ink">

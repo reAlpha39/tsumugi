@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ApiError, dismissQcIssue, fixPunctuation } from '../../services/api'
 import type { LineOut } from '../../types'
 import { secondaryButton } from '../common/buttons'
+import { showError } from '../common/toast'
 
 export interface QcIssueActionsProps {
   slug: string
@@ -40,7 +41,6 @@ export function QcIssueActions({
   onChanged,
 }: QcIssueActionsProps) {
   const [inFlight, setInFlight] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
 
   if (severity === 'error') return null
@@ -54,12 +54,11 @@ export function QcIssueActions({
     inFlightRef.current = true
     setInFlight(true)
     onBusy?.(true)
-    setError(null)
     try {
       onChanged(await call(), action)
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || failure)
+      showError(detail || failure)
     } finally {
       inFlightRef.current = false
       setInFlight(false)
@@ -100,11 +99,6 @@ export function QcIssueActions({
           Dismiss
         </button>
       </div>
-      {error && (
-        <p role="alert" className="text-meta text-crimson">
-          {error}
-        </p>
-      )}
     </div>
   )
 }

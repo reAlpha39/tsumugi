@@ -1,8 +1,10 @@
+import { beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import type { RecheckPreview, RecheckResult } from '../../types'
 import { QcRecheck } from './QcRecheck'
+import { findToast, mountToaster } from '../../test/toast'
 
 describe('QcRecheck', () => {
   afterEach(() => {
@@ -207,7 +209,7 @@ describe('QcRecheck', () => {
     const { rerender } = render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
-    expect(screen.getByRole('alert')).toHaveTextContent('a run is in progress; wait for it to finish')
+    expect(await findToast()).toHaveTextContent('a run is in progress; wait for it to finish')
 
     // Part B: apply 409
     vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({
@@ -224,7 +226,7 @@ describe('QcRecheck', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
     await userEvent.click(screen.getByRole('button', { name: /Send back 1 line/ }))
 
-    expect(screen.getByRole('alert')).toHaveTextContent('a run is in progress; wait for it to finish')
+    expect(await findToast()).toHaveTextContent('a run is in progress; wait for it to finish')
   })
 
   test('Re-check QC spins while its preview is out', async () => {
@@ -238,3 +240,5 @@ describe('QcRecheck', () => {
     expect(button).toHaveAttribute('aria-busy', 'false')
   })
 })
+
+beforeEach(mountToaster)

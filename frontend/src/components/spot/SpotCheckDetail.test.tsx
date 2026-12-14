@@ -27,7 +27,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -43,7 +42,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={{ ...item, verdict: 'good' }}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -56,7 +54,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={{ ...item, verdict: 'back' }}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -64,7 +61,7 @@ describe('SpotCheckDetail', () => {
   })
 
   it('wraps the detail title and header', async () => {
-    render(<SpotCheckDetail slug="dc5" item={spotItem(1)} busy={false} error={null} onVerdict={vi.fn()} />)
+    render(<SpotCheckDetail slug="dc5" item={spotItem(1)} busy={false} onVerdict={vi.fn()} />)
     const pane = await screen.findByRole('region', { name: 'Line detail' })
     const title = within(pane).getAllByRole('heading', { level: 3 })[0]
     expect(title).toHaveClass('wrap-anywhere')
@@ -88,7 +85,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -109,7 +105,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -131,7 +126,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -155,7 +149,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -177,7 +170,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -198,7 +190,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -219,7 +210,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={true}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -239,7 +229,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={onVerdict}
       />,
     )
@@ -260,7 +249,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -280,7 +268,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -292,22 +279,6 @@ describe('SpotCheckDetail', () => {
     expect(backBtn).toBeDisabled()
   })
 
-  it('an error string is shown in an alert', async () => {
-    const item = spotItem(1)
-
-    render(
-      <SpotCheckDetail
-        slug="dc5"
-        item={item}
-        busy={false}
-        error="Line has already changed"
-        onVerdict={vi.fn()}
-      />,
-    )
-
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Line has already changed')
-  })
 
   it('resets reason when the line changes', async () => {
     const item1 = spotItem(1, null, { reason: 'Initial reason' })
@@ -318,7 +289,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item1}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )
@@ -331,7 +301,6 @@ describe('SpotCheckDetail', () => {
         slug="dc5"
         item={item2}
         busy={false}
-        error={null}
         onVerdict={vi.fn()}
       />,
     )

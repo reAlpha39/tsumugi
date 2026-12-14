@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -7,6 +8,7 @@ import { line } from '../../test/factories'
 import { mockViewport } from '../../test/viewport'
 import type { AutofixResult, LineOut } from '../../types'
 import { LineGrid, type LineGridHandle } from './LineGrid'
+import { findToast, mountToaster } from '../../test/toast'
 
 const FILTERS = {}
 
@@ -310,7 +312,7 @@ test('retranslate failure shows the reason', async () => {
   await renderGrid([line(0)])
   boxes()[0].focus()
   await userEvent.keyboard('{Alt>}r{/Alt}')
-  expect(await screen.findByRole('alert')).toHaveTextContent('no draft runner')
+  expect(await findToast()).toHaveTextContent('no draft runner')
 })
 
 test('unsaved drafts block row shortcuts', async () => {
@@ -481,3 +483,5 @@ test('an older queued focus cannot replace a newer request for the same row', as
   expect(second).toHaveFocus()
   query.mockRestore()
 })
+
+beforeEach(mountToaster)

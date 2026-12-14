@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
 import { line } from '../../test/factories'
 import { QcIssueActions, type QcIssueActionsProps } from './QcIssueActions'
+import { findToast, mountToaster } from '../../test/toast'
 
 const MESSAGE = 'Non-ASCII punctuation: 。'
 
@@ -174,7 +176,7 @@ describe('QcIssueActions', () => {
     renderActions({ onBusy })
 
     await userEvent.click(fixButton())
-    await screen.findByRole('alert')
+    await findToast()
     expect(onBusy.mock.calls).toEqual([[true], [false]])
   })
 
@@ -186,7 +188,9 @@ describe('QcIssueActions', () => {
 
     await userEvent.click(dismissButton())
 
-    const alert = await screen.findByRole('alert')
+    const alert = await findToast()
     expect(alert).toHaveTextContent('cannot dismiss error issues')
   })
 })
+
+beforeEach(mountToaster)

@@ -9,6 +9,7 @@ import { MaskedText } from '../common/MaskedText'
 import { agentNote, isEditable } from './scriptsModel'
 import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
+import { showError } from '../common/toast'
 
 const ROW_HEIGHT = 64
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon }> = {
@@ -153,7 +154,7 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     try {
       return (await action()) !== false
     } catch (err) {
-      setError(failureMessage(failure, err))
+      showError(failureMessage(failure, err))
       return false
     }
   }

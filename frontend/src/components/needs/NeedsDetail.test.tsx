@@ -5,6 +5,7 @@ import * as api from '../../services/api'
 import { detail, line } from '../../test/factories'
 import type { LineOut } from '../../types'
 import { NeedsDetail } from './NeedsDetail'
+import { findToast, mountToaster } from '../../test/toast'
 
 describe('NeedsDetail Auto-fix', () => {
   const qcWarn = {
@@ -539,11 +540,11 @@ describe('NeedsDetail switching lines', () => {
     vi.spyOn(api, 'approveLine').mockRejectedValue(new Error('boom'))
     const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await findToast()).toBeInTheDocument()
 
     rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
     await screen.findByRole('heading', { level: 3, name: 'f2.ks, line 2' })
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getAllByRole('alert')).toHaveLength(1) // only the toast, nothing in the new line's detail
   })
 
   test('a failed load of the next line says so instead of showing the previous one as current', async () => {
@@ -580,3 +581,5 @@ describe('NeedsDetail History read', () => {
     expect(history).toHaveBeenLastCalledWith('s', 2)
   })
 })
+
+beforeEach(mountToaster)
