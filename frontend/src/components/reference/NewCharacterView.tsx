@@ -11,7 +11,6 @@ export interface NewCharacterViewProps {
   slug: string
   proposal: CharacterProposal
   busy: boolean
-  error: string | null
   onAccept: () => void
   onEditThenAccept: () => void
   onReject: () => void
@@ -19,7 +18,7 @@ export interface NewCharacterViewProps {
 }
 
 /** A proposed new character: its key and proposed English, the facts the proposal holds, its style and the lines of its tag. */
-export function NewCharacterView({ slug, proposal, busy, error, onAccept, onEditThenAccept, onReject, onRestore }: NewCharacterViewProps): JSX.Element {
+export function NewCharacterView({ slug, proposal, busy, onAccept, onEditThenAccept, onReject, onRestore }: NewCharacterViewProps): JSX.Element {
   const { payload } = proposal
   const tag = trimTag(proposal.key)
   return (
@@ -42,7 +41,6 @@ export function NewCharacterView({ slug, proposal, busy, error, onAccept, onEdit
         </div>
       </div>
       {proposal.status === 'flagged' && <FlagLine payload={payload} className="mt-3" />}
-      {error && <p role="alert" className="mt-3 text-body text-crimson">{error}</p>}
       <FactsStrip>
         <Fact label="Family name"><None /></Fact>
         <Fact label="Given name">{payload.name || <None />}</Fact>

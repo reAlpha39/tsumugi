@@ -8,6 +8,7 @@ import { ApiError } from '../../services/api'
 import { auditProposal } from '../../test/factories'
 import type { AuditOut, AuditProposal } from '../../types'
 import { AuditTab } from './AuditTab'
+import { findToast, mountToaster } from '../../test/toast'
 
 const auditOut = (items: AuditProposal[]) => ({ job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items }) as AuditOut
 const waiting = (id: number, key: string) => auditProposal(id, { key })
@@ -136,7 +137,7 @@ describe('writes', () => {
     renderTab()
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Haneyasumi' }))
     await userEvent.click(screen.getByRole('button', { name: 'Use as fixed' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Someone settled this term.')
+    expect(await findToast()).toHaveTextContent('Someone settled this term.')
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Haneyasumi' })).toBeChecked())
   })
 
@@ -152,3 +153,5 @@ describe('writes', () => {
     expect(screen.getByRole('button', { name: /羽休山/ })).toHaveClass('ref-arrived')
   })
 })
+
+beforeEach(mountToaster)

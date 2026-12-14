@@ -7,7 +7,7 @@ import { EntryEdit, exclusionsOf, type EntryEditProps } from './EntryEdit'
 
 function setup(over: Partial<EntryEditProps> = {}) {
   const props: EntryEditProps = {
-    slug: 's', entry: { ...entry({ id: 1, source_exclusions: ['常連さんたち'] }) }, busy: false, error: null,
+    slug: 's', entry: { ...entry({ id: 1, source_exclusions: ['常連さんたち'] }) }, busy: false,
     onSave: vi.fn(), onCancel: vi.fn(), onFormsChanged: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
   const view = render(<EntryEdit {...props} />)
@@ -72,9 +72,8 @@ test('a re-read entry does not reset the typed text', async () => {
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
 })
 
-test('it shows the error and disables Save entry while busy', () => {
-  setup({ busy: true, error: 'Could not save the change.' })
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not save the change.')
+test('it disables Save entry while busy', () => {
+  setup({ busy: true })
   expect(screen.getByRole('button', { name: 'Save entry' })).toBeDisabled()
 })
 

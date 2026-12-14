@@ -13,7 +13,7 @@ beforeEach(() => {
 
 function show() {
   const onEdit = vi.fn()
-  render(<MemoryRouter><SpeakerTagView slug="s" tag="客" lines={1020} error={null} onEdit={onEdit} /></MemoryRouter>)
+  render(<MemoryRouter><SpeakerTagView slug="s" tag="客" lines={1020} onEdit={onEdit} /></MemoryRouter>)
   return onEdit
 }
 

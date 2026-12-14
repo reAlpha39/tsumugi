@@ -5,6 +5,7 @@ import * as api from '../../services/api'
 import type { VndbHit, VndbImportOut } from '../../types'
 import { primaryButton } from '../common/buttons'
 import { CharactersEmpty } from './CharactersEmpty'
+import { findToast, mountToaster } from '../../test/toast'
 
 const hits: VndbHit[] = [
   { id: 'v24519', title: 'Dracu-Riot!', alttitle: 'ドラクリオット', released: '2018-09-28' },
@@ -53,7 +54,7 @@ test('a failed import shows the server message', async () => {
   vi.spyOn(api, 'importVndb').mockRejectedValue(new api.ApiError(502, { detail: 'VNDB is down' }))
   await search()
   await userEvent.click((await screen.findAllByRole('button', { name: 'Import characters' }))[0])
-  expect(await screen.findByRole('alert')).toHaveTextContent('VNDB is down')
+  expect(await findToast()).toHaveTextContent('VNDB is down')
 })
 
 test('No novel found. on zero hits', async () => {
@@ -65,7 +66,7 @@ test('No novel found. on zero hits', async () => {
 test('a failed search says Could not search VNDB.', async () => {
   vi.spyOn(api, 'searchVndb').mockRejectedValue(new api.ApiError(502, {}))
   await search()
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not search VNDB.')
+  expect(await findToast()).toHaveTextContent('Could not search VNDB.')
 })
 
 test('Add a character by hand calls onAddByHand', async () => {
@@ -75,3 +76,5 @@ test('Add a character by hand calls onAddByHand', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add a character by hand' }))
   expect(onAddByHand).toHaveBeenCalled()
 })
+
+beforeEach(mountToaster)

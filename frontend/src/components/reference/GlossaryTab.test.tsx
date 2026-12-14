@@ -7,6 +7,7 @@ import * as api from '../../services/api'
 import type { AuditOut, EntryFlag, GlossaryOut, GlossaryProposal, LinesPage, PendingForm, ProposalsOut } from '../../types'
 import { audited, flag, listed, pendingForm } from './entryFixtures'
 import { GlossaryTab } from './GlossaryTab'
+import { findToast, mountToaster } from '../../test/toast'
 
 const entry = (id: number, source: string, target: string): GlossaryOut => ({
   id, source_term: source, target_term: target, category: 'concept', notes: '', kind: 'fixed', forms: [], note_count: 0,
@@ -189,7 +190,7 @@ test('a 404 on a write re-reads and shows no message; another error shows its de
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   remove.mockRejectedValueOnce(new api.ApiError(409, { detail: 'The entry was changed.' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('The entry was changed.')
+  expect(await findToast()).toHaveTextContent('The entry was changed.')
 })
 
 test('rolling back an accepted entry selects the proposal it returns', async () => {
@@ -237,7 +238,7 @@ test('a failed save keeps the form open with the error', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByLabelText('English'), 'x')
   await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('English is required.')
+  expect(await findToast()).toHaveTextContent('English is required.')
   expect(screen.getByLabelText('English')).toHaveValue('cafex')
 })
 
@@ -432,23 +433,23 @@ test('an accept answered 409 re-reads and shows the detail even when the row is 
   accept.mockRejectedValueOnce(new api.ApiError(409, { detail: 'Already decided.' }))
   first.mockResolvedValue(proposalsOut([]))
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Already decided.')
+  expect(await findToast()).toHaveTextContent('Already decided.')
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: /主人/ })).not.toBeInTheDocument())
   expect(screen.getByRole('alert')).toHaveTextContent('Already decided.')
   vi.unstubAllGlobals()
 })
 
-test('a write error is cleared when another row is opened', async () => {
+test('a write error toast stays when another row is opened', async () => {
   reducedMotion(true)
   mockApi([entry(1, 'カフェ', 'cafe')], [proposal(301, '主人', 'master')])
   vi.spyOn(api, 'rejectProposal').mockRejectedValue(new api.ApiError(409, { detail: 'Already decided.' }))
   renderTab('/p/s/reference?item=p301')
   await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Already decided.')
+  expect(await findToast()).toHaveTextContent('Already decided.')
   await userEvent.click(screen.getByRole('button', { name: /カフェ/ }))
-  expect(screen.queryByText('Already decided.')).not.toBeInTheDocument()
+  expect(screen.getByText('Already decided.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /主人/ }))
-  expect(screen.queryByText('Already decided.')).not.toBeInTheDocument()
+  expect(screen.getByText('Already decided.')).toBeInTheDocument()
   vi.unstubAllGlobals()
 })
 
@@ -645,3 +646,5 @@ test('?item= naming a person row, which lives on Characters, opens the first row
   expect(screen.queryByText('Yukiko')).not.toBeInTheDocument()
   expect(router.state.location.search).toBe('?item=e2')
 })
+
+beforeEach(mountToaster)

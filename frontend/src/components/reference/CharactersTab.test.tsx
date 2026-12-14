@@ -8,6 +8,7 @@ import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, 
 import { character, characterProposal, familyProposal, speakerTag } from './characterFixtures'
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
+import { findToast, mountToaster } from '../../test/toast'
 
 const proposalsOut = (items: (CharacterProposal | GlossaryProposal | FamilyNameProposal)[]) => ({ items }) as unknown as ProposalsOut
 const project = (vndb_id: string | null) => ({ vndb_id }) as unknown as ProjectOut
@@ -92,7 +93,7 @@ test('a failed import shows the server message in the footer', async () => {
   vi.spyOn(api, 'importVndb').mockRejectedValue(new api.ApiError(502, { detail: 'VNDB is down' }))
   renderTab()
   await userEvent.click(await screen.findByRole('button', { name: 'Import names again' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('VNDB is down')
+  expect(await findToast()).toHaveTextContent('VNDB is down')
 })
 
 test('VNDB not linked when the project has none', async () => {
@@ -204,7 +205,7 @@ test('a 409 on accept shows the server text', async () => {
   vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'Ria already has a style.' }))
   renderWith('/p/s/reference?tab=characters&item=p7')
   await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Ria already has a style.')
+  expect(await findToast()).toHaveTextContent('Ria already has a style.')
 })
 
 test('Edit then Save sends the PATCH body and closes the form', async () => {
@@ -276,7 +277,7 @@ test('a style proposal whose character is gone shows the style block with Accept
   vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'No character holds 莉亜.' }))
   renderWith('/p/s/reference?tab=characters&item=p7')
   await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('No character holds 莉亜.')
+  expect(await findToast()).toHaveTextContent('No character holds 莉亜.')
   expect(api.acceptProposal).toHaveBeenCalled()
 })
 
@@ -346,7 +347,7 @@ test('a failed PATCH after Edit, then accept shows its error and a retry only se
   renderWith('/p/s/reference?tab=characters&item=p8')
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Bad gender.')
+  expect(await findToast()).toHaveTextContent('Bad gender.')
   await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled())
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
   await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2))
@@ -394,7 +395,7 @@ test('a 409 on Add character keeps the form and shows "…is already held by…"
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByLabelText('Given name'), 'Guest')
   await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('客 is already held by 莉亜.')
+  expect(await findToast()).toHaveTextContent('客 is already held by 莉亜.')
   expect(screen.getByLabelText('Given name')).toHaveValue('Guest')
   expect(router.state.location.search).toBe('?tab=characters&item=t%E5%AE%A2')
   const row = within(screen.getByRole('region', { name: 'Characters list' })).getAllByRole('button', { name: /客/ })[0]
@@ -570,7 +571,7 @@ test('a 409 on a blank Add character keeps the form and the draft and shows the 
   await userEvent.click(within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' }))
   await userEvent.type(screen.getByLabelText('Japanese name'), '莉亜')
   await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('莉亜 is already held by 莉亜.')
+  expect(await findToast()).toHaveTextContent('莉亜 is already held by 莉亜.')
   expect(screen.getByLabelText('Japanese name')).toHaveValue('莉亜')
   expect(router.state.location.search).toBe('?tab=characters&item=c1')
 })
@@ -587,7 +588,7 @@ test('Edit, then accept: a failed lookup after the accept re-reads, and a second
   renderTab('/p/s/reference?tab=characters&item=p8', onChanged)
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(await findToast()).toBeInTheDocument()
   expect(onChanged).toHaveBeenCalled()
   getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長' })])
   await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled())
@@ -604,7 +605,7 @@ test('Edit, then accept: a character not found after the accept says so, re-read
   renderTab('/p/s/reference?tab=characters&item=p8', onChanged)
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('could not be found')
+  expect(await findToast()).toHaveTextContent('could not be found')
   expect(onChanged).toHaveBeenCalled()
   getCharacters.mockResolvedValue([character({ id: 5, name_jp: '店長' })])
   await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled())
@@ -684,7 +685,7 @@ test('Edit, then accept: a character deleted between the accept and the PATCH sa
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Edit, then accept' }))
   await userEvent.type(screen.getByLabelText('Family name'), 'Asa')
   await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent(/no longer exists/i)
+  expect(await findToast()).toHaveTextContent(/no longer exists/i)
   expect(screen.getByLabelText('Family name')).toHaveValue('Asa')
 })
 
@@ -778,7 +779,7 @@ test('a refused Accept shows the server message and keeps the detail', async () 
   renderWith('/p/s/reference?tab=characters&item=n7')
   const card = await findDetail()
   await userEvent.click(await card.findByRole('button', { name: 'Accept' }))
-  expect(await card.findByRole('alert')).toHaveTextContent('"一登" changed since the proposal')
+  expect(await findToast()).toHaveTextContent('"一登" changed since the proposal')
   expect(card.getByRole('button', { name: 'Accept' })).toBeEnabled()
 })
 
@@ -789,3 +790,5 @@ test('Reject and Restore go through the proposal routes', async () => {
   await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Reject' }))
   expect(reject).toHaveBeenCalledWith('s', 7)
 })
+
+beforeEach(mountToaster)

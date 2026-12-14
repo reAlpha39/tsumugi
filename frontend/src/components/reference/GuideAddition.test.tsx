@@ -14,7 +14,7 @@ const make = (over: Partial<StyleGuideProposal> = {}, payload: Partial<StyleGuid
   })
 
 function show(proposal: StyleGuideProposal, over: Partial<Parameters<typeof GuideAddition>[0]> = {}) {
-  const props = { slug: 's', proposal, leaving: false, busy: false, locked: false, error: null, onAdd: vi.fn(), onReject: vi.fn(), onDirtyChange: vi.fn(), ...over }
+  const props = { slug: 's', proposal, leaving: false, busy: false, locked: false, onAdd: vi.fn(), onReject: vi.fn(), onDirtyChange: vi.fn(), ...over }
   render(<MemoryRouter><GuideAddition {...props} /></MemoryRouter>)
   return props
 }
@@ -91,8 +91,7 @@ test('every button is disabled while locked', async () => {
   for (const name of ['Add to guide', 'Edit, then add', 'Reject']) expect(screen.getByRole('button', { name })).toBeDisabled()
 })
 
-test('the box leaves with ref-leaving and shows the error inside', () => {
-  show(make(), { leaving: true, error: 'Over the limit.' })
-  expect(screen.getByRole('alert')).toHaveTextContent('Over the limit.')
-  expect(screen.getByRole('alert').closest('.ref-leaving')).not.toBeNull()
+test('the box leaves with ref-leaving', () => {
+  show(make(), { leaving: true })
+  expect(screen.getByText(/- Keep honorifics\./).closest('.ref-leaving')).not.toBeNull()
 })

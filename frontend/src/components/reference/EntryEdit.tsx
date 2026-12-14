@@ -10,7 +10,6 @@ export interface EntryEditProps {
   slug: string
   entry: GlossaryOut | null // null: a new term
   busy: boolean
-  error: string | null
   onSave: (body: GlossaryBody) => void
   onCancel: () => void
   onFormsChanged: () => void
@@ -43,7 +42,7 @@ const draftOf = (entry: GlossaryOut | null): Draft => ({
 })
 
 /** The draft is state, so a re-read entry never resets it; the parent keys this by the entry id. */
-export function EntryEdit({ slug, entry, busy, error, onSave, onCancel, onFormsChanged, onDirtyChange }: EntryEditProps): JSX.Element {
+export function EntryEdit({ slug, entry, busy, onSave, onCancel, onFormsChanged, onDirtyChange }: EntryEditProps): JSX.Element {
   const [draft, setDraft] = useState(() => draftOf(entry))
   const [formsDirty, setFormsDirty] = useState(false)
   const { dirty } = useBaseline(draft)
@@ -66,7 +65,6 @@ export function EntryEdit({ slug, entry, busy, error, onSave, onCancel, onFormsC
           <button type="button" onClick={save} disabled={busy} className={primaryButton}>Save entry</button>
         </div>
       </div>
-      {error && <p role="alert" className="mt-3 text-body text-crimson">{error}</p>}
       <div className="mt-4 grid grid-cols-2 gap-3 max-[720px]:grid-cols-1">
         <label className={`flex flex-col gap-1 ${fieldLabel}`}>Japanese
           <input lang="ja" className={input} value={draft.source_term} onChange={(e) => set('source_term', e.target.value)} />

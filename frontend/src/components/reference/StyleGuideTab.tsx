@@ -47,11 +47,10 @@ function Meter({ count, cut }: { count: number; cut: number }): JSX.Element {
 }
 
 export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
-  const { sources, failed, retry, busy, error, act, leave, leavingId } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
+  const { sources, failed, retry, busy, act, leave, leavingId } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
   const waiting = useMemo(() => (sources ? waitingOf(sources.proposals) : null), [sources])
   useAssistantFocus({ proposal_id: waiting?.id })
   // Which control the last write came from: its error shows there.
-  const [errorAt, setErrorAt] = useState<'addition' | 'history' | 'editor' | null>('addition')
   const [additionDirty, setAdditionDirty] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -76,12 +75,10 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   if (!sources) return loadError || <p className="text-body text-muted">Loading…</p>
 
   const { cut } = sources.history
-  const errorLine = error && <p role="alert" className="mb-3 text-body text-crimson">{error}</p>
 
   function addRules(proposal: StyleGuideProposal, edit?: ProposalEdit) {
     const rules = edit?.rules ?? proposal.payload.rules ?? []
     setAdded(null)
-    setErrorAt('addition')
     act(() => leave('addition', () => acceptProposal(slug, proposal.id, edit)), () => {
       setAdditionDirty(false)
       if (rules.length > 0) setAdded({ rules, before: guide })
@@ -89,27 +86,22 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }
   function reject(proposal: StyleGuideProposal) {
     setAdded(null)
-    setErrorAt('addition')
     act(() => leave('addition', () => rejectProposal(slug, proposal.id)))
   }
   function restore(call: () => Promise<unknown>) {
     setAdded(null)
-    setErrorAt('history')
     act(call)
   }
   function startEdit() {
-    setErrorAt(null)
     setDraftCount(charCount(guide))
     setEditing(true)
   }
   function cancelEdit() {
-    setErrorAt(null)
     setEditorDirty(false)
     setEditing(false)
   }
   function save(text: string) {
     setAdded(null)
-    setErrorAt('editor')
     act(() => updateProject(slug, { style_guide: text }), () => {
       setEditorDirty(false)
       setEditing(false)
@@ -127,7 +119,6 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             <Meter count={editing ? draftCount : charCount(guide)} cut={cut} />
             {!editing && <button type="button" onClick={startEdit} className={secondaryButton}>Edit</button>}
           </div>
-          {errorAt === 'history' && errorLine}
           {waiting && (
             <GuideAddition
               key={waiting.id}
@@ -136,7 +127,6 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               leaving={leavingId === 'addition'}
               busy={busy}
               locked={editing}
-              error={errorAt === 'addition' ? error : null}
               onAdd={(edit) => addRules(waiting, edit)}
               onReject={() => reject(waiting)}
               onDirtyChange={setAdditionDirty}
@@ -146,7 +136,6 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             <GuideEditor
               initial={guide}
               busy={busy}
-              error={errorAt === 'editor' ? error : null}
               onSave={save}
               onCancel={cancelEdit}
               onDirtyChange={setEditorDirty}

@@ -7,6 +7,7 @@ import * as api from '../../services/api'
 import { styleGuideProposal } from '../../test/factories'
 import type { ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
+import { findToast, mountToaster } from '../../test/toast'
 
 const history = (style_guide: string, cut = 10500): StyleGuideHistoryOut => ({ style_guide, cut, items: [] })
 const none = { items: [] } as unknown as ProposalsOut
@@ -122,7 +123,7 @@ test("a 409 on a rejected restore shows the server's detail and History is uncha
   renderTab()
   const row = (await screen.findByText('Addition rejected')).closest('li') as HTMLElement
   await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Another addition is waiting.')
+  expect(await findToast()).toHaveTextContent('Another addition is waiting.')
   expect(screen.getByText('Addition rejected')).toBeInTheDocument()
   expect(screen.getByText('Version 1')).toBeInTheDocument()
 })
@@ -170,7 +171,7 @@ test("a 409 over the limit keeps the box and shows the server's text", async () 
   vi.spyOn(api, 'acceptProposal').mockRejectedValue(new api.ApiError(409, { detail: 'The guide would pass 10,500 characters.' }))
   renderTab()
   await userEvent.click(await screen.findByRole('button', { name: 'Add to guide' }))
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('The guide would pass 10,500 characters.')
   expect(alert.closest('.ref-leaving')).toBeNull()
   expect(screen.getByRole('button', { name: 'Add to guide' })).toBeEnabled()
@@ -185,7 +186,7 @@ test('a refused Edit then add keeps the typed draft', async () => {
   const box = screen.getByRole('textbox', { name: 'Rule' })
   await userEvent.type(box, '{enter}- Never explain jokes.')
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Too long.')
+  expect(await findToast()).toHaveTextContent('Too long.')
   expect(screen.getByRole('textbox', { name: 'Rule' })).toHaveValue('- Keep honorifics.\n- Never explain jokes.')
 })
 
@@ -211,16 +212,14 @@ test('with two waiting additions the lower id shows', async () => {
   expect(screen.queryByText('- Two.')).toBeNull()
 })
 
-test('a failed History Restore shows its error under the top row, not in the addition', async () => {
+test('a failed History Restore shows its error as a toast', async () => {
   mockApi(withItems([versionItem(2, { current: true }), versionItem(1)]), withProposals(addition(4)))
   vi.spyOn(api, 'restoreStyleGuideVersion').mockRejectedValue(new api.ApiError(422, { detail: 'Nope.' }))
   renderTab()
   const row = (await screen.findByText('Version 1')).closest('li') as HTMLElement
   await userEvent.click(within(row).getByRole('button', { name: 'Restore' }))
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('Nope.')
-  expect(screen.getByRole('region', { name: 'Style guide' })).toContainElement(alert)
-  expect(alert.closest('.border-need-line')).toBeNull()
 })
 
 const editBox = () => screen.getByRole('textbox', { name: 'Style guide' })
@@ -260,16 +259,15 @@ test('Cancel leaves Edit without saving', async () => {
   expect(update).not.toHaveBeenCalled()
 })
 
-test('a failed save keeps the draft in Edit and shows the error under the buttons', async () => {
+test('a failed save keeps the draft in Edit and shows the error as a toast', async () => {
   mockApi(history('Guide'))
   vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'Not saved.' }))
   renderTab()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), ' More.')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('Not saved.')
-  expect(screen.getByRole('button', { name: 'Cancel' }).parentElement?.parentElement).toContainElement(alert)
   expect(editBox()).toHaveValue('Guide More.')
 })
 
@@ -374,3 +372,5 @@ test('Save clears the guard before it leaves Edit', async () => {
   await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: 'Style guide' })).toBeNull())
   expect(dirty).toHaveBeenLastCalledWith(false)
 })
+
+beforeEach(mountToaster)

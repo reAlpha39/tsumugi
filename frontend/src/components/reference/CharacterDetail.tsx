@@ -14,7 +14,6 @@ export interface CharacterDetailProps {
   style: CharacterProposal | null // the style proposal this view shows, if any
   focusStyle: boolean
   busy: boolean
-  error: string | null
   onAcceptStyle: (style?: string) => void
   onRejectStyle: () => void
   onRestoreStyle: () => void
@@ -90,7 +89,6 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
           </div>
         )}
       </div>
-      {p.error && <p role="alert" className="mt-3 text-body text-crimson">{p.error}</p>}
       {c ? (
         <>
           <Facts c={c} />

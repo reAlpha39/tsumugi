@@ -14,14 +14,13 @@ export interface FamilyNameDetailProps {
   /** The character the family name goes to; null when it is gone. */
   character: CharacterOut | null
   busy: boolean
-  error: string | null
   onAccept: (edit: ProposalEdit) => void
   onReject: () => void
   onRestore: () => void
 }
 
 /** A family name found in a full name: the one field is the English family name Accept sets. The parent keys it by the proposal. */
-export function FamilyNameDetail({ slug, proposal, character, busy, error, onAccept, onReject, onRestore }: FamilyNameDetailProps): JSX.Element {
+export function FamilyNameDetail({ slug, proposal, character, busy, onAccept, onReject, onRestore }: FamilyNameDetailProps): JSX.Element {
   const { payload } = proposal
   const [familyEn, setFamilyEn] = useState(payload.family_en)
   const rejected = proposal.status === 'rejected'
@@ -41,7 +40,6 @@ export function FamilyNameDetail({ slug, proposal, character, busy, error, onAcc
           )}
         </div>
       </div>
-      {error && <p role="alert" className="mt-3 text-body text-crimson">{error}</p>}
       <FactsStrip>
         <Fact label="Lines">{linesLabel(payload.line_count)}</Fact>
         <Fact label="Character">

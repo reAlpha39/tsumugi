@@ -12,14 +12,13 @@ export interface GuideAdditionProps {
   leaving: boolean
   busy: boolean
   locked: boolean // the whole guide is in Edit
-  error: string | null
   onAdd: (edit?: ProposalEdit) => void
   onReject: () => void
   onDirtyChange: (dirty: boolean) => void
 }
 
 /** The waiting addition above the guide. A legacy one (no rule lines) carries a whole guide text. The parent keys it by the proposal. */
-export function GuideAddition({ slug, proposal, leaving, busy, locked, error, onAdd, onReject, onDirtyChange }: GuideAdditionProps): JSX.Element {
+export function GuideAddition({ slug, proposal, leaving, busy, locked, onAdd, onReject, onDirtyChange }: GuideAdditionProps): JSX.Element {
   const { rules, text, sample_line_ids: lineIds } = proposal.payload
   const legacy = !rules
   const seed = legacy ? (text ?? '') : rules.join('\n')
@@ -47,7 +46,6 @@ export function GuideAddition({ slug, proposal, leaving, busy, locked, error, on
           </>
         )}
       </p>
-      {error && <p role="alert" className="mt-2 text-body text-crimson">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {edit ? (
           <>

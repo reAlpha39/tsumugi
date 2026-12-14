@@ -13,7 +13,6 @@ export interface IdentityDetailProps {
   /** The two characters, in the proposal's order; null where one is gone. */
   characters: [CharacterOut | null, CharacterOut | null]
   busy: boolean
-  error: string | null
   onAccept: (edit: ProposalEdit) => void
   onReject: () => void
   onRestore: () => void
@@ -22,7 +21,7 @@ export interface IdentityDetailProps {
 const WRAP = '[overflow-wrap:anywhere]'
 
 /** Two characters the script says are one person: Accept appends each note to its character. The parent keys it by the proposal. */
-export function IdentityDetail({ slug, proposal, characters, busy, error, onAccept, onReject, onRestore }: IdentityDetailProps): JSX.Element {
+export function IdentityDetail({ slug, proposal, characters, busy, onAccept, onReject, onRestore }: IdentityDetailProps): JSX.Element {
   const { payload } = proposal
   const [notes, setNotes] = useState<[string, string]>([payload.note_a, payload.note_b])
   const rejected = proposal.status === 'rejected'
@@ -45,7 +44,6 @@ export function IdentityDetail({ slug, proposal, characters, busy, error, onAcce
           )}
         </div>
       </div>
-      {error && <p role="alert" className="mt-3 text-body text-crimson">{error}</p>}
       <FactsStrip>
         {payload.names.map((name, i) => {
           const character = characters[i]

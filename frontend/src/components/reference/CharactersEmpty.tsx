@@ -4,6 +4,7 @@ import type { VndbHit, VndbImportOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { input } from '../settings/fieldStyles'
+import { showError } from '../common/toast'
 
 export interface CharactersEmptyProps {
   slug: string
@@ -17,29 +18,26 @@ export function CharactersEmpty({ slug, onImported, onAddByHand }: CharactersEmp
   const [hits, setHits] = useState<VndbHit[] | null>(null) // null until a search has answered
   const [searching, setSearching] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   async function search(e: FormEvent) {
     e.preventDefault()
     setSearching(true)
-    setError(null)
     try {
       setHits(await searchVndb(slug, text.trim()))
     } catch (err) {
-      setError(detailMessage(err, 'Could not search VNDB.'))
+      showError(detailMessage(err, 'Could not search VNDB.'))
     } finally {
       setSearching(false)
     }
   }
   async function runImport(id: string) {
     setImporting(true)
-    setError(null)
     try {
       const result = await importVndb(slug, id)
       setHits(null)
       onImported(result)
     } catch (err) {
-      setError(detailMessage(err, 'Could not import from VNDB.'))
+      showError(detailMessage(err, 'Could not import from VNDB.'))
     } finally {
       setImporting(false)
     }
@@ -52,7 +50,6 @@ export function CharactersEmpty({ slug, onImported, onAddByHand }: CharactersEmp
         <input aria-label="Title or v id" placeholder="Title or v id" className={`${input} min-w-0 flex-1`} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className={secondaryButton} disabled={searching || !text.trim()}>Search VNDB</button>
       </form>
-      {error && <p role="alert" className="text-body text-crimson">{error}</p>}
       {hits?.length === 0 && <p className="text-body text-muted">No novel found.</p>}
       {hits && hits.length > 0 && (
         <ul className="divide-y divide-rule border-y border-rule">

@@ -5,7 +5,7 @@ import { GuideEditor, type GuideEditorProps } from './GuideEditor'
 
 function setup(over: Partial<GuideEditorProps> = {}) {
   const props: GuideEditorProps = {
-    initial: 'Keep honorifics.', busy: false, error: null,
+    initial: 'Keep honorifics.', busy: false,
     onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
   render(<GuideEditor {...props} />)
@@ -41,17 +41,14 @@ test('Cancel calls onCancel', async () => {
   expect(onCancel).toHaveBeenCalled()
 })
 
-test('Save is disabled while busy, and the error shows under the buttons', () => {
-  setup({ busy: true, error: 'Too long.' })
+test('Save is disabled while busy', () => {
+  setup({ busy: true })
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-  const alert = screen.getByRole('alert')
-  expect(alert).toHaveTextContent('Too long.')
-  expect(screen.getByRole('button', { name: 'Cancel' }).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 test('a new initial after open does not reset the draft', async () => {
-  const props = { initial: 'A', busy: false, error: null, onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn() }
+  const props = { initial: 'A', busy: false, onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn() }
   const { rerender } = render(<GuideEditor {...props} />)
   await userEvent.type(screen.getByRole('textbox', { name: 'Style guide' }), 'B')
   rerender(<GuideEditor {...props} initial="Z" />)
@@ -59,7 +56,7 @@ test('a new initial after open does not reset the draft', async () => {
 })
 
 test('a newer guide arriving mid-Edit leaves an untouched editor clean', () => {
-  const props = { initial: 'A', busy: false, error: null, onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn() }
+  const props = { initial: 'A', busy: false, onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn() }
   const { rerender } = render(<GuideEditor {...props} />)
   rerender(<GuideEditor {...props} initial="Z" />)
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(false)
