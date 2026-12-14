@@ -2,8 +2,7 @@ import { Search, X } from 'lucide-react'
 import type { JSX, RefObject } from 'react'
 import { ENGINE_LABELS, SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
 import type { UseListFilters } from './useListFilters'
-
-export const SELECT = 'h-8 rounded-control border border-rule bg-input py-1 pl-2 pr-8 text-body text-ink disabled:cursor-not-allowed disabled:opacity-55'
+import { SELECT } from '../common/controls'
 
 interface ProjectsToolbarProps {
   counts: Record<StatusFilter, number>

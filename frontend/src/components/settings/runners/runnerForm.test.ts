@@ -156,5 +156,6 @@ test('hostOf gives the host, or the raw text when the URL does not parse', () =>
   expect(hostOf('https://openrouter.ai/api/v1')).toBe('openrouter.ai')
   expect(hostOf('http://127.0.0.1:1234/v1')).toBe('127.0.0.1:1234')
   expect(hostOf('not a url')).toBe('not a url')
+  expect(hostOf('localhost:1234/v1')).toBe('localhost:1234/v1')
   expect(hostOf('')).toBe('')
 })
