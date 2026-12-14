@@ -1,0 +1,160 @@
+import { expect, test } from 'vitest'
+import type { RunnerView } from '../../../types'
+import {
+  draftOf, hostOf, isOpenRouter, newDraft, sameDraft, STAGE_LABELS, toUpdate, usedBy, validateDraft, viewToUpdate, withKind,
+} from './runnerForm'
+
+const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, structured_output: false, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
+const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, structured_output: false, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
+
+test('a new draft is an API runner with the stock defaults', () => {
+  expect(newDraft()).toEqual({
+    name: '', type: 'api', base_url: '', model: '', json_mode: true, structured_output: false,
+    max_concurrency: '2', chunk_size: '30', timeout_s: '120', reasoning: 'default', batch: false,
+    key: '', replacing: false, keyError: null,
+  })
+})
+
+test('draftOf turns a view into text fields with no key typed', () => {
+  expect(draftOf(local)).toMatchObject({ name: 'local', base_url: 'http://x/v1', max_concurrency: '2', chunk_size: '30', timeout_s: '120', key: '', replacing: false, keyError: null })
+  expect(draftOf(agy).base_url).toBe('')
+})
+
+test('withKind to agy moves a default API timeout to 600 and parallel to 2', () => {
+  const next = withKind({ ...draftOf(local), max_concurrency: '4' }, 'agy')
+  expect(next).toMatchObject({ type: 'agy', timeout_s: '600', max_concurrency: '2', reasoning: 'default', batch: false })
+})
+
+test('withKind to agy keeps a timeout and parallel the person changed', () => {
+  const next = withKind({ ...draftOf(local), timeout_s: '90', max_concurrency: '3' }, 'agy')
+  expect(next).toMatchObject({ timeout_s: '90', max_concurrency: '3' })
+})
+
+test('withKind back to API returns the agy timeout to 120 and keeps a typed one', () => {
+  expect(withKind(draftOf(agy), 'api').timeout_s).toBe('120')
+  expect(withKind({ ...draftOf(agy), timeout_s: '300' }, 'api').timeout_s).toBe('300')
+})
+
+test('withKind resets reasoning and batch for agy and drops a typed key, opening the key field', () => {
+  const next = withKind({ ...draftOf(local), reasoning: 'high', batch: true, key: 'k', keyError: 'bad' }, 'agy')
+  expect(next).toMatchObject({ reasoning: 'default', batch: false, key: '', keyError: null, replacing: true })
+})
+
+test('withKind keeps lines per call', () => {
+  expect(withKind({ ...draftOf(local), chunk_size: '8' }, 'agy').chunk_size).toBe('8')
+})
+
+test('validateDraft gives a valid draft no errors', () => {
+  expect(validateDraft(draftOf(local), [])).toEqual({})
+})
+
+test('validateDraft refuses an empty or spaces-only name', () => {
+  expect(validateDraft({ ...draftOf(local), name: '' }, [])).toEqual({ name: 'Give the runner a name.' })
+  expect(validateDraft({ ...draftOf(local), name: '   ' }, [])).toEqual({ name: 'Give the runner a name.' })
+})
+
+test('validateDraft refuses a name another runner has, ignoring case', () => {
+  expect(validateDraft({ ...draftOf(local), name: 'Fake' }, ['fake'])).toEqual({ name: 'Another runner has this name.' })
+  expect(validateDraft({ ...draftOf(local), name: ' fake ' }, [' Fake'])).toEqual({ name: 'Another runner has this name.' })
+  expect(validateDraft({ ...draftOf(local), name: 'other' }, ['fake'])).toEqual({})
+})
+
+test('validateDraft wants parallel as a whole number from 1 to 8', () => {
+  const message = 'Parallel must be a whole number from 1 to 8.'
+  for (const bad of ['9', '1.5', '0', '']) expect(validateDraft({ ...draftOf(local), max_concurrency: bad }, [])).toEqual({ max_concurrency: message })
+  expect(validateDraft({ ...draftOf(local), max_concurrency: '8' }, [])).toEqual({})
+})
+
+test('validateDraft wants a timeout over 0', () => {
+  const message = 'Timeout must be more than 0 seconds.'
+  for (const bad of ['', '0', ' ', '-5']) expect(validateDraft({ ...draftOf(local), timeout_s: bad }, [])).toEqual({ timeout_s: message })
+})
+
+test('validateDraft wants lines per call from 1 to 100', () => {
+  const message = 'Lines per call must be 1 to 100.'
+  for (const bad of ['101', '0', '', '2.5']) expect(validateDraft({ ...draftOf(local), chunk_size: bad }, [])).toEqual({ chunk_size: message })
+  expect(validateDraft({ ...draftOf(local), chunk_size: '100' }, [])).toEqual({})
+})
+
+test('validateDraft reports every bad field at once', () => {
+  expect(Object.keys(validateDraft({ ...draftOf(local), name: '', max_concurrency: '9', timeout_s: '0', chunk_size: '0' }, []))).toEqual(['name', 'max_concurrency', 'timeout_s', 'chunk_size'])
+})
+
+test('toUpdate sends an agy draft with no endpoint and the placeholders', () => {
+  const draft = { ...draftOf(agy), json_mode: false, structured_output: true, reasoning: 'high' as const, batch: true }
+  expect(toUpdate(draft, agy)).toEqual({
+    name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, structured_output: false,
+    max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false,
+  })
+})
+
+test('toUpdate sends an API draft as typed with numbers parsed', () => {
+  const draft = { ...draftOf(local), reasoning: 'low' as const, batch: true, max_concurrency: '4', chunk_size: '8', timeout_s: '90' }
+  expect(toUpdate(draft, local)).toEqual({
+    name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, structured_output: false,
+    max_concurrency: 4, chunk_size: 8, timeout_s: 90, reasoning: 'low', batch: true,
+  })
+})
+
+test('toUpdate sends structured output only with JSON mode on', () => {
+  expect(toUpdate({ ...draftOf(local), structured_output: true }, local).structured_output).toBe(true)
+  expect(toUpdate({ ...draftOf(local), json_mode: false, structured_output: true }, local).structured_output).toBe(false)
+})
+
+test('toUpdate carries previous_name on a renamed saved runner only', () => {
+  expect(toUpdate({ ...draftOf(local), name: 'renamed' }, local).previous_name).toBe('local')
+  expect(toUpdate(draftOf(local), local)).not.toHaveProperty('previous_name')
+  expect(toUpdate({ ...newDraft(), name: 'fresh' }, null)).not.toHaveProperty('previous_name')
+})
+
+test('toUpdate sends a stored runner unchanged', () => {
+  const { has_key: _key, ...config } = local
+  expect(toUpdate(draftOf(local), local)).toEqual(config)
+})
+
+test('viewToUpdate drops has_key and has no previous_name', () => {
+  const update = viewToUpdate(local)
+  expect(update).not.toHaveProperty('has_key')
+  expect(update).not.toHaveProperty('previous_name')
+  expect(update).toMatchObject({ name: 'local', type: 'api', max_concurrency: 2 })
+})
+
+test('sameDraft is true for a draft and its copy', () => {
+  expect(sameDraft(draftOf(local), draftOf(local))).toBe(true)
+})
+
+test('sameDraft ignores keyError and replacing but not a typed key', () => {
+  expect(sameDraft(draftOf(local), { ...draftOf(local), keyError: 'x', replacing: true })).toBe(true)
+  expect(sameDraft(draftOf(local), { ...draftOf(local), key: 'k' })).toBe(false)
+})
+
+test('sameDraft sees a changed field', () => {
+  expect(sameDraft(draftOf(local), { ...draftOf(local), timeout_s: '121' })).toBe(false)
+  expect(sameDraft(draftOf(local), { ...draftOf(local), batch: true })).toBe(false)
+})
+
+test('isOpenRouter takes openrouter.ai and its subdomains, not look-alikes or junk', () => {
+  expect(isOpenRouter('https://openrouter.ai/api/v1')).toBe(true)
+  expect(isOpenRouter('https://eu.openrouter.ai/api/v1')).toBe(true)
+  expect(isOpenRouter('https://openrouter.ai.evil.com/v1')).toBe(false)
+  expect(isOpenRouter('https://notopenrouter.ai/v1')).toBe(false)
+  expect(isOpenRouter('not a url')).toBe(false)
+})
+
+test('STAGE_LABELS lists the slots in order', () => {
+  expect(STAGE_LABELS.map(([key]) => key)).toEqual(['draft', 'autofix', 'review', 'fluency', 'escalate', 'judge', 'fallback', 'prepare', 'extract'])
+  expect(STAGE_LABELS.map(([, label]) => label)).toEqual(['Draft', 'Auto-fix', 'Review', 'Fluency', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Extract'])
+})
+
+test('usedBy lists the labels of the slots naming the runner, in label order', () => {
+  expect(usedBy('x', { draft: 'x', prepare: 'x', review: 'y', autofix: '' })).toEqual(['Draft', 'Reference'])
+  expect(usedBy('x', {})).toEqual([])
+  expect(usedBy('', { draft: '' })).toEqual([])
+})
+
+test('hostOf gives the host, or the raw text when the URL does not parse', () => {
+  expect(hostOf('https://openrouter.ai/api/v1')).toBe('openrouter.ai')
+  expect(hostOf('http://127.0.0.1:1234/v1')).toBe('127.0.0.1:1234')
+  expect(hostOf('not a url')).toBe('not a url')
+  expect(hostOf('')).toBe('')
+})
