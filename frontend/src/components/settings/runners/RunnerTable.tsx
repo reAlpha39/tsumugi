@@ -86,8 +86,8 @@ export function RunnerTable({ runners, stageRunners, flash, sort, dir, onSort, p
   const heading = { sort, dir, onSort }
   return (
     <Card className="@container overflow-hidden p-0">
-      <div className="hidden border-b border-rule px-4 py-3 @max-[720px]:block">
-        <select aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as RunnerSortKey)} className={`${SELECT} w-full min-w-0`}>
+      <div className="hidden border-b border-rule px-4 py-3 @max-[960px]:block">
+        <select aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as RunnerSortKey)} className={`${SELECT} w-full min-w-0 @min-[720px]:w-60`}>
           {RUNNER_SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>

@@ -404,15 +404,16 @@ test.describe('layout sweep', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow ${where}`).toBeLessThanOrEqual(2)
         // The settings pane scrolls on its own above 720 px; nothing in the table may stretch the page below it.
         if (width > 720) expect(await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight), `page scrolls down ${where}`).toBeLessThanOrEqual(1)
-        // Sort headings stay on one line while the table shows them; below 720 px the Sort select takes over.
+        // Every sort stays reachable: the Sort select shows whenever the number headings are folded away.
         const sortSelect = page.getByLabel('Sort')
+        const numbersShown = await page.locator('thead').getByRole('button', { name: 'Parallel', exact: true }).isVisible()
+        if (numbersShown) await expect(sortSelect, `Sort select hidden ${where}`).toBeHidden()
+        else await expect(sortSelect, `Sort select ${where}`).toBeVisible()
+        // Sort headings stay on one line while the table shows them.
         if (width > 720) {
-          await expect(sortSelect).toBeHidden()
           const heights = await page.locator('thead th button').evaluateAll(bs => bs.filter(b => b.getClientRects().length > 0).map(b => b.getBoundingClientRect().height))
           expect(heights.length, `sort headings ${where}`).toBeGreaterThanOrEqual(3)
           expect(Math.max(...heights), `headings on one line ${where}`).toBeLessThanOrEqual(24)
-        } else {
-          await expect(sortSelect, `Sort select ${where}`).toBeVisible()
         }
 
         await edits.first().click()
