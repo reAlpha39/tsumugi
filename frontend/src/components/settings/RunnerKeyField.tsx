@@ -50,7 +50,7 @@ interface RunnerKeyFieldProps {
 
 /**
  * Write-only key entry for an API card. A stored key shows a fixed mask, read-only, with Replace and Clear; a typed key
- * is sent by Save runners, never on its own.
+ * is sent by the popup's Save, never on its own.
  */
 export function RunnerKeyField({ row, busy, onKeyChange, onReplace, onClear }: RunnerKeyFieldProps) {
   const locked = keyState(row) === 'locked'

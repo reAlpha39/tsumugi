@@ -34,7 +34,7 @@ function PipelineSection({
       <RunnerEditor
         runners={runners}
         onSaved={setRunners}
-        usedBy={{ draft: stageRunners.draft, review: stageRunners.review, fluency: stageRunners.fluency }}
+        stageRunners={stageRunners}
         onDirtyChange={onDirtyChange}
       />
     </div>
