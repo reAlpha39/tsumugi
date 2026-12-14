@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { RunnerView } from '../../../types'
 import {
-  draftOf, hostOf, isOpenRouter, newDraft, sameDraft, STAGE_LABELS, toUpdate, usedBy, validateDraft, viewToUpdate, withKind,
+  draftOf, hostOf, isOpenRouter, newDraft, runnerNaturalDir, RUNNER_SORTS, sameDraft, sortRunners, STAGE_LABELS, toUpdate, usedBy, validateDraft, viewToUpdate, withKind,
 } from './runnerForm'
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, structured_output: false, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
@@ -179,4 +179,51 @@ test('hostOf gives the host, or the raw text when the URL does not parse', () =>
   expect(hostOf('not a url')).toBe('not a url')
   expect(hostOf('localhost:1234/v1')).toBe('localhost:1234/v1')
   expect(hostOf('')).toBe('')
+})
+
+const r = (name: string, over: Partial<RunnerView> = {}): RunnerView => ({ ...local, name, model: `m-${name}`, ...over })
+const names = (list: RunnerView[]) => list.map((x) => x.name)
+
+test('RUNNER_SORTS lists the keys in select order, and numbers and Used by start largest first', () => {
+  expect(RUNNER_SORTS.map(([, label]) => label)).toEqual(['Saved order', 'Name', 'Model', 'Parallel', 'Lines', 'Timeout', 'Used by'])
+  expect(RUNNER_SORTS.map(([key]) => runnerNaturalDir(key))).toEqual(['asc', 'asc', 'asc', 'desc', 'desc', 'desc', 'desc'])
+})
+
+test('sortRunners keeps the saved order whatever the direction, and returns a copy', () => {
+  const list = [r('b'), r('a'), r('c')]
+  expect(names(sortRunners(list, 'saved', 'desc', {}))).toEqual(['b', 'a', 'c'])
+  expect(sortRunners(list, 'saved', 'asc', {})).not.toBe(list)
+})
+
+test('sortRunners orders names and models naturally, ignoring case, both ways', () => {
+  const list = [r('r10', { model: 'M10' }), r('R2', { model: 'm2' }), r('r1', { model: 'm1' })]
+  expect(names(sortRunners(list, 'name', 'asc', {}))).toEqual(['r1', 'R2', 'r10'])
+  expect(names(sortRunners(list, 'name', 'desc', {}))).toEqual(['r10', 'R2', 'r1'])
+  expect(names(sortRunners(list, 'model', 'asc', {}))).toEqual(['r1', 'R2', 'r10'])
+  expect(names(sortRunners(list, 'model', 'desc', {}))).toEqual(['r10', 'R2', 'r1'])
+})
+
+test('sortRunners orders parallel, lines and timeout by value', () => {
+  const list = [
+    r('a', { max_concurrency: 2, chunk_size: 30, timeout_s: 600 }),
+    r('b', { max_concurrency: 8, chunk_size: 5, timeout_s: 120 }),
+    r('c', { max_concurrency: 1, chunk_size: 10, timeout_s: 240 }),
+  ]
+  expect(names(sortRunners(list, 'parallel', 'desc', {}))).toEqual(['b', 'a', 'c'])
+  expect(names(sortRunners(list, 'parallel', 'asc', {}))).toEqual(['c', 'a', 'b'])
+  expect(names(sortRunners(list, 'lines', 'desc', {}))).toEqual(['a', 'c', 'b'])
+  expect(names(sortRunners(list, 'timeout', 'asc', {}))).toEqual(['b', 'c', 'a'])
+})
+
+test('sortRunners orders by how many slots use the runner', () => {
+  const list = [r('a'), r('b'), r('c')]
+  const slots = { draft: 'b', review: 'b', fluency: 'c' }
+  expect(names(sortRunners(list, 'used', 'desc', slots))).toEqual(['b', 'c', 'a'])
+  expect(names(sortRunners(list, 'used', 'asc', slots))).toEqual(['a', 'c', 'b'])
+})
+
+test('sortRunners keeps list order among ties in both directions', () => {
+  const list = [r('z'), r('y'), r('x')]
+  expect(names(sortRunners(list, 'parallel', 'asc', {}))).toEqual(['z', 'y', 'x'])
+  expect(names(sortRunners(list, 'parallel', 'desc', {}))).toEqual(['z', 'y', 'x'])
 })

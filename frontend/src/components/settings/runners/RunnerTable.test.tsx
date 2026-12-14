@@ -10,7 +10,7 @@ const api: RunnerView = { name: 'or', type: 'api', base_url: 'https://openrouter
 const many = (n: number): RunnerView[] => Array.from({ length: n }, (_, i) => ({ ...agy, name: `r${i}` }))
 
 function show(over: Partial<Parameters<typeof RunnerTable>[0]> = {}) {
-  const props = { runners: [agy, api], stageRunners: {}, flash: null, page: 1, size: 10, onPage: vi.fn(), onSize: vi.fn(), onEdit: vi.fn(), ...over }
+  const props = { runners: [agy, api], stageRunners: {}, flash: null, sort: 'saved' as const, dir: 'asc' as const, onSort: vi.fn(), page: 1, size: 10, onPage: vi.fn(), onSize: vi.fn(), onEdit: vi.fn(), ...over }
   render(<RunnerTable {...props} />)
   return props
 }
@@ -68,4 +68,36 @@ test('no runners shows the empty note and no pager', () => {
   expect(screen.getByText('No runners yet.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).toBeNull()
   expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull()
+})
+
+test('the sorted heading carries aria-sort and an arrow; the others none', () => {
+  show({ sort: 'parallel', dir: 'desc' })
+  const head = screen.getByRole('columnheader', { name: 'Parallel' })
+  expect(head).toHaveAttribute('aria-sort', 'descending')
+  expect(head.querySelector('svg')).not.toBeNull()
+  const name = screen.getByRole('columnheader', { name: 'Name' })
+  expect(name).not.toHaveAttribute('aria-sort')
+  expect(name.querySelector('svg')).toBeNull()
+})
+
+test('an ascending sort reads ascending', () => {
+  show({ sort: 'name', dir: 'asc' })
+  expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending')
+})
+
+test('clicking a heading reports its key; Reasoning and Actions do not sort', async () => {
+  const { onSort } = show()
+  for (const [label, key] of [['Name', 'name'], ['Model', 'model'], ['Parallel', 'parallel'], ['Lines', 'lines'], ['Timeout', 'timeout'], ['Used by', 'used']]) {
+    await userEvent.click(within(screen.getByRole('columnheader', { name: label })).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith(key)
+  }
+  expect(within(screen.getByRole('columnheader', { name: 'Reasoning' })).queryByRole('button')).toBeNull()
+})
+
+test('the Sort select lists the keys and reports the chosen one', async () => {
+  const { onSort } = show()
+  const select = screen.getByLabelText('Sort')
+  expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Saved order', 'Name', 'Model', 'Parallel', 'Lines', 'Timeout', 'Used by'])
+  await userEvent.selectOptions(select, 'Timeout')
+  expect(onSort).toHaveBeenCalledWith('timeout')
 })

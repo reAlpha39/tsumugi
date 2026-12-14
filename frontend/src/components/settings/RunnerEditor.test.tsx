@@ -297,3 +297,64 @@ test('the header counts the runners and the footer note stays', () => {
   expect(screen.getByText("Changing a runner's endpoint or kind, or removing it, deletes its stored key.")).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save runners' })).toBeNull()
 })
+
+const firstEdit = () => screen.getAllByRole('button', { name: /^Edit / })[0]
+const head = (name: string) => screen.getByRole('columnheader', { name })
+
+test('clicking Name sorts A to Z, then flips; Parallel starts largest first', async () => {
+  const list = [make('b', { max_concurrency: 1 }), make('a', { max_concurrency: 4 }), make('c', { max_concurrency: 2 })]
+  const { user } = show(list)
+  await user.click(within(head('Name')).getByRole('button'))
+  expect(head('Name')).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getAllByRole('button', { name: /^Edit / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Edit a', 'Edit b', 'Edit c'])
+  await user.click(within(head('Name')).getByRole('button'))
+  expect(head('Name')).toHaveAttribute('aria-sort', 'descending')
+  expect(firstEdit()).toHaveAccessibleName('Edit c')
+  await user.click(within(head('Parallel')).getByRole('button'))
+  expect(head('Parallel')).toHaveAttribute('aria-sort', 'descending')
+  expect(head('Name')).not.toHaveAttribute('aria-sort')
+  expect(firstEdit()).toHaveAccessibleName('Edit a')
+})
+
+test('the Sort select sets a key with its natural direction', async () => {
+  const { user } = show([make('b', { chunk_size: 5 }), make('a', { chunk_size: 40 })])
+  await user.selectOptions(screen.getByLabelText('Sort'), 'Lines')
+  expect(head('Lines')).toHaveAttribute('aria-sort', 'descending')
+  expect(firstEdit()).toHaveAccessibleName('Edit a')
+})
+
+test('a sort goes back to page 1', async () => {
+  const { user } = show(many(30))
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(screen.getByText('26–30 of 30')).toBeInTheDocument()
+  await user.click(within(head('Name')).getByRole('button'))
+  expect(screen.getByText('1–25 of 30')).toBeInTheDocument()
+})
+
+test('saving an edited runner that sorts onto page 2 shows that page with its row', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (c) => echo(c))
+  const { user } = show(many(30))
+  await user.click(within(head('Name')).getByRole('button'))
+  await user.click(screen.getByRole('button', { name: 'Edit r00' }))
+  const name = within(dialog()).getByLabelText('Name')
+  await user.clear(name)
+  await user.type(name, 'zz')
+  await user.click(within(dialog()).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('26–30 of 30')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit zz' })).toBeInTheDocument()
+})
+
+test('a new runner shows on the page its sorted place falls on', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (c) => echo(c))
+  const { user } = show(many(25))
+  await user.click(within(head('Name')).getByRole('button'))
+  await user.click(within(head('Name')).getByRole('button')) // Z to A
+  await user.click(screen.getByRole('button', { name: 'Add runner' }))
+  await user.type(within(dialog()).getByLabelText('Name'), 'zz')
+  await user.type(within(dialog()).getByLabelText('Endpoint'), 'http://y/v1')
+  await user.click(within(dialog()).getByRole('button', { name: 'Add runner' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByRole('button', { name: 'Edit zz' })).toBeInTheDocument()
+  expect(screen.getByText('1–25 of 26')).toBeInTheDocument()
+})
