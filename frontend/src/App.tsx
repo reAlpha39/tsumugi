@@ -15,6 +15,7 @@ import { SpotCheckPage } from './pages/SpotCheckPage'
 import { settingsRoute } from './pages/settings/settingsRoute'
 import { dropPrimedProject, primeProjectFromUrl } from './services/projectPrefetch'
 import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
+import { Toaster } from './components/common/Toaster'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
 export function WithSlug({ page: Page }: { page: ComponentType<{ slug: string }> }) {
@@ -72,6 +73,7 @@ export default function App() {
           {settingsRoute}
         </Route>
       </Routes>
+      <Toaster />
       </HostActionsContext.Provider>
     </IsHostContext.Provider>
   )
