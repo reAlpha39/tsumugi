@@ -382,6 +382,48 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('runner table and popup fit', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    for (const theme of ['light', 'dark']) {
+      for (const width of [390, 896, 1440]) {
+        const where = `at ${width}px in ${theme}`
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/p/layout/settings/pipeline')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        const edits = page.getByRole('button', { name: /^Edit / })
+        await expect(edits.first()).toBeVisible()
+        expect(await edits.count()).toBeGreaterThanOrEqual(3)
+        const card = page.locator('table').locator('xpath=..')
+        expect(await card.evaluate(el => el.scrollWidth - el.clientWidth), `card overflow ${where}`).toBeLessThanOrEqual(1)
+        const box = await card.boundingBox()
+        for (const edit of await edits.all()) {
+          const b = (await edit.boundingBox())!
+          expect(b.x, `Edit left ${where}`).toBeGreaterThanOrEqual(box!.x - 1)
+          expect(b.x + b.width, `Edit right ${where}`).toBeLessThanOrEqual(box!.x + box!.width + 1)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow ${where}`).toBeLessThanOrEqual(2)
+
+        await edits.first().click()
+        const dialog = page.getByRole('dialog')
+        await expect(dialog).toBeVisible()
+        const d = await dialog.evaluate(el => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          return { left, right, top, bottom, w: window.innerWidth, h: window.innerHeight }
+        })
+        expect(d.left, `dialog left ${where}`).toBeGreaterThanOrEqual(0)
+        expect(d.right, `dialog right ${where}`).toBeLessThanOrEqual(d.w)
+        expect(d.top, `dialog top ${where}`).toBeGreaterThanOrEqual(0)
+        expect(d.bottom, `dialog bottom ${where}`).toBeLessThanOrEqual(d.h)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow with dialog ${where}`).toBeLessThanOrEqual(2)
+        await dialog.locator('div.overflow-auto').evaluate(el => { el.scrollTop = el.scrollHeight })
+        const save = dialog.getByRole('button', { name: 'Save' })
+        await expect(save).toBeInViewport()
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+      }
+    }
+  })
+
   test('Projects toolbar keeps search and equal filters on one row at 896 and 1440', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.goto('/')
