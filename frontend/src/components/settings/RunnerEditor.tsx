@@ -70,6 +70,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
       else next.push(toUpdate(draft, null))
       try {
         views = await putRunners(next)
+        if (!saved) setPage(Math.ceil(views.length / size)) // saved now, so show it even if its key fails
       } catch (err) {
         const message = detailMessage(err, 'Could not save the runner.')
         showError(key !== '' ? `${message} Runner not saved; type the key again.` : message)
@@ -93,7 +94,6 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
     }
     setPopup(null)
     flashRow(view.name)
-    if (!saved) setPage(Math.ceil(views.length / size))
     return 'saved'
   }, 'failed')
 
@@ -113,12 +113,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
 
   const clearKey = (): Promise<void> => exclusive(async () => {
     if (!saved) return
-    try {
-      await deleteRunnerKey(saved.name)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not clear the key.'))
-      throw err // the popup keeps the key as it was and says so beside the field
-    }
+    await deleteRunnerKey(saved.name) // a failure reaches the popup, which says so beside the key field
     onSaved(runners.map((r) => (r.name === saved.name ? { ...r, has_key: false } : r)))
   }, undefined)
 

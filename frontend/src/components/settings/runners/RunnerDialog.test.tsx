@@ -198,3 +198,109 @@ test('a throwing remove leaves the popup open', async () => {
   expect(props.onClose).not.toHaveBeenCalled()
   expect(screen.queryByText(/^Remove fake\?/)).toBeNull()
 })
+
+const agyView: RunnerView = { ...saved, name: 'g', type: 'agy', base_url: null, model: 'gemini', has_key: false }
+
+test('a locked key shows only the mask', () => {
+  show()
+  const field = screen.getByLabelText('API key for fake')
+  expect(field).toHaveValue('••••••••')
+  expect(field).toHaveAttribute('readonly')
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+})
+
+test('Replace then a typed key goes to onSave', async () => {
+  const { props, user } = show()
+  await user.click(screen.getByRole('button', { name: 'Replace' }))
+  await user.type(screen.getByLabelText('API key for fake'), 'k-2')
+  expect(screen.getByText('Key will be replaced on save')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ key: 'k-2' }))
+})
+
+test('Replace with nothing typed sends no key', async () => {
+  const { props, user } = show()
+  await user.click(screen.getByRole('button', { name: 'Replace' }))
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+  await user.type(screen.getByLabelText('Model'), 'x') // a change, so Save has something to send
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ key: '' }))
+})
+
+test('a changed endpoint on a locked key reads Key will be removed on save', async () => {
+  const { user } = show()
+  await user.type(screen.getByLabelText('Endpoint'), 'x')
+  expect(screen.getByText('Key will be removed on save')).toBeInTheDocument()
+  expect(screen.getByLabelText('API key for fake')).not.toHaveAttribute('readonly')
+})
+
+test('a failed key never shows the key', async () => {
+  const { user } = show({ saved: { ...saved, has_key: false }, onSave: vi.fn().mockResolvedValue({ keyError: 'Key not saved: nope', saved }) })
+  await user.type(screen.getByLabelText('API key for fake'), 'sk-secret')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Key not saved: nope')).toBeInTheDocument()
+  expect(document.body.textContent).not.toContain('sk-secret')
+})
+
+test('switching to AGY drops a typed key', async () => {
+  const { user } = show({ saved: { ...saved, has_key: false } })
+  await user.type(screen.getByLabelText('API key for fake'), 'k')
+  await user.selectOptions(screen.getByLabelText('Kind'), 'AGY')
+  await user.selectOptions(screen.getByLabelText('Kind'), 'API')
+  expect(screen.getByLabelText('API key for fake')).toHaveValue('')
+})
+
+test('the Batch tick clears when the endpoint leaves OpenRouter', async () => {
+  const { props, user } = show({ saved: { ...saved, batch: true } })
+  expect(screen.getByLabelText(/^Batch:/)).toBeChecked()
+  await user.clear(screen.getByLabelText('Endpoint'))
+  await user.type(screen.getByLabelText('Endpoint'), 'http://localhost:1234/v1')
+  await user.clear(screen.getByLabelText('Endpoint'))
+  await user.type(screen.getByLabelText('Endpoint'), 'https://openrouter.ai/api/v1')
+  expect(screen.getByLabelText(/^Batch:/)).not.toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ batch: false }))
+})
+
+test('Batch shows for an openrouter.ai subdomain but not a look-alike host', async () => {
+  const { user } = show()
+  await user.clear(screen.getByLabelText('Endpoint'))
+  await user.type(screen.getByLabelText('Endpoint'), 'https://eu.openrouter.ai/v1')
+  expect(screen.getByLabelText(/^Batch:/)).toBeInTheDocument()
+  await user.clear(screen.getByLabelText('Endpoint'))
+  await user.type(screen.getByLabelText('Endpoint'), 'https://notopenrouter.ai/v1')
+  expect(screen.queryByLabelText(/^Batch:/)).toBeNull()
+})
+
+test('Structured output is disabled while JSON mode is off', async () => {
+  const { user } = show({ saved: { ...saved, structured_output: true } })
+  expect(screen.getByLabelText('Structured output')).toBeChecked()
+  await user.click(screen.getByLabelText('JSON mode'))
+  expect(screen.getByLabelText('Structured output')).toBeDisabled()
+  expect(screen.getByLabelText('Structured output')).not.toBeChecked()
+})
+
+test('Reasoning shows on API runners only; its hint shows for low to high and describes the select', async () => {
+  const { user } = show()
+  const select = screen.getByLabelText('Reasoning')
+  expect(screen.queryByText(/Higher levels answer slower/)).toBeNull()
+  await user.selectOptions(select, 'High')
+  const hint = screen.getByText(/Higher levels answer slower/)
+  expect(select.getAttribute('aria-describedby')).toBe(hint.id)
+  await user.selectOptions(select, 'Off')
+  expect(screen.queryByText(/Higher levels answer slower/)).toBeNull()
+})
+
+test('an AGY runner has no Reasoning and its model field says where to copy the id', () => {
+  show({ saved: agyView })
+  expect(screen.queryByLabelText('Reasoning')).toBeNull()
+  expect(screen.getByText('Copy the model id from the output of agy models.')).toBeInTheDocument()
+})
+
+test('the JSON mode hint shows on an API runner only', () => {
+  const view = show()
+  expect(screen.getByText(/Asks for a JSON reply/)).toBeInTheDocument()
+  view.unmount()
+  show({ saved: agyView })
+  expect(screen.queryByText(/Asks for a JSON reply/)).toBeNull()
+})

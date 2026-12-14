@@ -206,13 +206,54 @@ test('Clear key deletes the key at once', async () => {
   await waitFor(() => expect(screen.getAllByText('JSON · No key').length).toBeGreaterThan(0))
 })
 
-test('a failed Clear key shows a toast and keeps the key', async () => {
+test('a failed Clear key says so beside the key field, with no toast, and keeps the key', async () => {
   vi.spyOn(api, 'deleteRunnerKey').mockRejectedValue(new ApiError(500, { detail: 'keyring busy' }))
   const { user } = show([make('a', { has_key: true })])
   await user.click(screen.getByRole('button', { name: 'Edit a' }))
   await user.click(within(dialog()).getByRole('button', { name: 'Clear' }))
-  expect(await findToast()).toHaveTextContent('keyring busy')
+  expect(await within(dialog()).findByText('keyring busy')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull()
   expect(screen.getByText('JSON · Key saved')).toBeInTheDocument()
+})
+
+test('a new runner whose key fails still shows on its page', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (c) => echo(c))
+  vi.spyOn(api, 'putRunnerKey').mockRejectedValue(new ApiError(500, { detail: 'nope' }))
+  const { user } = show(many(25))
+  await user.click(screen.getByRole('button', { name: 'Add runner' }))
+  await user.type(within(dialog()).getByLabelText('Name'), 'new-one')
+  await user.type(within(dialog()).getByLabelText('Endpoint'), 'http://y/v1')
+  await user.type(within(dialog()).getByLabelText(/api key for new-one/i), 'k')
+  await user.click(within(dialog()).getByRole('button', { name: 'Add runner' }))
+  expect(await within(dialog()).findByText(/Key not saved/)).toBeInTheDocument()
+  await user.click(within(dialog()).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByRole('button', { name: 'Edit new-one' })).toBeInTheDocument()
+})
+
+test('a failed key save shows the backend text and never the key', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (c) => echo(c))
+  vi.spyOn(api, 'putRunnerKey').mockRejectedValue(new ApiError(500, { detail: 'keyring locked' }))
+  const { user } = show([make('a')])
+  await user.click(screen.getByRole('button', { name: 'Edit a' }))
+  await user.type(within(dialog()).getByLabelText(/api key for a/i), 'sk-secret')
+  await user.click(within(dialog()).getByRole('button', { name: 'Save' }))
+  expect(await within(dialog()).findByText('Key not saved: keyring locked')).toBeInTheDocument()
+  expect(document.body.textContent).not.toContain('sk-secret')
+  expect(screen.queryByDisplayValue('sk-secret')).toBeNull()
+})
+
+test('a rename plus a typed key sends the key to the new name', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (c) => echo(c))
+  const putKey = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
+  const { user } = show([make('a')])
+  await user.click(screen.getByRole('button', { name: 'Edit a' }))
+  const name = within(dialog()).getByLabelText('Name')
+  await user.clear(name)
+  await user.type(name, 'z')
+  await user.type(within(dialog()).getByLabelText(/api key for z/i), 'k-1')
+  await user.click(within(dialog()).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(putKey).toHaveBeenCalledWith('z', 'k-1'))
 })
 
 test('the leave guard follows the popup', async () => {
