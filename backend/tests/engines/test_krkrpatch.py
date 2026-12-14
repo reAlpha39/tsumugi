@@ -161,3 +161,17 @@ def test_launch_args_run_the_loader_wrapped_by_locale_emulator_when_set(settings
 def test_launch_args_refuse_without_the_loader(game):
     with pytest.raises(ValueError, match="install the patch first: KrkrPatchLoader.exe is not in the game folder"):
         launch_args(game, None)
+
+
+def test_install_takes_the_absolute_exe_path_settings_stores(settings, patch, game, build):
+    result = install(settings, patch, game, str(game / "Game.exe"), None, build)
+    assert result.name == "krkrpatch"
+    assert json.loads((game / "KrkrPatch.json").read_text())["gameExecutableFile"] == "Game.exe"
+
+
+def test_an_absolute_exe_in_a_subfolder_is_refused(settings, patch, game, build):
+    (game / "bin").mkdir()
+    (game / "bin" / "Game.exe").write_bytes(b"MZ")
+    with pytest.raises(ValueError, match="KrkrPatch needs the game exe directly in the game folder"):
+        install(settings, patch, game, str(game / "bin" / "Game.exe"), None, build)
+    assert not [n for n in FILES if (game / n).exists()]
