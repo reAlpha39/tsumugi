@@ -218,9 +218,9 @@
   to { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; }
 }
 
+/* No `to` frame: the tint fades into the element's own background (a tinted box stays tinted, no snap at the end). */
 @keyframes ref-arrive {
   from { background-color: var(--moss-tint); }
-  to { background-color: transparent; }
 }
 
 .ref-leaving {

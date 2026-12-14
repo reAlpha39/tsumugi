@@ -54,7 +54,7 @@ export function StyleChange({ slug, proposal, busy, onAccept, onReject, onRestor
   )
 
   return (
-    <div ref={ref} className={`mt-3 rounded-control border p-3 text-body ${rejected ? 'border-rule bg-surface' : 'border-need-line bg-need-bg'} ${focused ? 'ref-arrived' : ''}`}>
+    <div ref={ref} className={`mt-3 rounded-control border p-3 text-body ${rejected ? 'border-rule bg-surface' : 'border-need-line bg-need-bg'}`}>
       {proposal.status === 'flagged' && (
         <FlagLine payload={proposal.payload} className="mb-2" />
       )}

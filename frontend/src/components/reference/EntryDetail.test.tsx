@@ -85,16 +85,18 @@ test('one entry with a new form and a flag: the focus names the box that is scro
   window.HTMLElement.prototype.scrollIntoView = scroll
   show({ forms: [pendingForm(92, 'patron')], flags: [flag(5, 'patron')], focus: { flag: 5 } })
   const flagBox = screen.getByText('Flagged by the judge').closest('div')!
-  expect(flagBox).toHaveClass('ref-arrived')
-  expect(lastItem()).not.toHaveClass('ref-arrived')
   expect(scroll).toHaveBeenCalledTimes(1)
   expect(scroll).toHaveBeenCalledWith({ block: 'center' })
+  expect(scroll.mock.contexts[0]).toBe(flagBox)
 })
 
-test('the focused new form box is the one highlighted', () => {
+test('the focused new form box is the one scrolled into view', () => {
+  const scroll = vi.fn()
+  window.HTMLElement.prototype.scrollIntoView = scroll
   show({ forms: [pendingForm(92, 'patron')], flags: [flag(5, 'patron')], focus: { form: 92 } })
-  expect(lastItem()).toHaveClass('ref-arrived')
-  expect(screen.getByText('Flagged by the judge').closest('div')).not.toHaveClass('ref-arrived')
+  expect(scroll).toHaveBeenCalledTimes(1)
+  expect(scroll.mock.contexts[0]).toBe(lastItem())
+  expect(lastItem()).not.toHaveClass('ref-arrived') // a tinted box gets no flash
 })
 
 test('the History section follows the origin', () => {
