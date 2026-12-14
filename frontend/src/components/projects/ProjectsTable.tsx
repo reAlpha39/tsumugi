@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp, Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import type { JSX } from 'react'
 import { Link } from 'react-router'
 import type { JobStatus, ProjectOut } from '../../types'
+import { SortHeading } from '../common/SortHeading'
 import { RowMenu } from './RowMenu'
 import { doneLines, ENGINE_LABELS, matchesSearch, splitMatch, type SortDir, type SortKey } from './projectList'
 
@@ -109,28 +110,6 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
 
 const HEAD = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium text-muted'
 
-interface SortHeadingProps {
-  label: string
-  sortKey: SortKey
-  sort: SortKey
-  dir: SortDir
-  onSort: (key: SortKey) => void
-  className?: string
-}
-
-function SortHeading({ label, sortKey, sort, dir, onSort, className = '' }: SortHeadingProps): JSX.Element {
-  const sorted = sortKey === sort
-  const Arrow = dir === 'asc' ? ArrowUp : ArrowDown
-  return (
-    <th className={`${HEAD} ${className}`} aria-sort={sorted ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-      <button type="button" onClick={() => onSort(sortKey)} className={`inline-flex w-full items-center gap-1 hover:text-ink ${sorted ? 'text-ink' : ''}`}>
-        {label}
-        {sorted && <Arrow size={14} aria-hidden="true" />}
-      </button>
-    </th>
-  )
-}
-
 interface ProjectsTableProps {
   projects: ProjectOut[]
   query: string
@@ -147,11 +126,11 @@ export function ProjectsTable({ projects, query, canDelete, onDelete, sort, dir,
     <table className="w-full border-collapse text-left">
       <thead className="max-[720px]:hidden">
         <tr>
-          <SortHeading label="Game" sortKey="title" className="pl-5" {...heading} />
-          <SortHeading label="Progress" sortKey="progress" {...heading} />
-          <SortHeading label="Lines" sortKey="lines" {...heading} />
-          <SortHeading label="Triage" sortKey="triage" {...heading} />
-          <SortHeading label="Last run" sortKey="recent" {...heading} />
+          <SortHeading label="Game" sortKey="title" className={`${HEAD} pl-5`} {...heading} />
+          <SortHeading label="Progress" sortKey="progress" className={HEAD} {...heading} />
+          <SortHeading label="Lines" sortKey="lines" className={HEAD} {...heading} />
+          <SortHeading label="Triage" sortKey="triage" className={HEAD} {...heading} />
+          <SortHeading label="Last run" sortKey="recent" className={HEAD} {...heading} />
           <th className={HEAD}><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
