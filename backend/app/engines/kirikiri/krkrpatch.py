@@ -58,9 +58,10 @@ def install(
     """
     if not game_exe:
         raise ValueError("KrkrPatch needs the game exe set")
-    if Path(game_exe).parent != Path("."):
+    exe = game_path / game_exe  # Settings stores an absolute path, which replaces game_path here
+    if exe.parent.resolve() != game_path.resolve():
         raise ValueError("KrkrPatch needs the game exe directly in the game folder")
-    if not (game_path / game_exe).is_file():
+    if not exe.is_file():
         raise ValueError(f"game executable not found: {game_exe}")
     for name in (VERSION_DLL, OVERRIDE_ARCHIVE):
         if (game_path / name).exists():
@@ -72,7 +73,7 @@ def install(
     loader = tool_path(settings, f"{_BUNDLE}/{LOADER}")
     dll = tool_path(settings, f"{_BUNDLE}/{KRKRPATCH_DLL}")
     config = build_dir / CONFIG
-    config.write_text(config_json(game_exe), encoding="utf-8")
+    config.write_text(config_json(exe.name), encoding="utf-8")
     result = loose_install.install(
         [(LOADER, loader), (KRKRPATCH_DLL, dll), (CONFIG, config), (PATCH, patch)], game_path, installed_files
     )
