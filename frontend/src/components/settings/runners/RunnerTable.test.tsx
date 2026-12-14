@@ -27,6 +27,12 @@ test('lists each runner with its settings', () => {
   expect(within(apiRow).getByText('240')).toBeInTheDocument()
 })
 
+test('an agy row shows no flags under the model', () => {
+  show()
+  const [, agyRow] = screen.getAllByRole('row')
+  expect(within(agyRow).queryByText(/JSON|Schema|Batch|Key/)).toBeNull()
+})
+
 test('Used by names every slot holding the runner', () => {
   show({ stageRunners: { draft: 'a', escalate: 'a', prepare: 'a' } })
   const row = screen.getAllByRole('row')[1]

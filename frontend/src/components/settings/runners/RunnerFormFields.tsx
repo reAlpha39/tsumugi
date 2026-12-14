@@ -100,10 +100,9 @@ export function RunnerFormFields({ draft, errors, saved, busy, usedBy, nameRef, 
       {isApi && (
         <>
           <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3 max-[720px]:grid-cols-1">
-            <Field label="Endpoint">
+            <Field label="Endpoint" {...msg('base_url')}>
               <input
-                className={input}
-                disabled={busy}
+                {...bad('base_url')}
                 value={draft.base_url}
                 onChange={(e) => {
                   const base_url = e.target.value

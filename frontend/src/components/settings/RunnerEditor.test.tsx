@@ -151,14 +151,17 @@ test('a failed save keeps the popup open with a toast', async () => {
   expect(putKey).not.toHaveBeenCalled()
 })
 
-test('a failed save with a typed key says to type it again', async () => {
+test('a failed save with a typed key keeps the popup and the key, and the toast is just the error', async () => {
   vi.spyOn(api, 'putRunners').mockRejectedValue(new ApiError(500, { detail: 'disk full' }))
   const { user } = show([make('a')])
   await user.click(screen.getByRole('button', { name: 'Edit a' }))
   await user.type(within(dialog()).getByLabelText('Model'), 'x')
   await user.type(within(dialog()).getByLabelText(/api key for a/i), 'k')
   await user.click(within(dialog()).getByRole('button', { name: 'Save' }))
-  expect(await findToast()).toHaveTextContent('Runner not saved; type the key again.')
+  const toast = await findToast()
+  expect(toast).toHaveTextContent('disk full')
+  expect(toast).not.toHaveTextContent('type the key again')
+  expect(within(dialog()).getByLabelText(/api key for a/i)).toHaveValue('k')
 })
 
 test('Remove sends the list without it and closes', async () => {

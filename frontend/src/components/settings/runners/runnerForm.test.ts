@@ -59,6 +59,27 @@ test('validateDraft refuses a name another runner has, ignoring case', () => {
   expect(validateDraft({ ...draftOf(local), name: 'other' }, ['fake'])).toEqual({})
 })
 
+test('validateDraft wants an endpoint on an API runner, as http or https with a host', () => {
+  const api = draftOf(local)
+  expect(validateDraft({ ...api, base_url: '' }, [])).toEqual({ base_url: 'Give the endpoint, for example https://openrouter.ai/api/v1.' })
+  expect(validateDraft({ ...api, base_url: '  ' }, [])).toEqual({ base_url: 'Give the endpoint, for example https://openrouter.ai/api/v1.' })
+  for (const bad of ['localhost:1234/v1', 'ftp://x/v1', 'http://', 'not a url']) {
+    expect(validateDraft({ ...api, base_url: bad }, [])).toEqual({ base_url: 'The endpoint must start with http:// or https://.' })
+  }
+  for (const good of ['http://localhost:1234/v1', 'https://openrouter.ai/api/v1']) expect(validateDraft({ ...api, base_url: good }, [])).toEqual({})
+})
+
+test('validateDraft leaves the endpoint of an agy runner alone', () => {
+  expect(validateDraft({ ...draftOf(agy), base_url: '' }, [])).toEqual({})
+})
+
+test('validateDraft keeps the name to the server pattern', () => {
+  const message = 'Use letters, digits, spaces, dots, dashes or underscores, up to 64 characters.'
+  for (const bad of ['a/b', 'café', 'a'.repeat(65), 'x:y']) expect(validateDraft({ ...draftOf(local), name: bad }, [])).toEqual({ name: message })
+  expect(validateDraft({ ...draftOf(local), name: 'My runner_2.x-1' }, [])).toEqual({})
+  expect(validateDraft({ ...draftOf(local), name: 'a'.repeat(64) }, [])).toEqual({})
+})
+
 test('validateDraft wants parallel as a whole number from 1 to 8', () => {
   const message = 'Parallel must be a whole number from 1 to 8.'
   for (const bad of ['9', '1.5', '0', '']) expect(validateDraft({ ...draftOf(local), max_concurrency: bad }, [])).toEqual({ max_concurrency: message })

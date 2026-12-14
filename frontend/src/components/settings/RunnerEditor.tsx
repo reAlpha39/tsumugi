@@ -72,8 +72,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
         views = await putRunners(next)
         if (!saved) setPage(Math.ceil(views.length / size)) // saved now, so show it even if its key fails
       } catch (err) {
-        const message = detailMessage(err, 'Could not save the runner.')
-        showError(key !== '' ? `${message} Runner not saved; type the key again.` : message)
+        showError(detailMessage(err, 'Could not save the runner.'))
         return 'failed'
       }
     }

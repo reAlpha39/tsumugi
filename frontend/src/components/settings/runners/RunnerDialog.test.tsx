@@ -44,6 +44,20 @@ test('the Batch box shows only for an OpenRouter endpoint', async () => {
   expect(screen.queryByLabelText(/^Batch:/)).toBeNull()
 })
 
+test('an empty or bad Endpoint stops Save and shows the reason under the field', async () => {
+  const { props, user } = show({ saved: null })
+  await user.type(screen.getByLabelText('Name'), 'new')
+  await user.click(screen.getByRole('button', { name: 'Add runner' }))
+  const endpoint = screen.getByLabelText('Endpoint')
+  expect(endpoint).toHaveAttribute('aria-invalid', 'true')
+  expect(endpoint).toHaveFocus()
+  expect(screen.getByText('Give the endpoint, for example https://openrouter.ai/api/v1.')).toBeInTheDocument()
+  await user.type(endpoint, 'localhost:1234/v1')
+  await user.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByText('The endpoint must start with http:// or https://.')).toBeInTheDocument()
+  expect(props.onSave).not.toHaveBeenCalled()
+})
+
 test('a bad value stops Save and marks the field', async () => {
   const { props, user } = show()
   const parallel = screen.getByLabelText('Parallel')
