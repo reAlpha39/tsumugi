@@ -12,10 +12,23 @@ export const TOAST_MS = 5000
 
 let toasts: readonly Toast[] = []
 let nextId = 1
+let held = false // the pointer or keyboard focus is on the stack: nothing times out
+const timers = new Map<number, ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
 
+function arm(id: number): void {
+  timers.set(id, setTimeout(() => dismissToast(id), TOAST_MS))
+}
+
+function disarm(id: number): void {
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+}
+
 function publish(next: readonly Toast[]): void {
+  toasts.filter((t) => !next.includes(t)).forEach((t) => disarm(t.id))
   toasts = next
+  if (next.length === 0) held = false // the stack is gone, so no leave event will come
   listeners.forEach((listener) => listener())
 }
 
@@ -24,12 +37,25 @@ export function showError(message: string): void {
   const id = nextId++
   const others = toasts.filter((t) => t.message !== message)
   publish([...others, { id, message }].slice(-MAX_TOASTS))
-  setTimeout(() => dismissToast(id), TOAST_MS)
+  if (!held && toasts.some((t) => t.id === id)) arm(id)
 }
 
 export function dismissToast(id: number): void {
   if (!toasts.some((t) => t.id === id)) return
   publish(toasts.filter((t) => t.id !== id))
+}
+
+/** Pointer or focus on the stack: keep every toast until releaseToasts. */
+export function holdToasts(): void {
+  held = true
+  toasts.forEach((t) => disarm(t.id))
+}
+
+/** Pointer and focus left: every toast gets its full TOAST_MS again. */
+export function releaseToasts(): void {
+  if (!held) return
+  held = false
+  toasts.forEach((t) => arm(t.id))
 }
 
 export function clearToasts(): void {
