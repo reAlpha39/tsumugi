@@ -8,9 +8,10 @@ import { DeleteDialog } from '../components/projects/DeleteDialog'
 import { ProjectsTable } from '../components/projects/ProjectsTable'
 import { ProjectsToolbar } from '../components/projects/ProjectsToolbar'
 import { WaitingMenu } from '../components/projects/WaitingMenu'
-import { filterProjects, pageOf, sortProjects, statusCounts, waitingProjects } from '../components/projects/projectList'
-import { ProjectsPager } from '../components/projects/ProjectsPager'
-import { usePageSize } from '../components/projects/usePageSize'
+import { filterProjects, sortProjects, statusCounts, waitingProjects } from '../components/projects/projectList'
+import { pageOf } from '../components/common/paging'
+import { Pager } from '../components/common/Pager'
+import { usePageSize } from '../components/common/usePageSize'
 import { useListFilters } from '../components/projects/useListFilters'
 import { useSearchShortcut } from '../hooks/useSearchShortcut'
 import { HostActionsContext } from '../context'
@@ -46,7 +47,7 @@ export function ProjectsPage() {
   const waiting = useMemo(() => waitingProjects(projects ?? []), [projects])
 
   const total = projects?.length ?? 0
-  const [size, setSize] = usePageSize()
+  const [size, setSize] = usePageSize('tsumugi.projects.pageSize')
   const paged = pageOf(shown, filters.page, size)
 
   return (
@@ -90,7 +91,7 @@ export function ProjectsPage() {
                 </p>
               )}
               {shown.length > 0 && (
-                <ProjectsPager
+                <Pager
                   paged={paged}
                   count={shown.length}
                   size={size}
