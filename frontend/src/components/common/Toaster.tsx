@@ -1,14 +1,14 @@
 import { X } from 'lucide-react'
 import { dismissToast, useToasts } from './toast'
 
-/** The app's one stack of action-error toasts, bottom-right (full width on a phone). */
+/** The app's one stack of action-error toasts, top-right (full width under the top bar on a phone). */
 export function Toaster() {
   const toasts = useToasts()
   if (toasts.length === 0) return null
   return (
     <section
       aria-label="Notifications"
-      className="fixed right-4 bottom-4 z-[60] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2 max-[720px]:right-2 max-[720px]:bottom-2 max-[720px]:left-2 max-[720px]:w-auto max-[720px]:max-w-none"
+      className="fixed top-4 right-4 z-[60] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2 max-[720px]:top-14 max-[720px]:right-2 max-[720px]:left-2 max-[720px]:w-auto max-[720px]:max-w-none"
     >
       {toasts.map((t) => (
         <div
