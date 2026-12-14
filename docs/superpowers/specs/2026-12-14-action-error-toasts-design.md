@@ -53,4 +53,4 @@ The owner picked A.
 - Sorting each of the 73 sites into action error or not, by the rule above. List the sites that are unclear in the plan for the owner.
 - Whether a site's error should also clear when its next attempt starts (today many sites do `setError(null)` on retry). Suggested: leave earlier toasts; the owner closes them.
 
-**Amended 2026-12-14 (owner):** toasts sit top-right (under the top bar on a phone) and go after 5 seconds; the same message again starts its 5 seconds over.
+**Amended 2026-12-14 (owner):** toasts sit top-right (under the top bar on a phone) and go after 5 seconds; the same message again starts its 5 seconds over. While the pointer or keyboard focus is on the stack none goes; each gets its full 5 seconds again after both leave.

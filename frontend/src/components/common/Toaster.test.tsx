@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from './Toaster'
@@ -54,6 +54,41 @@ describe('Toaster', () => {
     act(() => vi.advanceTimersByTime(4000))
     expect(texts()).toEqual(['a'])
     act(() => vi.advanceTimersByTime(1000))
+    expect(texts()).toEqual([])
+  })
+
+  it('stays while the pointer is over it, then gets 5 seconds again', () => {
+    vi.useFakeTimers()
+    render(<Toaster />)
+    act(() => showError('a'))
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    fireEvent.mouseEnter(region)
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(texts()).toEqual(['a'])
+    fireEvent.mouseLeave(region)
+    act(() => vi.advanceTimersByTime(4999))
+    expect(texts()).toEqual(['a'])
+    act(() => vi.advanceTimersByTime(1))
+    expect(texts()).toEqual([])
+  })
+
+  it('stays while keyboard focus is on it', () => {
+    vi.useFakeTimers()
+    render(<Toaster />)
+    act(() => showError('a'))
+    fireEvent.focus(screen.getByRole('button', { name: 'Dismiss' }))
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(texts()).toEqual(['a'])
+  })
+
+  it('a toast shown after one was dismissed under the pointer still goes after 5 seconds', () => {
+    vi.useFakeTimers()
+    render(<Toaster />)
+    act(() => showError('a'))
+    fireEvent.mouseEnter(screen.getByRole('region', { name: 'Notifications' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    act(() => showError('b'))
+    act(() => vi.advanceTimersByTime(5000))
     expect(texts()).toEqual([])
   })
 
