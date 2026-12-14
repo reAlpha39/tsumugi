@@ -226,6 +226,11 @@ def remove_key(name: str, request: Request) -> None:
 def put_host(body: HostBody, request: Request) -> dict:
     sent = body.model_dump(exclude_unset=True)
     update = {k: v for k, v in sent.items() if v is not None or k in _CLEARABLE}
+    le = update.get("locale_emulator_path")
+    if le is not None:  # Launch runs it: a folder fails there with "Access is denied"
+        path = Path(le)
+        if not (path.is_file() and path.suffix.lower() == ".exe"):
+            raise HTTPException(status_code=422, detail="Locale Emulator must be the path to LEProc.exe, an existing .exe file")
     with request.app.state.settings_lock:  # app.state.settings is left alone: these take effect after a restart
         return _host_view(save_changes(**update))
 

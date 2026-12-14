@@ -364,13 +364,15 @@ def test_host_settings_host_only(client, lan_client):
 
 
 def test_host_settings_partial_update_and_clear(client, tmp_path):
+    le = tmp_path / "LEProc.exe"
+    le.write_bytes(b"MZ")
     r = client.put(
         "/api/settings/host",
-        json={"port": 9000, "workspace_root": str(tmp_path / "w2"), "locale_emulator_path": "C:/LE/LEProc.exe"},
+        json={"port": 9000, "workspace_root": str(tmp_path / "w2"), "locale_emulator_path": str(le)},
     )
     assert r.status_code == 200
     saved = load_settings()
-    assert (saved.port, saved.bind_host, saved.locale_emulator_path) == (9000, "0.0.0.0", "C:/LE/LEProc.exe")
+    assert (saved.port, saved.bind_host, saved.locale_emulator_path) == (9000, "0.0.0.0", str(le))
     assert client.get("/api/settings").json()["host"]["port"] == 9000  # the form shows what was saved
     assert client.put("/api/settings/host", json={"locale_emulator_path": None}).status_code == 200
     assert load_settings().locale_emulator_path is None and load_settings().port == 9000
@@ -378,7 +380,9 @@ def test_host_settings_partial_update_and_clear(client, tmp_path):
 
 def test_host_settings_wait_for_a_restart(client, app, project_slug, tmp_path):
     running = app.state.settings
-    body = {"port": 9000, "workspace_root": str(tmp_path / "w2"), "bind_host": "127.0.0.1", "locale_emulator_path": "C:/x.exe"}
+    le = tmp_path / "x.exe"
+    le.write_bytes(b"MZ")
+    body = {"port": 9000, "workspace_root": str(tmp_path / "w2"), "bind_host": "127.0.0.1", "locale_emulator_path": str(le)}
     assert client.put("/api/settings/host", json=body).status_code == 200
     assert app.state.settings == running  # the UI says "Takes effect after restart"
     assert [p["id"] for p in client.get("/api/projects").json()] == [project_slug]  # still the running workspace
@@ -386,9 +390,25 @@ def test_host_settings_wait_for_a_restart(client, app, project_slug, tmp_path):
     client.post("/api/settings/token/regenerate")
     saved = load_settings()
     assert (saved.port, saved.workspace_root, saved.bind_host) == (9000, tmp_path / "w2", "127.0.0.1")
-    assert saved.locale_emulator_path == "C:/x.exe" and saved.runners[0].name == "local"
+    assert saved.locale_emulator_path == str(le) and saved.runners[0].name == "local"
     assert saved.access_token == app.state.settings.access_token != running.access_token
     assert (app.state.settings.port, app.state.settings.workspace_root) == (running.port, running.workspace_root)
+
+
+@pytest.mark.parametrize("make", ["folder", "missing", "not_exe"])
+def test_locale_emulator_must_be_an_existing_exe_file(client, tmp_path, make):
+    if make == "folder":
+        path = tmp_path / "Locale.Emulator.2.5.0.1"
+        path.mkdir()
+    elif make == "missing":
+        path = tmp_path / "LEProc.exe"
+    else:
+        path = tmp_path / "LEProc.txt"
+        path.write_text("x")
+    r = client.put("/api/settings/host", json={"locale_emulator_path": str(path), "port": 9000})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Locale Emulator must be the path to LEProc.exe, an existing .exe file"
+    assert load_settings().locale_emulator_path is None and load_settings().port != 9000  # nothing saved
 
 
 def test_host_settings_agy_fields(client):
