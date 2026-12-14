@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -7,6 +8,7 @@ import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
 import type { EventOut, JobOut } from '../../types'
 import { GetScriptsPanel } from './GetScriptsPanel'
+import { findToast, mountToaster } from '../../test/toast'
 
 const idle = { running: false, started_at: null, scripts_seen: 0 }
 const running = (scripts_seen: number) => ({ running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen })
@@ -197,7 +199,7 @@ test('a refused start shows the reason', async () => {
   vi.spyOn(api, 'startDump').mockRejectedValue(new ApiError(409, { detail: 'uninstall the patch first' }))
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('uninstall the patch first')
+  expect(await findToast()).toHaveTextContent('uninstall the patch first')
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
 })
 
@@ -265,7 +267,7 @@ test('a Stop that is refused shows why and can be tried again', async () => {
   await startAgent()
   vi.spyOn(api, 'stopJob').mockRejectedValue(new ApiError(409, { detail: 'the job already ended' }))
   await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('the job already ended')
+  expect(await findToast()).toHaveTextContent('the job already ended')
   expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
 })
 
@@ -324,7 +326,7 @@ test('a start refused for the missing agy path shows that message and opens no s
   const open = vi.spyOn(api, 'openJobStream')
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Let an agent extract' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('set the agy path in Settings')
+  expect(await findToast()).toHaveTextContent('set the agy path in Settings')
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
   expect(open).not.toHaveBeenCalled()
 })
@@ -891,3 +893,5 @@ test('without onFailed, a failed extraction still shows its message', async () =
   act(() => stream.onJob(finish('failed')))
   expect(screen.getByRole('alert')).toHaveTextContent('No bundled tool could extract the raw scripts.')
 })
+
+beforeEach(mountToaster)

@@ -4,6 +4,7 @@ import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn, ProjectOut } from '../../types'
 import { Card } from '../common/Card'
 import { primaryButton, secondaryButton } from '../common/buttons'
+import { showError } from '../common/toast'
 
 const inputClass = 'h-8 w-full max-w-lg rounded-control border border-rule bg-surface px-2 text-body'
 
@@ -73,7 +74,7 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
     try {
       onCreated(await createProject(body))
     } catch (err) {
-      setError(err instanceof ApiError && err.detail ? err.detail : 'Could not create the project.')
+      showError(err instanceof ApiError && err.detail ? err.detail : 'Could not create the project.')
       setCreating(false)
     }
   }

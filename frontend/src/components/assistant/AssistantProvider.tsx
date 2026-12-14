@@ -9,6 +9,7 @@ import {
   ASSISTANT_POLL_MS, TURN_POLL_MS, AssistantContext, AssistantFocusContext, PAGE_LABELS, type AssistantApi, type AssistantFocus,
 } from './assistantContext'
 import { cursorOf, upsertMessages } from './chatModel'
+import { showError } from '../common/toast'
 
 const OPEN_KEY = 'tsumugi.assistant.open'
 
@@ -51,7 +52,6 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   const viewRef = useRef(view)
   const [open, setOpenState] = useState(readOpen)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [pending, setPending] = useState(0)
   const [focus, setFocusState] = useState<AssistantFocus>({})
   const [changes, setChanges] = useState(0)
@@ -114,7 +114,6 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       l.gen++
       show({ slug, chat: null, messages: [] })
       setLoadError(null)
-      setActionError(null)
     }
     read()
   }, [slug, pathname, read, show])
@@ -143,15 +142,14 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   }, [])
   const context = useMemo<PageContext>(() => ({ page: pageOf(pathname), ...focus }), [pathname, focus])
 
-  // One action at a time shows `busy`; its failure is `actionError` (a 409 carries the server's sentence) and `false`.
+  // One action at a time shows `busy`; its failure shows as a toast (a 409 carries the server's sentence) and returns `false`.
   const act = useCallback(async (call: (gen: number, after: number) => Promise<void>) => {
     setPending((n) => n + 1)
-    setActionError(null)
     try {
       await call(ledger.current.gen, cursorOf(viewRef.current.messages))
       return true
     } catch (err) {
-      setActionError(detailMessage(err, 'That did not work.'))
+      showError(detailMessage(err, 'That did not work.'))
       read() // a refusal often means the chat moved on elsewhere (a card answered, a turn running): show what is there now
       return false
     } finally {
@@ -173,7 +171,6 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       chat: shown.chat,
       messages: shown.messages,
       loadError,
-      actionError,
       busy: pending > 0,
       open,
       setOpen,
@@ -203,7 +200,7 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       changes,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply only touches refs and stable setters
-    [shown.chat, shown.messages, loadError, actionError, pending, open, setOpen, context, slug, act, read, load, show, changes],
+    [shown.chat, shown.messages, loadError, pending, open, setOpen, context, slug, act, read, load, show, changes],
   )
 
   return (

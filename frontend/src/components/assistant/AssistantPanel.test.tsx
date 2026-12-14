@@ -7,6 +7,7 @@ import type { AssistantMessage, ChatState } from '../../types'
 import { AssistantPanel } from './AssistantPanel'
 import { AssistantProvider } from './AssistantProvider'
 import { useAssistant, useAssistantFocus } from './assistantContext'
+import { findToast, mountToaster } from '../../test/toast'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
@@ -104,7 +105,7 @@ test('a refused send keeps the typed text', async () => {
   mount()
   const box = await screen.findByRole('textbox')
   await userEvent.type(box, 'keep me{Enter}')
-  await screen.findByRole('alert')
+  await findToast()
   expect((box as HTMLTextAreaElement).value).toBe('keep me')
 })
 
@@ -146,9 +147,8 @@ test('the second message is refused while running with the server\'s text', asyn
   vi.spyOn(api, 'sendMessage').mockRejectedValue(new api.ApiError(409, { detail: 'The assistant is still answering.' }))
   mount()
   await userEvent.type(await screen.findByRole('textbox'), 'again{Enter}')
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert.textContent).toBe('The assistant is still answering.')
-  expect(alert.className).toContain('text-crimson')
 })
 
 test('a failed read shows its error in crimson while the chat stays', async () => {
@@ -185,7 +185,7 @@ test('Clear keeps its confirm open when the clear failed', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Clear' }))
   const confirm = screen.getByText(/Clear this chat/).parentElement as HTMLElement
   await userEvent.click(within(confirm).getByRole('button', { name: 'Clear' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('A turn is running.')
+  expect((await findToast()).textContent).toBe('A turn is running.')
   expect(screen.getByText(/Clear this chat/)).toBeTruthy()
 })
 
@@ -310,3 +310,5 @@ test('a running card shows its own progress, not Working', async () => {
   expect(screen.getByText('Running')).toBeTruthy()
   expect(screen.queryByText('Working')).toBeNull()
 })
+
+beforeEach(mountToaster)

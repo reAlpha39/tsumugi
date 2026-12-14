@@ -6,6 +6,7 @@ import * as api from '../../services/api'
 import type { AssistantMessage, ChatState } from '../../types'
 import { AssistantProvider } from './AssistantProvider'
 import { TURN_POLL_MS, useAssistant, useAssistantChanges, useAssistantFocus, type AssistantApi } from './assistantContext'
+import { mountToaster, toast } from '../../test/toast'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
@@ -200,7 +201,7 @@ test('an action that fails reads the chat, so a card another tab answered is not
   await flush()
   getChat.mockResolvedValue(chat([card(2, 'running')], { turn: { running: true } }))
   await act(async () => { await latest.answer(2, 'run') })
-  expect(latest.actionError).toBe('That card was already answered.')
+  expect(toast()).toHaveTextContent('That card was already answered.')
   expect(getChat).toHaveBeenLastCalledWith('dc5', 2)
   expect(latest.messages[1].card?.state).toBe('running')
   expect(latest.chat?.turn.running).toBe(true)
@@ -214,7 +215,7 @@ test('a 409 on send shows the server\'s detail', async () => {
   mount()
   await flush()
   await act(async () => { await latest.send('hi') })
-  expect(latest.actionError).toBe('A turn is already running.')
+  expect(toast()).toHaveTextContent('A turn is already running.')
   expect(latest.busy).toBe(false)
 })
 
@@ -399,3 +400,5 @@ test('a new tool row that wrote tells the page behind; reads, failures, old rows
   await act(async () => latest.reload())
   expect(seen).toHaveBeenCalledTimes(1) // a row already held is not news again
 })
+
+beforeEach(mountToaster)

@@ -26,7 +26,7 @@ function contextText({ page, line_id, job_id, file_id, proposal_id }: ReturnType
  * inside (the pages keep their own Esc).
  */
 export function AssistantPanel({ slug }: { slug: string }) {
-  const { chat, messages, loadError, actionError, busy, open, setOpen, context, send, answer, stop, clear, setMode } = useAssistant()
+  const { chat, messages, loadError, busy, open, setOpen, context, send, answer, stop, clear, setMode } = useAssistant()
   const [draft, setDraft] = useState('')
   const [confirming, setConfirming] = useState(false)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -58,7 +58,6 @@ export function AssistantPanel({ slug }: { slug: string }) {
     event.preventDefault()
     void submit()
   }
-  const error = actionError ?? loadError
 
   return (
     <div
@@ -107,7 +106,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
         )}
       />
       <div className="flex flex-col gap-2 border-t border-rule p-3">
-        {error && <p role="alert" className="text-meta text-crimson">{error}</p>}
+        {loadError && <p role="alert" className="text-meta text-crimson">{loadError}</p>}
         <textarea
           ref={composer}
           aria-label="Message"

@@ -23,6 +23,7 @@ import { ExtractAgentControls } from './ExtractAgentControls'
 import { ApprovalCard } from './ApprovalCard'
 import type { ExtractApproval } from '../../services/api'
 import type { RunnerView } from '../../types'
+import { showError } from '../common/toast'
 
 const POLL_MS = 5000
 const NOT_RUNNING: DumpStatus = { running: false, started_at: null, scripts_seen: 0 }
@@ -94,7 +95,7 @@ function DumpByPlaying({
     try {
       setStatus(await startDump(slug))
     } catch (err) {
-      setError(detailMessage(err, 'Could not start the dump.'))
+      showError(detailMessage(err, 'Could not start the dump.'))
     } finally {
       setBusy(false)
     }
@@ -287,7 +288,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
     try {
       setJobId((await startJob(slug)).job_id)
     } catch (err) {
-      setError(detailMessage(err, method === 'agent' ? 'Could not start the agent.' : 'Could not start the bundled tools.'))
+      showError(detailMessage(err, method === 'agent' ? 'Could not start the agent.' : 'Could not start the bundled tools.'))
     } finally {
       setBusy(false)
     }
@@ -307,7 +308,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
       await stopJob(slug, jobId) // the job's end comes through the stream
     } catch (err) {
       setStopping(false)
-      setError(detailMessage(err, method === 'agent' ? 'Could not stop the agent.' : 'Could not stop the bundled tools.'))
+      showError(detailMessage(err, method === 'agent' ? 'Could not stop the agent.' : 'Could not stop the bundled tools.'))
     }
   }
 
