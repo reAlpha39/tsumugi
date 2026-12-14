@@ -15,7 +15,6 @@ export function TemplateCard({
   onSave,
   onDiscard,
   onReset,
-  error,
   variables,
   children,
 }: {
@@ -27,7 +26,6 @@ export function TemplateCard({
   onSave: () => void
   onDiscard: () => void
   onReset: () => void
-  error: string | null
   variables: string[]
   children: ReactNode
 }) {
@@ -128,11 +126,6 @@ export function TemplateCard({
         {dirty && (
           <span className="rounded-full bg-ochre-tint px-2 text-meta font-semibold text-ochre-ink">
             Unsaved edit
-          </span>
-        )}
-        {error && (
-          <span role="alert" className="text-crimson">
-            {error}
           </span>
         )}
       </div>

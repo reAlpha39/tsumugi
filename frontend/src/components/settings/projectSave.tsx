@@ -3,24 +3,30 @@ import { ButtonSpinner } from '../common/ButtonSpinner'
 import { primaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import type { ProjectOut } from '../../types'
+import { showError } from '../common/toast'
 
-/** Saves a piece of the project. `save` reports the saved project; `fail` shows a reason the page itself found. */
+/** Saves a piece of the project. `save` reports the saved project (a failure shows as a toast); `fail` shows a reason the page itself found, inline. */
 // oxlint-disable-next-line react/only-export-components
 export function useProjectSave() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  // The server's last refusal, so a section can mark the setting it names; it also shows as a toast.
+  const [refused, setRefused] = useState<string | null>(null)
 
   const save = async (send: () => Promise<ProjectOut>): Promise<ProjectOut | null> => {
     setBusy(true)
     setError(null)
+    setRefused(null)
     setSaved(false)
     try {
       const project = await send()
       setSaved(true)
       return project
     } catch (err) {
-      setError(detailMessage(err, 'Could not save.'))
+      const message = detailMessage(err, 'Could not save.')
+      setRefused(message)
+      showError(message)
       return null
     } finally {
       setBusy(false)
@@ -30,7 +36,7 @@ export function useProjectSave() {
     setError(message)
     setSaved(false)
   }
-  return { busy, error, saved, save, fail }
+  return { busy, error, refused, saved, save, fail }
 }
 
 export interface SaveRowProps {

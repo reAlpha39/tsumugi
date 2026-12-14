@@ -6,7 +6,7 @@ import { initialStage, withEdit } from './studioState'
 test('shows the selected part, variable chips and dirty pill after reset', async () => {
   const onPart = vi.fn()
   const state = withEdit(initialStage({ system: 'system', user: 'user' }), 'system', 'edited')
-  render(<TemplateCard stage="review" state={state} part="system" onPart={onPart} onEdit={vi.fn()} onSave={vi.fn()} onDiscard={vi.fn()} onReset={vi.fn()} error={null} variables={['name']}><div>Preview</div></TemplateCard>)
+  render(<TemplateCard stage="review" state={state} part="system" onPart={onPart} onEdit={vi.fn()} onSave={vi.fn()} onDiscard={vi.fn()} onReset={vi.fn()} variables={['name']}><div>Preview</div></TemplateCard>)
   expect(screen.getByLabelText('System prompt')).toHaveValue('edited')
   expect(screen.getByText('{{name}}')).toBeInTheDocument()
   expect(screen.getByText('Unsaved edit').compareDocumentPosition(screen.getByRole('button', { name: 'Reset to default' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
@@ -19,7 +19,7 @@ test('confirms saving an edit with an unreadable answer', async () => {
   const edit = { system: 'new', user: 'user' }
   const state = { ...initialStage(saved), edit, columns: [saved, edit], cells: [{ line_id: 1, column: 1, status: 'no_answer' as const, action: null, text: null, note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }] }
   const onSave = vi.fn()
-  render(<TemplateCard stage="review" state={state} part="system" onPart={vi.fn()} onEdit={vi.fn()} onSave={onSave} onDiscard={vi.fn()} onReset={vi.fn()} error={null} variables={[]}><div /></TemplateCard>)
+  render(<TemplateCard stage="review" state={state} part="system" onPart={vi.fn()} onEdit={vi.fn()} onSave={onSave} onDiscard={vi.fn()} onReset={vi.fn()} variables={[]}><div /></TemplateCard>)
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(screen.getByText('Some answers to this edit could not be read. Save anyway?')).toBeInTheDocument()
   expect(onSave).not.toHaveBeenCalled()
@@ -54,12 +54,11 @@ test('the pressed part looks pressed and the other does not', () => {
   expect(system).not.toHaveClass('font-semibold')
 })
 
-test('the unsaved pill is ochre, the variable chips are indigo and the save error is crimson', () => {
+test('the unsaved pill is ochre, the variable chips are indigo', () => {
   const state = withEdit(initialStage({ system: 'system', user: 'user' }), 'system', 'edited')
-  render(<TemplateCard {...baseProps} state={state} part="system" variables={['name']} error="unknown variable for review: box" />)
+  render(<TemplateCard {...baseProps} state={state} part="system" variables={['name']} />)
   expect(screen.getByText('Unsaved edit')).toHaveClass('bg-ochre-tint', 'text-ochre-ink')
   expect(screen.getByText('{{name}}')).toHaveClass('bg-indigo-tint', 'text-indigo', 'font-mono')
-  expect(screen.getByRole('alert')).toHaveClass('text-crimson')
   expect(screen.getByRole('group', { name: 'Prompt part' })).toContainElement(screen.getByRole('button', { name: 'System' }))
 })
 

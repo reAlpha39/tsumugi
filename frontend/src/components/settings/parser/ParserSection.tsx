@@ -11,6 +11,7 @@ import { AddSettingMenu } from './AddSettingMenu'
 import { configFromForm, emptyProblems, formProblem, keyFromSaveError, macroProblems, numberProblems, savedConfig } from './parserForm'
 import { EXTRACTION_KEYS, PARSER_KEYS, DEFAULTS_SENTENCE, specFor } from './parserKeys'
 import { ParserBlocks } from './ParserBlocks'
+import { showError } from '../../common/toast'
 
 const REGION_SETTINGS: [string, string][] = [['boundary_tags','boundary tags'],['blank_line_ends_message','blank-line messages'],['skip_blocks','skip blocks'],['speaker_pattern','speaker pattern'],['speaker_tag','speaker tag'],['speaker_tag_pattern','speaker tag pattern'],['choice_pairs','choice pairs'],['text_attrs','text attributes']]
 function regionChanges(before: Record<string, unknown>, after: Record<string, unknown>): string | null {
@@ -69,7 +70,7 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
       return updateProject(project.id,{parser_config:next})
     }); if (saved) finish(saved)
   }
-  const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { state.fail(detailMessage(err,'Could not detect speakers.')) } }
+  const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { showError(detailMessage(err,'Could not detect speakers.')) } }
   const toJson = () => { const next = JSON.stringify(configFromForm(draft),null,2); setText(next); markSaved(JSON.stringify(current,null,2)); setMode('json') }
   const toForm = () => { const value = parse(); if (typeof value === 'string') { setTextProblem(value); return } const issue = formProblem(value); if (issue) { setTextProblem(issue); return } setTextProblem(null); setDraft(value); markSaved(JSON.stringify(current)); setMode('form') }
   const add = (key: string) => {
@@ -81,8 +82,8 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
   const extracted = new Set(EXTRACTION_KEYS)
   const visibleDraft = Object.fromEntries(Object.entries(draft).filter(([key]) => !extracted.has(key)))
   const hasBlocks = PARSER_KEYS.some(({key}) => Object.hasOwn(draft,key))
-  const apiErrorKey = keyFromSaveError(state.error)
+  const apiErrorKey = keyFromSaveError(state.refused)
   return <PartCard title="Parser"><div className="mb-3 flex items-center justify-end gap-2">{mode === 'form' ? <><AddSettingMenu config={draft} engine={project.engine} onAdd={add}/><button type="button" className="text-indigo underline" onClick={toJson}>Edit as JSON</button></> : <button type="button" className="text-indigo underline" onClick={toForm}>Edit as form</button>}</div>
-    {mode === 'form' ? <>{hasBlocks ? <ParserBlocks config={visibleDraft} problems={{...problems,...(apiErrorKey ? {[apiErrorKey]: state.error!} : {})}} onChange={(next) => setDraft({...next,...Object.fromEntries(Object.entries(draft).filter(([key]) => extracted.has(key)))})} onEditJson={toJson}/> : <div className="py-2"><p className="font-semibold">Every setting uses its default.</p><p className="mt-1 text-muted">{DEFAULTS_SENTENCE} Add a setting to change one.</p></div>}</> : <><textarea aria-label="Parser settings" rows={12} spellCheck={false} className={textarea} value={text} onChange={(e) => { setText(e.target.value); setTextProblem(null) }}/>{textProblem && <p className="mt-1 text-crimson">{textProblem}</p>}</>}
+    {mode === 'form' ? <>{hasBlocks ? <ParserBlocks config={visibleDraft} problems={{...problems,...(apiErrorKey ? {[apiErrorKey]: state.refused!} : {})}} onChange={(next) => setDraft({...next,...Object.fromEntries(Object.entries(draft).filter(([key]) => extracted.has(key)))})} onEditJson={toJson}/> : <div className="py-2"><p className="font-semibold">Every setting uses its default.</p><p className="mt-1 text-muted">{DEFAULTS_SENTENCE} Add a setting to change one.</p></div>}</> : <><textarea aria-label="Parser settings" rows={12} spellCheck={false} className={textarea} value={text} onChange={(e) => { setText(e.target.value); setTextProblem(null) }}/>{textProblem && <p className="mt-1 text-crimson">{textProblem}</p>}</>}
     {project.reads_ks && <DetectSpeakers found={found} onDetect={() => void detect()} onApply={(keys) => void save(keys)}/>}<SaveRow label="Save parser" state={state} onSave={() => void save()} note={reimport} disabled={!hasBlocks && !dirty}/></PartCard>
 }

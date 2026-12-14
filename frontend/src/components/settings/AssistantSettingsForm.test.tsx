@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -6,6 +7,7 @@ import { AssistantContext, useAssistant, type AssistantApi } from '../assistant/
 import * as api from '../../services/api'
 import type { AssistantSettingsOut, RunnerView } from '../../types'
 import { AssistantSettingsForm } from './AssistantSettingsForm'
+import { findToast, mountToaster } from '../../test/toast'
 
 const apiRunner: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
 const batch: RunnerView = { ...apiRunner, name: 'bulk', batch: true }
@@ -152,7 +154,7 @@ test("a 422 shows the server's detail", async () => {
   renderForm()
   await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('unknown runner')
+  expect(await findToast()).toHaveTextContent('unknown runner')
   expect(screen.queryByText('Saved')).not.toBeInTheDocument()
 })
 
@@ -185,7 +187,7 @@ test("a failed clear-all does not read the chat", async () => {
   renderForm({}, reload)
   await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
-  await screen.findByRole('alert')
+  await findToast()
   expect(reload).not.toHaveBeenCalled()
 })
 
@@ -219,5 +221,7 @@ test('clear all 409 says to stop the turn first', async () => {
   renderForm()
   await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('A turn is running in a project. Stop it first.')
+  expect(await findToast()).toHaveTextContent('A turn is running in a project. Stop it first.')
 })
+
+beforeEach(mountToaster)

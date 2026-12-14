@@ -1,8 +1,10 @@
+import { beforeEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import type { RunnerUpdate, RunnerView } from '../../types'
 import { RunnerEditor } from './RunnerEditor'
+import { findToast, mountToaster } from '../../test/toast'
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, structured_output: false, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
 const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, structured_output: false, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
@@ -157,7 +159,7 @@ test('a failed runners request sends no key and asks to type it again', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
 
   expect(putKey).not.toHaveBeenCalled()
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('server said no')
   expect(alert).toHaveTextContent('Runners not saved; type the keys again.')
   expect(screen.getByLabelText(/api key for new-name/i)).toHaveValue('')
@@ -172,7 +174,7 @@ test('a failed runners request with no key typed does not ask to type keys again
   await userEvent.clear(screen.getByLabelText('Runner 1 model'))
   await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('server said no')
   expect(alert).not.toHaveTextContent('type the keys again')
 })
@@ -445,7 +447,7 @@ test('a rejected save shows the backend detail, including a validation list', as
   await userEvent.clear(screen.getByLabelText('Runner 1 model'))
   await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('runner names must be unique')
+  expect(await findToast()).toHaveTextContent('runner names must be unique')
   put.mockRejectedValue(new api.ApiError(422, { detail: [{ loc: ['body', 0, 'base_url'], msg: 'Value error, base_url must be an http(s) URL' }] }))
   // A touched field is needed again only if a save re-marked the rows saved; here the save failed, so it is still dirty.
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
@@ -880,7 +882,7 @@ test('shows the server refusal of a batch runner like any save error', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   await userEvent.click(screen.getByLabelText(batchLabel()))
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('batch needs a model id, not a preset')
+  expect(await findToast()).toHaveTextContent('batch needs a model id, not a preset')
 })
 
 test('shows saved lines per call and sends an edit', async () => {
@@ -1077,3 +1079,5 @@ test('an agy runner has no structured output box and saves it off', async () => 
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(put).toHaveBeenCalledWith([expect.objectContaining({ type: 'agy', structured_output: false })])
 })
+
+beforeEach(mountToaster)

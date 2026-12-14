@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import * as api from '../../../services/api'
 import { project } from '../../../test/factories'
 import { ParserSection } from './ParserSection'
+import { findToast, mountToaster } from '../../../test/toast'
 
 function renderSection(config: Record<string, unknown>, reads_ks = false) {
   const p = { ...project(), reads_ks, parser_config: config }
@@ -239,7 +241,7 @@ test('meaningful macro validation error identifies its block', async () => {
   renderSection({ semantic_macros: { 一人称: 'first_person' } })
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await within(screen.getByTestId('parser-block-semantic_macros')).findByText(message)).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent(message)
+  expect(await findToast()).toHaveTextContent(message)
 })
 
 test('a structural tag refused by the server shows on the macros block', async () => {
@@ -342,3 +344,5 @@ test('a spaced or repeated macro tag shows on its block and is not saved', async
   expect(await within(block).findByText('Write the tag name alone, with no spaces or brackets.')).toBeInTheDocument()
   expect(update).not.toHaveBeenCalled()
 })
+
+beforeEach(mountToaster)

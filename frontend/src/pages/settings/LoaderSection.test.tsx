@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import * as api from '../../services/api'
 import { project } from '../../test/factories'
 import type { ProjectOut } from '../../types'
 import { LoaderSection } from './GamePage'
+import { findToast, mountToaster } from '../../test/toast'
 
 const needsDll = (overrides: Partial<ProjectOut> = {}) =>
   project({}, { engine: 'kirikiri', needs_unencrypted_dll: true, ...overrides })
@@ -49,7 +50,7 @@ describe('LoaderSection', () => {
     render(<LoaderSection project={needsDll()} />)
     await userEvent.selectOptions(screen.getByLabelText('Loader for the patch'), 'krkrpatch')
     await userEvent.click(screen.getByRole('button', { name: 'Save loader' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('uninstall the patch before changing the loader')
+    expect(await findToast()).toHaveTextContent('uninstall the patch before changing the loader')
   })
 
   it('reports unsaved changes', async () => {
@@ -62,3 +63,5 @@ describe('LoaderSection', () => {
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
   })
 })
+
+beforeEach(mountToaster)

@@ -1,7 +1,9 @@
+import { beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { BaseStyleGuidePage } from './BaseStyleGuidePage'
+import { findToast, mountToaster } from '../../test/toast'
 
 const DEFAULT = 'Context: <Describe the game.> Translate every line.'
 const custom = (text: string) => ({ text, default_text: DEFAULT, is_default: false })
@@ -46,7 +48,7 @@ test('shows the server message when the text is refused', async () => {
   await renderPage()
   await userEvent.type(screen.getByRole('textbox', { name: 'Base style guide' }), ' more')
   await userEvent.click(screen.getByRole('button', { name: 'Save base style guide' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('the base style guide is over 6500 characters')
+  expect(await findToast()).toHaveTextContent('the base style guide is over 6500 characters')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
@@ -55,3 +57,5 @@ test('says it could not load when the guide cannot be read', async () => {
   render(<BaseStyleGuidePage />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the settings.')
 })
+
+beforeEach(mountToaster)
