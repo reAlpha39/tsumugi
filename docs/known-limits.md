@@ -333,4 +333,6 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - **Used by shows only this project's stage slots.** Runners are app-wide but stage slots belong to a project, so a runner another project uses shows no pill here.
 - **Removing a runner a stage uses leaves that slot naming a missing runner**, as before; the Remove question names the stages but does not refuse.
-- **A long runner name or endpoint host is cut with an ellipsis** in the table (full text on hover) between 720 px and the wide layout; on a phone the rows stack and show it whole.
+- **A long runner name or endpoint host is cut with an ellipsis** in the table (full text on hover) between 720 px and the wide layout; when the card is 720 px wide or less the rows stack and show it whole.
+- **Renaming a runner a stage uses leaves every project's slot naming the old, now missing runner**, and unlike Remove the popup does not warn.
+- **Each save sends the runner list as loaded**, so edits made in another tab since are overwritten; reload first.
