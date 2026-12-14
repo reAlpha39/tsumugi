@@ -645,37 +645,33 @@ describe('Pipeline and runners', () => {
 
     renderSettings('pipeline')
     const select = await screen.findByLabelText('Draft runner')
-    const card1 = screen.getByRole('region', { name: 'Runner 1' })
-    const card2 = screen.getByRole('region', { name: 'Runner 2' })
-    // The pill sits inside the open row, so open a row before looking for it.
-    await userEvent.click(within(card1).getByRole('button', { name: 'Edit' }))
-    expect(within(card1).getByText('Used by Draft')).toBeInTheDocument()
-    await userEvent.click(within(card2).getByRole('button', { name: 'Edit' }))
-    expect(within(card2).queryByText('Used by Draft')).not.toBeInTheDocument()
+    const table = within(screen.getByRole('table'))
+    const row1 = table.getByRole('button', { name: 'Edit local' }).closest('tr') as HTMLElement
+    const row2 = table.getByRole('button', { name: 'Edit other' }).closest('tr') as HTMLElement
+    expect(within(row1).getByText('Draft')).toBeInTheDocument()
+    expect(within(row2).queryByText('Draft')).not.toBeInTheDocument()
 
     // Select other runner
     await userEvent.selectOptions(select, 'other')
     expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'other' } })
-    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
-    await userEvent.click(within(card1).getByRole('button', { name: 'Edit' }))
-    expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
+    expect(within(row2).getByText('Draft')).toBeInTheDocument()
+    expect(within(row1).queryByText('Draft')).not.toBeInTheDocument()
 
-    // Fluency's pill follows the Fluency select (card 1 is open); Draft's stays on card 2
-    expect(within(card1).queryByText('Used by Fluency')).not.toBeInTheDocument()
+    // Fluency's pill follows the Fluency select; Draft's stays on the second row
+    expect(within(row1).queryByText('Fluency')).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'local')
     expect(upd).toHaveBeenLastCalledWith('s', { stage_runners: { draft: 'other', fluency: 'local' } })
-    expect(within(card1).getByText('Used by Fluency')).toBeInTheDocument()
+    expect(within(row1).getByText('Fluency')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'other')
-    expect(within(card1).queryByText('Used by Fluency')).not.toBeInTheDocument()
-    await userEvent.click(within(card2).getByRole('button', { name: 'Edit' }))
-    expect(within(card2).getByText('Used by Fluency')).toBeInTheDocument()
-    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+    expect(within(row1).queryByText('Fluency')).not.toBeInTheDocument()
+    expect(within(row2).getByText('Fluency')).toBeInTheDocument()
+    expect(within(row2).getByText('Draft')).toBeInTheDocument()
 
     // Failed save leaves it on other
     upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
     await userEvent.selectOptions(select, 'local')
     expect(await findToast()).toHaveTextContent('nope')
-    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+    expect(within(row2).getByText('Draft')).toBeInTheDocument()
   })
 })
 
