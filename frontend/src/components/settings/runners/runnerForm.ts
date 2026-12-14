@@ -139,10 +139,10 @@ export function usedBy(name: string, stageRunners: Record<string, string>): stri
   return STAGE_LABELS.filter(([key]) => stageRunners[key] === name).map(([, label]) => label)
 }
 
-/** The URL's host, or the raw text when it does not parse. */
+/** The URL's host, or the raw text when it does not parse or has no host (`localhost:1234/v1` reads as a scheme). */
 export function hostOf(url: string): string {
   try {
-    return new URL(url).host
+    return new URL(url).host || url
   } catch {
     return url
   }

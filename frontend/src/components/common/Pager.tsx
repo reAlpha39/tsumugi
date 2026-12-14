@@ -1,11 +1,11 @@
 import type { JSX, ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { PAGE_SIZES, pageWindow, type Page } from './paging'
-import { SELECT } from '../projects/ProjectsToolbar'
+import { SELECT } from './controls'
 
 interface PagerProps {
   paged: Page<unknown>
-  /** Projects in the searched and filtered list. */
+  /** Rows in the whole (searched, filtered) list. */
   count: number
   size: number
   onPage: (page: number) => void
@@ -16,7 +16,7 @@ const STEP = 'inline-flex h-8 min-w-7 items-center justify-center rounded-contro
 const IDLE = `${STEP} text-ink hover:bg-paper disabled:opacity-40 disabled:hover:bg-transparent`
 const CURRENT = `${STEP} bg-indigo-solid text-white`
 
-/** The list's footer: rows per page on the left, the pages in the middle, which projects show on the right. */
+/** The list's footer: rows per page on the left, the pages in the middle, which rows show on the right. */
 export function Pager({ paged, count, size, onPage, onSize }: PagerProps): JSX.Element {
   const { page, pages } = paged
   const near = pageWindow(page, pages)
