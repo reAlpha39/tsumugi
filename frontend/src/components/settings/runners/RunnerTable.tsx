@@ -20,12 +20,13 @@ const DASH = <span className="text-muted">–</span>
 function Row({ runner, stageRunners, flash, onEdit }: { runner: RunnerView; stageRunners: Record<string, string>; flash: boolean; onEdit: (name: string, opener: HTMLElement) => void }): JSX.Element {
   const isApi = runner.type === 'api'
   const reasoning = isApi ? REASONING_LABELS[runner.reasoning] : null
-  const flags = [
+  // An agy runner shows no flags: its json_mode is a placeholder the backend ignores.
+  const flags = isApi ? [
     runner.json_mode && 'JSON',
     runner.json_mode && runner.structured_output && 'Schema',
     runner.batch && 'Batch',
-    isApi && (runner.has_key ? 'Key saved' : 'No key'),
-  ].filter(Boolean).join(' · ')
+    runner.has_key ? 'Key saved' : 'No key',
+  ].filter(Boolean).join(' · ') : ''
   const used = usedBy(runner.name, stageRunners)
   return (
     <tr className={`@max-[720px]:grid @max-[720px]:grid-cols-[minmax(0,1fr)_auto] @max-[720px]:gap-x-2 @max-[720px]:gap-y-0.5 @max-[720px]:border-b @max-[720px]:border-rule @max-[720px]:px-4 @max-[720px]:py-3 hover:bg-paper @max-[720px]:last:border-b-0 @min-[720px]:last:[&>td]:border-b-0 ${flash ? 'bg-moss-tint' : ''}`}>

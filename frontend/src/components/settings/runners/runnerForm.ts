@@ -25,7 +25,7 @@ export interface RunnerDraft {
   keyError: string | null
 }
 
-export type DraftField = 'name' | 'max_concurrency' | 'chunk_size' | 'timeout_s'
+export type DraftField = 'name' | 'base_url' | 'max_concurrency' | 'chunk_size' | 'timeout_s'
 
 /** The slot keys and the label each shows, in display order. */
 export const STAGE_LABELS: readonly (readonly [string, string])[] = [
@@ -99,12 +99,30 @@ export function sameDraft(a: RunnerDraft, b: RunnerDraft): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
+/** The server's rule for a runner name. */
+const NAME_PATTERN = /^[A-Za-z0-9 ._-]{1,64}$/
+
+/** The server's rule for an endpoint: an http or https URL with a host. */
+function isHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== ''
+  } catch {
+    return false
+  }
+}
+
 /** The reason each bad field cannot be sent. `otherNames` are the other runners' names. */
 export function validateDraft(draft: RunnerDraft, otherNames: string[]): Partial<Record<DraftField, string>> {
   const errors: Partial<Record<DraftField, string>> = {}
   const name = draft.name.trim()
   if (name === '') errors.name = 'Give the runner a name.'
   else if (otherNames.some((other) => other.trim().toLowerCase() === name.toLowerCase())) errors.name = 'Another runner has this name.'
+  else if (!NAME_PATTERN.test(draft.name)) errors.name = 'Use letters, digits, spaces, dots, dashes or underscores, up to 64 characters.'
+  if (draft.type === 'api') {
+    if (draft.base_url.trim() === '') errors.base_url = 'Give the endpoint, for example https://openrouter.ai/api/v1.'
+    else if (!isHttpUrl(draft.base_url)) errors.base_url = 'The endpoint must start with http:// or https://.'
+  }
   const parallel = Number(draft.max_concurrency)
   if (draft.max_concurrency.trim() === '' || !Number.isInteger(parallel) || parallel < 1 || parallel > 8) errors.max_concurrency = 'Parallel must be a whole number from 1 to 8.'
   const timeout = Number(draft.timeout_s)
