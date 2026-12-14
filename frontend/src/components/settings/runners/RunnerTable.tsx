@@ -11,7 +11,7 @@ const REASONING_LABELS: Record<Reasoning, string> = { default: 'Default', off: '
 
 // Between 720 and 960 px the number columns and Reasoning fold into the Model cell; below 720 px each row stacks.
 const NUM = '@max-[960px]:hidden'
-const CELL = 'border-b border-rule px-3 py-2.5 align-middle whitespace-nowrap @max-[720px]:border-0 @max-[720px]:p-0 @max-[720px]:whitespace-normal'
+const CELL = 'border-b border-rule px-3 py-2.5 align-middle whitespace-nowrap @max-[720px]:border-0 @max-[720px]:min-w-0 @max-[720px]:p-0 @max-[720px]:whitespace-normal'
 // The mockup's td.full: these cells wrap once the table folds; the model text itself stays ellipsized.
 const FULL = '@max-[960px]:whitespace-normal @max-[720px]:col-span-full'
 const HEAD = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium whitespace-nowrap text-muted'
@@ -28,13 +28,13 @@ function Row({ runner, stageRunners, flash, onEdit }: { runner: RunnerView; stag
   ].filter(Boolean).join(' · ')
   const used = usedBy(runner.name, stageRunners)
   return (
-    <tr className={`@max-[720px]:grid @max-[720px]:grid-cols-[1fr_auto] @max-[720px]:gap-x-2 @max-[720px]:gap-y-0.5 @max-[720px]:border-b @max-[720px]:border-rule @max-[720px]:px-4 @max-[720px]:py-3 hover:bg-paper @max-[720px]:last:border-b-0 @min-[720px]:last:[&>td]:border-b-0 ${flash ? 'bg-moss-tint' : ''}`}>
+    <tr className={`@max-[720px]:grid @max-[720px]:grid-cols-[minmax(0,1fr)_auto] @max-[720px]:gap-x-2 @max-[720px]:gap-y-0.5 @max-[720px]:border-b @max-[720px]:border-rule @max-[720px]:px-4 @max-[720px]:py-3 hover:bg-paper @max-[720px]:last:border-b-0 @min-[720px]:last:[&>td]:border-b-0 ${flash ? 'bg-moss-tint' : ''}`}>
       <td className={CELL}>
-        <div className="font-medium text-ink">{runner.name}</div>
-        <div className="text-meta text-muted">{isApi ? `API · ${hostOf(runner.base_url ?? '')}` : 'AGY'}</div>
+        <div className="max-w-48 truncate font-medium text-ink @max-[720px]:max-w-none" title={runner.name}>{runner.name}</div>
+        <div className="max-w-48 truncate text-meta text-muted @max-[720px]:max-w-none" title={runner.base_url ?? undefined}>{isApi ? `API · ${hostOf(runner.base_url ?? '')}` : 'AGY'}</div>
       </td>
       <td className={`${CELL} ${FULL}`}>
-        <div className="max-w-60 truncate @max-[960px]:max-w-55 @max-[720px]:max-w-none" title={runner.model}>{runner.model}</div>
+        <div className="max-w-48 truncate @max-[960px]:max-w-55 @max-[720px]:max-w-none" title={runner.model}>{runner.model}</div>
         {(flags || reasoning) && (
           <div className="text-meta text-muted">
             {flags}
