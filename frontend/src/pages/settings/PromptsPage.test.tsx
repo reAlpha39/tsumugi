@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { SettingsPage } from '../SettingsPage'
 import { PromptsPage } from './PromptsPage'
+import { mountToaster } from '../../test/toast'
 
 const fixture = vi.hoisted(() => ({ stageRunners: {} as Record<string, string> }))
 vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: fixture.stageRunners }, settings: { runners: [{ name: 'runner', type: 'api' }, { name: 'other', type: 'api' }] } }, failed: false }) }))
@@ -517,3 +519,5 @@ test('the Judge tab edits the judge prompt, resets it to the default and reads i
   await userEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
   expect(screen.getByLabelText('System prompt')).toHaveValue('default judge')
 })
+
+beforeEach(mountToaster)

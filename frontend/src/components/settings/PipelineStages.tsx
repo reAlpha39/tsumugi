@@ -6,6 +6,7 @@ import { detailMessage } from '../common/errors'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
 import { TAGGED_SELECT, runnerTypeOf } from '../common/runnerType'
 import { PartCard } from './PartCard'
+import { showError } from '../common/toast'
 
 interface PipelineStagesProps {
   slug: string
@@ -118,7 +119,6 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [restoreCheck, setRestoreCheck] = useState(checkRereviewRestores)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
   const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
   const [savedWaitMinutes, setSavedWaitMinutes] = useState(quotaMaxWaitMin)
@@ -136,13 +136,12 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
-    setError(null)
     try {
       const updated = (await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {}
       setCurrent(updated)
       onChanged?.(updated)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the runner.'))
+      showError(detailMessage(err, 'Could not save the runner.'))
     } finally {
       setBusy(false)
     }
@@ -150,11 +149,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
 
   const chooseHonorifics = async (checked: boolean) => {
     setBusy(true)
-    setError(null)
     try {
       setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the setting.'))
+      showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
       setBusy(false)
     }
@@ -162,11 +160,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
 
   const chooseRestoreCheck = async (checked: boolean) => {
     setBusy(true)
-    setError(null)
     try {
       setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the setting.'))
+      showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
       setBusy(false)
     }
@@ -174,12 +171,11 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
 
   const chooseQuota = async (choice: 'ask' | 'wait' | 'fallback') => {
     setBusy(true)
-    setError(null)
     try {
       await updateProject(slug, { quota_action: choice })
       setQuotaChoice(choice)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the setting.'))
+      showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
       setBusy(false)
     }
@@ -194,12 +190,11 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     setWaitError(null)
     if (minutes === savedWaitMinutes) return
     setWaitSaving(true)
-    setError(null)
     try {
       await updateProject(slug, { quota_max_wait_min: minutes })
       setSavedWaitMinutes(minutes)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the setting.'))
+      showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
       setWaitSaving(false)
     }
@@ -429,11 +424,6 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
           </StageRow>
         </PartCard>
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-crimson">
-          {error}
-        </p>
-      )}
     </div>
   )
 }

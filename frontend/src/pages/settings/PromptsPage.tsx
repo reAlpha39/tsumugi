@@ -38,6 +38,7 @@ import {
   type PromptStage,
   type PromptStageOut,
 } from '../../types'
+import { showError } from '../../components/common/toast'
 
 type PerStage<T> = Partial<Record<PromptStage, T>>
 interface Attempt {
@@ -58,7 +59,6 @@ export function PromptsPage(): JSX.Element {
   const [states, setStates] = useState<Record<PromptStage, StageState> | null>(null)
   const [part, setPart] = useState<'system' | 'user'>('system')
   const saving = useRef(new Set<PromptStage>())
-  const [errors, setErrors] = useState<PerStage<string>>({})
   const { setDirty } = useSettings()
   useReportDirty(!!states && PROMPT_STAGES.some((stage) => isDirty(states[stage])), setDirty)
   const [tryErrors, setTryErrors] = useState<PerStage<string>>({})
@@ -123,7 +123,6 @@ export function PromptsPage(): JSX.Element {
     saving.current.add(stage)
     const { system, user } = current(states[stage])
     const sent = { system, user }
-    setErrors((prev) => ({ ...prev, [stage]: undefined }))
     try {
       const response = await savePrompt(slug, stage, sent)
       setResult((prev) =>
@@ -139,7 +138,7 @@ export function PromptsPage(): JSX.Element {
           : { ...saved, edit: edited }
       })
     } catch (error) {
-      setErrors((prev) => ({ ...prev, [stage]: detailMessage(error, 'Could not save.') }))
+      showError(detailMessage(error, 'Could not save.'))
     } finally {
       saving.current.delete(stage)
     }
@@ -163,10 +162,7 @@ export function PromptsPage(): JSX.Element {
         [stage]: picked.line_ids.length ? undefined : 'No lines this stage can take',
       }))
     } catch (error) {
-      setTryErrors((prev) => ({
-        ...prev,
-        [stage]: detailMessage(error, 'Could not get random lines.'),
-      }))
+      showError(detailMessage(error, 'Could not get random lines.'))
     }
   }
 
@@ -179,7 +175,7 @@ export function PromptsPage(): JSX.Element {
       attempt.stopSent = false
       attempt.cancelRequested = false
       setStopping((prev) => ({ ...prev, [stage]: false }))
-      setTryErrors((prev) => ({ ...prev, [stage]: detailMessage(error, 'Could not stop try.') }))
+      showError(detailMessage(error, 'Could not stop try.'))
     }
   }
 
@@ -282,7 +278,7 @@ export function PromptsPage(): JSX.Element {
       if (alive.current) {
         clearTable(stage)
         setRunning((prev) => ({ ...prev, [stage]: false }))
-        setTryErrors((prev) => ({ ...prev, [stage]: detailMessage(error, 'Could not start try.') }))
+        showError(detailMessage(error, 'Could not start try.'))
       }
     }
   }
@@ -348,7 +344,6 @@ export function PromptsPage(): JSX.Element {
               }),
             )
           }
-          error={errors[active] ?? null}
           variables={stages[active].variables}
         >
           <PromptPane

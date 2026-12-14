@@ -9,6 +9,7 @@ import { Pill } from '../common/Pill'
 import { fieldLabel, input } from './fieldStyles'
 import { RunnerKeyField } from './RunnerKeyField'
 import { useBaseline, useReportDirty } from './useDirty'
+import { showError } from '../common/toast'
 
 const API_TIMEOUT = '120'
 const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
@@ -241,7 +242,7 @@ export function RunnerEditor({ runners, onSaved, usedBy, onDirtyChange }: Runner
       setSaved(true)
     } catch (err) {
       const message = detailMessage(err, 'Could not save the runners.')
-      setError(typed.some((key) => key !== '') ? `${message} Runners not saved; type the keys again.` : message)
+      showError(typed.some((key) => key !== '') ? `${message} Runners not saved; type the keys again.` : message)
     } finally {
       busyRef.current = false
       setBusy(false)

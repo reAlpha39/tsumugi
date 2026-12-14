@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HostActionsContext } from '../../context'
 import * as api from '../../services/api'
 import type { RunnerView } from '../../types'
 import { ExtractAgentControls } from './ExtractAgentControls'
+import { findToast, mountToaster } from '../../test/toast'
 
 const runner = (name: string, type: 'agy' | 'api'): RunnerView => ({ name, type, base_url: null, model: '', json_mode: false, max_concurrency: 1, chunk_size: 30, timeout_s: 60, reasoning: 'default', batch: false, has_key: false })
 const runners = [runner('z-api', 'api'), runner('b-agy', 'agy'), runner('a-api', 'api'), runner('a-agy', 'agy')]
@@ -82,7 +84,7 @@ test('a failed save shows its detail and keeps the old value', async () => {
   vi.spyOn(api, 'putExtractRunner').mockRejectedValue(new api.ApiError(409, { detail: 'an extract is running' }))
   show({ runner: 'a-api' })
   await userEvent.selectOptions(screen.getByRole('combobox'), 'b-agy')
-  expect(await screen.findByRole('alert')).toHaveTextContent('an extract is running')
+  expect(await findToast()).toHaveTextContent('an extract is running')
   expect(screen.getByRole('combobox')).toHaveValue('a-api')
 })
 test('changing mode saves and reports the new mode', async () => {
@@ -103,3 +105,5 @@ test('a save finishing after switching projects does not report to the new proje
   await vi.waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
   expect(changed).not.toHaveBeenCalled()
 })
+
+beforeEach(mountToaster)

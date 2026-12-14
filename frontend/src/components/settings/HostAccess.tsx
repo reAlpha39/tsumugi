@@ -6,6 +6,7 @@ import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
 import { useBaseline, useReportDirty } from './useDirty'
+import { showError } from '../common/toast'
 
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
@@ -42,10 +43,8 @@ export function HostAccess({
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
-  const [tokenError, setTokenError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [lanActions, setLanActions] = useState(host.lan_host_actions)
-  const [lanError, setLanError] = useState<string | null>(null)
 
   const { dirty, markSaved } = useBaseline([bindHost, port, workspace, emulator, agy, toolsDir])
   useReportDirty(dirty, onDirtyChange)
@@ -84,7 +83,7 @@ export function HostAccess({
       ])
       setSaved(true)
     } catch (err) {
-      setSaveError(detailMessage(err, 'Could not save the host settings.'))
+      showError(detailMessage(err, 'Could not save the host settings.'))
     } finally {
       setBusy(false)
     }
@@ -92,26 +91,24 @@ export function HostAccess({
 
   // Saves on click, so it is not part of the form's baseline.
   const chooseLanActions = async (enabled: boolean) => {
-    setLanError(null)
     setLanActions(enabled)
     setBusy(true)
     try {
       setLanActions((await putLanHostActions(enabled)).lan_host_actions)
     } catch (err) {
       setLanActions(!enabled)
-      setLanError(detailMessage(err, 'Could not change the switch.'))
+      showError(detailMessage(err, 'Could not change the switch.'))
     } finally {
       setBusy(false)
     }
   }
 
   const regenerate = async () => {
-    setTokenError(null)
     setBusy(true)
     try {
       setToken((await regenerateToken()).token)
     } catch (err) {
-      setTokenError(detailMessage(err, 'Could not regenerate the token.'))
+      showError(detailMessage(err, 'Could not regenerate the token.'))
     } finally {
       setBusy(false)
     }
@@ -182,11 +179,6 @@ export function HostAccess({
           Anyone with the access token can then create projects, set the game exe, install files into the game folder
           and start an agent that may download tools, from another device.
         </p>
-        {lanError && (
-          <p role="alert" className="mt-2 text-crimson">
-            {lanError}
-          </p>
-        )}
       </div>
       <div className="border-t border-rule pt-4">
         <h4 className="text-body font-semibold">Access token</h4>
@@ -196,11 +188,6 @@ export function HostAccess({
         <BusyButton className={`${secondaryButton} mt-2`} disabled={busy} onClick={() => regenerate()}>
           Regenerate token
         </BusyButton>
-        {tokenError && (
-          <p role="alert" className="mt-2 text-crimson">
-            {tokenError}
-          </p>
-        )}
         {token && (
           <div className="mt-3">
             <a href={tokenLink(token, host.port)} className="text-indigo underline">

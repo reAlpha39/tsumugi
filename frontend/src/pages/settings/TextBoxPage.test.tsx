@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
@@ -6,6 +7,7 @@ import * as api from '../../services/api'
 import { project } from '../../test/factories'
 import type { SpeakerDetection } from '../../types'
 import { TextBoxPage } from './TextBoxPage'
+import { findToast, mountToaster } from '../../test/toast'
 
 const settings = { runners: [], host: {} as import('../../types').HostSettings }
 
@@ -104,7 +106,7 @@ test('a 422 from the server shows its detail under the field', async () => {
   renderSiglus()
   await userEvent.type(await screen.findByLabelText('Message font'), 'bad')
   await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('the font name must not contain a quote')
+  expect(await findToast()).toHaveTextContent('the font name must not contain a quote')
 })
 
 test('a font save refreshes the parser editor so it does not show a stale copy', async () => {
@@ -237,7 +239,7 @@ test('a failed detection shows the failure and no Apply', async () => {
   vi.spyOn(api, 'detectSpeakers').mockRejectedValue(new Error('boom'))
   renderDetect()
   await userEvent.click(await screen.findByRole('button', { name: 'Detect speakers' }))
-  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(await findToast()).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
 })
 
@@ -259,3 +261,5 @@ test('saving a speaker tag pattern or export change says to import again', async
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await screen.findByText(/Import again below to apply the new speaker tag pattern\./)).toBeInTheDocument()
 })
+
+beforeEach(mountToaster)

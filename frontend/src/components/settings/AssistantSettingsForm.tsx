@@ -9,6 +9,7 @@ import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
 import { useBaseline, useReportDirty } from './useDirty'
+import { showError } from '../common/toast'
 
 const MIN_TOOL_CALLS = 1
 const MAX_TOOL_CALLS = 30
@@ -33,18 +34,16 @@ function ChatsBlock() {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   const clearAll = async () => {
     setBusy(true)
     setResult(null)
-    setError(null)
     try {
       const { cleared } = await clearAllChats()
       setResult(`Cleared ${cleared} messages.`)
       reload() // an open panel holds this project's rows: read again so it empties
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? 'A turn is running in a project. Stop it first.' : detailMessage(err, 'Could not clear the chats.'))
+      showError(err instanceof ApiError && err.status === 409 ? 'A turn is running in a project. Stop it first.' : detailMessage(err, 'Could not clear the chats.'))
     } finally {
       setBusy(false)
       setAsking(false)
@@ -68,7 +67,6 @@ function ChatsBlock() {
         )}
         {result && <span role="status" className="text-muted">{result}</span>}
       </div>
-      {error && <p role="alert" className="mt-2 text-crimson">{error}</p>}
     </div>
   )
 }
@@ -120,7 +118,7 @@ export function AssistantSettingsForm({
       onSaved(out)
       reload()
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the assistant settings.'))
+      showError(detailMessage(err, 'Could not save the assistant settings.'))
     } finally {
       setBusy(false)
     }

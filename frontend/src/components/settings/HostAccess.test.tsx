@@ -1,7 +1,9 @@
+import { beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { HostAccess } from './HostAccess'
+import { findToast, mountToaster } from '../../test/toast'
 
 const hostBody = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null }
 const host = { ...hostBody, lan_host_actions: false }
@@ -27,7 +29,7 @@ test('a failed regeneration shows the error and no link', async () => {
   vi.spyOn(api, 'regenerateToken').mockRejectedValue(new api.ApiError(403, { detail: 'host only' }))
   render(<HostAccess host={host} />)
   await userEvent.click(screen.getByRole('button', { name: 'Regenerate token' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('host only')
+  expect(await findToast()).toHaveTextContent('host only')
   expect(screen.queryByText(/token=/)).not.toBeInTheDocument()
 })
 
@@ -153,7 +155,7 @@ test('a failed switch unticks again and shows the error', async () => {
   render(<HostAccess host={host} />)
   const box = screen.getByRole('checkbox', { name: 'Allow host actions from the LAN' })
   await userEvent.click(box)
-  expect(await screen.findByRole('alert')).toHaveTextContent('host only')
+  expect(await findToast()).toHaveTextContent('host only')
   expect(box).not.toBeChecked()
 })
 
@@ -161,3 +163,5 @@ test('shows the agy path hint', () => {
   render(<HostAccess host={host} />)
   expect(screen.getByText('Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.')).toBeInTheDocument()
 })
+
+beforeEach(mountToaster)

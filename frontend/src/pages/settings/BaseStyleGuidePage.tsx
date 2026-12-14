@@ -9,6 +9,7 @@ import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { getBaseStyleGuide, putBaseStyleGuide } from '../../services/api'
 import type { BaseStyleGuideOut } from '../../types'
+import { showError } from '../../components/common/toast'
 
 function BaseStyleGuideForm({
   value,
@@ -21,14 +22,12 @@ function BaseStyleGuideForm({
   const [text, setText] = useState(value.text)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const { dirty, markSaved } = useBaseline(text)
   useReportDirty(dirty, onDirtyChange)
 
   const send = async (body: string | null) => {
     setBusy(true)
     setSaved(false)
-    setError(null)
     try {
       const out = await putBaseStyleGuide(body)
       setText(out.text)
@@ -36,7 +35,7 @@ function BaseStyleGuideForm({
       markSaved(out.text)
       setSaved(true)
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the base style guide.'))
+      showError(detailMessage(err, 'Could not save the base style guide.'))
     } finally {
       setBusy(false)
     }
@@ -59,11 +58,6 @@ function BaseStyleGuideForm({
         </button>
         {saved && <span role="status">Saved</span>}
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-crimson">
-          {error}
-        </p>
-      )}
     </Card>
   )
 }

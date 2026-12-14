@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { project } from '../../test/factories'
 import type { RunnerView } from '../../types'
 import { PipelineStages } from './PipelineStages'
+import { findToast, mountToaster } from '../../test/toast'
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
 
@@ -23,7 +25,7 @@ test('the select follows the saved project, and a failed save puts the old runne
   expect(select).toHaveValue('local')
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
   await userEvent.selectOptions(select, 'other')
-  expect(await screen.findByRole('alert')).toHaveTextContent('nope')
+  expect(await findToast()).toHaveTextContent('nope')
   expect(select).toHaveValue('local')
 })
 
@@ -261,7 +263,7 @@ test('a failed save on Review shows the error and keeps the old value', async ()
 
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'review save failed' }))
   await userEvent.selectOptions(select, 'other')
-  expect(await screen.findByRole('alert')).toHaveTextContent('review save failed')
+  expect(await findToast()).toHaveTextContent('review save failed')
   expect(select).toHaveValue('local')
 })
 
@@ -318,7 +320,7 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
 
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'save failed' }))
   await userEvent.selectOptions(select, 'other')
-  expect(await screen.findByRole('alert')).toHaveTextContent('save failed')
+  expect(await findToast()).toHaveTextContent('save failed')
   expect(select).toHaveValue('local')
 })
 
@@ -385,7 +387,7 @@ test('a failed save on Fluency shows the error and keeps the old value', async (
 
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'fluency save failed' }))
   await userEvent.selectOptions(select, 'other')
-  expect(await screen.findByRole('alert')).toHaveTextContent('fluency save failed')
+  expect(await findToast()).toHaveTextContent('fluency save failed')
   expect(select).toHaveValue('local')
 })
 
@@ -474,7 +476,7 @@ test('a failed save on Escalate shows the error and keeps the old value', async 
 
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'escalate save failed' }))
   await userEvent.selectOptions(select, 'other')
-  expect(await screen.findByRole('alert')).toHaveTextContent('escalate save failed')
+  expect(await findToast()).toHaveTextContent('escalate save failed')
   expect(select).toHaveValue('local')
 })
 
@@ -570,7 +572,7 @@ test('a failed save of the honorific box shows the error and leaves the box as i
   const box = screen.getByLabelText(HONORIFICS)
 
   await userEvent.click(box)
-  expect(await screen.findByRole('alert')).toHaveTextContent('box save failed')
+  expect(await findToast()).toHaveTextContent('box save failed')
   expect(upd).toHaveBeenCalledWith('s', { fluency_guard_standalone_honorifics: false })
   expect(box).toBeChecked()
   expect(box).toBeEnabled()
@@ -582,19 +584,20 @@ test('a failed save of ticking the honorific box leaves it unticked', async () =
   const box = screen.getByLabelText(HONORIFICS)
 
   await userEvent.click(box)
-  expect(await screen.findByRole('alert')).toHaveTextContent('down')
+  expect(await findToast()).toHaveTextContent('down')
   expect(box).not.toBeChecked()
 })
 
-test('a later successful save clears the honorific box error', async () => {
+test('the honorific box failure toast stays after a later save', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new api.ApiError(422, { detail: 'box save failed' }))
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
   await userEvent.click(screen.getByLabelText(HONORIFICS))
-  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(await findToast()).toBeInTheDocument()
 
   upd.mockResolvedValue({ ...project(), stage_runners: { fluency: 'local', review: 'local' } })
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
-  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  await waitFor(() => expect(upd).toHaveBeenCalledTimes(2))
+  expect(await findToast()).toHaveTextContent('box save failed')
 })
 
 test('stage rows stack inside a narrow container', () => {
@@ -899,3 +902,5 @@ test('re-review check checkbox is disabled with a hint when there is no Escalate
   expect(screen.getByLabelText(RESTORE_CHECK)).toBeDisabled()
   expect(screen.getByText('Set an Escalate runner to use this.')).toBeInTheDocument()
 })
+
+beforeEach(mountToaster)

@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
@@ -7,6 +8,7 @@ import { project } from '../test/factories'
 import { renderWithDataRouter } from '../test/dataRouter'
 import { settingsRoute } from './settings/settingsRoute'
 import type { SectionId } from '../components/settings/sections'
+import { findToast, mountToaster } from '../test/toast'
 
 const settings = {
   runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }],
@@ -262,7 +264,7 @@ test('the host changes the game folders; a refusal shows the backend detail', as
     .mockResolvedValueOnce({ ...project(), extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
   await userEvent.type(await screen.findByLabelText('Raw scripts folder'), 'D:/x')
   await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('extracted folder not found: D:/x')
+  expect(await findToast()).toHaveTextContent('extracted folder not found: D:/x')
   await userEvent.clear(screen.getByLabelText('Raw scripts folder'))
   await userEvent.type(screen.getByLabelText('Raw scripts folder'), 'D:/scripts')
   await userEvent.type(screen.getByLabelText('Game exe'), 'game.exe')
@@ -544,7 +546,7 @@ describe('unsaved edits', () => {
     await userEvent.clear(chars)
     await userEvent.type(chars, '48')
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('bad chars')
+    expect(await findToast()).toHaveTextContent('bad chars')
 
     await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
@@ -672,7 +674,7 @@ describe('Pipeline and runners', () => {
     // Failed save leaves it on other
     upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
     await userEvent.selectOptions(select, 'local')
-    expect(await screen.findByRole('alert')).toHaveTextContent('nope')
+    expect(await findToast()).toHaveTextContent('nope')
     expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
   })
 })
@@ -690,3 +692,5 @@ test('changing blank-line messages says to re-import', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
   expect(await screen.findByRole('status')).toHaveTextContent('blank-line messages')
 })
+
+beforeEach(mountToaster)
