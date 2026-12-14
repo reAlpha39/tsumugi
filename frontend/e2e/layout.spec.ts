@@ -202,6 +202,36 @@ test.describe('layout sweep', () => {
     }
   }
 
+  for (const theme of ['light', 'dark']) {
+    for (const width of [390, 896, 1440]) {
+      test(`an action error toast fits and can be dismissed in ${theme} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+        const detail = 'Could not save. E:\\very\\long\\path\\without\\spaces\\' + 'x'.repeat(120)
+        await page.route('**/api/settings/base-style-guide', route =>
+          route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { detail } }) : route.continue())
+        await page.goto('/p/layout/settings/base-style-guide')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('textbox', { name: 'Base style guide' }).fill('Keep honorifics.')
+        const save = page.getByRole('button', { name: 'Save base style guide' })
+        await save.click()
+        const region = page.getByRole('region', { name: 'Notifications' })
+        await expect(region.getByRole('alert')).toHaveCount(1)
+        await expect(region.getByRole('alert')).toContainText('Could not save.')
+        const box = await region.boundingBox()
+        expect(box).not.toBeNull()
+        expect(box!.x).toBeGreaterThanOrEqual(0)
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+        expect(box!.y + box!.height).toBeLessThanOrEqual(900)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+        await region.getByRole('button', { name: 'Dismiss' }).click()
+        await expect(region).toHaveCount(0)
+        await expect(save).toBeVisible()
+        await expect(save).toBeEnabled()
+      })
+    }
+  }
+
   test('AGY usage wraps unfamiliar names and scrolls in a short viewport', async ({ page }) => {
     await page.setViewportSize({ width: 896, height: 460 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
