@@ -76,7 +76,7 @@ export function RunnerDialog({ saved, otherNames, usedBy, onSave, onRemove, onCl
   }, [busy])
 
   function requestClose() {
-    if (busy || ask) return
+    if (busy || ask === 'discard') return
     if (!dirty) { onClose(); return }
     askFrom.current = document.activeElement as HTMLElement | null
     setAsk('discard')
@@ -90,6 +90,8 @@ export function RunnerDialog({ saved, otherNames, usedBy, onSave, onRemove, onCl
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      // The leave-page prompt owns Escape and Tab while it shows; Escape during IME composition belongs to the IME.
+      if (e.isComposing || document.querySelector('[role="alertdialog"]')) return
       if (e.key === 'Escape') {
         e.preventDefault()
         if (busy) return
@@ -118,6 +120,7 @@ export function RunnerDialog({ saved, otherNames, usedBy, onSave, onRemove, onCl
     busyRef.current = true
     setBusy(true)
     try { return await work() }
+    catch { return undefined } // the caller reports its own failures; a throw counts as one
     finally { busyRef.current = false; setBusy(false) }
   }
 
