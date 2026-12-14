@@ -14,6 +14,7 @@ export function Card({
 }: CardProps): JSX.Element {
   return (
     <Component
+      data-select-scope
       className={['rounded-card border border-rule bg-surface', className].filter(Boolean).join(' ')}
       {...rest}
     >
