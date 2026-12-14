@@ -1,4 +1,5 @@
 import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../../types'
+import type { SortDir } from '../../common/SortHeading'
 
 export const API_TIMEOUT = '120'
 export const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
@@ -164,4 +165,32 @@ export function hostOf(url: string): string {
   } catch {
     return url
   }
+}
+
+export type RunnerSortKey = 'saved' | 'name' | 'model' | 'parallel' | 'lines' | 'timeout' | 'used'
+
+export const RUNNER_SORTS: readonly (readonly [RunnerSortKey, string])[] = [
+  ['saved', 'Saved order'], ['name', 'Name'], ['model', 'Model'], ['parallel', 'Parallel'], ['lines', 'Lines'], ['timeout', 'Timeout'], ['used', 'Used by'],
+]
+
+/** The direction a sort takes first: text A to Z, numbers and Used by largest first. */
+export function runnerNaturalDir(key: RunnerSortKey): SortDir {
+  return key === 'saved' || key === 'name' || key === 'model' ? 'asc' : 'desc'
+}
+
+const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+
+/** A sorted copy; Saved order ignores `dir`, and ties keep the list order in both directions. */
+export function sortRunners(runners: RunnerView[], key: RunnerSortKey, dir: SortDir, stageRunners: Record<string, string>): RunnerView[] {
+  if (key === 'saved') return [...runners]
+  const ascending: Record<Exclude<RunnerSortKey, 'saved'>, (a: RunnerView, b: RunnerView) => number> = {
+    name: (a, b) => text(a.name, b.name),
+    model: (a, b) => text(a.model, b.model),
+    parallel: (a, b) => a.max_concurrency - b.max_concurrency,
+    lines: (a, b) => a.chunk_size - b.chunk_size,
+    timeout: (a, b) => a.timeout_s - b.timeout_s,
+    used: (a, b) => usedBy(a.name, stageRunners).length - usedBy(b.name, stageRunners).length,
+  }
+  const sign = dir === 'asc' ? 1 : -1
+  return [...runners].sort((a, b) => sign * ascending[key](a, b))
 }

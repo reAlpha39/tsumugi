@@ -6,7 +6,8 @@ import { detailMessage } from '../common/errors'
 import { usePageSize } from '../common/usePageSize'
 import { showError } from '../common/toast'
 import { RunnerDialog, type SaveOutcome } from './runners/RunnerDialog'
-import { draftOf, sameDraft, toUpdate, usedBy, viewToUpdate, type RunnerDraft } from './runners/runnerForm'
+import type { SortDir } from '../common/SortHeading'
+import { draftOf, runnerNaturalDir, sameDraft, sortRunners, toUpdate, usedBy, viewToUpdate, type RunnerDraft, type RunnerSortKey } from './runners/runnerForm'
 import { RunnerTable } from './runners/RunnerTable'
 
 const FLASH_MS = 1200
@@ -24,6 +25,8 @@ interface RunnerEditorProps {
 export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: RunnerEditorProps) {
   const [size, setSize] = usePageSize('tsumugi.runners.pageSize')
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState<RunnerSortKey>('saved')
+  const [dir, setDir] = useState<SortDir>('asc')
   /** `name` is null while a new runner is added; it follows the runner once it is saved without its key. */
   const [popup, setPopup] = useState<{ name: string | null } | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
@@ -43,6 +46,15 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
   }, [popup])
 
   const saved = popup?.name != null ? runners.find((r) => r.name === popup.name) ?? null : null
+
+  /** Clicking the sorted heading flips it; another starts in its natural direction. Either goes back to page 1. */
+  function sortBy(key: RunnerSortKey) {
+    setDir(key === sort ? (dir === 'asc' ? 'desc' : 'asc') : runnerNaturalDir(key))
+    setSort(key)
+    setPage(1)
+  }
+
+  const sorted = sortRunners(runners, sort, dir, stageRunners)
 
   function flashRow(name: string) {
     setFlash(name)
@@ -70,13 +82,14 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
       else next.push(toUpdate(draft, null))
       try {
         views = await putRunners(next)
-        if (!saved) setPage(Math.ceil(views.length / size)) // saved now, so show it even if its key fails
       } catch (err) {
         showError(detailMessage(err, 'Could not save the runner.'))
         return 'failed'
       }
     }
     let view = views[index]
+    // Saved now, so show its row even if its key fails.
+    setPage(Math.floor(sortRunners(views, sort, dir, stageRunners).findIndex((v) => v.name === view.name) / size) + 1)
     let keyError: string | null = null
     if (key !== '') {
       try {
@@ -132,9 +145,12 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
       </div>
 
       <RunnerTable
-        runners={runners}
+        runners={sorted}
         stageRunners={stageRunners}
         flash={flash}
+        sort={sort}
+        dir={dir}
+        onSort={sortBy}
         page={page}
         size={size}
         onPage={setPage}
