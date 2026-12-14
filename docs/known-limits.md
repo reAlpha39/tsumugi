@@ -328,3 +328,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **Uninstall follows the install record, not the current method.** A file a person changed after install stays in the game folder; its name is logged as a warning and the route still answers 204.
 - **A stale file from a failed install.** An install that fails between two renames can leave a file no record names; the next Install refuses it until the owner moves it out of the game folder.
 - **`KrkrPatch.json` is written with ASCII escapes** (`\u...`) for a non-ASCII exe name. Whether the loader reads them is unverified: no test game has a Japanese exe name.
+
+## Runner table (2026-12-14)
+
+- **Used by shows only this project's stage slots.** Runners are app-wide but stage slots belong to a project, so a runner another project uses shows no pill here.
+- **Removing a runner a stage uses leaves that slot naming a missing runner**, as before; the Remove question names the stages but does not refuse.
+- **A long runner name or endpoint host is cut with an ellipsis** in the table (full text on hover) between 720 px and the wide layout; on a phone the rows stack and show it whole.
