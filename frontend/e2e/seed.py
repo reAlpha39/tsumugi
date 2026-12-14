@@ -31,7 +31,12 @@ def seed(root: Path) -> None:
     settings = {
         "access_token": "e2e-token",
         "bind_host": "127.0.0.1",  # the token is guessable, so never listen on the network
-        "runners": [{"name": "fake", "base_url": "http://127.0.0.1:8799/v1", "model": "fake"}],
+        "runners": [
+            {"name": "fake", "base_url": "http://127.0.0.1:8799/v1", "model": "fake"},
+            # a long host and model, so the runner table's meta lines are tested at their widest
+            {"name": "long-host-runner", "base_url": "https://very-long-subdomain-for-a-provider.example-inference-host.com/v1", "model": "provider/a-very-long-model-name-with-a-version-and-a-size-70b-instruct", "reasoning": "high", "batch": True},
+            {"name": "agy-layout", "type": "agy", "model": "gemini-4-hydrogen-medium"},
+        ],
         "assistant": {"runner": "fake"},
     }
     (config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
