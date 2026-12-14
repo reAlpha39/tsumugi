@@ -1,8 +1,9 @@
 import type { ProjectOut } from '../../types'
+import type { SortDir } from '../common/SortHeading'
 
 export type ProjectStatus = 'running' | 'waiting' | 'progress' | 'new' | 'done'
 export type SortKey = 'recent' | 'title' | 'progress' | 'lines' | 'triage'
-export type SortDir = 'asc' | 'desc'
+export type { SortDir }
 export type StatusFilter = 'all' | ProjectStatus
 
 export const STATUS_TABS: { key: StatusFilter; label: string }[] = [
