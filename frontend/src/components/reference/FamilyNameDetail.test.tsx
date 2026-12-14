@@ -15,7 +15,7 @@ beforeEach(() => {
 const kazuto = character({ id: 1, name_jp: '一登', name_en: 'Ichito', given_en: 'Ichito' })
 
 function show(proposal: FamilyNameProposal, over: { error?: string | null; busy?: boolean } = {}) {
-  const props = { slug: 's', proposal, character: kazuto, busy: false, error: null, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), ...over }
+  const props = { slug: 's', proposal, character: kazuto, busy: false, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), ...over }
   render(<MemoryRouter><FamilyNameDetail {...props} /></MemoryRouter>)
   return props
 }
@@ -61,7 +61,3 @@ test('a rejected proposal shows Restore only', async () => {
   expect(p.onRestore).toHaveBeenCalled()
 })
 
-test('the server error shows in the error slot', () => {
-  show(familyProposal({ id: 7 }), { error: '"一登" changed since the proposal' })
-  expect(screen.getByRole('alert')).toHaveTextContent('"一登" changed since the proposal')
-})

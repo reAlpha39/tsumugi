@@ -6,6 +6,7 @@ import type { CharacterOut, GlossaryOut } from '../../types'
 import { character } from './characterFixtures'
 import { CharacterNames } from './CharacterNames'
 import { entry } from './entryFixtures'
+import { findToast, mountToaster } from '../../test/toast'
 
 const ichito = character({ id: 1, name_jp: '常坂 一登', name_en: 'Tokisaka Ichito', family_en: 'Tokisaka', given_en: 'Ichito' })
 const nino = character({ id: 2, name_jp: '常坂 二乃', name_en: 'Tokisaka Nino', family_en: 'Tokisaka', given_en: 'Nino' })
@@ -152,5 +153,7 @@ test('a refused write shows the server message', async () => {
   vi.spyOn(api, 'updateGlossaryEntry').mockRejectedValue(new api.ApiError(422, { detail: 'A group speaker cannot own a name' }))
   setup()
   await userEvent.selectOptions(within(rowOf('いっくん')).getByRole('combobox', { name: 'Belongs to' }), '2')
-  expect(await screen.findByRole('alert')).toHaveTextContent('A group speaker cannot own a name')
+  expect(await findToast()).toHaveTextContent('A group speaker cannot own a name')
 })
+
+beforeEach(mountToaster)

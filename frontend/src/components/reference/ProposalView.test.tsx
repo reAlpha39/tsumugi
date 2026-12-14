@@ -26,7 +26,7 @@ beforeEach(() => {
 
 function show(p: GlossaryProposal, over: Partial<ProposalViewProps> = {}) {
   const props: ProposalViewProps = {
-    slug: 's', proposal: p, against: null, busy: false, error: null,
+    slug: 's', proposal: p, against: null, busy: false,
     onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), onOpenEntry: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
   render(<MemoryRouter><ProposalView {...props} /></MemoryRouter>)
@@ -109,10 +109,9 @@ test('Cancel closes the edit and clears dirty', async () => {
   expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
 })
 
-test('buttons are disabled while busy and the error shows', () => {
-  show(proposal(), { busy: true, error: 'Already settled.' })
+test('buttons are disabled while busy', () => {
+  show(proposal(), { busy: true })
   expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
-  expect(screen.getByRole('alert')).toHaveTextContent('Already settled.')
 })
 
 test('judgeSuggestion reads suggest, else an older judged.english that differs', () => {

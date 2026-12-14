@@ -1,24 +1,14 @@
-import { screen, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { render, screen, within } from '@testing-library/react'
 import { Toaster } from '../components/common/Toaster'
 
-/** Render `ui` with the app's Toaster beside it, so action errors can be read. */
-export function withToaster(ui: ReactNode): ReactNode {
-  return (
-    <>
-      {ui}
-      <Toaster />
-    </>
-  )
-}
-
-function region(): HTMLElement {
-  return screen.getByRole('region', { name: 'Notifications' })
+/** Mount the app's Toaster beside whatever the test renders, so action errors can be read. */
+export function mountToaster(): void {
+  render(<Toaster />)
 }
 
 /** The newest toast shown. */
 export function toast(): HTMLElement {
-  const all = within(region()).getAllByRole('alert')
+  const all = within(screen.getByRole('region', { name: 'Notifications' })).getAllByRole('alert')
   return all[all.length - 1]
 }
 

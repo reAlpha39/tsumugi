@@ -11,6 +11,7 @@ import { EntryEdit } from './EntryEdit'
 import { JaName } from './JaName'
 import { isGroup, namesOf } from './personRows'
 import { RefPill } from './RefPill'
+import { showError } from '../common/toast'
 
 /** One write: the call, then `then` on success. The Characters tab's `act` has this shape. */
 export type Run = <T>(call: () => Promise<T>, then?: (result: T) => void) => Promise<void>
@@ -19,23 +20,21 @@ const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink h
 const NEW = 'new'
 
 /** A local `Run` with its own busy flag and error, for writes the tab's `act` does not cover. */
-function useRun(onChanged: () => void): { run: Run; busy: boolean; error: string | null } {
+function useRun(onChanged: () => void): { run: Run; busy: boolean } {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   async function run<T>(call: () => Promise<T>, then?: (result: T) => void) {
     setBusy(true)
-    setError(null)
     try {
       const result = await call() // not `then?.(await call())`: with no `then` that skips the call
       then?.(result)
       onChanged()
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the change.'))
+      showError(detailMessage(err, 'Could not save the change.'))
     } finally {
       setBusy(false)
     }
   }
-  return { run, busy, error }
+  return { run, busy }
 }
 
 const characterLabel = (c: CharacterOut) => (c.name_en ? `${c.name_jp} (${c.name_en})` : c.name_jp)
@@ -134,7 +133,7 @@ export interface CharacterNamesProps {
 
 /** A character's person rows under Names, Address and Nicknames, each edited in place. */
 export function CharacterNames({ slug, character, entries, characters, onChanged, onDirtyChange = () => {} }: CharacterNamesProps): JSX.Element | null {
-  const { run, busy, error } = useRun(onChanged)
+  const { run, busy } = useRun(onChanged)
   const [editing, setEditing] = useState<number | null>(null)
   const { names, address, nicknames } = namesOf(character.id, entries)
   const groups = ([['Names', names], ['Address', address], ['Nicknames', nicknames]] as const).filter(([, rows]) => rows.length > 0)
@@ -147,7 +146,6 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
     })
   return (
     <section className="mt-7">
-      {error && <p role="alert" className="mb-2 text-body text-crimson">{error}</p>}
       {groups.map(([label, rows]) => (
         <div key={label} role="group" aria-label={label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 border-t border-rule py-1 first:border-t-0 max-[720px]:grid-cols-1">
           <h3 className="pt-2.5 text-meta text-muted">{label}</h3>
@@ -155,7 +153,7 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
             {rows.map((entry) => entry.id === editing && editEntry ? (
               <li key={entry.id} className="border-t border-rule py-3 first:border-t-0">
                 <EntryEdit
-                  slug={slug} entry={editEntry} busy={busy} error={null} onSave={save(entry.id)}
+                  slug={slug} entry={editEntry} busy={busy} onSave={save(entry.id)}
                   onCancel={() => { onDirtyChange(false); setEditing(null) }} onFormsChanged={onChanged} onDirtyChange={onDirtyChange}
                 />
               </li>
@@ -174,7 +172,6 @@ export interface PersonDetailProps {
   entry: GlossaryOut
   characters: CharacterOut[]
   busy: boolean
-  error: string | null
   run: Run
   onLinked: (characterId: number) => void
   onDeleted: () => void
@@ -189,7 +186,7 @@ export function PersonDetail(p: PersonDetailProps): JSX.Element {
   if (editing) {
     return (
       <EntryEdit
-        slug={slug} entry={entry} busy={p.busy} error={p.error}
+        slug={slug} entry={entry} busy={p.busy}
         onSave={(body) => run(() => updateGlossaryEntry(slug, entry.id, body), () => { p.onDirtyChange(false); setEditing(false) })}
         onCancel={() => { p.onDirtyChange(false); setEditing(false) }} onFormsChanged={p.onFormsChanged} onDirtyChange={p.onDirtyChange}
       />
@@ -197,7 +194,7 @@ export function PersonDetail(p: PersonDetailProps): JSX.Element {
   }
   return (
     <EntryDetail
-      slug={slug} entry={entry} origin={null} forms={[]} flags={[]} focus={{}} busy={p.busy} error={p.error}
+      slug={slug} entry={entry} origin={null} forms={[]} flags={[]} focus={{}} busy={p.busy}
       onKeep={() => {}} onRollBackForm={() => {}} onDismissFlag={() => {}} onRollBack={() => {}}
       onRemoveForm={(form) => void run(() => removeGlossaryForm(slug, form.id))}
       onEdit={() => setEditing(true)}

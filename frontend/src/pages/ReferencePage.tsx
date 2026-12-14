@@ -15,6 +15,7 @@ import {
   acceptAllProposals, ApiError, getReferenceState, rejectRemaining, startAudit, startPrepare, stopJob,
 } from '../services/api'
 import type { ReferenceState } from '../types'
+import { showError } from '../components/common/toast'
 
 const POLL_MS = 2000
 const PANEL_ID = 'reference-tabpanel'
@@ -35,7 +36,6 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const [loadFailed, setLoadFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
 
@@ -102,14 +102,13 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   async function act(call: () => Promise<void>, fallback: string) {
     if (busy) return
     setBusy(true)
-    setActionError(null)
     setStatusMessage(null)
     try {
       await call()
       setReloadKey((k) => k + 1)
       refreshRef.current()
     } catch (err) {
-      setActionError(errorMessage(err, fallback))
+      showError(errorMessage(err, fallback))
     } finally {
       setBusy(false)
     }
@@ -160,7 +159,6 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         onRejectAll={() => act(async () => void (await rejectRemaining(slug)), 'Could not reject all proposals.')}
       />
 
-      {actionError && <p role="alert" className="text-body text-crimson">{actionError}</p>}
       {loadFailed && !state && <p role="alert" className="text-body text-crimson">Could not load Reference.</p>}
       {statusMessage && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>

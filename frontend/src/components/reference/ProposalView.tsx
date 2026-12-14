@@ -12,7 +12,6 @@ export interface ProposalViewProps {
   proposal: GlossaryProposal
   against: GlossaryOut | null // overlappingEntry(entries, proposal.key)
   busy: boolean
-  error: string | null
   onAccept: (edit?: ProposalEdit) => void
   onReject: () => void
   onRestore: () => void
@@ -100,7 +99,6 @@ export function ProposalView(p: ProposalViewProps): JSX.Element {
           <Pair label="Japanese"><JaName text={proposal.key} /></Pair>
           <Pair label="English">{proposal.payload.english}</Pair>
         </dl>
-        {p.error && <p role="alert" className="mt-3 text-body text-crimson">{p.error}</p>}
         {edit ? (
           <div className="mt-4 flex flex-col gap-3">
             <GlossaryFields item={proposal} edit={edit} readOnly={false} onChange={(patch) => setEdit({ ...edit, ...patch })} />

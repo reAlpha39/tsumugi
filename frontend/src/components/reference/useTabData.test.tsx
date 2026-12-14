@@ -4,6 +4,7 @@ import { useState, type JSX } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ApiError } from '../../services/api'
 import { useTabData } from './useTabData'
+import { findToast, mountToaster } from '../../test/toast'
 
 afterEach(() => {
   cleanup()
@@ -27,7 +28,6 @@ function Probe({ load, call, onChanged = () => {}, then }: Harness): JSX.Element
       <p data-testid="sources">{t.sources ? t.sources.join(',') : 'none'}</p>
       <p data-testid="busy">{String(t.busy)}</p>
       <p data-testid="rereading">{String(t.rereading)}</p>
-      <p data-testid="error">{t.error ?? ''}</p>
       <p data-testid="arrived">{[...t.arrivedIds].join(',')}</p>
       <button onClick={() => setReloadKey((k) => k + 1)}>reload</button>
       <button onClick={() => setItem('b')}>move</button>
@@ -90,21 +90,21 @@ test('a 409 shows the server detail and re-reads; a 404 re-reads and shows nothi
   render(<Probe load={load} call={call} />)
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1))
   await userEvent.click(screen.getByText('write'))
-  expect(await screen.findByText('Already settled')).toBeInTheDocument()
+  expect(await findToast()).toHaveTextContent('Already settled')
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
   await userEvent.click(screen.getByText('write'))
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(3))
-  expect(screen.getByTestId('error')).toHaveTextContent('')
+  expect(screen.getAllByRole('alert')).toHaveLength(1) // the 404 adds no toast
 })
 
-test('the write error clears when item changes', async () => {
+test('a write error toast stays when item changes', async () => {
   const load = vi.fn().mockResolvedValue(['a'])
   const call = vi.fn().mockRejectedValue(new ApiError(500, { detail: 'Boom' }))
   render(<Probe load={load} call={call} />)
   await userEvent.click(screen.getByText('write'))
-  expect(await screen.findByText('Boom')).toBeInTheDocument()
+  expect(await findToast()).toHaveTextContent('Boom')
   await userEvent.click(screen.getByText('move'))
-  expect(screen.getByTestId('error')).toHaveTextContent('')
+  expect(screen.getByText('Boom')).toBeInTheDocument()
 })
 
 test('ids new since the last load are marked arrived, then cleared after 1400 ms', async () => {
@@ -141,3 +141,5 @@ test('an item picked while a write runs wins: the write does not move the select
   expect(onChanged).toHaveBeenCalledOnce()
   expect(load.mock.calls.length).toBeGreaterThan(loads)
 })
+
+beforeEach(mountToaster)

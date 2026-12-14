@@ -19,7 +19,7 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   const url = useReferenceUrl()
   const filter: AuditFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
-  const { sources, failed, retry, busy, rereading, error, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
+  const { sources, failed, retry, busy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load, idsOf, onChanged,
   })
 
@@ -88,7 +88,6 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
               slug={slug}
               item={shownRow.item}
               busy={busy}
-              error={error}
               onAccept={(edit) => acceptRow(shownRow, edit)}
               onReject={() => rejectRow(shownRow)}
               onRollback={() => rollBackRow(shownRow)}

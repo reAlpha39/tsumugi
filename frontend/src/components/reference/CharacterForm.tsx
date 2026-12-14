@@ -8,6 +8,7 @@ import { useBaseline, useReportDirty } from '../settings/useDirty'
 import { joinName } from './characterRows'
 import { JaName } from './JaName'
 import { TagChips } from './TagChips'
+import { showError } from '../common/toast'
 
 export type FormMode = 'edit' | 'accept' | 'new'
 
@@ -16,7 +17,6 @@ export interface CharacterFormProps {
   initial: CharacterBody // prefilled fields; the tab builds it per mode
   tagOf?: { tag: string; characters: CharacterOut[]; onAddTag: (characterId: number) => void } // new from a tag only
   busy: boolean
-  error: string | null
   /** `updateRows` only follows an owner's pick on the update list. */
   onSave: (body: CharacterBody, updateRows?: number[]) => void
   /** Edit only: the glossary rows a rename of these two names would change. */
@@ -30,13 +30,12 @@ const GENDER_CHOICES: readonly string[] = ['', ...GENDERS]
 const span = 'col-span-full'
 
 /** The draft is state seeded once from `initial`, so a poll's re-read never resets it; the parent keys this per item and mode. */
-export function CharacterForm({ mode, initial, tagOf, busy, error, onSave, rowUpdates, onCancel, onDirtyChange }: CharacterFormProps): JSX.Element {
+export function CharacterForm({ mode, initial, tagOf, busy, onSave, rowUpdates, onCancel, onDirtyChange }: CharacterFormProps): JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => ({ ...initial, aliases: [...initial.aliases], aliasInput: '' }))
   const [chosen, setChosen] = useState('')
   const [updates, setUpdates] = useState<RowUpdate[] | null>(null)
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   const [checking, setChecking] = useState(false)
-  const [previewError, setPreviewError] = useState<string | null>(null)
   const { dirty } = useBaseline(draft)
   useReportDirty(dirty, onDirtyChange)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
@@ -61,14 +60,13 @@ export function CharacterForm({ mode, initial, tagOf, busy, error, onSave, rowUp
     if (updates) return send([...ticked])
     if (!renamed) return send()
     setChecking(true)
-    setPreviewError(null)
     try {
       const rows = await rowUpdates(draft.family_en, draft.given_en)
       if (rows.length === 0) return send()
       setTicked(new Set(rows.filter((r) => r.ticked).map((r) => r.entry_id)))
       setUpdates(rows)
     } catch (err) {
-      setPreviewError(detailMessage(err, 'Could not read the names to update.'))
+      showError(detailMessage(err, 'Could not read the names to update.'))
     } finally {
       setChecking(false)
     }
@@ -91,7 +89,6 @@ export function CharacterForm({ mode, initial, tagOf, busy, error, onSave, rowUp
           <button type="button" onClick={cancel} className={secondaryButton}>Cancel</button>
         </div>
       </div>
-      {(error ?? previewError) && <p role="alert" className="mt-3 text-body text-crimson">{error ?? previewError}</p>}
       {tagOf && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-body text-ink">
           <span>Or add</span>

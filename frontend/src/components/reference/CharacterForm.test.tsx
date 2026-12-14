@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi, beforeEach } from 'vitest'
 import type { CharacterBody, RowUpdate } from '../../types'
 import { character } from './characterFixtures'
 import { CharacterForm, type CharacterFormProps } from './CharacterForm'
+import { findToast, mountToaster } from '../../test/toast'
 
 const blank: CharacterBody = {
   name_jp: '', family_en: '', given_en: '', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '',
@@ -11,7 +12,7 @@ const blank: CharacterBody = {
 
 function props(over: Partial<CharacterFormProps> = {}): CharacterFormProps {
   return {
-    mode: 'edit', initial: { ...blank, name_jp: '朝倉' }, busy: false, error: null,
+    mode: 'edit', initial: { ...blank, name_jp: '朝倉' }, busy: false,
     onSave: vi.fn(), onCancel: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
 }
@@ -181,11 +182,6 @@ test('alias chips carry lang ja', () => {
   expect(screen.getAllByTestId('tag-chip')[1]).toHaveAttribute('lang', 'ja')
 })
 
-test('the error shows in crimson', () => {
-  setup({ error: 'Name taken' })
-  expect(screen.getByRole('alert')).toHaveTextContent('Name taken')
-  expect(screen.getByRole('alert')).toHaveClass('text-crimson')
-})
 
 const update = (entry_id: number, source_term: string, old: string, next: string, over: Partial<RowUpdate> = {}): RowUpdate =>
   ({ entry_id, source_term, old, new: next, owners: 1, ticked: true, ...over })
@@ -260,6 +256,8 @@ test('a failed preview shows its message and saves nothing', async () => {
   const { p } = setup({ initial: named, rowUpdates })
   await userEvent.type(screen.getByLabelText('Given name'), 'x')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server.')
+  expect(await findToast()).toHaveTextContent('Could not reach the server.')
   expect(p.onSave).not.toHaveBeenCalled()
 })
+
+beforeEach(mountToaster)

@@ -6,6 +6,7 @@ import * as api from '../services/api'
 import { prepareJob } from '../test/factories'
 import type { AuditOut, ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
+import { findToast, mountToaster } from '../test/toast'
 
 vi.mock('../components/reference/StyleGuideTab', async () => {
   const { useNavigate } = await import('react-router')
@@ -202,7 +203,7 @@ describe('ReferencePage', () => {
 
     vi.spyOn(api, 'acceptAllProposals').mockRejectedValueOnce(new api.ApiError(409, { detail: 'A run is going' }))
     await userEvent.click(screen.getByRole('button', { name: 'Accept all waiting' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('A run is going')
+    expect(await findToast()).toHaveTextContent('A run is going')
   })
 
   test('with an open edit, switching tab asks before leaving; Stay keeps the tab, Discard switches', async () => {
@@ -241,3 +242,5 @@ describe('ReferencePage', () => {
     expect(screen.getByRole('tab', { name: /Glossary/, selected: true })).toBeInTheDocument()
   })
 })
+
+beforeEach(mountToaster)

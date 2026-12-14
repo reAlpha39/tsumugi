@@ -18,7 +18,7 @@ const lastItem = () => screen.getAllByRole('listitem').at(-1)!
 
 function show(over: Partial<EntryDetailProps> = {}) {
   const props: EntryDetailProps = {
-    slug: 's', entry: entry(), origin: null, forms: [], flags: [], focus: {}, busy: false, error: null,
+    slug: 's', entry: entry(), origin: null, forms: [], flags: [], focus: {}, busy: false,
     onKeep: vi.fn(), onRollBackForm: vi.fn(), onRemoveForm: vi.fn(), onDismissFlag: vi.fn(), onRollBack: vi.fn(),
     onEdit: vi.fn(), onDelete: vi.fn(), onDirtyChange: vi.fn(), ...over,
   }
@@ -97,9 +97,8 @@ test('the focused new form box is the one highlighted', () => {
   expect(screen.getByText('Flagged by the judge').closest('div')).not.toHaveClass('ref-arrived')
 })
 
-test('an error shows its text in the card, and the History section follows the origin', () => {
-  show({ error: 'The entry was changed elsewhere.', origin: origin() })
-  expect(screen.getByRole('alert')).toHaveTextContent('The entry was changed elsewhere.')
+test('the History section follows the origin', () => {
+  show({ origin: origin() })
   expect(screen.getByText('History')).toBeInTheDocument()
 })
 

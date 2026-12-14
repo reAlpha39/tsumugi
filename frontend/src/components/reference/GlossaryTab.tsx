@@ -54,7 +54,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
   const loadSources = useSourcesLoader()
-  const { sources, failed, retry, busy: detailBusy, rereading, error: detailError, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
+  const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildGlossaryRows(next)), onChanged,
   })
 
@@ -169,7 +169,6 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               slug={slug}
               entry={editEntry ?? null}
               busy={detailBusy}
-              error={detailError}
               onSave={saveEntry}
               onCancel={() => setEdit(null)}
               onFormsChanged={formsChanged}
@@ -184,7 +183,6 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               flags={sources.flags.filter((f) => f.entry_id === entryRow.entry.id)}
               focus={shownRow?.kind === 'form' ? { form: shownRow.form.id } : shownRow?.kind === 'flag' ? { flag: shownRow.flag.id } : {}}
               busy={detailBusy}
-              error={detailError}
               onKeep={keepForm}
               onRollBackForm={removeForm}
               onRemoveForm={removeForm}
@@ -201,16 +199,13 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               proposal={shownRow.proposal}
               against={overlappingEntry(sources.entries, shownRow.proposal.key)}
               busy={detailBusy}
-              error={detailError}
               onAccept={(e) => acceptRow(shownRow, e)}
               onReject={() => rejectRow(shownRow)}
               onRestore={() => restoreRow(shownRow)}
               onOpenEntry={(id) => url.setItem(`e${id}`)}
               onDirtyChange={onDirtyChange}
             />
-          ) : (
-            detailError && <p role="alert" className="text-body text-crimson">{detailError}</p>
-          )}
+          ) : null}
         </section>
       </div>
     </div>

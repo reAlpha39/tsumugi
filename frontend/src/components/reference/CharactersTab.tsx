@@ -22,6 +22,7 @@ import { SpeakerTagView } from './SpeakerTagView'
 import { useCharacterWrites } from './useCharacterWrites'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 import { useHeldRow, useTabData } from './useTabData'
+import { showError } from '../common/toast'
 
 const FILTERS: CharacterFilter[] = ['all', 'waiting', 'unnamed', 'no-lines', 'rejected']
 const isFilter = (value: string | null): value is CharacterFilter => FILTERS.some((f) => f === value)
@@ -56,17 +57,17 @@ function useVndbId(slug: string): { vndbId: string | null | undefined; reread: (
 
 function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId: string | null | undefined; reread: () => Promise<void>; onImported: () => void }): JSX.Element {
   const [importing, setImporting] = useState(false)
-  const [message, setMessage] = useState<{ tone: 'status' | 'alert'; text: string } | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
   async function run() {
     setImporting(true)
     setMessage(null)
     try {
       const result = await importVndb(slug)
-      setMessage({ tone: 'status', text: importSummary(result) })
+      setMessage(importSummary(result))
       onImported()
       await reread()
     } catch (err) {
-      setMessage({ tone: 'alert', text: detailMessage(err, 'Could not import from VNDB.') })
+      showError(detailMessage(err, 'Could not import from VNDB.'))
     } finally {
       setImporting(false)
     }
@@ -81,9 +82,7 @@ function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId
           </button>
         )}
       </div>
-      {message && (
-        <p role={message.tone} className={message.tone === 'alert' ? 'text-crimson' : 'text-ink'}>{message.text}</p>
-      )}
+      {message && <p role="status" className="text-ink">{message}</p>}
     </div>
   )
 }
@@ -103,7 +102,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   if (edit && edit.item !== url.item) setEdit(null)
   const [compose, setCompose] = useState<Compose | null>(null)
   if (compose && compose.item !== url.item) setCompose(null)
-  const { sources, failed, retry, busy: detailBusy, rereading, error: detailError, leavingId, arrivedIds, act, leave } = useTabData({
+  const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
@@ -257,7 +256,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               mode="edit"
               initial={bodyOf(editing)}
               busy={detailBusy}
-              error={detailError}
               onSave={saveCharacter}
               rowUpdates={(family_en, given_en) => renamePreview(slug, editing.id, { family_en, given_en })}
               onCancel={() => setEdit(null)}
@@ -270,7 +268,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               initial={compose.mode === 'accept' ? acceptForm(compose.proposal) : compose.mode === 'new' ? tagForm(compose.tag) : blankForm}
               tagOf={compose.mode === 'new' ? { tag: compose.tag, characters: sources.characters, onAddTag: (id) => { const target = sources.characters.find((c) => c.id === id); if (target) void addTag(compose.rowId, compose.tag, target) } } : undefined}
               busy={detailBusy}
-              error={detailError}
               onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : compose.mode === 'new' ? addFromTag(compose.rowId, body) : addBlank(body)}
               onCancel={() => setCompose(null)}
               onDirtyChange={onDirtyChange}
@@ -281,7 +278,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               slug={slug}
               proposal={shownRow.proposal}
               busy={detailBusy}
-              error={detailError}
               onAccept={() => void acceptNew(shownRow.proposal)}
               onEditThenAccept={() => setCompose({ mode: 'accept', item: url.item, proposal: shownRow.proposal, sent: false, accepted: null })}
               onReject={() => void rejectStyle(shownRow.proposal)}
@@ -294,7 +290,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               proposal={shownRow.proposal}
               against={overlappingEntry(sources.entries, shownRow.proposal.key)}
               busy={detailBusy}
-              error={detailError}
               onAccept={(change) => void acceptPerson(shownRow.proposal, change)}
               onReject={() => void rejectPerson(shownRow.proposal)}
               onRestore={() => void restorePerson(shownRow.proposal)}
@@ -308,7 +303,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               proposal={shownRow.proposal}
               character={sources.characters.find((c) => c.id === shownRow.proposal.payload.character_id) ?? null}
               busy={detailBusy}
-              error={detailError}
               onAccept={(change) => void acceptFamily(shownRow.proposal, change)}
               onReject={() => void rejectFamily(shownRow.proposal)}
               onRestore={() => void restoreFamily(shownRow.proposal)}
@@ -323,7 +317,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
                 sources.characters.find((c) => c.id === shownRow.proposal.payload.character_ids[1]) ?? null,
               ]}
               busy={detailBusy}
-              error={detailError}
               onAccept={(change) => void acceptIdentity(shownRow.proposal, change)}
               onReject={() => void rejectIdentity(shownRow.proposal)}
               onRestore={() => void restoreIdentity(shownRow.proposal)}
@@ -335,7 +328,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               entry={shownRow.entry}
               characters={sources.characters}
               busy={detailBusy}
-              error={detailError}
               run={act}
               onLinked={(id) => void linked(id)}
               onDeleted={() => { reportDetailDirty(false); url.setItem(null) }}
@@ -348,7 +340,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               slug={slug}
               tag={trimTag(shownRow.tag)}
               lines={shownRow.lines}
-              error={detailError}
               busy={detailBusy}
               onEdit={() => setCompose({ mode: 'new', item: url.item, tag: trimTag(shownRow.tag), rowId: shownRow.id })}
             />
@@ -359,7 +350,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               style={style}
               focusStyle={shownRow?.kind === 'proposal'}
               busy={detailBusy}
-              error={detailError}
               onAcceptStyle={(text) => style && acceptStyle(style, text)}
               onRejectStyle={() => style && rejectStyle(style)}
               onRestoreStyle={() => style && restoreStyle(style)}
@@ -376,9 +366,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onImported={(result) => { setImportNote({ text: importSummary(result), item: url.item }); onChanged(); retry(); void reread() }}
               onAddByHand={() => setCompose({ mode: 'blank', item: url.item })}
             />
-          ) : (
-            detailError && <p role="alert" className="text-body text-crimson">{detailError}</p>
-          )}
+          ) : null}
         </section>
       </div>
     </div>

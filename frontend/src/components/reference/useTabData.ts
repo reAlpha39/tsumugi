@@ -3,6 +3,7 @@ import { ApiError } from '../../services/api'
 import { detailMessage } from '../common/errors'
 import { MOVE_MS } from './RefList'
 import { useLatestReply } from './useLatestReply'
+import { showError } from '../common/toast'
 
 export const ARRIVED_MS = 1400
 
@@ -24,8 +25,6 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   // A write succeeded and this tab's next load has not landed: the detail holds the item acted on, read-only.
   const [rereading, setRereading] = useState(false)
   // The message belongs to the ?item= it happened on, not to a row: a re-read may remove that row.
-  const [writeError, setWriteError] = useState<{ item: string | null; text: string } | null>(null)
-  if (writeError && writeError.item !== item) setWriteError(null)
   const [leavingId, setLeavingId] = useState<string | null>(null)
   const settled = useRef(false) // the call succeeded: the leaving row stays collapsed until the re-read lands
   const [arrivedIds, setArrivedIds] = useState<ReadonlySet<string>>(new Set())
@@ -88,7 +87,6 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   async function act<T>(call: () => Promise<T>, then?: (result: T) => void) {
     const startItem = item
     setWriting(true)
-    setWriteError(null)
     try {
       const result = await call()
       writeSeq.current = lastIssued()
@@ -98,7 +96,7 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
       retry()
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) retry()
-      if (!(err instanceof ApiError && err.status === 404)) setWriteError({ item, text: detailMessage(err, 'Could not save the change.') })
+      if (!(err instanceof ApiError && err.status === 404)) showError(detailMessage(err, 'Could not save the change.'))
     } finally {
       setWriting(false)
     }
@@ -118,7 +116,7 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   }
 
   return {
-    sources, failed, retry, busy: writing || rereading, rereading, error: writeError?.text ?? null,
+    sources, failed, retry, busy: writing || rereading, rereading,
     leavingId, arrivedIds, markArrived, act, leave,
   }
 }

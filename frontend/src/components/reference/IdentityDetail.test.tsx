@@ -9,7 +9,7 @@ import { IdentityDetail } from './IdentityDetail'
 const mizuha = character({ id: 1, name_jp: '桜来 瑞花', name_en: 'Sakuragi Mizuha' })
 
 function show(proposal: IdentityProposal) {
-  const props = { slug: 's', proposal, characters: [mizuha, null] as [typeof mizuha, null], busy: false, error: null, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn() }
+  const props = { slug: 's', proposal, characters: [mizuha, null] as [typeof mizuha, null], busy: false, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn() }
   render(<MemoryRouter><IdentityDetail {...props} /></MemoryRouter>)
   return props
 }

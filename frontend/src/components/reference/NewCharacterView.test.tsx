@@ -16,7 +16,7 @@ const make = (over: Partial<CharacterProposal> = {}, payload: Partial<CharacterP
   characterProposal({ id: 7, key: '店長', ...over }, { is_new: true, name: 'Manager', style: 'Brisk.', line_count: 12, ...payload })
 
 function show(proposal: CharacterProposal) {
-  const props = { slug: 's', proposal, busy: false, error: null, onAccept: vi.fn(), onEditThenAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn() }
+  const props = { slug: 's', proposal, busy: false, onAccept: vi.fn(), onEditThenAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn() }
   render(<MemoryRouter><NewCharacterView {...props} /></MemoryRouter>)
   return props
 }

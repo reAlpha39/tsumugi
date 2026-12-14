@@ -16,7 +16,6 @@ export interface EntryDetailProps {
   flags: EntryFlag[] // this entry's flags
   focus: { form?: number; flag?: number } // highlight and scroll this box into view
   busy: boolean
-  error: string | null
   onKeep: (form: PendingForm, whenNote: string) => void
   onRollBackForm: (form: PendingForm) => void
   onRemoveForm: (form: GlossaryForm) => void
@@ -57,7 +56,6 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           <ConfirmDelete key={entry.id} disabled={p.busy} onConfirm={p.onDelete} />
         </div>
       </div>
-      {p.error && <p role="alert" className="mt-3 text-body text-crimson">{p.error}</p>}
       <dl className="mt-4 flex gap-8 border-y border-rule py-2">
         <div><dt className="text-meta text-muted">Category</dt><dd className="text-body">{entry.category}</dd></div>
         <div><dt className="text-meta text-muted">Kind</dt><dd className="text-body">{entry.kind}</dd></div>

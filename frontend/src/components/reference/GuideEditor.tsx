@@ -8,7 +8,6 @@ const MAX_BOX_PX = 640
 export interface GuideEditorProps {
   initial: string
   busy: boolean
-  error: string | null
   onSave: (text: string) => void
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
@@ -16,7 +15,7 @@ export interface GuideEditorProps {
 }
 
 /** The whole guide in one text box. The draft is seeded once, so a re-read guide never resets it. */
-export function GuideEditor({ initial, busy, error, onSave, onCancel, onDirtyChange, onDraftChange }: GuideEditorProps): JSX.Element {
+export function GuideEditor({ initial, busy, onSave, onCancel, onDirtyChange, onDraftChange }: GuideEditorProps): JSX.Element {
   const [draft, setDraft] = useState(initial)
   const [seed] = useState(initial) // dirty is measured against what the box opened with, not the live prop
   const box = useRef<HTMLTextAreaElement>(null)
@@ -45,7 +44,6 @@ export function GuideEditor({ initial, busy, error, onSave, onCancel, onDirtyCha
         <button type="button" disabled={busy} onClick={() => onSave(draft)} className={primaryButton}>Save</button>
         <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>Cancel</button>
       </div>
-      {error && <p role="alert" className="mt-2 text-body text-crimson">{error}</p>}
     </div>
   )
 }

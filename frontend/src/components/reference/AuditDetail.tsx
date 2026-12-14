@@ -10,7 +10,6 @@ export interface AuditDetailProps {
   slug: string
   item: AuditProposal
   busy: boolean
-  error: string | null
   onAccept: (edit: ProposalEdit) => void
   onReject: () => void
   onRollback: () => void
@@ -30,7 +29,7 @@ function Band({ flagged, children }: { flagged: boolean; children: ReactNode }):
   return <div className="rounded-control border border-bad-line bg-bad-bg p-3">{children}</div>
 }
 
-export function AuditDetail({ slug, item, busy, error, onAccept, onReject, onRollback, onRestore }: AuditDetailProps): JSX.Element {
+export function AuditDetail({ slug, item, busy, onAccept, onReject, onRollback, onRestore }: AuditDetailProps): JSX.Element {
   const { payload, status } = item
   const [picked, setPicked] = useState<string[]>([])
   const noteId = useId()
@@ -80,7 +79,6 @@ export function AuditDetail({ slug, item, busy, error, onAccept, onReject, onRol
         </FactsStrip>
         {reason && <p className="mt-2 text-body text-muted [overflow-wrap:anywhere]">{reason}</p>}
       </Band>
-      {error && <p role="alert" className="mt-3 text-body text-crimson">{error}</p>}
       <Renderings
         key={item.id}
         slug={slug}
