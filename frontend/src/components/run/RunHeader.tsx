@@ -7,6 +7,7 @@ import { ButtonSpinner } from '../common/ButtonSpinner'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
 import { batchWait } from './stages'
+import { showError } from '../common/toast'
 
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
 
@@ -78,7 +79,6 @@ export function RunHeader({
   onStop,
 }: RunHeaderProps) {
   const [pending, setPending] = useState<string | null>(null) // the label of the button whose request is out
-  const [error, setError] = useState<string | null>(null)
   const [reviewAccepted, setReviewAccepted] = useState(false)
   const [fluencyAccepted, setFluencyAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
@@ -92,11 +92,10 @@ export function RunHeader({
 
   const act = async (label: string, action: () => Promise<void> | void) => {
     setPending(label)
-    setError(null)
     try {
       await action()
     } catch (err) {
-      setError(errorMessage(err))
+      showError(errorMessage(err))
     } finally {
       setPending(null)
     }
@@ -192,11 +191,6 @@ export function RunHeader({
             </label>
           )}
         </div>
-      )}
-      {error && (
-        <p role="alert" className="mt-1 text-crimson">
-          {error}
-        </p>
       )}
     </header>
   )

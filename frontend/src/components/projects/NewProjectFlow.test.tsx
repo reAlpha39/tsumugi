@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -7,6 +8,7 @@ import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
 import { ev, job, project } from '../../test/factories'
 import type { FileOut } from '../../types'
+import { mountToaster } from '../../test/toast'
 
 function renderFlow(isHost = true, hostActions = isHost) {
   return render(
@@ -247,3 +249,5 @@ test('after Create, focus moves to the heading of step 2', async () => {
   const heading = await screen.findByRole('heading', { name: 'Get the raw scripts' })
   await waitFor(() => expect(heading).toHaveFocus())
 })
+
+beforeEach(mountToaster)

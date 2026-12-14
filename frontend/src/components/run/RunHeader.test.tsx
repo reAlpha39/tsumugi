@@ -1,9 +1,11 @@
+import { beforeEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import { job } from '../../test/factories'
 import type { JobOut } from '../../types'
 import { RunHeader } from './RunHeader'
+import { mountToaster } from '../../test/toast'
 
 test('header buttons follow job state', async () => {
   const handlers = { reviewReady: false, fluencyReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
@@ -551,3 +553,5 @@ test('on a phone the accepted-lines boxes stack', () => {
   const options = screen.getByText('Also review lines already accepted').parentElement
   expect(options).toHaveClass('max-[720px]:flex-col', 'max-[720px]:items-start')
 })
+
+beforeEach(mountToaster)

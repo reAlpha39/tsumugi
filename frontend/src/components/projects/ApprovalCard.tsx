@@ -4,22 +4,21 @@ import { answerExtractApproval, ApiError, type ExtractApproval } from '../../ser
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
+import { showError } from '../common/toast'
 
 export function ApprovalCard({ slug, jobId, approval, onAnswered }: { slug: string; jobId: number; approval: ExtractApproval; onAnswered: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const answer = async (allow: boolean) => {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
-    setError(null)
     try {
       await answerExtractApproval(slug, { job_id: jobId, approval_id: approval.id, allow })
       onAnswered()
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? 'Already answered' : detailMessage(err, 'Could not answer the approval.'))
+      showError(err instanceof ApiError && err.status === 409 ? 'Already answered' : detailMessage(err, 'Could not answer the approval.'))
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -33,6 +32,5 @@ export function ApprovalCard({ slug, jobId, approval, onAnswered }: { slug: stri
     <div className="flex gap-2"><button type="button" className={primaryButton} disabled={busy || !hostActions} onClick={() => answer(true)}>Allow</button><button type="button" className={secondaryButton} disabled={busy || !hostActions} onClick={() => answer(false)}>Deny</button></div>
     <p className="text-muted">Allow lets it run this file for the rest of this run, whatever its arguments.</p>
     {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
-    {error && <p role="alert" className="text-crimson">{error}</p>}
   </section>
 }

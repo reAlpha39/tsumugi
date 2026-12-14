@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -5,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { project } from '../../test/factories'
 import { DeleteDialog } from './DeleteDialog'
 import { RowMenu } from './RowMenu'
+import { mountToaster } from '../../test/toast'
 
 function setup(canDelete = true) {
   const onDelete = vi.fn()
@@ -97,3 +99,5 @@ test.each(['Cancel', 'Escape'])('focus returns to the menu button after the dele
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(trigger).toHaveFocus()
 })
+
+beforeEach(mountToaster)

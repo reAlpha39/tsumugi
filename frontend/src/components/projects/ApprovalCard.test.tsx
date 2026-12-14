@@ -1,8 +1,10 @@
+import { beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HostActionsContext } from '../../context'
 import * as api from '../../services/api'
 import { ApprovalCard } from './ApprovalCard'
+import { mountToaster } from '../../test/toast'
 
 const approval: api.ExtractApproval = { id: 3, program: 'tool.exe', sha256: 'abc123', url: 'https://example.com/tool.exe', args: ['--input', 'game.xp3'], reason: 'Extract the scripts', state: 'pending' }
 const show = (item = approval, hostActions = true, onAnswered = vi.fn()) => render(<HostActionsContext.Provider value={hostActions}><ApprovalCard slug="s" jobId={7} approval={item} onAnswered={onAnswered} /></HostActionsContext.Provider>)
@@ -40,3 +42,5 @@ test('buttons are disabled with the host-only note on a LAN device without host 
   expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
   expect(screen.getByText(/Turn on Allow host actions from the LAN/)).toBeInTheDocument()
 })
+
+beforeEach(mountToaster)

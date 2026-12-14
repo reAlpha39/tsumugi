@@ -24,13 +24,12 @@ export interface AssistantApi {
   chat: ChatState | null
   messages: AssistantMessage[]
   loadError: string | null
-  actionError: string | null
   /** True while a send, an answer, a stop, a mode change or a clear is out. */
   busy: boolean
   open: boolean
   setOpen(open: boolean): void
   context: PageContext
-  /** Resolves true when the server took the message, false when it was refused (the reason is `actionError`). */
+  /** Resolves true when the server took the message, false when it was refused (the reason shows as a toast). */
   send(text: string): Promise<boolean>
   answer(cardId: number, answer: 'run' | 'cancel'): Promise<void>
   stop(): Promise<void>
@@ -46,7 +45,7 @@ const never = async () => false
 
 /** What a component outside the provider (a page in its own test) sees: an empty, closed assistant. */
 const OUTSIDE: AssistantApi = {
-  chat: null, messages: [], loadError: null, actionError: null, busy: false, open: false, setOpen: () => {}, context: {},
+  chat: null, messages: [], loadError: null, busy: false, open: false, setOpen: () => {}, context: {},
   send: never, answer: none, stop: none, clear: never, setMode: none, reload: () => {}, changes: 0,
 }
 

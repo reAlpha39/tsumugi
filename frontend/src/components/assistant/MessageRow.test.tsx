@@ -12,7 +12,7 @@ const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage
 const none = async () => {}
 const never = async () => false
 const api = (send: AssistantApi['send']): AssistantApi => ({
-  chat: null, messages: [], loadError: null, actionError: null, busy: false, open: true, setOpen: () => {}, context: {},
+  chat: null, messages: [], loadError: null, busy: false, open: true, setOpen: () => {}, context: {},
   send, answer: none, stop: none, clear: never, setMode: none, reload: () => {},
 })
 const show = (row: AssistantMessage, tokens: { tokens_in: number; tokens_out: number; cost: number | null } | null = null, send = vi.fn()) =>
