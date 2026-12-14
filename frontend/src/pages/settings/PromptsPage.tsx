@@ -302,14 +302,14 @@ export function PromptsPage(): JSX.Element {
       failed={failed || loadFailed}
     >
       {data && stages && (
-        <div role="tablist" aria-label="Prompt stages" className="flex items-center gap-1 border-b border-rule">
+        <div role="tablist" aria-label="Prompt stages" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-rule">
           {PROMPT_STAGES.map((stage) => (
             <button
               key={stage}
               type="button"
               role="tab"
               aria-selected={stage === active}
-              className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${
+              className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-body font-medium ${
                 stage === active
                   ? 'border-indigo-solid text-indigo'
                   : 'border-transparent text-muted hover:text-ink'
