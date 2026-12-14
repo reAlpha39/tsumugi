@@ -36,7 +36,7 @@ function NewFormBox({ slug, form, number, focused, busy, whenNote, onWhenNote, o
     }
   }, [slug, form.line_id])
   return (
-    <li ref={ref} className={`${ROW} mt-1.5 rounded-control border border-need-line bg-need-bg pr-3 ${focused ? 'ref-arrived' : ''}`}>
+    <li ref={ref} className={`${ROW} mt-1.5 rounded-control border border-need-line bg-need-bg pr-3`}>
       <span className="pt-0.5 text-right text-body text-muted">{number}</span>
       <div className="min-w-0">
         <span className="text-pane font-medium">{form.text}</span>

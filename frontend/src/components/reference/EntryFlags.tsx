@@ -14,7 +14,7 @@ interface Props {
 function FlagBox({ slug, flag, focused, busy, onDismiss }: Props): JSX.Element {
   const ref = useFocusBox<HTMLDivElement>(focused)
   return (
-    <div ref={ref} className={`rounded-control border border-bad-line bg-bad-bg p-3 ${focused ? 'ref-arrived' : ''}`}>
+    <div ref={ref} className="rounded-control border border-bad-line bg-bad-bg p-3">
       <p className="text-body font-semibold text-crimson">Flagged by the judge</p>
       <div className="mt-1 flex items-start justify-between gap-3">
         <div className="min-w-0 text-body [overflow-wrap:anywhere]">

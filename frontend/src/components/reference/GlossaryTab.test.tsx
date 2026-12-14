@@ -154,13 +154,14 @@ test('a stale ?item= with nothing waiting falls back to the first live entry', a
 test('one entry with a new form and a flag: each row opens the entry with its own box focused', async () => {
   const live = { ...entry(7, '常連さん', 'regular'), kind: 'flexible' as const }
   mockApi([live], [], [pendingForm(92, 'patron')], [flag(5, 'guest')])
-  window.HTMLElement.prototype.scrollIntoView = vi.fn()
+  const scroll = vi.fn()
+  window.HTMLElement.prototype.scrollIntoView = scroll
   const router = renderTab('/p/s/reference?item=f92')
   const card = await screen.findByRole('region', { name: 'Glossary detail' })
-  expect(within(card).getByText('Flagged by the judge').closest('div')).not.toHaveClass('ref-arrived')
-  expect(within(card).getAllByRole('listitem').at(-1)).toHaveClass('ref-arrived')
+  await vi.waitFor(() => expect(scroll.mock.contexts).toContain(within(card).getAllByRole('listitem').at(-1)))
+  expect(scroll.mock.contexts).not.toContain(within(card).getByText('Flagged by the judge').closest('div'))
   router.navigate('/p/s/reference?item=x5')
-  await vi.waitFor(() => expect(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Flagged by the judge').closest('div')).toHaveClass('ref-arrived'))
+  await vi.waitFor(() => expect(scroll.mock.contexts).toContain(within(screen.getByRole('region', { name: 'Glossary detail' })).getByText('Flagged by the judge').closest('div')))
 })
 
 test('Keep saves the typed when-note trimmed, re-reads and tells the page', async () => {
