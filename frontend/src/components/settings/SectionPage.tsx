@@ -25,7 +25,7 @@ export function SectionPage({
           Could not load the settings.
         </p>
       ) : scroll ? (
-        <ScrollRegion label={title} className="flex flex-1 flex-col gap-3.5 pr-1">
+        <ScrollRegion label={title} className="relative flex flex-1 flex-col gap-3.5 pr-1">
           {children}
         </ScrollRegion>
       ) : (

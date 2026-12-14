@@ -402,6 +402,8 @@ test.describe('layout sweep', () => {
           expect(b.x + b.width, `Edit right ${where}`).toBeLessThanOrEqual(box!.x + box!.width + 1)
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow ${where}`).toBeLessThanOrEqual(2)
+        // The settings pane scrolls on its own above 720 px; nothing in the table may stretch the page below it.
+        if (width > 720) expect(await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight), `page scrolls down ${where}`).toBeLessThanOrEqual(1)
 
         await edits.first().click()
         const dialog = page.getByRole('dialog')
