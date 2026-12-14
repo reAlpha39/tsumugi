@@ -14,6 +14,7 @@ import { MessageWindow } from '../lines/MessageWindow'
 import { QcIssueActions } from '../lines/QcIssueActions'
 import { ContextGrid } from './ContextGrid'
 import { REASON_BAR, reasonTone } from './reasons'
+import { showError } from '../common/toast'
 
 const primary = primaryButton
 const secondary = secondaryButton
@@ -99,7 +100,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       await run()
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail ? `${failure} ${detail}` : failure)
+      showError(detail ? `${failure} ${detail}` : failure)
     } finally {
       if (busyRef.current === mine) busyRef.current = null
       setBusyOn((prev) => (prev === mine ? null : prev))

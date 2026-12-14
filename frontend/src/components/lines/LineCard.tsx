@@ -12,6 +12,7 @@ import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
 import { ProblemBars } from './ProblemBars'
 import { isAgentChange, isEditable } from './scriptsModel'
+import { showError } from '../common/toast'
 
 const PREVIEW_DELAY_MS = 250
 
@@ -94,7 +95,6 @@ export function LineCard({
   const preview = useLivePreview(slug, line, text, dirty)
   const editor = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<{ id: number; text: string } | null>(null)
   // The count of the line before stays (dimmed) until this line's history arrives.
   const [history, setHistory] = useState({ id: line.id, open: isAgentChange(line.last_stage), count: null as number | null, countId: null as number | null })
   if (history.id !== line.id) setHistory({ ...history, id: line.id, open: isAgentChange(line.last_stage) })
@@ -106,7 +106,6 @@ export function LineCard({
   async function act(failure: string, call: () => Promise<LineOut>): Promise<LineOut | null> {
     if (busy) return null
     setBusy(true)
-    setError(null)
     try {
       const updated = await call()
       onSaved(updated)
@@ -114,7 +113,7 @@ export function LineCard({
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
       const text = err instanceof HeldBack ? err.message : detail ? `${failure} ${detail}` : failure
-      setError({ id: line.id, text })
+      showError(text)
       return null
     } finally {
       setBusy(false)
@@ -169,7 +168,6 @@ export function LineCard({
       : <span className="text-ochre-ink">No English name</span>
     : 'Narration'
   const rows = preview.lines.length
-  const shownError = error?.id === line.id ? error.text : null
 
   return (
     <Card as="aside" aria-label={`Line ${line.ordinal}`} onKeyDown={onKeyDown} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
@@ -265,7 +263,6 @@ export function LineCard({
               Discard translation
             </button>
           )}
-          {shownError && <p role="alert" className="text-body text-crimson">{shownError}</p>}
         </Block>
 
         <details

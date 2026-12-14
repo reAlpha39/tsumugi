@@ -10,6 +10,7 @@ import { SpotCheckDetail } from '../components/spot/SpotCheckDetail'
 import { useShellRefresh } from '../context'
 import { ApiError, getSpotCheck, judgeLine, startSpotSample } from '../services/api'
 import type { LineOut, SpotCounts, SpotItem, SpotSample, SpotVerdict } from '../types'
+import { showError } from '../components/common/toast'
 
 type FilterKey = 'to_check' | 'good' | 'back'
 
@@ -62,8 +63,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const [state, setState] = useState<SpotState | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [startError, setStartError] = useState<string | null>(null)
   const [reads, setReads] = useState(0)
   useAssistantFocus({ line_id: state?.selectedId ?? undefined })
   useAssistantChanges(() => setReads((n) => n + 1))
@@ -127,8 +126,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const handleStartSample = () => {
     if (busy) return
     setBusy(true)
-    setError(null)
-    setStartError(null)
     return startSpotSample(slug).then(
       (data) => {
         setBusy(false)
@@ -146,7 +143,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
       (err: unknown) => {
         setBusy(false)
         // the pool shown here goes stale as lines are judged, so the server's 409 is the only reliable "empty" signal
-        setStartError(
+        showError(
           err instanceof ApiError && err.status === 409
             ? 'Nothing left to sample: no accepted lines remain.'
             : 'Could not start a sample.',
@@ -157,7 +154,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
 
   const handleFilterChange = (key: string) => {
     const nextFilter = key as FilterKey
-    setError(null)
     setState((prev) => {
       if (!prev?.sample) return prev
       const filtered = prev.sample.items.filter((i) => {
@@ -183,7 +179,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     return judgeLine(slug, lineId, verdict, reason).then(
       (res) => {
         setBusy(false)
-        setError(null)
         refreshRail()
         setState((prev) => {
           if (!prev?.sample) return prev
@@ -209,7 +204,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
             : err instanceof Error
               ? err.message
               : 'Could not save the verdict.'
-        setError(msg)
+        showError(msg)
         getSpotCheck(slug).then(
           (data) => {
             setState((prev) => {
@@ -261,11 +256,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         >
           Start a sample
         </BusyButton>
-        {startError && (
-          <p role="alert" className="mt-3 text-body text-crimson">
-            {startError}
-          </p>
-        )}
       </div>
     )
   }
@@ -311,11 +301,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         </BusyButton>
       </div>
 
-      {startError && (
-        <p role="alert" className="text-body text-crimson">
-          {startError}
-        </p>
-      )}
 
       {finished && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">
@@ -329,7 +314,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           total={filteredItems.length}
           selectedId={state.selectedId}
           onSelect={(id) => {
-            setError(null)
             setState((prev) => (prev ? { ...prev, selectedId: id } : prev))
           }}
           chips={chips}
@@ -350,7 +334,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
             slug={slug}
             item={selectedItem}
             busy={busy}
-            error={error}
             onVerdict={handleVerdict}
           />
         ) : null}

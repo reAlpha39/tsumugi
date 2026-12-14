@@ -21,7 +21,6 @@ export interface SpotCheckDetailProps {
   slug: string
   item: SpotItem
   busy: boolean
-  error: string | null
   onVerdict: (verdict: SpotVerdict, reason: string | null) => void | Promise<void>
 }
 
@@ -30,7 +29,6 @@ export function SpotCheckDetail({
   slug,
   item,
   busy,
-  error,
   onVerdict,
 }: SpotCheckDetailProps): JSX.Element {
   const [prevLineId, setPrevLineId] = useState(item.line.id)
@@ -121,11 +119,6 @@ export function SpotCheckDetail({
       </ScrollRegion>
 
       <div className="flex flex-col gap-3 border-t border-rule bg-surface px-5 py-3">
-        {error && (
-          <p role="alert" className="text-body text-crimson">
-            {error}
-          </p>
-        )}
         <div>
           <label htmlFor={reasonId} className="mb-1 block text-meta text-muted">
             Reason for sending back (optional)

@@ -1,12 +1,13 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { onTestFinished } from 'vitest'
+import { onTestFinished, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { HostActionsContext } from '../context'
 import * as api from '../services/api'
 import { project } from '../test/factories'
 import type { ProjectOut } from '../types'
 import { ProjectsPage } from './ProjectsPage'
+import { mountToaster } from '../test/toast'
 
 function mount(list: ProjectOut[], { url = '/', host = true }: { url?: string; host?: boolean } = {}) {
   vi.spyOn(api, 'listProjects').mockResolvedValue(list)
@@ -397,3 +398,5 @@ test('the Sort select lists Lines and Triage', async () => {
   const options = within(screen.getByRole('combobox', { name: 'Sort' })).getAllByRole('option').map((o) => o.textContent)
   expect(options).toEqual(['Last activity', 'Title', 'Progress', 'Lines', 'Triage'])
 })
+
+beforeEach(mountToaster)

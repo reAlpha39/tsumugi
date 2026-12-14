@@ -7,6 +7,7 @@ import { deferred } from '../test/deferred'
 import { detail, line, spotCheck, spotItem } from '../test/factories'
 import type { SpotItem } from '../types'
 import { SpotCheckPage } from './SpotCheckPage'
+import { findToast, mountToaster } from '../test/toast'
 
 describe('SpotCheckPage', () => {
   beforeEach(() => {
@@ -197,7 +198,7 @@ describe('SpotCheckPage', () => {
     await screen.findByRole('region', { name: 'Queue' })
     await userEvent.keyboard('g')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Line was modified elsewhere')
+    expect(await findToast()).toHaveTextContent('Line was modified elsewhere')
     expect(getCheck).toHaveBeenCalledTimes(2)
   })
 
@@ -232,7 +233,7 @@ describe('SpotCheckPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Next sample' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing left to sample')
+    expect(await findToast()).toHaveTextContent('Nothing left to sample')
     expect(screen.getByText('All 2 judged: 1 looks good, 1 sent back.')).toBeInTheDocument()
   })
 
@@ -248,7 +249,7 @@ describe('SpotCheckPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Next sample' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not start a sample.')
+    expect(await findToast()).toHaveTextContent('Could not start a sample.')
   })
 
   it('shows the nothing-left message on the empty state when Start a sample is refused', async () => {
@@ -263,7 +264,7 @@ describe('SpotCheckPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Start a sample' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing left to sample')
+    expect(await findToast()).toHaveTextContent('Nothing left to sample')
   })
 
   it('J and K move the selection', async () => {
@@ -331,3 +332,5 @@ describe('SpotCheckPage', () => {
     await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
   })
 })
+
+beforeEach(mountToaster)

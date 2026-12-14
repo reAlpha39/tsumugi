@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -5,6 +6,7 @@ import * as api from '../../services/api'
 import { historyEntry, line } from '../../test/factories'
 import type { LineOut } from '../../types'
 import { LineCard, type LineCardProps } from './LineCard'
+import { findToast, mountToaster } from '../../test/toast'
 
 const preview = (lines: string[], fits = true) => ({ lines, fits, chars_per_line: 46, lines_per_box: 3 })
 const saved = (overrides: Partial<LineOut> = {}) =>
@@ -118,7 +120,7 @@ test('a failed save keeps the edit and says why', async () => {
   vi.spyOn(api, 'editLine').mockRejectedValue(new api.ApiError(409, { detail: 'a person approved it' }))
   render(<Harness initialDraft="Changed." />)
   fireEvent.click(button('Save'))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the line. a person approved it')
+  expect(await findToast()).toHaveTextContent('Could not save the line. a person approved it')
   expect(box()).toHaveValue('Changed.')
 })
 
@@ -194,7 +196,7 @@ test('a failed approve after a saved edit keeps the saved text on the card', asy
   const onSaved = vi.fn()
   render(<Harness onSaved={onSaved} initialDraft="Hi." />)
   fireEvent.click(button('Approve'))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not approve the line. busy')
+  expect(await findToast()).toHaveTextContent('Could not approve the line. busy')
   expect(onSaved).toHaveBeenCalledWith(edited)
 })
 
@@ -232,7 +234,7 @@ test('an edit that still has QC errors is saved but not approved', async () => {
   const onApproveNext = vi.fn()
   render(<Harness onSaved={onSaved} onApproveNext={onApproveNext} initialDraft="Hi." />)
   fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
-  expect(await screen.findByRole('alert')).toHaveTextContent('Line 9355 still has QC errors, so it was not approved: A tag went missing')
+  expect(await findToast()).toHaveTextContent('Line 9355 still has QC errors, so it was not approved: A tag went missing')
   expect(onSaved).toHaveBeenCalledWith(edited)
   expect(approve).not.toHaveBeenCalled()
   expect(onApproveNext).not.toHaveBeenCalled()
@@ -266,3 +268,5 @@ test('opening another line keeps the history count on screen, dimmed, until its 
   await act(async () => answer({ entries: [historyEntry({ id: '3' })] }))
   expect(await screen.findByText('1 entry')).not.toHaveClass('opacity-55')
 })
+
+beforeEach(mountToaster)

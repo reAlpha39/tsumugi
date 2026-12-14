@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -5,6 +6,7 @@ import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
 import { detail, historyEntry, line, needsCounts, project } from '../../test/factories'
 import type { LastRun, ProjectOut } from '../../types'
+import { findToast, mountToaster } from '../../test/toast'
 
 const page = () =>
   render(
@@ -303,7 +305,7 @@ test('a failed save inside Approve and next says why', async () => {
   await userEvent.type(box, ' changed')
   await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(edit).toHaveBeenCalled()
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('Could not approve the line.')
   expect(alert).toHaveTextContent('re-import needed: the source no longer parses with the parser settings')
   expect(approve).not.toHaveBeenCalled()
@@ -360,7 +362,7 @@ test('an action that fails says why', async () => {
   vi.spyOn(api, 'retranslateLine').mockRejectedValue(new api.ApiError(502, { detail: 'Runner error: timeout' }))
   page()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Runner error: timeout')
+  expect(await findToast()).toHaveTextContent('Runner error: timeout')
 })
 
 test('a re-translate the server refuses shows its reason', async () => {
@@ -369,7 +371,7 @@ test('a re-translate the server refuses shows its reason', async () => {
   vi.spyOn(api, 'retranslateLine').mockRejectedValue(new api.ApiError(409, { detail: 'no draft runner' }))
   page()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
-  const alert = await screen.findByRole('alert')
+  const alert = await findToast()
   expect(alert).toHaveTextContent('Could not re-translate the line.')
   expect(alert).toHaveTextContent('no draft runner')
 })
@@ -718,7 +720,7 @@ describe('the detail card', () => {
     expect(within(pane3).getByRole('heading', { level: 3, name: 'scenario/orphan.ks' })).toBeInTheDocument()
   })
 
-  test('body region has tabindex="0", class @container, contains headings/groups, not buttons, and alert is in footer', async () => {
+  test('body region has tabindex="0", class @container, contains headings/groups, not buttons, and a failure shows as a toast outside the pane', async () => {
     vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, {
@@ -752,10 +754,9 @@ describe('the detail card', () => {
     expect(flagLi).toHaveClass('border-ochre')
 
     await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
-    const alert = await screen.findByRole('alert')
+    const alert = await findToast()
     expect(alert).toHaveTextContent('Server exploded')
-    expect(body.contains(alert)).toBe(false)
-    expect(pane.contains(alert)).toBe(true)
+    expect(pane.contains(alert)).toBe(false)
   })
 
   test('a reload (re-translate) keeps the same body element (toBe)', async () => {
@@ -1347,3 +1348,5 @@ describe('switching without a blink', () => {
     expect(screen.getByText(/none sent back/)).toBeInTheDocument()
   })
 })
+
+beforeEach(mountToaster)
