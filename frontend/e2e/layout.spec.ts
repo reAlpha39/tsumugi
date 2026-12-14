@@ -1274,6 +1274,19 @@ test.describe('layout sweep', () => {
     expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth), 'main sideways scroll').toBeLessThanOrEqual(2)
   })
 
+  test('prompts: the stage tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/p/layout/settings/prompts')
+    const tabs = page.getByRole('tablist', { name: 'Prompt stages' })
+    await expect(tabs.getByRole('tab').first()).toBeVisible()
+    const heights = await tabs.getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(new Set(heights).size, `tab heights ${heights.join(', ')}`).toBe(1)
+    expect(await tabs.evaluate((el) => el.scrollWidth > el.clientWidth), 'the tab row scrolls').toBe(true)
+    expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth), 'main sideways scroll').toBeLessThanOrEqual(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page sideways scroll').toBeLessThanOrEqual(2)
+  })
+
   test('reference: a long detail scrolls inside its card and keeps the page padding', async ({ page }) => {
     await mockAuditTab(page)
     await page.setViewportSize({ width: 1440, height: 600 })
