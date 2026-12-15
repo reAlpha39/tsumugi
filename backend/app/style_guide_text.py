@@ -82,13 +82,21 @@ _TRANSLATE_SENTENCE = "Translate every line"
 
 
 def context_span(guide: str) -> tuple[int, int] | None:
-    """Offsets of the text after `Context:` on the guide's first Context line, up to `Translate every line` or the line end."""
+    """Offsets of the text after `Context:` on the guide's first Context line, up to `Translate every line` or the line end.
+
+    When nothing follows `Context:` on its line, the span is the lines under it up to the next blank line (a premise
+    written on its own line), so it is replaced and not left beside the new one.
+    """
     found = _CONTEXT_LINE.search(guide)
     if not found:
         return None
     start = found.end()
     newline = guide.find("\n", start)
     end = len(guide) if newline < 0 else newline
+    if newline >= 0 and not guide[start:newline].strip():
+        blank = re.compile(_SEPARATOR).search(guide, newline)
+        if blank is None or blank.start() > newline:  # a line under it before any blank line
+            start, end = newline + 1, len(guide) if blank is None else blank.start()
     sentence = guide.find(_TRANSLATE_SENTENCE, start, end)
     if sentence >= 0:
         end = max(start, len(guide[:sentence].rstrip(" ")))
@@ -96,7 +104,8 @@ def context_span(guide: str) -> tuple[int, int] | None:
 
 
 def with_context(guide: str, text: str) -> str:
-    """The guide with its Context text replaced by the fixed opening plus `text` (put first when there is none)."""
+    """The guide with its Context text replaced by the fixed opening plus `text` (put first when there is none).
+    Exactly one space follows `Context:`."""
     span = context_span(guide)
     sentence = f"{CONTEXT_OPENING} {text}"
     if span is None:
@@ -105,4 +114,4 @@ def with_context(guide: str, text: str) -> str:
     rest = guide[end:]
     if rest.lstrip(" ").startswith(_TRANSLATE_SENTENCE):
         rest = " " + rest.lstrip(" ")
-    return guide[:start] + sentence + rest
+    return guide[:start].rstrip() + " " + sentence + rest

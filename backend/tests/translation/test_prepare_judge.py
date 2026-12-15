@@ -301,7 +301,7 @@ def test_proposals_go_to_the_judge_ten_at_a_time(project_ctx):
     judge = judge_of()
     job = run(project_ctx, rows, scan(spec), judge)
     assert [len(r.line_ids) for r in judge.requests] == [10, 2]
-    assert job.summary["judge"]["accepted"] == 12 and job.chunks_total == 3  # the scan's own batches and the Context line, not the judge's
+    assert job.summary["judge"]["accepted"] == 12 and job.chunks_total == 2  # the scan's own batches, not the judge's
 
 
 def test_a_request_over_the_budget_is_split_in_halves(project_ctx, monkeypatch):

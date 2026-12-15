@@ -22,7 +22,7 @@ from app.family_names import accept_family_name
 from app.identities import accept_identity, rollback_identity
 from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
 from app.style_guide_history import record_version, seed_versions
-from app.style_guide_text import with_context, with_project_rules
+from app.style_guide_text import CONTEXT_OPENING, with_context, with_project_rules
 
 CATEGORIES = ("location", "item", "concept", "other", "person")
 KINDS = ("glossary", "character", "style_guide")
@@ -245,9 +245,12 @@ def _accept_context(db: Session, proposal: Proposal, edits: Mapping[str, Any] | 
     from app.translation.prepare_style import STYLE_GUIDE_CUT  # prepare_style reaches this module through speakers
 
     text = ((edits_map["text"] if "text" in edits_map else payload.get("text")) or "").strip()
+    text = text.removeprefix(CONTEXT_OPENING).lstrip()  # with_context writes the opening; an edit may repeat it
     if not text:
         raise ProposalInvalid("the Context must not be empty")
     project = db.query(Project).one()
+    if not (project.style_guide or "").strip():  # the run settles its own row once it has written the guide
+        raise ProposalConflict("the Reference run writes the guide")
     guide = with_context(project.style_guide or "", text)  # the Context line as it is now, not as it was proposed
     if len(guide) > STYLE_GUIDE_CUT:
         raise ProposalConflict(f"the style guide would pass {STYLE_GUIDE_CUT:,} characters")

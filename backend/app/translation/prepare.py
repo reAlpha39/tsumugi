@@ -928,8 +928,8 @@ def _plan(
     ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
 ) -> tuple[_Env, list[_Batch], list[_Batch], list[_Batch]]:
     """Reads the project, drops the declined proposals when they are asked again, finds the glossary terms and the
-    speakers to ask about, plans the Context batch (an empty guide always; a saved one while no Context proposal
-    exists in any status) and the style guide batch (phase 1) when none is pending and it has room, and
+    speakers to ask about, plans the Context batch (an empty guide with its style batch; a saved one while no
+    Context proposal exists but declined ones) and the style guide batch (phase 1) when none is pending and it has room, and
     sets the job's counts. Returns the env, the Context batches, the style batches and the glossary and character
     batches (phase 2)."""
     with ctx.Session() as db:
@@ -943,7 +943,7 @@ def _plan(
         job = db.get(Job, job_id)
         include_declined = job.options.get("include_declined") is True
         if include_declined:  # the unique (kind, key) would block writing a new answer for the same term
-            # A Context row stays: it is asked once per project whatever its status, and its keys never collide.
+            # A Context row stays: its keys never collide (`context:<job>` once a row exists).
             db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind.not_in(("audit", CONTEXT_KIND))))
 
         # Glossary batches
@@ -980,8 +980,14 @@ def _plan(
             )
         if ask is not None:
             style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
-        asked_context = db.query(Proposal.id).filter(Proposal.kind == CONTEXT_KIND).first() is not None
-        context_batches = [_Batch(CONTEXT_KIND, ())] if has_text and (not guide or not asked_context) else []
+        # Only the run declines a Context row (the owner never saw it), so a declined one does not count as asked.
+        asked_context = (
+            db.query(Proposal.id).filter(Proposal.kind == CONTEXT_KIND, Proposal.status != "declined").first()
+            is not None
+        )
+        # An empty guide's Context goes into the guide the style batch writes, so it is asked only with that batch.
+        wants_context = (not guide and ask is not None) or (bool(guide) and not asked_context)
+        context_batches = [_Batch(CONTEXT_KIND, ())] if has_text and wants_context else []
 
         batches = [*glossary_batches, *char_batches]
 
@@ -1571,6 +1577,7 @@ def run_prepare(
             context_runner = context or runner  # its own fallback and gate, as the judge has
             context_env = _with_judge_fallback(replace(env, runner=context_runner), context_runner, fallback)
             hit_failed_limit = _run_batches(context_env, context_batches)
+            env.shared.failed_in_a_row = 0  # a failed Context does not count toward the later batches' halt
             if hit_failed_limit or _is_stopped(env):
                 _settle_context(env, False)
                 return _finish(ctx, job_id, hit_failed_limit)
@@ -1590,8 +1597,6 @@ def run_prepare(
                 _warn_guide_not_written(env)
             else:
                 env = replace(env, guide=written)
-        else:
-            _settle_context(env, False)  # an empty guide with a waiting style proposal: nothing written
         hit_failed_limit = _run_batches(env, batches)
         if not hit_failed_limit and not _is_stopped(env):
             _merge_held_speakers(env)

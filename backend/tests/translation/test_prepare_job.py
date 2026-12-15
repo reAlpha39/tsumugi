@@ -91,7 +91,7 @@ def test_a_prepare_reply_carries_the_cost_when_reported(project_ctx):
     with project_ctx.Session() as db:
         (reply, *_) = db.query(JobEvent).filter_by(job_id=job.id, kind="reply").all()
         assert reply.data["cost"] == 0.01 and reply.data["tokens_in"] == 100
-        assert stage_figures(db, job.id)["prepare"]["cost"] == pytest.approx(0.01 * 3)  # the Context line, then two batches of ten and two
+        assert stage_figures(db, job.id)["prepare"]["cost"] == pytest.approx(0.01 * 2)  # two batches of ten and two
 
 
 def test_a_prepare_reply_has_no_cost_key_when_none_is_reported(project_ctx):
@@ -103,7 +103,7 @@ def test_a_prepare_reply_has_no_cost_key_when_none_is_reported(project_ctx):
 def test_batches_hold_ten_and_run_in_order(project_ctx):
     runner = PrepareRunner(propose_all)
     job = run(rows_for(25), runner)
-    assert [len(r.line_ids) for r in runner.requests] == [10, 10, 5] and job.chunks_total == 4 and job.chunks_done == 4  # and the Context line
+    assert [len(r.line_ids) for r in runner.requests] == [10, 10, 5] and job.chunks_total == 3 and job.chunks_done == 3
 
 
 def test_a_run_with_no_candidates_makes_no_call(project_ctx):
@@ -282,7 +282,7 @@ def test_a_usable_batch_resets_the_count_of_failed_ones(project_ctx):
 
     runner = PrepareRunner(answer)
     job = run(rows_for(50), runner)
-    assert job.status == "done_with_errors" and job.chunks_done == 6  # the Context line too
+    assert job.status == "done_with_errors" and job.chunks_done == 5
     assert len(runner.requests) == 13  # four failed batches x (first try + two halves) + the good one
 
 
@@ -315,7 +315,7 @@ def test_sample_rows_cut_both_the_source_and_the_translation_to_70_characters(pr
 
 def test_a_stop_between_two_batches_keeps_the_first_and_asks_nothing_more(project_ctx):
     def stop_with_batch_one(mapper, connection, job):  # the Stop lands in the very write that finishes batch 1
-        if job.chunks_done == 2:  # the Context line, then batch 1
+        if job.chunks_done == 1:
             connection.execute(update(Job.__table__).where(Job.__table__.c.id == job.id).values(status="cancelled"))
 
     event.listen(Job, "before_update", stop_with_batch_one)
@@ -324,7 +324,7 @@ def test_a_stop_between_two_batches_keeps_the_first_and_asks_nothing_more(projec
         job = run(rows_for(20), runner)
     finally:
         event.remove(Job, "before_update", stop_with_batch_one)
-    assert job.status == "cancelled" and job.chunks_done == 2 and len(runner.requests) == 1
+    assert job.status == "cancelled" and job.chunks_done == 1 and len(runner.requests) == 1
     assert set(proposals(project_ctx)) == {term(i) for i in range(10)}
 
 
@@ -386,7 +386,7 @@ def test_concurrent_batches_lose_no_update(project_ctx):
         runner = concurrent(answer)
         job = run(rows_for(60), runner)
         assert len(proposals(project_ctx)) == 60 and len(runner.requests) == 6
-        assert job.chunks_done == job.chunks_total == 7 and job.summary["proposed"] == 61  # and the Context line
+        assert job.chunks_done == job.chunks_total == 6 and job.summary["proposed"] == 60
 
 
 def test_every_concurrent_call_runs_owned_by_the_job(project_ctx):
@@ -459,7 +459,7 @@ def test_rescan_proposes_family_name(project_ctx):
     job = run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=setup)
     stored = proposals(project_ctx, "family_name")
     assert job.status == "done" and stored["常坂一登"].payload["family_en"] == "Tokisaka"
-    assert job.summary["proposed"] == 2  # and the Context line
+    assert job.summary["proposed"] == 1
     with project_ctx.Session() as db:
         messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
     assert "Proposed family name 常坂 (Tokisaka) for 一登: 5 lines." in messages
