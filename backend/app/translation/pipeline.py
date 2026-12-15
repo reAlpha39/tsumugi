@@ -2090,7 +2090,7 @@ def runner_named(settings: Settings, name: str) -> Runner:
     if config.type == "agy":  # no endpoint and no key
         if (agy := resolve_agy(settings.agy_path)) is None:
             raise AgyPathError(NO_AGY)
-        return AgyRunner(config, agy)
+        return AgyRunner(config, agy, custom_agent=settings.cli_custom_agent.get("agy", False))
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
