@@ -90,3 +90,9 @@ def test_an_open_identity_counts_on_characters_and_reject_all_only(db):
     _proposal(db, "identity", "1-2", "pending"); _proposal(db, "identity", "3-4", "accepted")
     counts = reference_counts(db)
     assert counts["characters"] == 1 and counts["reject_all"] == 1 and counts["accept_all"] == 0
+
+
+def test_context_proposal_counts_in_style_tab_and_reject_all_but_not_accept_all(db):
+    _proposal(db, "context", "context", "pending"); _proposal(db, "style_guide", "style_guide", "pending")
+    counts = reference_counts(db)
+    assert (counts["style_guide"], counts["reject_all"], counts["accept_all"]) == (2, 2, 0)

@@ -34,11 +34,17 @@ def _found(db, model, row_id, what):
     return row
 
 
+_OWNERS_ONLY = {
+    'family_name': 'family name proposals are settled on the Characters tab',
+    'context': 'Context proposals are settled on the Style guide tab',
+}
+
+
 def _not_family_name(db, proposal_id):
-    """Family names are settled by the owner on the Characters tab; a missing proposal is left to the route's 404."""
+    """Family names and the Context are settled by the owner; a missing proposal is left to the route's 404."""
     proposal = db.get(Proposal, proposal_id)
-    if proposal is not None and proposal.kind == 'family_name':
-        raise ToolError('family name proposals are settled on the Characters tab')
+    if proposal is not None and proposal.kind in _OWNERS_ONLY:
+        raise ToolError(_OWNERS_ONLY[proposal.kind])
 
 
 def _checked_id(env, args):

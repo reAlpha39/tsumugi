@@ -17,6 +17,7 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
     AUDIT_KIND,
+    CONTEXT_KIND,
     KINDS,
     OPEN_STATUSES,
     ProposalConflict,
@@ -48,7 +49,7 @@ from app.translation.speakers import unnamed_tags
 router = APIRouter(prefix="/api/projects/{slug}")
 
 NON_DECLINED_STATUSES = ("pending", "flagged", "accepted", "rejected")
-Kind = Literal["glossary", "character", "style_guide", "family_name", "identity"]
+Kind = Literal["glossary", "character", "style_guide", "family_name", "identity", "context"]
 
 
 class PrepareIn(BaseModel):
@@ -352,8 +353,8 @@ def get_proposals(
         )
 
         counts = {"pending": 0, "flagged": 0, "accepted": 0, "rejected": 0}
-        pending_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND)}
-        flagged_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND)}
+        pending_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND, CONTEXT_KIND)}
+        flagged_by_kind = {k: 0 for k in (*KINDS, FAMILY_KIND, IDENTITY_KIND, CONTEXT_KIND)}
         total = 0
         for k, status, count in grouped:
             total += count
