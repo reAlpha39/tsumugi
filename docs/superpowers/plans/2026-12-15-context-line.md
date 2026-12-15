@@ -47,7 +47,8 @@ Name no character and romanize no Japanese word: say "the protagonist", "his you
 Use only what the evidence shows. The samples are scattered through the game, so do not build the premise on one scene; leave out what you cannot tell.
 Reply with only one JSON object:
 {"1": {"text": "<the sentences>", "note": "<what you based it on, one sentence>"}}
-Write no other text.```
+Write no other text.
+```
 
 - **`EXPLICIT` (verbatim):** `ペニス|チンポ|チンチン|ちんぽ|おちんちん|マンコ|まんこ|オマンコ|クリトリス|精液|ザーメン|射精|挿入|膣|子宮|乳首|フェラ|セックス|アナル|ケツマンコ|イク|イッちゃ|イっちゃ|陰毛|勃起|愛液|潮吹|中出し|精子|おっぱい|パイズリ|処女膜|絶頂|犯さ|犯し|レイプ|輪姦|性器|肉棒|おしっこ|オシッコ|イッ|ァー|ンッ|ぁっ|ぁん`. It is a crude list: `イッ` also matches `ユイット`. That is accepted, because a dropped line only costs a sample.
 - **Commits:** `<type>: <description>`. Never commit `tools/VNTextPatch/names.xml`. Never push.
