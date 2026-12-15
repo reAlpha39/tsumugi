@@ -531,6 +531,34 @@ def test_prepare_passes_the_judge_and_records_it(client, project_slug, db_for, m
         assert db.get(Job, res.json()["id"]).summary["runners"]["judge"] == {"name": "judge", "kind": "api"}
 
 
+def test_start_prepare_records_context_runner(client, project_slug, db_for, monkeypatch):
+    slot = PrepareRunner(lambda r: {})
+    slot.name = "ctx"
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.runner_for", lambda settings, project, stage: slot)
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append((a, k)))
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).stage_runners = {"context": "ctx"}
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert res.status_code == 201
+    assert calls[0][1]["context"] is slot
+    with db_for(project_slug) as db:
+        runners = db.get(Job, res.json()["id"]).summary["runners"]
+        assert runners["context"] == {"name": "ctx", "kind": "api"} and "fallback" not in runners
+
+
+def test_prepare_without_a_context_runner_records_none(client, project_slug, db_for, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append((a, k)))
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert calls[0][1]["context"] is None
+    with db_for(project_slug) as db:
+        assert "context" not in db.get(Job, res.json()["id"]).summary["runners"]
+
+
 def test_prepare_without_a_judge_passes_none(client, project_slug, monkeypatch):
     calls = []
     monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))

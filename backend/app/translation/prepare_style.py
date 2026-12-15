@@ -34,10 +34,13 @@ def without_context_placeholder(base: str) -> str:
     """The base guide with its unfilled `Context: <...>` placeholder cut out, for prompts that carry it as the guide."""
     return _CONTEXT_PLACEHOLDER.sub("", base, count=1).strip()
 
+FILL_CONTEXT = "replace its Context placeholder (the text in < >) with one or two sentences about this game from the samples"
+KEEP_CONTEXT = "keep its Context line exactly as given"  # the Reference run already wrote it from spread samples
+
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
 Keep the owner's wording and every existing rule, add and do not rewrite. Inspect source exchanges for recurring address conventions or misunderstandings whose setup a literal rule would erase. Infer no family relationship from an age-based address alone. Add only source-supported rules, never a guess from a lone fragment.
-For an empty guide you get a base guide: replace its Context placeholder (the text in < >) with one or two sentences about this game from the samples, keep every base rule, and add only what this game needs.
+For an empty guide you get a base guide: {FILL_CONTEXT}, keep every base rule, and add only what this game needs.
 For a nonempty guide, return only up to two short bullet additions in "text" (each beginning "- "), never the existing guide. The app appends them and leaves the proposal for owner review. Do not repeat rules already covered or contradict explicit owner choices.
 Reply with only one JSON object:
 {{"1": {{"text": "<complete initial guide, or bullet additions to a saved guide>", "note": "<what you added, one sentence>"}}}}
@@ -95,8 +98,10 @@ def style_guide_request(
     project: Project,
     samples: Mapping[str, Sequence[Sample]],
     base_text: str,
+    context_given: bool = False,
 ) -> ChunkRequest:
-    """Builds the prompt asking the runner to review and improve the style guide."""
+    """Builds the prompt asking the runner to review and improve the style guide. `context_given`: the base guide's
+    Context line is already filled, so the runner keeps it instead of writing one."""
     parts: list[str] = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
@@ -121,7 +126,7 @@ def style_guide_request(
             parts.append("\n".join(lines))
 
     return ChunkRequest(
-        system=SYSTEM,
+        system=SYSTEM.replace(FILL_CONTEXT, KEEP_CONTEXT) if context_given else SYSTEM,
         user="\n\n".join(parts),
         line_ids=(1,),
     )

@@ -15,14 +15,15 @@ from sqlalchemy.orm import Session
 from app.characters import name_part_english
 from app.core import proc as procs
 from app.core.config import Settings
-from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
+from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
 from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.person_names import name_term_filter, owners
 from app.projects import ProjectContext, parser_config
-from app.proposals import AUDIT_KIND, CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
+from app.proposals import AUDIT_KIND, CATEGORIES, CONTEXT_KIND, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
+from app.style_guide_text import context_span, with_context
 from app.translation.candidates import (
     Candidate,
     SAMPLES_BLOCKED,
@@ -33,6 +34,7 @@ from app.translation.candidates import (
     plain_text,
     sample_limit,
 )
+from app.translation.context_evidence import context_request, parse_context_reply
 from app.translation.events import (
     attach_and_record_name_parts,
     record,
@@ -272,6 +274,8 @@ class _Env:
     base_style: str = BASE_STYLE_GUIDE  # what an empty guide is written from
     guide: str = ""  # the guide the glossary and character prompts carry: the project's, else the base, never stored
     evidence: ReferenceEvidence | None = None
+    paths: Mapping[int, str] = field(default_factory=dict)  # each file id's relative path, for the Context request
+    context_text: str | None = None  # an empty guide's Context, written by this run: the style step keeps it
 
 
 _Item = TypeVar("_Item")
@@ -345,7 +349,13 @@ def _request_style_guide(
     samples = style_samples(ask, env.by_id, env.config, blocked=blocked)
     if env.evidence and (context := env.evidence.relationship(blocked=blocked)):
         samples["context"] = context
-    return style_guide_request(env.project, samples, env.base_style), samples
+    return style_guide_request(env.project, samples, env.base_style, context_given=env.context_text is not None), samples
+
+
+def _request_context(env: _Env, *, blocked: bool) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
+    lines = [l for l in env.by_id.values() if l.status != ORPHANED and l.line_type != "choice"]
+    req, ids = context_request(lines, env.paths, env.characters, env.config, blocked=blocked)
+    return req, {"context": [Sample(i, "", None) for i in ids]}  # only the ids travel to _collect_context
 
 
 def _request_for(
@@ -361,6 +371,8 @@ def _request_for(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _request_style_guide(env, ask, blocked=blocked)
+    if batch.kind == CONTEXT_KIND:
+        return _request_context(env, blocked=blocked)
     if batch.kind == IDENTITY_KIND:
         return identity_request(_items(batch, IdentityPair)), {}
     if batch.kind == AUDIT_KIND:
@@ -575,6 +587,23 @@ def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult, samples: M
     return _Harvest((guide,), 1, 0, usable=True)
 
 
+def _collect_context(env: _Env, res: RunnerResult, samples: Mapping[str, Sequence[Sample]]) -> _Harvest:
+    reply = res.replies.get(1)
+    text = parse_context_reply(reply)
+    if text is None:
+        return _Harvest(usable=False)
+    guide = env.project.style_guide or ""
+    span = context_span(guide)
+    payload = {
+        "text": text,
+        "replaces": guide[span[0] : span[1]] if span else "",
+        "sample_line_ids": [s.line_id for s in samples.get("context", ())],
+    }
+    note = _flat(reply.note)[:NOTE_CUT] if isinstance(reply.note, str) else ""
+    proposal = Proposal(kind=CONTEXT_KIND, key=CONTEXT_KIND, payload=payload, status="pending", note=note, job_id=env.job_id)
+    return _Harvest((proposal,), 1, 0, usable=True)
+
+
 def _collect(
     env: _Env,
     batch: _Batch,
@@ -588,6 +617,8 @@ def _collect(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _collect_style_guide(env, ask, res, samples)
+    if batch.kind == CONTEXT_KIND:
+        return _collect_context(env, res, samples)
     if batch.kind == IDENTITY_KIND:
         return _harvest_of(collect_identity(env.job_id, _items(batch, IdentityPair), res.replies))
     if batch.kind == AUDIT_KIND:
@@ -620,6 +651,8 @@ def _describe(batch: _Batch) -> str:
         return f"{n} audit term{'' if n == 1 else 's'}"
     if batch.kind == IDENTITY_KIND:
         return f"{n} name pair{'' if n == 1 else 's'}"
+    if batch.kind == CONTEXT_KIND:
+        return "the Context line"
     return "the style guide"
 
 
@@ -775,6 +808,16 @@ def _without_stale_guide(db: Session, harvest: _Harvest) -> _Harvest:
     return harvest
 
 
+def _keyed_context(db: Session, harvest: _Harvest) -> _Harvest:
+    """A Context proposal is keyed `context`, or `context:<job>` when a row of that kind exists (one key per kind)."""
+    if any(p.kind == CONTEXT_KIND for p in harvest.proposals):
+        if db.query(Proposal.id).filter(Proposal.kind == CONTEXT_KIND).first() is not None:
+            for proposal in harvest.proposals:
+                if proposal.kind == CONTEXT_KIND:
+                    proposal.key = f"{CONTEXT_KIND}:{proposal.job_id}"
+    return harvest
+
+
 REPLACEABLE_AUDIT = ("pending", "flagged", "declined")
 
 
@@ -804,7 +847,7 @@ def _store_batch(env: _Env, harvest: _Harvest) -> None:
     One batch at a time: SQLite has one writer, and the counts and `chunks_done` are read and written back."""
     shared = env.shared
     with shared.lock, env.ctx.Session() as db:
-        harvest = _without_replaced_audit(db, _without_stale_guide(db, harvest))
+        harvest = _keyed_context(db, _without_replaced_audit(db, _without_stale_guide(db, harvest)))
         shared.proposed += harvest.proposed
         shared.declined += harvest.declined
         shared.failed_in_a_row = 0 if harvest.usable else shared.failed_in_a_row + 1
@@ -883,21 +926,25 @@ def _put_step(job: Job, kind: str, runner: str, count: int | None = None) -> Non
 
 def _plan(
     ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
-) -> tuple[_Env, list[_Batch], list[_Batch]]:
+) -> tuple[_Env, list[_Batch], list[_Batch], list[_Batch]]:
     """Reads the project, drops the declined proposals when they are asked again, finds the glossary terms and the
-    speakers to ask about, plans the style guide batch (phase 1) when none is pending and it has room, and
-    sets the job's counts. Returns the env, the style batches and the glossary and character batches (phase 2)."""
+    speakers to ask about, plans the Context batch (an empty guide always; a saved one while no Context proposal
+    exists in any status) and the style guide batch (phase 1) when none is pending and it has room, and
+    sets the job's counts. Returns the env, the Context batches, the style batches and the glossary and character
+    batches (phase 2)."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
         lines = db.query(Line).filter(Line.status != ORPHANED).all()
         characters = db.query(Character).all()
         entries = db.query(GlossaryEntry).all()
+        paths = {f.id: f.relative_path for f in db.query(ScriptFile)}
 
         job = db.get(Job, job_id)
         include_declined = job.options.get("include_declined") is True
         if include_declined:  # the unique (kind, key) would block writing a new answer for the same term
-            db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind != "audit"))
+            # A Context row stays: it is asked once per project whatever its status, and its keys never collide.
+            db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind.not_in(("audit", CONTEXT_KIND))))
 
         # Glossary batches
         skip = _skipped_terms(db, entries, include_declined=include_declined)
@@ -924,7 +971,8 @@ def _plan(
             .first()
             is not None
         )
-        ask = style_ask(lines) if len(guide) < STYLE_GUIDE_CUT and not has_pending_guide else None
+        has_text = style_ask(lines)  # non-orphaned dialogue or narration
+        ask = has_text if len(guide) < STYLE_GUIDE_CUT and not has_pending_guide else None
         if not guide and has_pending_guide:
             record(
                 db, job_id, PREPARE_STAGE, "info",
@@ -932,11 +980,13 @@ def _plan(
             )
         if ask is not None:
             style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
+        asked_context = db.query(Proposal.id).filter(Proposal.kind == CONTEXT_KIND).first() is not None
+        context_batches = [_Batch(CONTEXT_KIND, ())] if has_text and (not guide or not asked_context) else []
 
         batches = [*glossary_batches, *char_batches]
 
         job.started_at = job.started_at or datetime.now(UTC)
-        job.chunks_total = len(style_batches) + len(batches)
+        job.chunks_total = len(context_batches) + len(style_batches) + len(batches)
         job.chunks_done = 0
         _put_step(job, "batches", runner.name)
         job.summary = {
@@ -952,8 +1002,8 @@ def _plan(
     by_id = {line.id: line for line in lines}
     env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style,
                guide=guide or without_context_placeholder(base_style),
-               evidence=ReferenceEvidence(by_id, config) if style_batches or batches else None)
-    return env, style_batches, batches
+               evidence=ReferenceEvidence(by_id, config) if style_batches or batches else None, paths=paths)
+    return env, context_batches, style_batches, batches
 
 
 def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
@@ -968,9 +1018,10 @@ def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
         _finish_job(db, job, outcome)
 
 
-def _accept_written_guide(env: _Env) -> str | None:
-    """Accepts the guide this run's style batch stored, writing it to the project. Returns its text, or None when
-    the batch stored nothing or the owner wrote a guide meanwhile (the proposal then stays pending)."""
+def _accept_written_guide(env: _Env, context_text: str | None = None) -> str | None:
+    """Accepts the guide this run's style batch stored, writing it to the project, with this run's Context put back
+    when `context_text` is given (the model may have changed it). Returns its text, or None when the batch stored
+    nothing or the owner wrote a guide meanwhile (the proposal then stays pending)."""
     if _is_stopped(env):  # a Stop that came after the style batch: the guide is not written
         return None
     with env.ctx.Session() as db:
@@ -981,6 +1032,8 @@ def _accept_written_guide(env: _Env) -> str | None:
         )
         if proposal is None:
             return None
+        if context_text is not None:
+            proposal.payload = {**proposal.payload, "text": with_context(proposal.payload["text"], context_text)}
         try:
             accept(db, proposal)
         except ProposalConflict:
@@ -991,6 +1044,50 @@ def _accept_written_guide(env: _Env) -> str | None:
         )
         db.commit()
         return proposal.payload["text"]
+
+
+def _with_context_line(env: _Env) -> _Env:
+    """On an empty guide, the env whose base guide carries the Context this run proposed; without one, a warning
+    and the env unchanged (the style step then writes the Context from its own samples)."""
+    if (env.project.style_guide or "").strip():
+        return env  # a saved guide's Context waits on Reference
+    with env.ctx.Session() as db:
+        proposal = (
+            db.query(Proposal)
+            .filter(Proposal.kind == CONTEXT_KIND, Proposal.job_id == env.job_id, Proposal.status == "pending")
+            .first()
+        )
+        if proposal is not None:
+            text = proposal.payload["text"]
+            return replace(env, base_style=with_context(env.base_style, text), context_text=text)
+        log = db.get(Job, env.job_id).log
+        reason = (log[-1].get("error") if log else None) or "no usable reply"
+        record(
+            db, env.job_id, PREPARE_STAGE, "warning",
+            f"Context line not written ({reason[:120]}); the style step wrote it from its samples.",
+        )
+        db.commit()
+        return env
+
+
+def _settle_context(env: _Env, written: bool) -> None:
+    """On an empty guide, this run's Context proposal is accepted when the guide was written (it is in it), else
+    declined, so the next run asks again. A saved guide's proposal stays pending for the owner."""
+    if (env.project.style_guide or "").strip():
+        return
+    with env.ctx.Session() as db:
+        proposal = (
+            db.query(Proposal)
+            .filter(Proposal.kind == CONTEXT_KIND, Proposal.job_id == env.job_id, Proposal.status == "pending")
+            .first()
+        )
+        if proposal is None:
+            return
+        proposal.status = "accepted" if written else "declined"
+        proposal.decided_at = datetime.now(UTC)
+        if not written:
+            proposal.note = "Guide not written; asked again next run."
+        db.commit()
 
 
 def _warn_guide_not_written(env: _Env) -> None:
@@ -1455,8 +1552,10 @@ def run_prepare(
     fallback: Runner | None = None,
     base_style: str = BASE_STYLE_GUIDE,
     judge: Runner | None = None,
+    context: Runner | None = None,
 ) -> None:
-    """Runs a prepare job. Phase 1: review the guide alone; only an empty guide's initial proposal auto-accepts.
+    """Runs a prepare job. Phase 1: the Context line on `context` (default `runner`), then review the guide alone;
+    only an empty guide's initial proposal auto-accepts, with that Context in it.
     Phase 2: the glossary and character batches, which carry that guide (spec 2.1-2.3). Phase 3, with a judge: it
     settles every pending glossary proposal."""
     with _fails_job_on_error(ctx, job_id):
@@ -1464,22 +1563,35 @@ def run_prepare(
             return
         if not _name_speakers_first(ctx, job_id, runner):
             return _finish(ctx, job_id, False)
-        env, style_batches, batches = _plan(ctx, job_id, runner, base_style)
+        env, context_batches, style_batches, batches = _plan(ctx, job_id, runner, base_style)
         if chosen := _fallback_for(runner, fallback):
             env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
         hit_failed_limit = False
+        if context_batches:
+            context_runner = context or runner  # its own fallback and gate, as the judge has
+            context_env = _with_judge_fallback(replace(env, runner=context_runner), context_runner, fallback)
+            hit_failed_limit = _run_batches(context_env, context_batches)
+            if hit_failed_limit or _is_stopped(env):
+                _settle_context(env, False)
+                return _finish(ctx, job_id, hit_failed_limit)
+            env = _with_context_line(env)
+        saved_guide = bool((env.project.style_guide or "").strip())
         if style_batches:
             hit_failed_limit = _run_batches(env, style_batches)
+            written = None
+            if not saved_guide and not hit_failed_limit and not _is_stopped(env):
+                written = _accept_written_guide(env, env.context_text)
+            _settle_context(env, written is not None)
             if hit_failed_limit or _is_stopped(env):
                 return _finish(ctx, job_id, hit_failed_limit)
-            if (env.project.style_guide or "").strip():
+            if saved_guide:
                 pass  # additions to an existing guide wait on Reference, never used before Accept
-            elif (written := _accept_written_guide(env)) is None:
-                if _is_stopped(env):
-                    return _finish(ctx, job_id, False)
+            elif written is None:
                 _warn_guide_not_written(env)
             else:
                 env = replace(env, guide=written)
+        else:
+            _settle_context(env, False)  # an empty guide with a waiting style proposal: nothing written
         hit_failed_limit = _run_batches(env, batches)
         if not hit_failed_limit and not _is_stopped(env):
             _merge_held_speakers(env)

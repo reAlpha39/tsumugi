@@ -243,9 +243,10 @@ def _prepare_runners(request: Request, project: Project) -> tuple[Runner, Runner
 
 
 def _queue_reference_job(
-    request: Request, ctx: ProjectContext, stage: str, flag: str, extra_options: dict,
+    request: Request, ctx: ProjectContext, stage: str, flag: str, extra_options: dict, context: Runner | None = None,
 ) -> tuple[int, Runner, Runner | None, Runner | None]:
-    """Refuses a busy project, then records the queued Scan or audit job with the runners it will use."""
+    """Refuses a busy project, then records the queued Scan or audit job with the runners it will use (`context`:
+    the Scan's Context runner, when its slot is set)."""
     lock = _import_lock(ctx.dir)
     if not lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail=BUSY)
@@ -259,6 +260,7 @@ def _queue_reference_job(
                 {"prepare": runner_record(runner)}
                 | ({"fallback": runner_record(fallback)} if fallback else {})
                 | ({"judge": runner_record(judge)} if judge else {})
+                | ({"context": runner_record(context)} if context else {})
             )
             job = Job(
                 stage=stage,
@@ -282,11 +284,15 @@ def start_prepare(
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
     include_declined = body.include_declined if body else False
+    with ctx.Session() as db:
+        context = _optional_runner(request, _project(db, ctx), "context")
     job_id, runner, fallback, judge = _queue_reference_job(
-        request, ctx, "prepare", "prepare", {"include_declined": include_declined},
+        request, ctx, "prepare", "prepare", {"include_declined": include_declined}, context,
     )
     base_style = base_style_guide_text(request.app.state.settings)
-    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback, base_style, judge), daemon=True).start()
+    threading.Thread(
+        target=run_prepare, args=(ctx, job_id, runner, fallback, base_style, judge), kwargs={"context": context}, daemon=True
+    ).start()
     return {"id": job_id}
 
 

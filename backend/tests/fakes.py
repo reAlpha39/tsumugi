@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.engines.yuris import ystb
+from app.translation.context_evidence import CONTEXT_SYSTEM
 from app.translation.runners import ChunkRequest, Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
 
@@ -80,7 +81,9 @@ class PrepareRunner:
     """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError. The Scan's
     speaker-naming call (its system text starts with SYSTEM_PREFIX) never reaches `answer`: it is kept in
     `naming_requests` (so `requests` holds only the Scan's own batches) and answered from `names` (number -> name;
-    no replies, which leaves every tag unnamed, when it is None) or raises `naming_error`."""
+    no replies, which leaves every tag unnamed, when it is None) or raises `naming_error`. The Context request
+    (CONTEXT_SYSTEM) is kept apart the same way, in `context_requests`, and answered by `context` (default: a usable
+    premise)."""
 
     author, name, model = "api:fake", "fake", "fake-model"
     chunk_size = 30
@@ -92,8 +95,11 @@ class PrepareRunner:
         cost: float | None = None,
         names: dict[int, str] | None = None,
         naming_error: RunnerError | None = None,
+        context: Callable[[ChunkRequest], dict[int, Reply] | RunnerError] | None = None,
     ):
         self.answer = answer
+        self.context = context or (lambda req: {1: Reply("A premise.", "from the samples")})
+        self.context_requests: list[ChunkRequest] = []
         self.cost = cost
         self.max_concurrency = max_concurrency
         self.names, self.naming_error = names, naming_error
@@ -107,8 +113,12 @@ class PrepareRunner:
                 raise self.naming_error
             names = self.names or {}
             return RunnerResult({i: Reply(names[i], None) for i in req.line_ids if i in names}, 100, 20, 5, "fake-model")
-        self.requests.append(req)
-        result = self.answer(req)
+        if req.system == CONTEXT_SYSTEM:
+            self.context_requests.append(req)
+            result = self.context(req)
+        else:
+            self.requests.append(req)
+            result = self.answer(req)
         if isinstance(result, RunnerError):
             raise result
         return RunnerResult(result, 100, 20, 5, "fake-model", self.cost)

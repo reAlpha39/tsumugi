@@ -2,6 +2,7 @@ import time
 
 from app.characters import resolve_speakers
 from app.db.models import JobEvent, Proposal
+from app.style_guide_text import with_context
 from app.translation.prepare_style import STYLE_GUIDE_CUT
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -23,6 +24,8 @@ from tests.prepare_helpers import (
     term,
 )
 
+GUIDE_A = with_context("Guide A", "A premise.")  # the fake's Context line, put back into an empty guide's reply
+
 
 def test_a_run_without_a_judge_ends_on_the_batches_step(project_ctx):
     runner = PrepareRunner(by_kind())
@@ -34,7 +37,7 @@ def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True, setup=seed_speakers)
     assert request_kinds(runner) == ["style_guide", "glossary", "character"]
-    assert (job.status, job.chunks_total, job.chunks_done, job.summary["proposed"]) == ("done", 3, 3, 4)
+    assert (job.status, job.chunks_total, job.chunks_done, job.summary["proposed"]) == ("done", 4, 4, 5)  # and the Context line
     chars = proposals(project_ctx, "character")
     assert chars["愛乃亜"].payload == {
         "name": "",
@@ -53,7 +56,7 @@ def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_
     guide = proposals(project_ctx, "style_guide")["style_guide"]
     assert (guide.status, guide.payload, guide.note) == (
         "accepted",  # an empty guide is accepted at once (base guide spec 2.2)
-        {"text": "Revised guide.", "based_on": "", "sample_line_ids": [1, 6, 2, 7, 3, 8, 4, 9, 5, 10]},
+        {"text": with_context("Revised guide.", "A premise."), "based_on": "", "sample_line_ids": [1, 6, 2, 7, 3, 8, 4, 9, 5, 10]},
         "added a tense rule",
     )
 
@@ -67,7 +70,7 @@ def test_character_batches_hold_five(project_ctx):
 
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, [], runner, setup=seven)
-    assert [len(r.line_ids) for r in runner.requests] == [5, 2] and job.chunks_total == 2
+    assert [len(r.line_ids) for r in runner.requests] == [5, 2] and job.chunks_total == 3  # and the Context line
 
 
 def test_a_declined_speaker_is_remembered_until_declined_terms_are_asked_again(project_ctx):
@@ -168,11 +171,11 @@ def info_messages(ctx, job_id):
         return [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info").order_by(JobEvent.id)]
 
 
-def test_a_guide_of_any_length_is_not_asked_about_and_nothing_says_so(project_ctx):
+def test_a_guide_of_any_length_gets_no_style_review_and_nothing_says_so(project_ctx):
     set_style_guide(project_ctx, "あ" * (STYLE_GUIDE_CUT + 1))
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
-    assert (request_kinds(runner), job.status, job.chunks_total) == (["glossary"], "done", 1)
+    assert (request_kinds(runner), job.status, job.chunks_total) == (["glossary"], "done", 2)  # and the Context line
     assert not any("not asked" in m for m in info_messages(project_ctx, job.id))
 
 
@@ -185,7 +188,7 @@ def test_an_older_rejected_proposal_is_replaced_by_the_new_accepted_guide(projec
     set_style_guide(project_ctx, "")  # the owner emptied the guide again
     run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
     row = proposals(project_ctx, "style_guide")["style_guide"]
-    assert (row.status, row.payload["text"]) == ("accepted", "Guide A")  # one row; the old rejected text is no veto
+    assert (row.status, row.payload["text"]) == ("accepted", GUIDE_A)  # one row; the old rejected text is no veto
 
 
 def test_a_rejected_addition_survives_a_new_one(project_ctx):
@@ -214,8 +217,8 @@ def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted
 
     job = run_prepare_job(project_ctx, rows_for(1), PrepareRunner(by_kind(style=restored_meanwhile)), ask_style=True)
     row = proposals(project_ctx, "style_guide")["style_guide"]
-    assert (job.status, job.chunks_done, job.summary["proposed"]) == ("done", 1, 0)
-    assert (row.status, row.payload["text"]) == ("pending", "Guide A")
+    assert (job.status, job.chunks_done, job.summary["proposed"]) == ("done", 2, 1)  # the Context line only
+    assert (row.status, row.payload["text"]) == ("pending", GUIDE_A)
 
 
 def test_mixed_batches_run_at_once_and_a_second_run_only_reviews_the_guide(project_ctx):
@@ -236,9 +239,9 @@ def test_mixed_batches_run_at_once_and_a_second_run_only_reviews_the_guide(proje
     runner = PrepareRunner(answer, max_concurrency=4)
     job = run_prepare_job(project_ctx, rows_for(25), runner, ask_style=True, setup=eight_speakers)
     assert sorted(request_kinds(runner)) == ["character"] * 2 + ["glossary"] * 3 + ["style_guide"]
-    assert (job.status, job.chunks_done, job.chunks_total) == ("done", 6, 6)
+    assert (job.status, job.chunks_done, job.chunks_total) == ("done", 7, 7)  # and the Context line
     assert (len(proposals(project_ctx)), len(proposals(project_ctx, "character"))) == (25, 8)
-    assert list(proposals(project_ctx, "style_guide")) == ["style_guide"] and job.summary["proposed"] == 34
+    assert list(proposals(project_ctx, "style_guide")) == ["style_guide"] and job.summary["proposed"] == 35
 
     second = PrepareRunner(by_kind(style=lambda req: {1: Reply("-", "Already covered.", {})}), max_concurrency=4)
     again = run_prepare_job(project_ctx, rows_for(25), second, ask_style=True)
