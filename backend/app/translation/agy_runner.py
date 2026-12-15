@@ -110,8 +110,10 @@ def _write_agent(folder: Path) -> None:
 
 
 class AgyRunner:
-    def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic,
+                 *, custom_agent: bool = False):
         self._config = config
+        self._custom_agent = custom_agent  # False: agy's own system prompt, no agent file and no --agent=
         self._agy_path = agy_path
         self._clock = clock
         self.author = f"agy:{config.model}"
@@ -122,17 +124,19 @@ class AgyRunner:
 
     def command(self, prompt: str) -> list[str]:
         """One argument per value and no shell, so quotes, %, newlines and Japanese reach agy as they are."""
+        # one element: agy refuses `--agent <name>` as two
+        agent = [f"--agent={AGY_AGENT_NAME}"] if self._custom_agent else []
         return [
-            self._agy_path, "-p", prompt, "--model", self.model, "--output-format", "json",
-            f"--agent={AGY_AGENT_NAME}",  # one element: agy refuses `--agent <name>` as two
+            self._agy_path, "-p", prompt, "--model", self.model, "--output-format", "json", *agent,
             "--print-timeout", f"{math.ceil(self._config.timeout_s)}s", "--settings", AGY_NO_TOOLS,
         ]
 
     def _run(self, argv: list[str]) -> tuple[str, str, int]:
-        """Runs agy in a folder holding only the agent file and returns its stdout, stderr and exit code; the process is in the live set
+        """Runs agy in an empty folder (holding only the agent file when the switch is on) and returns its stdout, stderr and exit code; the process is in the live set
         until it has ended, so the server kills it at exit, and a timeout or any error kills its whole tree."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
-            _write_agent(Path(tmp))
+            if self._custom_agent:
+                _write_agent(Path(tmp))
             try:
                 p = subprocess.Popen(
                     argv, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
