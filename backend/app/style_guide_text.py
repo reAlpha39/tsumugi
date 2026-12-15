@@ -74,3 +74,35 @@ def with_project_rules(guide: str, rules: Sequence[str]) -> str:
             return "".join(parts[:index] + [parts[index].rstrip() + "\n" + added] + parts[index + 1 :])
     block = f"{PROJECT_RULES}\n{added}"
     return f"{text}\n\n{block}" if text else block
+
+
+CONTEXT_OPENING = "This is the English localization of a fictional Japanese visual novel."
+_CONTEXT_LINE = re.compile(r"^Context:[ ]*", re.MULTILINE)
+_TRANSLATE_SENTENCE = "Translate every line"
+
+
+def context_span(guide: str) -> tuple[int, int] | None:
+    """Offsets of the text after `Context:` on the guide's first Context line, up to `Translate every line` or the line end."""
+    found = _CONTEXT_LINE.search(guide)
+    if not found:
+        return None
+    start = found.end()
+    newline = guide.find("\n", start)
+    end = len(guide) if newline < 0 else newline
+    sentence = guide.find(_TRANSLATE_SENTENCE, start, end)
+    if sentence >= 0:
+        end = max(start, len(guide[:sentence].rstrip(" ")))
+    return start, end
+
+
+def with_context(guide: str, text: str) -> str:
+    """The guide with its Context text replaced by the fixed opening plus `text` (put first when there is none)."""
+    span = context_span(guide)
+    sentence = f"{CONTEXT_OPENING} {text}"
+    if span is None:
+        return f"Context: {sentence}\n\n{guide}"
+    start, end = span
+    rest = guide[end:]
+    if rest.lstrip(" ").startswith(_TRANSLATE_SENTENCE):
+        rest = " " + rest.lstrip(" ")
+    return guide[:start] + sentence + rest
