@@ -707,3 +707,37 @@ def test_structured_output_needs_api_and_json_mode(client, runner):
 def test_structured_output_saves_on_an_api_runner(client):
     assert client.put("/api/settings/runners", json=[{**RUNNER, "structured_output": True}]).status_code == 200
     assert load_settings().runners[0].structured_output is True
+
+
+CLI_AGENT = "/api/settings/cli-custom-agent"
+
+
+def test_cli_custom_agent_saves_and_applies_at_once(app, client):
+    r = client.put(CLI_AGENT, json={"cli": "agy", "enabled": True})
+    assert r.status_code == 200 and r.json() == {"cli_custom_agent": {"agy": True}}
+    assert load_settings().cli_custom_agent == {"agy": True}
+    assert app.state.settings.cli_custom_agent == {"agy": True}
+    assert client.get("/api/settings").json()["cli_custom_agent"] == {"agy": True}
+    assert client.put(CLI_AGENT, json={"cli": "agy", "enabled": False}).json() == {"cli_custom_agent": {"agy": False}}
+
+
+def test_cli_custom_agent_is_not_host_only(lan_client):
+    assert lan_client.put(CLI_AGENT, json={"cli": "agy", "enabled": True}).status_code == 200
+    assert lan_client.get("/api/settings").json()["cli_custom_agent"] == {"agy": True}
+
+
+def test_cli_custom_agent_refuses_an_unknown_cli(client):
+    assert client.put(CLI_AGENT, json={"cli": "codex", "enabled": True}).status_code == 422
+    assert load_settings().cli_custom_agent == {}
+
+
+def test_other_saves_keep_the_cli_custom_agent(client):
+    client.put(CLI_AGENT, json={"cli": "agy", "enabled": True})
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert client.put("/api/settings/lan-host-actions", json={"enabled": True}).status_code == 200
+    assert client.put("/api/settings/assistant", json=ASSISTANT_DEFAULTS).status_code == 200
+    assert load_settings().cli_custom_agent == {"agy": True}
+
+
+def test_settings_read_shows_cli_default_when_unset(client):
+    assert client.get("/api/settings").json()["cli_custom_agent"] == {}

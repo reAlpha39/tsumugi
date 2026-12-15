@@ -8,9 +8,11 @@ unique case-insensitively and restricted to safe characters. A rename carries it
 base_url and type stay the same. An agy runner has no base_url and no key.
 Host settings (paths the host later executes) are host-only, and are only saved to settings.json: the
 running server keeps its own until it restarts. The one exception is the LAN host-actions switch, which
-is also host-only but applies at once."""
+is also host-only but applies at once. The CLI custom agent switch is open to any session, as runners are,
+and applies at once."""
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -44,6 +46,11 @@ class HostBody(BaseModel):
 
 
 class LanSwitchBody(BaseModel):
+    enabled: bool
+
+
+class CliAgentBody(BaseModel):
+    cli: Literal["agy"]  # the CLI runner types; another one is a 422
     enabled: bool
 
 
@@ -136,7 +143,9 @@ def put_base_style_guide(body: BaseStyleGuideBody, request: Request) -> dict:
 def get_settings(request: Request) -> dict:
     with request.app.state.settings_lock:
         saved = load_settings()  # the host settings as saved, which the next start uses
-    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved)}
+    with request.app.state.settings_lock:
+        cli_agent = dict(request.app.state.settings.cli_custom_agent)
+    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved), "cli_custom_agent": cli_agent}
 
 
 @router.put("/runners")
@@ -242,3 +251,13 @@ def put_lan_host_actions(body: LanSwitchBody, request: Request) -> dict:
         saved = save_changes(lan_host_actions=body.enabled)
         app.state.settings = app.state.settings.model_copy(update={"lan_host_actions": body.enabled})
         return _host_view(saved)
+
+
+@router.put("/cli-custom-agent")  # not host-only: any signed-in session may change it (owner, 2026-12-15)
+def put_cli_custom_agent(body: CliAgentBody, request: Request) -> dict:
+    app = request.app
+    with app.state.settings_lock:
+        values = {**app.state.settings.cli_custom_agent, body.cli: body.enabled}
+        save_changes(cli_custom_agent=values)
+        app.state.settings = app.state.settings.model_copy(update={"cli_custom_agent": values})
+        return {"cli_custom_agent": dict(values)}
