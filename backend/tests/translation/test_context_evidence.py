@@ -87,15 +87,13 @@ def test_screen_drops_h_files_hearts_explicit_lines_and_terms():
     lines, paths = corpus(files=20, per_file=30)
     lines += make_lines(30, start_id=70000, file_id=70, text="夜の話だ")
     paths[70] = "ev_h_01.ks.scn"
-    # ordinals 12..17 are the sampled middle window of a 30-line file
+    # ordinals 12..17 are the sampled middle window of a 30-line file (file 1 has exactly 30 lines)
     heart, explicit = 0 * 30 + 15, 3 * 30 + 14
     lines[heart] = replaced(lines, heart, "好き♥だよ")
     lines[explicit] = replaced(lines, explicit, "精液が出る")
-    late = [
-        Line(id=80000 + i, file_id=1, ordinal=100 + i, line_type="dialogue", speaker_raw="あいか",
-             source_raw="ザーメンだ", status="untranslated")
-        for i in range(8)
-    ]
+    # a short file is never sampled, so these lines only reach the term list
+    late = make_lines(8, start_id=80000, file_id=71, text="ザーメンだ")
+    paths[71] = "short.ks.scn"
     bad_ids = {lines[heart].id, lines[explicit].id}
     req, ids = request(lines + late, paths)
     assert ids and not bad_ids & set(ids) and all(i < 70000 for i in ids)
