@@ -336,3 +336,12 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **A long runner name or endpoint host is cut with an ellipsis** in the table (full text on hover) between 720 px and the wide layout; when the card is 720 px wide or less the rows stack and show it whole.
 - **Renaming a runner a stage uses leaves every project's slot naming the old, now missing runner**, and unlike Remove the popup does not warn.
 - **Each save sends the runner list as loaded**, so edits made in another tab since are overwritten; reload first.
+
+## Context line (2026-12-15)
+
+- **Once per project.** A saved guide asks for a Context only while no `context` proposal exists in any status. After the owner accepts or rejects one (or it is declined), no run proposes another by itself; a new one means editing the guide by hand. The decline note on an empty-guide row ("asked again next run") does not hold once the owner saves a guide by hand.
+- **The screen is a word list.** A game whose explicit text avoids the listed words can still reach the runner, and a non-explicit line holding a listed word is dropped. Upgrade path: a per-game list, or the prompt-filter signal from the runner.
+- **A dropped sample window is not replaced.** A game heavy in explicit text sends fewer than 16 windows.
+- **Sampling is by file-id order.** A game whose files are not in story order still gets spread samples, but the windows' order says nothing about the story. The premise rule tells the model not to build on one scene.
+- **A saved guide at or over the size limit still gets the Context call**, but Accept is refused.
+- **Known misses on the test games:** a one-night stand coming before the romance; daunyasan's owner-and-pet dynamic; anemoi's windmill town and time capsule; dc5fl being an after-story. The holdout scored 3.33 of 5, not 5.
