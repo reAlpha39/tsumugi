@@ -409,6 +409,8 @@ export interface HostSettings {
 export interface SettingsOut {
   runners: RunnerView[]
   host: HostSettings
+  /** One value per CLI runner type; a missing key is CLI default. */
+  cli_custom_agent: Record<string, boolean>
 }
 
 /**

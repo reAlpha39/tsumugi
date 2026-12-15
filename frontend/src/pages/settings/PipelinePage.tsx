@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react'
 import { useParams } from 'react-router'
+import { CliRunners } from '../../components/settings/CliRunners'
 import { PipelineStages } from '../../components/settings/PipelineStages'
 import { RunnerEditor } from '../../components/settings/RunnerEditor'
 import { SectionPage } from '../../components/settings/SectionPage'
@@ -37,6 +38,7 @@ function PipelineSection({
         stageRunners={stageRunners}
         onDirtyChange={onDirtyChange}
       />
+      <CliRunners initial={data.settings.cli_custom_agent ?? {}} />
     </div>
   )
 }

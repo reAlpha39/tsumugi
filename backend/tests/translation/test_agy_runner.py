@@ -89,7 +89,7 @@ def test_it_is_a_runner_named_after_its_config():
 
 def test_command_is_one_argument_per_value():
     prompt = '「こんにちは」 "quotes" %f;\nsecond line'
-    assert runner().command(prompt) == [
+    assert runner(custom_agent=True).command(prompt) == [
         AGY, "-p", prompt, "--model", MODEL, "--output-format", "json", "--agent=tsumugi-runner",
         "--print-timeout", "600s", "--settings", AGY_NO_TOOLS,
     ]
@@ -97,7 +97,7 @@ def test_command_is_one_argument_per_value():
 
 def test_the_agent_flag_is_one_element_naming_the_bare_agent():
     # as two elements (`--agent tsumugi-runner`) agy refuses the call
-    command = runner().command("p")
+    command = runner(custom_agent=True).command("p")
     assert f"--agent={AGY_AGENT_NAME}" in command and "--agent" not in command
 
 
@@ -341,7 +341,7 @@ def test_runs_in_a_temp_folder_holding_only_the_agent_file_and_removes_it(agy):
         seen.append((cwd, files, agent.read_text(encoding="utf-8")))
 
     agy.fake = FakeProc((envelope(), ""), during=look)
-    runner().translate(REQ)
+    runner(custom_agent=True).translate(REQ)
     (cwd, files, text), = seen
     assert files == [f".agents/agents/{AGY_AGENT_NAME}.md"]
     assert text == AGY_AGENT
@@ -361,9 +361,28 @@ def test_an_agent_file_that_cannot_be_written_fails_before_starting(agy, monkeyp
 
     monkeypatch.setattr(Path, "write_text", refuse)
     with pytest.raises(RunnerError) as raised:
-        runner().translate(REQ)
+        runner(custom_agent=True).translate(REQ)
     assert "agent file" in str(raised.value)
     assert agy.launched == []
+
+
+def test_without_the_custom_agent_the_command_has_no_agent_flag():
+    command = runner().command("hi")
+    assert not any(a.startswith("--agent") for a in command)
+    assert command == [AGY, "-p", "hi", "--model", MODEL, "--output-format", "json",
+                       "--print-timeout", "600s", "--settings", AGY_NO_TOOLS]
+
+
+def test_without_the_custom_agent_the_temp_folder_stays_empty(agy):
+    seen = []
+
+    def look():
+        cwd = Path(agy.launched[0][1]["cwd"])
+        seen.append(sorted(str(f.relative_to(cwd)) for f in cwd.rglob("*")))
+
+    agy.fake = FakeProc((envelope(), ""), during=look)
+    runner().translate(REQ)
+    assert seen == [[]]
 
 
 def test_an_unknown_agent_is_a_runner_failure(agy):

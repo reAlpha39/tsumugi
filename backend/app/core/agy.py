@@ -18,7 +18,7 @@ def resolve_agy(path: str | None) -> str | None:
 AGY_NO_TOOLS = ('{"permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)"]},'
                 '"agentMode":null,"allowNonWorkspaceAccess":false}')
 
-# Every agy runner call goes through this agent, written into the call's empty working folder and named with
+# An agy runner call goes through this agent when the agy switch is on (Settings.cli_custom_agent), written into the call's empty working folder and named with
 # --agent=. It drops agy's own system prompt (the machine's plugins, skills, MCP servers, subagents and artifact
 # guide: about 24k input tokens per call on the owner's box). The frontmatter keys come from the agy 1.5.27 binary,
 # not its docs; a later agy may ignore them silently (docs/known-limits.md). tools: [] does not remove agy's
