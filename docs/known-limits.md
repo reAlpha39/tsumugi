@@ -313,9 +313,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 ## agy bare agent (2026-12-13)
 
-- **The agent keys are undocumented.** Every agy runner call writes `.agents/agents/tsumugi-runner.md` into its temp folder and passes `--agent=tsumugi-runner`, which replaces agy's own system prompt (about 24k input tokens per call). The frontmatter keys (`inheritCustomizations`, `inheritMcp`, `skills`, `plugins`, `mcpServers`) were found in the agy 1.5.27 binary, not in its docs. A later agy may ignore them without an error, and the overhead would come back.
+- **The agent keys are undocumented.** With the switch on, an agy runner call writes `.agents/agents/tsumugi-runner.md` into its temp folder and passes `--agent=tsumugi-runner`, which replaces agy's own system prompt (about 24k input tokens per call). The frontmatter keys (`inheritCustomizations`, `inheritMcp`, `skills`, `plugins`, `mcpServers`) were found in the agy 1.5.27 binary, not in its docs. A later agy may ignore them without an error, and the overhead would come back.
   - Check: the median `tokens_in` per agy call should stay under about 10k on a normal chunk.
-- **There is no switch.** Every agy runner uses the agent, so undoing it means a revert and a deploy.
+- **The switch starts on CLI default (2026-12-15).** Settings > Pipeline and runners > CLI runners sets agy to Custom agent or CLI default, for the whole app, from any session. On CLI default (the default, and what a `settings.json` without `cli_custom_agent` reads as) no agent file is written and no `--agent=` is sent, so every call carries agy's own system prompt again, about 24k more input tokens. A run already going keeps the value it started with.
 - **Not screened:** first Review, Fluency, Auto-fix, Escalate, Judge and Reference. The screen covered Draft on 6 hard lines and the re-review safety set (`docs/2026-12-09-agy-bare-agent-screen-results.md`).
 - **The prompt filter may behave differently.** Google's filter judges the whole prompt, and the agent removes about 24k of neutral system text, so the rate of blocked calls on adult scenes may change.
 - **Not changed:** the assistant's agy chat (`agy_chat.py`) still sends agy's full prompt.
