@@ -9,7 +9,7 @@ from app.db.models import Project, Proposal, StyleGuideVersion
 from app.style_guide_text import PROJECT_RULES, change_label, line_changes, normalized
 
 _WHO = {"owner": "you", "reference": "Reference", "assistant": "Assistant"}
-_FIXED_LABELS = {"seed": "Saved before History", "base": "Written from the base guide", "restore": ""}
+_FIXED_LABELS = {"seed": "Saved before History", "base": "Written from the base guide", "restore": "", "context": "Replaced the Context"}
 
 
 def _versions(db: Session) -> list[StyleGuideVersion]:

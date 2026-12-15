@@ -22,11 +22,12 @@ from app.family_names import accept_family_name
 from app.identities import accept_identity, rollback_identity
 from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
 from app.style_guide_history import record_version, seed_versions
-from app.style_guide_text import with_project_rules
+from app.style_guide_text import with_context, with_project_rules
 
 CATEGORIES = ("location", "item", "concept", "other", "person")
 KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
+CONTEXT_KIND = "context"  # replaces the guide's Context line; settled on the Style guide tab
 AUDIT_KIND = "audit"  # the term audit's proposals: not in KINDS, so the Scan, Accept all and Reject remaining leave them alone
 OPEN_STATUSES = ("pending", "flagged")  # waiting for the owner; a flagged one is a pending one the judge doubted
 # The reason the audit or the judge appends to the note when it accepts for the owner (always last); a rollback drops it.
@@ -238,6 +239,24 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, Any
     return merged
 
 
+def _accept_context(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None) -> dict[str, Any]:
+    payload = dict(proposal.payload or {})
+    edits_map = dict(edits or {})
+    from app.translation.prepare_style import STYLE_GUIDE_CUT  # prepare_style reaches this module through speakers
+
+    text = ((edits_map["text"] if "text" in edits_map else payload.get("text")) or "").strip()
+    if not text:
+        raise ProposalInvalid("the Context must not be empty")
+    project = db.query(Project).one()
+    guide = with_context(project.style_guide or "", text)  # the Context line as it is now, not as it was proposed
+    if len(guide) > STYLE_GUIDE_CUT:
+        raise ProposalConflict(f"the style guide would pass {STYLE_GUIDE_CUT:,} characters")
+    seed_versions(db)
+    project.style_guide = guide
+    record_version(db, guide, event="context", source="owner" if "text" in edits_map else "reference")
+    return {"text": text}
+
+
 def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None, mark_owner: bool = True) -> None:
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
@@ -251,6 +270,8 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = No
         merged = _accept_character(db, proposal, edits, mark_owner)
     elif proposal.kind == "style_guide":
         merged = _accept_style_guide(db, proposal, edits)
+    elif proposal.kind == CONTEXT_KIND:
+        merged = _accept_context(db, proposal, edits)
     elif proposal.kind == "family_name":
         merged = accept_family_name(db, proposal, edits)
     elif proposal.kind == "identity":
@@ -373,6 +394,8 @@ def rollback(db: Session, proposal: Proposal) -> None:
         _rollback_character(db, proposal)
     elif proposal.kind == "style_guide":
         _rollback_style_guide(db, proposal)
+    elif proposal.kind == CONTEXT_KIND:
+        raise ProposalConflict("the Context is undone from the guide's History")
     elif proposal.kind == "family_name":
         raise ProposalConflict("a family name is undone on the character")
     elif proposal.kind == "identity":

@@ -458,3 +458,19 @@ def test_bulk_cards_do_not_count_person_name_proposals(setup):
     assert card_of(ctx)['summary'] == 'Accept all pending glossary and character proposals (1)'
     assert invoke(app, ctx, 'reject_remaining_proposals', {'reason': 'enough'}, 'approval')[2] == 'card'
     assert card_of(ctx)['summary'] == 'Reject all 1 pending proposals'
+
+
+@pytest.mark.parametrize('tool, status', [('accept_proposal', 'pending'), ('reject_proposal', 'pending'), ('restore_proposal', 'rejected'), ('rollback_proposal', 'accepted')])
+def test_assistant_refuses_context_proposals(setup, tool, status):
+    app, ctx = setup
+    with ctx.Session() as db:
+        proposal = Proposal(kind='context', key='context', status=status, payload={'text': 'New.', 'replaces': 'Old.', 'sample_line_ids': []})
+        db.add(proposal)
+        db.commit()
+        proposal_id = proposal.id
+    for mode in ('yolo', 'approval'):
+        result, _, ok = invoke(app, ctx, tool, {'reason': 'x', 'proposal_id': proposal_id}, mode)
+        assert ok is False and result['error'] == 'Context proposals are settled on the Style guide tab'
+    with ctx.Session() as db:
+        assert db.get(Proposal, proposal_id).status == status
+        assert pending_card(db) is None
