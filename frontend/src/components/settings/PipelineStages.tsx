@@ -424,7 +424,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
           </StageRow>
           <StageRow
             name="Context"
-            description="Writes the style guide's Context line from samples spread across the game. A saved guide gets it as a proposal on Reference."
+            description="Writes the Context line at the top of the style guide, which tells every prompt what the game is about. If the project already has a style guide, the new line waits on Reference > Style guide for you to accept."
           >
             <StageRunnerSelect
               label="Context runner"
