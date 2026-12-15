@@ -21,5 +21,7 @@ export function initialEdit(item: Proposal): ProposalEdit {
       return { family_en: item.payload.family_en }
     case 'identity':
       return { note_a: item.payload.note_a, note_b: item.payload.note_b }
+    case 'context':
+      return { text: item.payload.text }
   }
 }

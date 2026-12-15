@@ -569,7 +569,7 @@ export interface SpotCheck {
 }
 
 // Proposals and prepare
-export type ProposalKind = 'glossary' | 'character' | 'style_guide' | 'family_name' | 'identity'
+export type ProposalKind = 'glossary' | 'character' | 'style_guide' | 'family_name' | 'identity' | 'context'
 export type ProposalStatus = 'pending' | 'flagged' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
@@ -742,7 +742,19 @@ export interface IdentityProposal {
   decided_at: string | null
 }
 
-export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal | FamilyNameProposal | IdentityProposal
+/** A new Context line for the style guide: Accept replaces the guide's Context span (`replaces`) with the fixed opening plus `text`. */
+export interface ContextProposal {
+  id: number
+  kind: 'context'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: { text: string; replaces: string; sample_line_ids: number[] }
+  created_at: string
+  decided_at: string | null
+}
+
+export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal | FamilyNameProposal | IdentityProposal | ContextProposal
 
 export interface PrepareJob {
   id: number

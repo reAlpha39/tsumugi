@@ -641,8 +641,8 @@ test('the Fallback row follows Judge with the filter copy, a meta line and "Off 
   expect(within(select).getByRole('option', { name: 'Off, no fallback' })).toBeInTheDocument()
   expect(screen.getByText('Lines it answers say so in their note and History.')).toBeInTheDocument()
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names[names.length - 2]).toBe('Fallback')
-  expect(names[names.length - 3]).toBe('Judge')
+  expect(names[names.length - 3]).toBe('Fallback')
+  expect(names[names.length - 4]).toBe('Judge')
 })
 
 test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves an empty string', async () => {
@@ -749,7 +749,7 @@ test('a saved fallback runner missing from the runners list warns', () => {
 test('stage rows read in pipeline order', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference'])
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context'])
 })
 
 test('a stage row carries no number and no on or off label', () => {
@@ -833,6 +833,22 @@ test('choosing a Reference runner writes stage_runners.prepare', async () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)
   await userEvent.selectOptions(screen.getByLabelText('Reference runner'), 'careful')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', prepare: 'careful' } })
+})
+
+test('Context slot saves stage_runners.context and offers Same as Reference', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)
+  const select = screen.getByLabelText('Context runner')
+  expect(select).toHaveValue('')
+  expect(within(select).getByRole('option', { name: 'Same as Reference' })).toBeInTheDocument()
+  expect(select.closest('section')).toBe(screen.getByRole('region', { name: 'Reference' }))
+  await userEvent.selectOptions(select, 'careful')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', context: 'careful' } })
+})
+
+test('a context runner missing from the runners list is flagged', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ context: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Context runner')).toHaveValue('gone')
 })
 
 test('a prepare runner missing from the runners list is flagged like any other', () => {

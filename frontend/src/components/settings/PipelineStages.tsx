@@ -422,6 +422,16 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               defaultOption={{ value: '', label: 'Same as Draft' }}
             />
           </StageRow>
+          <StageRow name="Context" description={null}>
+            <StageRunnerSelect
+              label="Context runner"
+              value={current.context ?? ''}
+              disabled={busy}
+              runners={runners}
+              onChange={(name) => void choose('context', name)}
+              defaultOption={{ value: '', label: 'Same as Reference' }}
+            />
+          </StageRow>
         </PartCard>
       </div>
     </div>
