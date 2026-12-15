@@ -1,6 +1,7 @@
 import type {
   AuditProposal,
   CharacterProposal,
+  ContextProposal,
   EventOut,
   GlossaryProposal,
   HistoryEntry,
@@ -282,6 +283,20 @@ export function characterProposal(
         translation: null,
       },
     ],
+    ...overrides,
+  }
+}
+
+export function contextProposal(id: number, overrides: Partial<ContextProposal> = {}): ContextProposal {
+  return {
+    id,
+    kind: 'context',
+    key: 'context',
+    status: 'pending',
+    note: null,
+    payload: { text: 'A school romance set in a seaside town.', replaces: 'A romance game.', sample_line_ids: [] },
+    created_at: '2026-12-15T00:00:00Z',
+    decided_at: null,
     ...overrides,
   }
 }

@@ -4,8 +4,8 @@ import { useRef, useState } from 'react'
 import { createMemoryRouter, RouterProvider, useBlocker } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import { styleGuideProposal } from '../../test/factories'
-import type { ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
+import { contextProposal, styleGuideProposal } from '../../test/factories'
+import type { Proposal, ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
 import { findToast, mountToaster } from '../../test/toast'
 
@@ -83,11 +83,12 @@ test('a poll tick re-reads the history', async () => {
   expect(getHistory).toHaveBeenCalledTimes(2)
 })
 
-test('asks for the open proposals of the style guide', async () => {
+test('asks for the open proposals of the style guide and the context', async () => {
   const { getProposals } = mockApi(history('Guide'), { items: [styleGuideProposal(3)] } as unknown as ProposalsOut)
   renderTab()
   await screen.findByText('Guide')
   expect(getProposals).toHaveBeenCalledWith('s', 'style_guide')
+  expect(getProposals).toHaveBeenCalledWith('s', 'context')
 })
 
 const versionItem = (id: number, over: Partial<Extract<StyleGuideHistoryItem, { type: 'version' }>> = {}): StyleGuideHistoryItem => ({
@@ -130,7 +131,7 @@ test("a 409 on a rejected restore shows the server's detail and History is uncha
 
 const addition = (id: number, over: Partial<StyleGuideProposal> = {}) =>
   styleGuideProposal(id, { payload: { rules: ['- Keep honorifics.'], sample_line_ids: [38] }, ...over })
-const withProposals = (...items: StyleGuideProposal[]) => ({ items }) as unknown as ProposalsOut
+const withProposals = (...items: Proposal[]) => ({ items }) as unknown as ProposalsOut
 
 test('Add to guide accepts, the box leaves and the added line is highlighted', async () => {
   const { getHistory, getProposals } = mockApi(history('Project rules\n- Use present tense.'), withProposals(addition(4)))
@@ -374,3 +375,61 @@ test('Save clears the guard before it leaves Edit', async () => {
 })
 
 beforeEach(mountToaster)
+
+test('a waiting context proposal shows above the guide', async () => {
+  mockApi(history('Context: A romance game.'), withProposals(contextProposal(8)))
+  renderTab()
+  const accept = await screen.findByRole('button', { name: 'Accept' })
+  expect(screen.getByText('A romance game.', { selector: '.line-through' })).toBeInTheDocument()
+  const guide = screen.getByText('Context: A romance game.')
+  expect(accept.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('only the oldest open context proposal shows', async () => {
+  mockApi(history('Guide'), withProposals(contextProposal(9, { payload: { text: 'Later.', replaces: '', sample_line_ids: [] } }), contextProposal(8)))
+  renderTab()
+  await screen.findByRole('button', { name: 'Accept' })
+  expect(screen.getAllByRole('button', { name: 'Accept' })).toHaveLength(1)
+  expect(screen.getByText(/A school romance set in a seaside town\./)).toBeInTheDocument()
+})
+
+test('accepting it reloads the guide', async () => {
+  const { getHistory, getProposals } = mockApi(history('Context: A romance game.'), withProposals(contextProposal(8)))
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+  expect(accept).toHaveBeenCalledWith('s', 8, undefined)
+  getHistory.mockResolvedValue(history('Context: New.'))
+  getProposals.mockResolvedValue(withProposals())
+  expect(await screen.findByText('Context: New.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+})
+
+test('Edit then accept on a context proposal sends the edited text', async () => {
+  mockApi(history('Guide'), withProposals(contextProposal(8)))
+  const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({} as never)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit then accept' }))
+  const box = screen.getByRole('textbox', { name: 'Context' })
+  await userEvent.clear(box)
+  await userEvent.type(box, 'Mine.')
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(accept).toHaveBeenCalledWith('s', 8, { text: 'Mine.' })
+})
+
+test('Reject on a context proposal rejects it', async () => {
+  mockApi(history('Guide'), withProposals(contextProposal(8)))
+  const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({} as never)
+  renderTab()
+  const box = (await screen.findByRole('button', { name: 'Accept' })).closest('div.border-need-line') as HTMLElement
+  await userEvent.click(within(box).getByRole('button', { name: 'Reject' }))
+  expect(reject).toHaveBeenCalledWith('s', 8)
+})
+
+test('Edit on the whole guide locks the context buttons', async () => {
+  mockApi(history('Guide'), withProposals(contextProposal(8)))
+  renderTab()
+  await screen.findByRole('button', { name: 'Accept' })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
+})

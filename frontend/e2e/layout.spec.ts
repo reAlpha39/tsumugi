@@ -1059,7 +1059,15 @@ test.describe('layout sweep', () => {
       payload: { rules: [rule('Address the heroine as "senior" in every scene, even when the Japanese drops 先輩 for her name, to keep the line consistent across the whole game.')], sample_line_ids: [101, 102] },
       samples: [1, 2].map((n) => ({ line_id: 100 + n, file_path: 'scenario/first.ks', ordinal: n, source: `先輩、その${n}。`, translation: `Senior, number ${n}.` })),
     }
-    return { style_guide, cut: 10500, items, addition }
+    const context = {
+      id: 10, kind: 'context', key: 'context', status: 'pending', created_at: '2026-12-05T00:00:00Z', decided_at: null, note: null,
+      payload: {
+        replaces: 'A romance game about a student who moves to a seaside town and meets three heroines, each with a secret she keeps from the others until the festival at the end of summer.',
+        text: 'The player is a student who moves to a seaside town and meets three heroines, each with a secret she keeps from the others until the festival at the end of summer. ' + 'Narration is in the first person.'.repeat(3),
+        sample_line_ids: [101, 102],
+      },
+    }
+    return { style_guide, cut: 10500, items, addition, context }
   }
 
   async function mockStyleGuideTab(page: PwPage, data = guideFixture()) {
@@ -1069,12 +1077,15 @@ test.describe('layout sweep', () => {
       json: { job: null, audit_job: null, tabs: { glossary: 0, characters: 0, style_guide: 1, audit: 0 }, accept_all: 0, reject_all: 0, declined: 0 },
     }))
     await page.route(`${base}/style-guide/history`, route => route.fulfill({ json: { style_guide: data.style_guide, cut: data.cut, items: data.items } }))
-    await page.route(`${base}/proposals?*`, route => route.fulfill({
-      json: {
-        job: null, counts: { pending: 1, flagged: 0, accepted: 0, rejected: 0 }, pending_by_kind: { glossary: 0, character: 0, style_guide: 1 },
-        flagged_by_kind: { glossary: 0, character: 0, style_guide: 0 }, total: 1, items: [data.addition],
-      },
-    }))
+    await page.route(`${base}/proposals?*`, route => {
+      const items = new URL(route.request().url()).searchParams.get('kind') === 'context' ? [data.context] : [data.addition]
+      return route.fulfill({
+        json: {
+          job: null, counts: { pending: 1, flagged: 0, accepted: 0, rejected: 0 }, pending_by_kind: { glossary: 0, character: 0, style_guide: 1, context: 0 },
+          flagged_by_kind: { glossary: 0, character: 0, style_guide: 0, context: 0 }, total: 1, items,
+        },
+      })
+    })
     return data
   }
 
@@ -1147,7 +1158,7 @@ test.describe('layout sweep', () => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
       await page.goto('/p/layout/reference?tab=style-guide')
       const { guide } = guideTab(page)
-      const addition = guide.locator('div.border-need-line')
+      const addition = guide.locator('div.border-need-line').nth(1) // the Context box is above it
       await expect(addition.getByRole('button', { name: 'Add to guide' })).toBeVisible()
       const fits = async (what: string) => {
         const box = await addition.boundingBox()
@@ -1172,6 +1183,40 @@ test.describe('layout sweep', () => {
       await fits('editing')
     }
   })
+
+  for (const theme of ['light', 'dark']) {
+    test(`style guide: the waiting Context box fits at 896, 1440 and on a 390 px phone in ${theme}`, async ({ page }) => {
+      await mockStyleGuideTab(page)
+      for (const width of [896, 1440, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+        await page.goto('/p/layout/reference?tab=style-guide')
+        await setTheme(page, theme)
+        const { guide } = guideTab(page)
+        const box = guide.locator('div.border-need-line').first()
+        await expect(box.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+        const fits = async (what: string) => {
+          const rect = await box.boundingBox()
+          const card = await guide.boundingBox()
+          expect(rect!.x + rect!.width, `Context box inside the card, ${what} at ${width}px in ${theme}`).toBeLessThanOrEqual(card!.x + card!.width + 1)
+          const outside = await box.evaluate((el) => {
+            const r = el.getBoundingClientRect()
+            return [...el.querySelectorAll('p, button, textarea')].filter((child) => {
+              const c = child.getBoundingClientRect()
+              return c.left < r.left - 1 || c.right > r.right + 1
+            }).length
+          })
+          expect(outside, `Context children inside the box, ${what} at ${width}px in ${theme}`).toBe(0)
+          expect(await guide.evaluate((el) => el.scrollWidth - el.clientWidth), `guide card overflow, ${what} at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+          expect(await pageOverflow(page), `document overflow, ${what} at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        }
+        for (const name of ['Accept', 'Edit then accept', 'Reject']) await expect(box.getByRole('button', { name, exact: true })).toBeVisible()
+        await fits('waiting')
+        await box.getByRole('button', { name: 'Edit then accept' }).click()
+        await expect(box.getByRole('textbox', { name: 'Context' })).toBeVisible()
+        await fits('editing')
+      }
+    })
+  }
 
   /** The Audit tab's reads, mocked: one term each for waiting (with a Not found), flagged, accepted, edited, declined and rejected. */
   const AUDIT_IDS = { waiting: 1, flagged: 2, accepted: 3, edited: 4, declined: 5, rejected: 6 }
