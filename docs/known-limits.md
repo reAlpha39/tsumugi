@@ -339,7 +339,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 ## Context line (2026-12-15)
 
-- **Once per project.** A saved guide asks for a Context only while no `context` proposal exists in any status. After the owner accepts or rejects one (or it is declined), no run proposes another by itself; a new one means editing the guide by hand. The decline note on an empty-guide row ("asked again next run") does not hold once the owner saves a guide by hand.
+- **Once per project.** A saved guide asks for a Context only while no `context` proposal exists other than declined ones (only the run declines a row, when the guide it was for was not written). After the owner accepts or rejects one, no run proposes another by itself; a new one means editing the guide by hand.
+- **An empty guide with a style proposal waiting gets no Context call.** Its Context goes into the guide the style batch writes, and no style batch runs while a style proposal waits.
+- **When the Context call fails on both runners for an empty guide,** the style step writes the Context itself from its samples, without the fixed opening (spec section 5).
 - **The screen is a word list.** A game whose explicit text avoids the listed words can still reach the runner, and a non-explicit line holding a listed word is dropped. Upgrade path: a per-game list, or the prompt-filter signal from the runner.
 - **A dropped sample window is not replaced.** A game heavy in explicit text sends fewer than 16 windows.
 - **Sampling is by file-id order.** A game whose files are not in story order still gets spread samples, but the windows' order says nothing about the story. The premise rule tells the model not to build on one scene.
