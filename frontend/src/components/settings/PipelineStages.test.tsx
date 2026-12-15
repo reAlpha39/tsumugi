@@ -848,7 +848,7 @@ test('Context slot saves stage_runners.context and offers Same as Reference', as
 
 test('the Context row says what the stage does', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
-  expect(screen.getByText("Writes the style guide's Context line from samples spread across the game. A saved guide gets it as a proposal on Reference.")).toBeInTheDocument()
+  expect(screen.getByText("Writes the Context line at the top of the style guide, which tells every prompt what the game is about. If the project already has a style guide, the new line waits on Reference > Style guide for you to accept.")).toBeInTheDocument()
 })
 
 test('a context runner missing from the runners list is flagged', () => {
