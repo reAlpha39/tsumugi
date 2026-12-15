@@ -77,19 +77,31 @@ def test_no_eligible_file_sends_facts_only():
     assert "Top speakers by line count" in req.user
 
 
+def replaced(lines, index, text):
+    old = lines[index]
+    return Line(id=old.id, file_id=old.file_id, ordinal=old.ordinal, line_type="dialogue",
+                speaker_raw="あいか", source_raw=text, status="untranslated")
+
+
 def test_screen_drops_h_files_hearts_explicit_lines_and_terms():
     lines, paths = corpus(files=20, per_file=30)
     lines += make_lines(30, start_id=70000, file_id=70, text="夜の話だ")
     paths[70] = "ev_h_01.ks.scn"
-    lines[5] = Line(id=lines[5].id, file_id=lines[5].file_id, ordinal=5, line_type="dialogue",
-                    speaker_raw="あいか", source_raw="好き♥だよ", status="untranslated")
-    lines[35] = Line(id=lines[35].id, file_id=lines[35].file_id, ordinal=5, line_type="dialogue",
-                     speaker_raw="あいか", source_raw="精液が出る", status="untranslated")
-    lines += make_lines(8, start_id=80000, file_id=1, text="ザーメンだ")
-    req, ids = request(lines, paths)
+    # ordinals 12..17 are the sampled middle window of a 30-line file
+    heart, explicit = 0 * 30 + 15, 3 * 30 + 14
+    lines[heart] = replaced(lines, heart, "好き♥だよ")
+    lines[explicit] = replaced(lines, explicit, "精液が出る")
+    late = [
+        Line(id=80000 + i, file_id=1, ordinal=100 + i, line_type="dialogue", speaker_raw="あいか",
+             source_raw="ザーメンだ", status="untranslated")
+        for i in range(8)
+    ]
+    bad_ids = {lines[heart].id, lines[explicit].id}
+    req, ids = request(lines + late, paths)
+    assert ids and not bad_ids & set(ids) and all(i < 70000 for i in ids)
     for bad in ("ev_h_01", "♥", "精液", "ザーメン", "夜の話"):
         assert bad not in req.user
-    assert all(i < 70000 for i in ids)
+    assert {i // 1000 for i in ids} - {lines[heart].file_id, lines[explicit].file_id}  # clean windows remain
 
 
 def test_blocked_sends_facts_only():
