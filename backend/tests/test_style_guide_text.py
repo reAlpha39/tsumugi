@@ -1,4 +1,12 @@
-from app.style_guide_text import change_label, line_changes, normalized, with_project_rules
+from app.style_guide_text import (
+    CONTEXT_OPENING,
+    change_label,
+    context_span,
+    line_changes,
+    normalized,
+    with_context,
+    with_project_rules,
+)
 
 GUIDE = "Context: A comedy.\n\nNarration\n- Present tense.\n\nNames and address\n- Family name first."
 
@@ -67,3 +75,52 @@ def test_a_rule_the_guide_already_holds_is_not_added_twice():
 
 def test_an_empty_guide_gets_only_the_block():
     assert with_project_rules("", ["- A."]) == "Project rules\n- A."
+
+
+BASE = "Context: A story. Translate every line the way ...\n\nRules"
+
+
+def test_span_base_layout():
+    s, e = context_span(BASE)
+    assert BASE[s:e] == "A story."
+
+
+def test_span_ends_before_translate_sentence_in_older_layout():
+    guide = "Context: this is a work of fiction. Translate every line faithfully."
+    s, e = context_span(guide)
+    assert guide[s:e] == "this is a work of fiction."
+
+
+def test_span_without_translate_sentence_runs_to_line_end():
+    guide = "Context: A story.\nNext para"
+    s, e = context_span(guide)
+    assert guide[s:e] == "A story."
+
+
+def test_span_stops_at_line_end_not_next_paragraph():
+    guide = "Context: Old.\n\nTranslate every line ..."
+    s, e = context_span(guide)
+    assert guide[s:e] == "Old."
+    assert with_context(guide, "New.").endswith("\n\nTranslate every line ...")
+
+
+def test_span_none_without_context_line():
+    assert context_span("Rules\n- a") is None
+
+
+def test_with_context_replaces_span_and_keeps_rest():
+    out = with_context(BASE, "New premise.")
+    assert out.startswith(
+        "Context: This is the English localization of a fictional Japanese visual novel. New premise. Translate every line"
+    )
+    assert out.endswith("\n\nRules")
+
+
+def test_with_context_prepends_when_missing():
+    assert with_context("Rules", "X.") == f"Context: {CONTEXT_OPENING} X.\n\nRules"
+
+
+def test_with_context_replaces_old_opening():
+    guide = "Context: This is the English localization of a Japanese romance. Translate every line ..."
+    assert with_context(guide, "X.").count(CONTEXT_OPENING) == 1
+    assert "romance" not in with_context(guide, "X.")
