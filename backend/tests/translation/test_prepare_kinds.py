@@ -70,7 +70,7 @@ def test_character_batches_hold_five(project_ctx):
 
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, [], runner, setup=seven)
-    assert [len(r.line_ids) for r in runner.requests] == [5, 2] and job.chunks_total == 3  # and the Context line
+    assert [len(r.line_ids) for r in runner.requests] == [5, 2] and job.chunks_total == 2
 
 
 def test_a_declined_speaker_is_remembered_until_declined_terms_are_asked_again(project_ctx):

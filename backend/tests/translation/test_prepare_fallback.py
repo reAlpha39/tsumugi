@@ -103,7 +103,7 @@ def test_a_fallback_answer_resets_the_failed_streak(project_ctx, run):
         return propose_all(req) if term(20) in req.user else RunnerError("bang", reason="failed")
 
     job = run(rows_for(50), failing(), named(answer))
-    assert job.status == "done_with_errors" and job.chunks_done == 6  # the Context line too
+    assert job.status == "done_with_errors" and job.chunks_done == 5
 
 
 def test_every_batch_failing_on_both_still_halts_after_three(project_ctx, run):
@@ -199,7 +199,7 @@ def test_a_fallback_reply_is_booked_under_fallback(project_ctx, run):
     fb = PrepareRunner(propose_all, cost=0.02)
     fb.name = "fb"
     job = run(rows_for(10), failing(), fb)
-    _, *replies = [(m, d) for _, m, d in events(project_ctx, "reply")]  # the first is the Context line's
+    replies = [(m, d) for _, m, d in events(project_ctx, "reply")]
     assert len(replies) == len(fb.requests) and all(d["fallback"] is True and m.endswith("from fb") for m, d in replies)
     with project_ctx.Session() as db:
         assert stage_figures(db, job.id)["fallback"]["cost"] == pytest.approx(0.02 * len(fb.requests))
@@ -264,14 +264,14 @@ def test_a_reference_reply_that_parses_to_nothing_still_books_its_tokens(project
     runner = PrepareRunner(lambda req: {1: Reply("[]", "x")})
     run(rows_for(1), runner)
     replies = events(project_ctx, "reply")
-    assert runner.requests and len(replies) == len(runner.requests) + 1  # and the Context line
+    assert runner.requests and len(replies) == len(runner.requests)
     assert all(d["tokens_in"] == 100 and "fallback" not in d for _, _, d in replies)
 
 
 def test_a_fallback_reply_that_parses_to_nothing_is_booked_under_fallback(project_ctx, run):
     fb = named(lambda req: {1: Reply("[]", "x")})
     run(rows_for(1), failing(), fb)
-    _, *replies = events(project_ctx, "reply")  # the first is the Context line's
+    replies = events(project_ctx, "reply")
     assert fb.requests and len(replies) == len(fb.requests)
     assert all(d["fallback"] is True for _, _, d in replies)
 

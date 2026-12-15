@@ -75,3 +75,26 @@ def test_reject_and_rollback_refused(db):
     accept(db, second)
     with pytest.raises(ProposalConflict, match="undone from the guide's History"):
         rollback(db, second)
+
+
+@pytest.mark.parametrize("guide", ["", "  \n"])
+def test_accept_refused_while_the_guide_is_empty(db, guide):
+    project = set_guide(db, guide)
+    p = context_proposal(db)
+    with pytest.raises(ProposalConflict, match="the Reference run writes the guide"):
+        accept(db, p)
+    assert project.style_guide == guide and p.status == "pending"
+
+
+def test_edit_starting_with_the_opening_is_not_written_twice(db):
+    project = set_guide(db, "Context: Old.\n\nRules")
+    p = context_proposal(db)
+    accept(db, p, {"text": f"{CONTEXT_OPENING}  Mine."})
+    assert project.style_guide == f"{OPENING} Mine.\n\nRules"
+    assert p.payload["text"] == "Mine."
+
+
+def test_edit_holding_only_the_opening_is_refused_as_empty(db):
+    set_guide(db, "Context: Old.")
+    with pytest.raises(ProposalInvalid, match="Context must not be empty"):
+        accept(db, context_proposal(db), {"text": f" {CONTEXT_OPENING} "})

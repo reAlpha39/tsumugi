@@ -124,3 +124,22 @@ def test_with_context_replaces_old_opening():
     guide = "Context: This is the English localization of a Japanese romance. Translate every line ..."
     assert with_context(guide, "X.").count(CONTEXT_OPENING) == 1
     assert "romance" not in with_context(guide, "X.")
+
+
+def test_empty_context_line_takes_the_premise_on_the_lines_under_it():
+    guide = "Context:\nOld premise here.\n\nRules"
+    s, e = context_span(guide)
+    assert guide[s:e] == "Old premise here."
+    assert with_context(guide, "NEW.") == f"Context: {CONTEXT_OPENING} NEW.\n\nRules"
+
+
+def test_empty_context_line_before_a_blank_line_takes_nothing_from_the_next_block():
+    guide = "Context:\n\nRules\n- a"
+    s, e = context_span(guide)
+    assert guide[s:e] == ""
+    assert with_context(guide, "NEW.") == f"Context: {CONTEXT_OPENING} NEW.\n\nRules\n- a"
+
+
+def test_with_context_writes_one_space_after_the_colon():
+    guide = "Context:Old. Translate every line well."
+    assert with_context(guide, "NEW.") == f"Context: {CONTEXT_OPENING} NEW. Translate every line well."
