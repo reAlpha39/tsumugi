@@ -422,7 +422,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               defaultOption={{ value: '', label: 'Same as Draft' }}
             />
           </StageRow>
-          <StageRow name="Context" description={null}>
+          <StageRow
+            name="Context"
+            description="Writes the style guide's Context line from samples spread across the game. A saved guide gets it as a proposal on Reference."
+          >
             <StageRunnerSelect
               label="Context runner"
               value={current.context ?? ''}

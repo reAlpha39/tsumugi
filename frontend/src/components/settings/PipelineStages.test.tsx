@@ -846,6 +846,11 @@ test('Context slot saves stage_runners.context and offers Same as Reference', as
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', context: 'careful' } })
 })
 
+test('the Context row says what the stage does', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  expect(screen.getByText("Writes the style guide's Context line from samples spread across the game. A saved guide gets it as a proposal on Reference.")).toBeInTheDocument()
+})
+
 test('a context runner missing from the runners list is flagged', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ context: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Context runner')).toHaveValue('gone')
