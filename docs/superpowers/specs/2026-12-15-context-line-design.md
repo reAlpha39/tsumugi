@@ -12,8 +12,8 @@ The `Context:` line opens every prompt, so a wrong premise misleads every stage.
 
 A new batch kind, `context`, runs first in phase 1, before the style batch, on the `context` slot's runner, or the Reference runner when the slot is empty (owner ruling 1). It goes through the same retry ladder and project Fallback runner as the other Reference batches. It runs when:
 
-- the guide is empty (the style batch will be written from the base guide), or
-- the guide is saved and the project has never had a `context` proposal (any status: pending, flagged, accepted, rejected or declined). So each existing project gets one proposal at its next Reference run, and never again by itself.
+- the guide is empty and the style batch runs (it will be written from the base guide); an empty guide with a style proposal waiting makes no Context call, or
+- the guide is saved and the project has no `context` proposal other than declined ones (pending, flagged, accepted or rejected stop it; only the run declines a row, when the guide it was for was not written). So each existing project gets one proposal at its next Reference run, and never again by itself.
 
 ### 2. The evidence (`app/translation/context_evidence.py`, new)
 
@@ -101,9 +101,9 @@ A `context` proposal does not block style additions, and they do not block it. I
 - **The reply check:** rejects Japanese characters, `<`, more than 600 characters and empty text; accepts a name.
 - **Span finding:** the base layout; an older layout with no `Translate every line`; no Context line at all.
 - **Planning:**
-  - an empty guide asks for Context;
+  - an empty guide asks for Context with its style batch, and not while a style proposal waits;
   - a saved guide asks once;
-  - a saved guide with a `context` proposal in any status does not ask.
+  - a saved guide with a pending, flagged, accepted or rejected `context` proposal does not ask; a declined one does not count.
 - **Empty guide:**
   - the Context text is in the written guide even when the model changed the line;
   - a failed Context call falls back to today's behaviour with a warning.
@@ -122,6 +122,8 @@ A `context` proposal does not block style additions, and they do not block it. I
    - Settings > Pipeline lists the slot beside Reference, as the Judge's own slot is listed. `PATCH /projects/{slug}` takes it like any `stage_runners` key.
 2. **Block check:** on `vertex-gemini-3.8-flash`. It does not measure the agy filter. Blocked agy calls in the first real runs after rollout are watched instead (the job log counts blocks).
 3. **Windows agy:** confirm it answers a harmless prompt before any field check that uses agy.
+
+Amended while building (2026-12-15): declined `context` rows are ignored when deciding whether to ask; Accept is refused while the guide is empty; a leading fixed opening is stripped from accepted text; a bare `Context:` line takes the lines right under it.
 
 ## Field check
 
