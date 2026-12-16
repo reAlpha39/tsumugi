@@ -347,3 +347,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **Sampling is by file-id order.** A game whose files are not in story order still gets spread samples, but the windows' order says nothing about the story. The premise rule tells the model not to build on one scene.
 - **A saved guide at or over the size limit still gets the Context call**, but Accept is refused.
 - **Known misses on the test games:** a one-night stand coming before the romance; daunyasan's owner-and-pet dynamic; anemoi's windmill town and time capsule; dc5fl being an after-story. The holdout scored 3.33 of 5, not 5.
+
+## Codex runner and content guard (2026-12-15)
+
+- **The content guard is a fixed word list** (`app/translation/explicit.py`, shared with the Context line's sample screen). It has false positives (a listed word such as `イク` inside an ordinary word), and an h-scene line that holds no listed word or heart is not caught. Upgrade path: a per-game list, or the prompt-filter signal from the runner.
+- **The guard is off for every CLI until the owner turns it on** (Settings > Pipeline and runners > CLI runners; a missing key reads as off). With it off, a Codex runner gets every prompt.
+- **A style guide, glossary or character note holding a listed word** puts that word in every prompt, so every guarded call is kept from the CLI: each chunk walks the less-context steps and then goes to the Fallback runner. Without a Fallback runner those lines fail with "Kept from <runner> by the content guard" and are retried every run; guarded blocks never stop a run.
+- **The guard covers runner calls only.** The assistant's agy chat and Let an agent extract call agy without a runner and are not guarded. Codex cannot be picked for either.
+- **Codex keeps its own system prompt.** There is no custom agent for Codex; a call costs about 9.7k input tokens before the prompt (measured on codex-cli 0.172.0 with its tools off; about 16.9k with them on). No structured output, no batch, no API-key login.
+- **The `--disable` feature names were measured on codex-cli 0.172.0.** A later Codex that renames or drops one may refuse the call; the error shows in the run log.
+- **The usage panel reads Codex through `codex app-server`** (`account/rateLimits/read`). The app-server protocol is not a stable public API; a Codex update may change the reply, and the panel then shows "Codex returned unreadable usage". The panel and the rail button keep the label "AGY usage".

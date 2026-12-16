@@ -394,3 +394,12 @@ SHA-256 (`shasum -a 256`):
 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  tools/KrkrPatch/LICENSE-KrkrPatch.txt
 3384fa988cdbe9959746dec356a78066f84b52a45cb79a2d11686de5940320c7  tools/KrkrPatch/KrkrPatch-1.2-source.zip
 ```
+
+## Codex CLI (not bundled)
+
+Codex runners (`type: codex`) drive OpenAI's Codex CLI with the machine's own ChatGPT login. It is not bundled: install it
+on the Windows box (`npm install -g @openai/codex`, or the release `codex.exe`), run `codex login` once in the owner's
+desktop session, then set its path in Settings > Host and access > Codex path (`codex` if it is on PATH, or the full path
+to `codex.exe`). Every call runs `codex exec` read-only in an empty temp folder with the prompt on stdin, the machine's
+config and rules files ignored, web search and its other tools off. The nav rail's usage panel reads the plan's limits
+through `codex app-server` (no model call).
