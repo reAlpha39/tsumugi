@@ -171,3 +171,28 @@ def test_a_failed_turn_reports_codex_error_not_the_stderr_warning(codex):
 
 def test_command_never_asks_for_approval():
     assert "approval_policy=never" in runner().command("r")
+
+
+def test_custom_agent_writes_the_instructions_and_points_codex_at_them(codex, monkeypatch):
+    seen = {}
+
+    class Reading(FakeCodex):
+        def communicate(self, input=None, timeout=None):
+            cwd = Path(self.argv[self.argv.index("-o") + 1]).parent
+            seen["file"] = (cwd / "instructions.md").read_text(encoding="utf-8")
+            return super().communicate(input, timeout)
+
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: codex.launched.append((argv, kw)) or Reading(argv))
+    runner(custom_agent=True).translate(REQ)
+    argv, kwargs = codex.launched[0]
+    assert "model_instructions_file=instructions.md" in argv
+    assert Path(kwargs["cwd"]) == Path(argv[argv.index("-o") + 1]).parent
+    from app.translation.codex_runner import CODEX_INSTRUCTIONS
+
+    assert seen["file"] == CODEX_INSTRUCTIONS
+
+
+def test_cli_default_sends_no_instructions(codex):
+    runner().translate(REQ)
+    argv, kwargs = codex.launched[0]
+    assert not any(a.startswith("model_instructions_file") for a in argv)

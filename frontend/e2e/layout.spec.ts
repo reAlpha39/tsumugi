@@ -146,7 +146,7 @@ test.describe('layout sweep', () => {
 
   for (const theme of ['light', 'dark']) {
     for (const width of [896, 1440]) {
-      test(`AGY usage compact table in ${theme} at ${width}px`, async ({ page }) => {
+      test(`Usage compact table in ${theme} at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 })
         await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
         const reset = new Date(Date.now() + 12 * 60 * 60_000 + 44 * 60_000).toISOString()
@@ -165,8 +165,8 @@ test.describe('layout sweep', () => {
           : full }))
         await page.goto('/p/layout/triage')
         await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-        await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
-        const panel = page.getByRole('dialog', { name: 'AGY usage' })
+        await page.getByRole('button', { name: 'Usage', exact: true }).click()
+        const panel = page.getByRole('dialog', { name: 'Usage' })
         await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(5)
         await expect(panel.getByRole('columnheader', { name: 'Resets in' })).toBeVisible()
         await expect(panel.getByRole('cell', { name: '0%', exact: true })).toBeVisible()
@@ -186,7 +186,7 @@ test.describe('layout sweep', () => {
         expect(bounds.shadow).toBe('none')
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
         await expect(panel.getByRole('button', { name: 'Refresh' })).toBeInViewport()
-        await expect(panel.getByRole('button', { name: 'Close AGY usage' })).toBeInViewport()
+        await expect(panel.getByRole('button', { name: 'Close usage' })).toBeInViewport()
         await page.screenshot({ path: `/tmp/agy-usage-${theme}-${width}.png` })
         await panel.getByRole('button', { name: 'Refresh' }).click()
         await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(1)
@@ -195,9 +195,9 @@ test.describe('layout sweep', () => {
         await expect(panel.getByText('Gemini 4 Argon')).toHaveCount(0)
         await expect(panel.getByText('Unfamiliar models')).toBeVisible()
         await expect(panel.getByText('New daily allowance')).toBeVisible()
-        await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+        await panel.getByRole('button', { name: 'Close usage' }).click()
         await expect(panel).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'AGY usage', exact: true })).toBeFocused()
+        await expect(page.getByRole('button', { name: 'Usage', exact: true })).toBeFocused()
       })
     }
   }
@@ -232,7 +232,7 @@ test.describe('layout sweep', () => {
     }
   }
 
-  test('AGY usage wraps unfamiliar names and scrolls in a short viewport', async ({ page }) => {
+  test('Usage wraps unfamiliar names and scrolls in a short viewport', async ({ page }) => {
     await page.setViewportSize({ width: 896, height: 460 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const group = 'Unfamiliar' + 'longgroup'.repeat(15)
@@ -242,12 +242,12 @@ test.describe('layout sweep', () => {
       checked_at: '2026-11-13T12:00:00Z', stale: false, error: null,
     } }))
     await page.goto('/p/layout/triage')
-    await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
-    const panel = page.getByRole('dialog', { name: 'AGY usage' })
+    await page.getByRole('button', { name: 'Usage', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: 'Usage' })
     await expect(panel.getByText(group, { exact: true })).toBeVisible()
     await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(12)
     const measured = await panel.evaluate(el => {
-      const body = el.querySelector('table')!.parentElement!
+      const body = el.querySelector('table')!.closest('.overflow-y-auto')!
       const rect = el.getBoundingClientRect()
       return { top: rect.top, bottom: rect.bottom, height: innerHeight, overflow: el.scrollWidth - el.clientWidth, bodyOverflow: body.scrollWidth - body.clientWidth, scrolls: body.scrollHeight > body.clientHeight }
     })
@@ -259,9 +259,9 @@ test.describe('layout sweep', () => {
     await panel.getByRole('cell', { name: `${name} 11`, exact: true }).scrollIntoViewIfNeeded()
     await expect(panel.getByRole('cell', { name: `${name} 11`, exact: true })).toBeInViewport()
     await expect(panel.getByRole('button', { name: 'Refresh' })).toBeInViewport()
-    await expect(panel.getByRole('button', { name: 'Close AGY usage' })).toBeInViewport()
+    await expect(panel.getByRole('button', { name: 'Close usage' })).toBeInViewport()
     await panel.getByRole('button', { name: 'Refresh' }).click()
-    await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+    await panel.getByRole('button', { name: 'Close usage' }).click()
     await expect(panel).toHaveCount(0)
   })
 
@@ -1646,10 +1646,10 @@ test.describe('layout sweep', () => {
       await expect(page.getByRole('complementary', { name: /^Line \d+$/ })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
       await page.screenshot({ path: `/tmp/nav-collapsed-${theme}.png` })
-      await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
-      const panel = page.getByRole('dialog', { name: 'AGY usage' })
+      await page.getByRole('button', { name: 'Usage', exact: true }).click()
+      const panel = page.getByRole('dialog', { name: 'Usage' })
       await expect.poll(async () => (await panel.boundingBox())?.x).toBe(68)
-      await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+      await panel.getByRole('button', { name: 'Close usage' }).click()
       await page.reload()
       await expect.poll(width).toBe(56)
       await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()

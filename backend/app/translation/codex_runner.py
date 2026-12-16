@@ -27,6 +27,9 @@ from app.translation.runners import (
 )
 
 REPLY_FILE = "reply.txt"
+INSTRUCTIONS_FILE = "instructions.md"  # relative: Codex reads it from its working folder, so no path needs quoting
+# The custom agent: replaces Codex's own system prompt (about 3.5k input tokens per call, measured 2026-12-16).
+CODEX_INSTRUCTIONS = "Follow the user's instructions exactly and reply with only what they ask for.\n"
 QUOTA_TEXT = "hit your usage limit"
 NO_USABLE_ENTRY = "codex reply had no usable entry"
 # Measured on codex-cli 0.172.0 (2026-12-15): with these off a one-line call costs 9,713 input tokens instead of 16,883.
@@ -73,10 +76,11 @@ def _turn_error(stdout: str) -> str | None:
 
 class CodexRunner:
     def __init__(self, config: RunnerConfig, codex_path: str | None, clock: Callable[[], float] = time.monotonic,
-                 *, guard: bool = False):
+                 *, custom_agent: bool = False, guard: bool = False):
         self._config = config
         self._codex_path = codex_path
         self._clock = clock
+        self._custom_agent = custom_agent  # False: Codex's own system prompt, no instructions file
         self._guard = guard  # True: a prompt holding explicit text never reaches Codex
         self.author = f"codex:{config.model}"
         self.name = config.name
@@ -92,6 +96,7 @@ class CodexRunner:
             "--ignore-rules", "--skip-git-repo-check", "-o", reply_path, "-m", self.model,
             *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
             "-c", "web_search=disabled", "-c", "approval_policy=never",
+            *(["-c", f"model_instructions_file={INSTRUCTIONS_FILE}"] if self._custom_agent else []),
             *[arg for feature in DISABLED_FEATURES for arg in ("--disable", feature)],
             "-",
         ]
@@ -101,6 +106,8 @@ class CodexRunner:
         The process is tracked until it ends, and a timeout or any error kills its whole tree."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
             reply_path = Path(tmp) / REPLY_FILE
+            if self._custom_agent:
+                (Path(tmp) / INSTRUCTIONS_FILE).write_text(CODEX_INSTRUCTIONS, encoding="utf-8")
             try:
                 p = subprocess.Popen(
                     self.command(str(reply_path)), cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

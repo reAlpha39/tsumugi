@@ -51,7 +51,7 @@ class LanSwitchBody(BaseModel):
 
 
 class CliAgentBody(BaseModel):
-    cli: Literal["agy"]  # the CLI runner types; another one is a 422
+    cli: Literal["agy", "codex"]  # the CLI runner types; another one is a 422
     enabled: bool
 
 
@@ -95,6 +95,8 @@ def _assistant_view(settings: Settings) -> dict:
 def get_agy_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
     with request.app.state.settings_lock:
         path = request.app.state.settings.agy_path
+    if not path:  # no agy on this machine: nothing to read and nothing to show
+        return UsageSnapshot(unset=True)
     return request.app.state.agy_usage.get(path, refresh=refresh)
 
 

@@ -160,3 +160,8 @@ On the Windows box, after installing Codex and `codex login` with the owner's Ch
 - Turn the Codex guard on and off again from a LAN session.
 - The usage panel shows the Codex limits and matches `/status` in an interactive Codex session.
 - The CLI runners card, the runner popup and the pickers in Light and Dark at 896 and 1440 px and on a phone.
+
+## Amended 2026-12-16
+
+- Codex now has the Custom agent | CLI default switch (CLI default by default). Custom agent passes `-c model_instructions_file=instructions.md`, written into the call's temp folder: about 7.9k to 4.4k input tokens per call on codex-cli 0.178.0. Unscreened beyond a one-line check.
+- The nav panel is "Usage", one part per CLI with a path set; with neither set it reads "No CLI path set."

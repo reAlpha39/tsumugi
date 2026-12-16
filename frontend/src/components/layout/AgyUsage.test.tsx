@@ -30,8 +30,8 @@ const codex = {
   checked_at: '2026-11-13T11:59:00Z', stale: false, error: null, unset: false,
 }
 const reply = (body: unknown) => Response.json(body)
-const toggle = () => screen.getByRole('button', { name: 'AGY usage' })
-const panel = () => screen.getByRole('dialog', { name: 'AGY usage' })
+const toggle = () => screen.getByRole('button', { name: 'Usage' })
+const panel = () => screen.getByRole('dialog', { name: 'Usage' })
 async function click(target: HTMLElement) {
   await act(async () => { fireEvent.click(target) })
 }
@@ -55,7 +55,7 @@ afterEach(() => { vi.useRealTimers() })
 test('reads only on open and manual Refresh, disabling Refresh while pending', async () => {
   render(<AgyUsage />)
   expect(fetcher).not.toHaveBeenCalled()
-  expect(toggle()).toHaveAttribute('title', 'AGY usage')
+  expect(toggle()).toHaveAttribute('title', 'Usage')
   await open()
   expect(fetcher).toHaveBeenLastCalledWith('/api/settings/agy-usage', expect.objectContaining({ method: 'GET', credentials: 'same-origin' }))
   const pending = deferred()
@@ -85,7 +85,7 @@ test('replaces all returned rows, removing absent groups and individual limits',
   expect(screen.getByText('Unfamiliar models')).toBeInTheDocument()
   expect(screen.getByText('New daily allowance')).toBeInTheDocument()
   expect(screen.getByText('11.5%')).toBeInTheDocument()
-  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Low quota')).not.toBeInTheDocument()
 })
 
 test('shows loading, then an initial unavailable response without invented rows', async () => {
@@ -93,11 +93,11 @@ test('shows loading, then an initial unavailable response without invented rows'
   fetcher.mockReturnValueOnce(pending.promise)
   render(<AgyUsage />)
   await open()
-  expect(within(panel()).getByRole('status')).toHaveTextContent(/Checking AGY usage/)
+  expect(within(panel()).getByRole('status')).toHaveTextContent(/Checking usage/)
   await act(async () => { pending.resolve(reply({ groups: [], checked_at: null, stale: false, error: 'AGY is not configured.' })) })
   expect(within(panel()).getByRole('alert')).toHaveTextContent('AGY is not configured.')
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Low quota')).not.toBeInTheDocument()
 })
 
 test('initial transport failure has a safe unavailable message', async () => {
@@ -152,23 +152,23 @@ test('401 clears cached quota and uses the existing session message', async () =
   expect(within(panel()).getByRole('alert')).toHaveTextContent(OPEN_LINK_MESSAGE)
   expect(screen.queryByText('Gemini Models')).not.toBeInTheDocument()
   expect(screen.queryByText(/^Checked/)).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Low quota')).not.toBeInTheDocument()
 })
 
 test('0% is visible and the navigation control never aggregates percentages', async () => {
   render(<AgyUsage />)
-  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Low quota')).not.toBeInTheDocument()
   await open()
   expect(within(panel()).getByText('0%')).toBeInTheDocument()
   expect(toggle()).not.toHaveTextContent('%')
-  expect(screen.getByLabelText('Low AGY quota')).toBeInTheDocument()
+  expect(screen.getByLabelText('Low quota')).toBeInTheDocument()
 })
 
 test.each([[10, true], [10.1, false]])('low quota threshold at %s percent is %s', async (percent, low) => {
   fetcher.mockResolvedValueOnce(reply({ ...smaller, groups: [{ name: 'Group', limits: [{ name: 'Limit', remaining_percent: percent, resets_at: reset }] }] }))
   render(<AgyUsage />)
   await open()
-  expect(screen.queryByLabelText('Low AGY quota') !== null).toBe(low)
+  expect(screen.queryByLabelText('Low quota') !== null).toBe(low)
 })
 
 test('shows short reset durations and exact local hover timestamps, with passed resets as dash', async () => {
@@ -195,7 +195,7 @@ test('a disabled limit reads Off, shows AGY\'s reason on hover and never counts 
   await open()
   const row = within(panel()).getByText('Off').closest('tr')!
   expect(within(row).getByText('Limit')).toHaveAttribute('title', 'Weekly limit hit.')
-  expect(screen.queryByLabelText('Low AGY quota')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Low quota')).not.toBeInTheDocument()
 })
 
 test('a limit AGY gave no readable percent shows a dash', async () => {
@@ -239,7 +239,7 @@ test('toggle, close, Escape and outside click close the panel, returning panel f
   await click(toggle())
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   await open()
-  const close = screen.getByRole('button', { name: 'Close AGY usage' })
+  const close = screen.getByRole('button', { name: 'Close usage' })
   close.focus()
   await click(close)
   expect(toggle()).toHaveFocus()
@@ -317,4 +317,41 @@ test('no Codex part when the Codex read reports no path', async () => {
   await open()
   expect(within(panel()).queryByRole('heading', { name: 'Codex' })).toBeNull()
   expect(within(panel()).getAllByRole('table')).toHaveLength(1)
+})
+
+
+test('both parts carry their CLI heading, and the Codex group name is not repeated under it', async () => {
+  codexFetcher.mockResolvedValueOnce(reply(codex))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['AGY', 'Codex'])
+  expect(within(panel()).queryByRole('rowheader', { name: 'Codex' })).toBeNull()
+  expect(within(panel()).queryAllByText('Codex')).toHaveLength(1)
+})
+
+test('no AGY part when the agy read reports no path', async () => {
+  fetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  codexFetcher.mockResolvedValueOnce(reply(codex))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).queryByRole('heading', { name: 'AGY' })).toBeNull()
+  expect(within(panel()).queryByRole('alert')).toBeNull()
+  expect(within(panel()).getAllByRole('table')).toHaveLength(1)
+})
+
+test('with no CLI path set at all, the panel says so instead of opening empty', async () => {
+  fetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  codexFetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).getByText('No CLI path set.')).toBeInTheDocument()
+  expect(within(panel()).queryByRole('status')).toBeNull()
+})
+
+test('a Codex-only machine still shows when usage was checked', async () => {
+  fetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  codexFetcher.mockResolvedValueOnce(reply({ ...codex, checked_at: '2026-11-13T11:58:00Z', stale: false, error: null }))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).getByText(/^Checked/)).toHaveAttribute('dateTime', '2026-11-13T11:58:00Z')
 })
