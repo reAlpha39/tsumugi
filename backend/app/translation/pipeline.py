@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.qc.punctuation import with_dialogue_quotes
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
+from app.core.codex import NO_CODEX, CodexPathError, resolve_codex
 from app.core.config import RunnerConfig, Settings
 from app.core.secrets import get_key
 from app.semantic_macros import with_semantic_rules
@@ -47,6 +48,7 @@ from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
+from app.translation.codex_runner import CodexRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
 from app.translation.chunker import (
     FLUENCY_LINES,
@@ -2100,6 +2102,10 @@ def _named_config(settings: Settings, name: str) -> RunnerConfig:
 
 def runner_named(settings: Settings, name: str) -> Runner:
     config = _named_config(settings, name)
+    if config.type == "codex":  # no endpoint and no key
+        if (codex := resolve_codex(settings.codex_path)) is None:
+            raise CodexPathError(NO_CODEX)
+        return CodexRunner(config, codex, guard=settings.cli_content_guard.get("codex", False))
     if config.type == "agy":  # no endpoint and no key
         if (agy := resolve_agy(settings.agy_path)) is None:
             raise AgyPathError(NO_AGY)

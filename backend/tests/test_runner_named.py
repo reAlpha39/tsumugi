@@ -34,3 +34,29 @@ def test_runner_named_guard_defaults_off():
 def test_runner_named_passes_the_guard():
     settings = Settings(runners=[AGY_RUNNER], agy_path=sys.executable, cli_content_guard={"agy": True})
     assert runner_named(settings, "a")._guard is True
+
+
+CODEX_RUNNER = RunnerConfig(name="c", type="codex", model="gpt-6-luna")
+
+
+def test_runner_named_builds_codex():
+    from app.translation.codex_runner import CodexRunner
+
+    settings = Settings(runners=[CODEX_RUNNER], codex_path=sys.executable, cli_content_guard={"codex": True})
+    built = runner_named(settings, "c")
+    assert isinstance(built, CodexRunner) and built._guard is True
+
+
+def test_runner_named_codex_without_path():
+    import pytest
+
+    from app.core.codex import NO_CODEX, CodexPathError
+
+    with pytest.raises(CodexPathError, match=NO_CODEX):
+        runner_named(Settings(runners=[CODEX_RUNNER]), "c")
+
+
+def test_prompt_limit_is_none_for_codex():
+    from app.translation.pipeline import prompt_limit
+
+    assert prompt_limit(Settings(runners=[CODEX_RUNNER]), "c") is None

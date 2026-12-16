@@ -49,7 +49,7 @@ class _Row:
     def out(self) -> dict:
         kind = next(iter(self.kinds)) if len(self.kinds) == 1 else None
         cost = sum(self.costs) if self.costs else None
-        label = None if cost is not None else ("subscription" if kind == "agy" else "not_reported")
+        label = None if cost is not None else ("subscription" if kind in ("agy", "codex") else "not_reported")
         return {
             "id": self.id, "label": self.label, "detail": ", ".join(sorted(self.names)) or None, "kind": kind,
             "stages": sorted(self.stages, key=_stage_rank), "calls": None if self.calls_unknown else self.calls,
