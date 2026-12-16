@@ -51,7 +51,7 @@ class LanSwitchBody(BaseModel):
 
 
 class CliAgentBody(BaseModel):
-    cli: Literal["agy"]  # the CLI runner types; another one is a 422
+    cli: Literal["agy", "codex"]  # the CLI runner types; another one is a 422
     enabled: bool
 
 

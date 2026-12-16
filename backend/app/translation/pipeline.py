@@ -2106,7 +2106,8 @@ def runner_named(settings: Settings, name: str) -> Runner:
     if config.type == "codex":  # no endpoint and no key
         if (codex := resolve_codex(settings.codex_path)) is None:
             raise CodexPathError(NO_CODEX)
-        return CodexRunner(config, codex, guard=settings.cli_content_guard.get("codex", False))
+        return CodexRunner(config, codex, custom_agent=settings.cli_custom_agent.get("codex", False),
+                           guard=settings.cli_content_guard.get("codex", False))
     if config.type == "agy":  # no endpoint and no key
         if (agy := resolve_agy(settings.agy_path)) is None:
             raise AgyPathError(NO_AGY)
