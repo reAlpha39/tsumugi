@@ -38,7 +38,7 @@ function PipelineSection({
         stageRunners={stageRunners}
         onDirtyChange={onDirtyChange}
       />
-      <CliRunners initial={data.settings.cli_custom_agent ?? {}} />
+      <CliRunners agent={data.settings.cli_custom_agent ?? {}} guard={data.settings.cli_content_guard ?? {}} />
     </div>
   )
 }

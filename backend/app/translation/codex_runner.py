@@ -1,0 +1,160 @@
+"""The Codex runner: a chunk goes through `codex exec` on the machine's Codex login instead of an HTTP API, and the
+pipeline sees the same Runner. The prompt goes in on stdin, so there is no command-line limit; Codex runs read-only in
+an empty temporary folder with its own tools, the machine's config and its rules files off."""
+
+import json
+import math
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from app.core import proc
+from app.core.codex import NO_CODEX
+from app.core.config import RunnerConfig
+from app.translation.agy_runner import KILL_GRACE_S, REFUSAL, _error, _stop
+from app.translation.explicit import guard_error, is_explicit
+from app.translation.runners import (
+    DIAGNOSTIC_MAX,
+    ChunkRequest,
+    InvalidReply,
+    Reason,
+    RetryHook,
+    RunnerError,
+    RunnerResult,
+    parse_reply,
+)
+
+REPLY_FILE = "reply.txt"
+QUOTA_TEXT = "hit your usage limit"
+NO_USABLE_ENTRY = "codex reply had no usable entry"
+# Measured on codex-cli 0.172.0 (2026-12-15): with these off a one-line call costs 9,713 input tokens instead of 16,883.
+DISABLED_FEATURES = (
+    "shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
+    "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool",
+)
+EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high"}  # "default" sends none
+
+
+def _events(stdout: str) -> list[dict]:
+    """The JSON events Codex printed with --json; other lines are skipped."""
+    events = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _usage(stdout: str) -> dict:
+    """The usage of the last `turn.completed` event, or {}."""
+    usage: dict = {}
+    for event in _events(stdout):
+        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+    return usage
+
+
+def _turn_error(stdout: str) -> str | None:
+    """Codex's own reason for a failed turn (the last `turn.failed` or `error` event), which stderr does not carry."""
+    reason = None
+    for event in _events(stdout):
+        error = event.get("error")
+        if event.get("type") == "turn.failed" and isinstance(error, dict) and isinstance(error.get("message"), str):
+            reason = error["message"]
+        elif event.get("type") == "error" and isinstance(event.get("message"), str):
+            reason = event["message"]
+    return reason
+
+
+class CodexRunner:
+    def __init__(self, config: RunnerConfig, codex_path: str | None, clock: Callable[[], float] = time.monotonic,
+                 *, guard: bool = False):
+        self._config = config
+        self._codex_path = codex_path
+        self._clock = clock
+        self._guard = guard  # True: a prompt holding explicit text never reaches Codex
+        self.author = f"codex:{config.model}"
+        self.name = config.name
+        self.model = config.model
+        self.max_concurrency = config.max_concurrency
+        self.chunk_size = config.chunk_size
+
+    def command(self, reply_path: str) -> list[str]:
+        """One argument per value, no shell and no quoted value: the prompt itself goes to stdin (`-`)."""
+        effort = EFFORT.get(self._config.reasoning)
+        return [
+            self._codex_path, "exec", "--json", "-s", "read-only", "--ephemeral", "--ignore-user-config",
+            "--ignore-rules", "--skip-git-repo-check", "-o", reply_path, "-m", self.model,
+            *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
+            "-c", "web_search=disabled", "-c", "approval_policy=never",
+            *[arg for feature in DISABLED_FEATURES for arg in ("--disable", feature)],
+            "-",
+        ]
+
+    def _run(self, prompt: str) -> tuple[str, str, int, str | None]:
+        """Runs Codex in an empty folder; returns stdout, stderr, exit code and the reply file's text (None if absent).
+        The process is tracked until it ends, and a timeout or any error kills its whole tree."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
+            reply_path = Path(tmp) / REPLY_FILE
+            try:
+                p = subprocess.Popen(
+                    self.command(str(reply_path)), cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **proc.NEW_GROUP,
+                )
+            except OSError as e:
+                raise RunnerError(f"could not start codex: {e}") from e
+            with proc.tracked(p):
+                try:
+                    stdout, stderr = p.communicate(input=prompt, timeout=self._config.timeout_s + KILL_GRACE_S)
+                except subprocess.TimeoutExpired:
+                    _stop(p)
+                    raise RunnerError(
+                        f"codex timed out after {math.ceil(self._config.timeout_s)} seconds", reason="timeout",
+                    ) from None
+                except BaseException:
+                    _stop(p)
+                    raise
+            reply = reply_path.read_text(encoding="utf-8", errors="replace") if reply_path.exists() else None
+        return stdout, stderr, p.returncode, reply
+
+    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
+        prompt = f"{req.system}\n\n{req.user}"
+        if self._guard and is_explicit(prompt):
+            raise guard_error("codex")
+        if self._codex_path is None:
+            raise RunnerError(NO_CODEX)
+        started = self._clock()
+        stdout, stderr, code, reply = self._run(prompt)
+        finished = self._clock()
+        reason: Reason = "timeout" if (finished - started) >= self._config.timeout_s else "failed"
+        if QUOTA_TEXT in f"{stderr}\n{stdout}".lower():
+            raise _error("codex quota reached", stderr or stdout, prompt, reason="quota")
+        if code != 0:
+            raise _error(f"codex exited with code {code}", _turn_error(stdout) or stderr or stdout, prompt, reason=reason)
+        if reply is None or not reply.strip():
+            raise _error("codex returned an empty response", stderr, prompt, reason=reason)
+        try:
+            replies = parse_reply(reply, req.line_ids, review=req.review, note_optional=req.note_optional, restore=req.restore)
+        except InvalidReply as exc:
+            replies, diagnostic_reason = {}, str(exc)
+        else:
+            diagnostic_reason = None
+        if not replies:
+            if REFUSAL.match(reply.strip()):
+                raise _error("codex refused the request", reply, prompt, reason="blocked")
+            raise _error(NO_USABLE_ENTRY, reply, prompt, reason="failed", diagnostic_reason=diagnostic_reason)
+        usage = _usage(stdout)
+        return RunnerResult(
+            replies=replies,
+            tokens_in=usage.get("input_tokens"),
+            tokens_out=usage.get("output_tokens"),
+            latency_ms=round((finished - started) * 1000),
+            model=self.model,
+            diagnostic_response=reply[:DIAGNOSTIC_MAX],
+            diagnostic_reason=diagnostic_reason,
+        )

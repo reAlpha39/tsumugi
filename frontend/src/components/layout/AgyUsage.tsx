@@ -1,8 +1,8 @@
 import { ChartNoAxesColumn, RefreshCw, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ApiError, getAgyUsage } from '../../services/api'
+import { ApiError, getAgyUsage, getCodexUsage } from '../../services/api'
 import { OPEN_LINK_MESSAGE } from '../../services/session'
-import type { AgyUsageLimit, AgyUsageSnapshot } from '../../types'
+import type { AgyUsageGroup, AgyUsageLimit, AgyUsageSnapshot } from '../../types'
 
 function resetDuration(timestamp: string, now: number): string {
   const remaining = new Date(timestamp).getTime() - now
@@ -25,9 +25,45 @@ function remaining(limit: AgyUsageLimit): string {
   return limit.remaining_percent === null ? '-' : `${limit.remaining_percent}%`
 }
 
+/** The snapshot to show after a read: a reply, or the previous one kept as stale when the read failed. */
+function nextSnapshot(previous: AgyUsageSnapshot | null, outcome: PromiseSettledResult<AgyUsageSnapshot>, cli: string): AgyUsageSnapshot {
+  if (outcome.status === 'fulfilled') {
+    const result = outcome.value
+    return result.error && !result.checked_at && previous?.checked_at ? { ...previous, stale: true, error: result.error } : result
+  }
+  const expired = outcome.reason instanceof ApiError && outcome.reason.status === 401
+  return {
+    groups: expired ? [] : previous?.groups ?? [],
+    checked_at: expired ? null : previous?.checked_at ?? null,
+    stale: !expired && !!previous?.checked_at,
+    error: expired ? OPEN_LINK_MESSAGE : `Unable to read ${cli} usage.`,
+  }
+}
+
+function UsageTable({ groups, now }: { groups: AgyUsageGroup[]; now: number }) {
+  return <table className="w-full table-fixed border-collapse text-left">
+    <colgroup><col /><col className="w-[72px]" /><col className="w-[96px]" /></colgroup>
+    <thead className="text-meta text-muted"><tr>
+      <th scope="col" className="pt-2 font-normal">Limit</th>
+      <th scope="col" className="pt-2 text-right font-normal">Remaining</th>
+      <th scope="col" className="pt-2 text-right font-normal">Resets in</th>
+    </tr></thead>
+    {groups.map((group, index) => <tbody key={group.name} className={index ? 'border-t border-rule' : ''}>
+      <tr><th scope="rowgroup" colSpan={3} className="break-words pt-2 pb-1 text-meta font-semibold [overflow-wrap:anywhere]">{group.name}</th></tr>
+      {group.limits.map(limit => <tr key={limit.name}>
+        <td title={limit.description ?? undefined} className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
+        <td className={`py-[3px] text-right font-medium ${limit.remaining_percent === null ? 'text-muted' : limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{remaining(limit)}</td>
+        <td className="py-[3px] text-right text-meta text-muted">{limit.resets_at ? <time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time> : '-'}</td>
+      </tr>)}
+      <tr aria-hidden="true"><td colSpan={3} className="h-2" /></tr>
+    </tbody>)}
+  </table>
+}
+
 export function AgyUsage() {
   const [open, setOpen] = useState(false)
   const [snapshot, setSnapshot] = useState<AgyUsageSnapshot | null>(null)
+  const [codex, setCodex] = useState<AgyUsageSnapshot | null>(null)
   const [pending, setPending] = useState(false)
   const [now, setNow] = useState(Date.now)
   const control = useRef<HTMLButtonElement>(null)
@@ -39,26 +75,16 @@ export function AgyUsage() {
   async function read(refresh = false) {
     const current = ++readId.current
     setPending(true)
-    try {
-      const result = await getAgyUsage(refresh)
-      if (current === readId.current) {
-        setSnapshot(previous => result.error && !result.checked_at && previous?.checked_at
-          ? { ...previous, stale: true, error: result.error }
-          : result)
-        setNow(Date.now())
-      }
-    } catch (error) {
-      if (current !== readId.current) return
-      const expired = error instanceof ApiError && error.status === 401
-      setSnapshot(previous => ({
-        groups: expired ? [] : previous?.groups ?? [],
-        checked_at: expired ? null : previous?.checked_at ?? null,
-        stale: !expired && !!previous?.checked_at,
-        error: expired ? OPEN_LINK_MESSAGE : 'Unable to read AGY usage.',
-      }))
-    } finally {
-      if (current === readId.current) setPending(false)
-    }
+    // Each part shows as soon as its own read lands, and a failure in one never touches the other's rows.
+    const part = (read: Promise<AgyUsageSnapshot>, set: typeof setSnapshot, cli: string) =>
+      read.then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }))
+        .then(outcome => {
+          if (current !== readId.current) return
+          set(previous => nextSnapshot(previous, outcome, cli))
+          setNow(Date.now())
+        })
+    await Promise.all([part(getAgyUsage(refresh), setSnapshot, 'AGY'), part(getCodexUsage(refresh), setCodex, 'Codex')])
+    if (current === readId.current) setPending(false)
   }
 
   function close(restoreFocus = true) {
@@ -93,13 +119,14 @@ export function AgyUsage() {
 
   useEffect(() => {
     if (!open) return
-    const futureResets = snapshot?.groups.flatMap(group => group.limits.flatMap(limit => limit.resets_at ? [new Date(limit.resets_at).getTime() - Date.now()] : [])).filter(ms => ms > 0) ?? []
+    const futureResets = [...(snapshot?.groups ?? []), ...(codex?.groups ?? [])].flatMap(group => group.limits.flatMap(limit => limit.resets_at ? [new Date(limit.resets_at).getTime() - Date.now()] : [])).filter(ms => ms > 0)
     const delay = Math.min(60_000, ...futureResets)
     const timer = setTimeout(() => setNow(Date.now()), delay)
     return () => clearTimeout(timer)
-  }, [open, snapshot, now])
+  }, [open, snapshot, codex, now])
 
-  const low = snapshot?.groups.some(group => group.limits.some(limit => limit.remaining_percent !== null && limit.remaining_percent <= 10))
+  const showCodex = !!codex && !codex.unset
+  const low = [...(snapshot?.groups ?? []), ...(showCodex ? codex.groups : [])].some(group => group.limits.some(limit => limit.remaining_percent !== null && limit.remaining_percent <= 10))
   return (
     <div ref={root}>
       <button ref={control} type="button" title="AGY usage" aria-label="AGY usage" aria-expanded={open} aria-controls={id}
@@ -128,23 +155,12 @@ export function AgyUsage() {
         <div className="min-h-0 overflow-y-auto px-3.5 scroll-thin">
           {pending && !snapshot && <p role="status" className="py-3 text-muted">Checking AGY usage…</p>}
           {snapshot?.error && <p role="alert" className="py-2 text-ochre-ink">{snapshot.stale ? 'Stale · ' : ''}{snapshot.error}</p>}
-          {!!snapshot?.groups.length && <table className="w-full table-fixed border-collapse text-left">
-            <colgroup><col /><col className="w-[72px]" /><col className="w-[96px]" /></colgroup>
-            <thead className="text-meta text-muted"><tr>
-              <th scope="col" className="pt-2 font-normal">Limit</th>
-              <th scope="col" className="pt-2 text-right font-normal">Remaining</th>
-              <th scope="col" className="pt-2 text-right font-normal">Resets in</th>
-            </tr></thead>
-            {snapshot.groups.map((group, index) => <tbody key={group.name} className={index ? 'border-t border-rule' : ''}>
-              <tr><th scope="rowgroup" colSpan={3} className="break-words pt-2 pb-1 text-meta font-semibold [overflow-wrap:anywhere]">{group.name}</th></tr>
-              {group.limits.map(limit => <tr key={limit.name}>
-                <td title={limit.description ?? undefined} className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
-                <td className={`py-[3px] text-right font-medium ${limit.remaining_percent === null ? 'text-muted' : limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{remaining(limit)}</td>
-                <td className="py-[3px] text-right text-meta text-muted">{limit.resets_at ? <time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time> : '-'}</td>
-              </tr>)}
-              <tr aria-hidden="true"><td colSpan={3} className="h-2" /></tr>
-            </tbody>)}
-          </table>}
+          {!!snapshot?.groups.length && <UsageTable groups={snapshot.groups} now={now} />}
+          {showCodex && <>
+            <h3 className="border-t border-rule pt-2.5 text-meta font-semibold">Codex</h3>
+            {codex.error && <p role="alert" className="py-2 text-ochre-ink">{codex.stale ? 'Stale · ' : ''}{codex.error}</p>}
+            {!!codex.groups.length && <UsageTable groups={codex.groups} now={now} />}
+          </>}
         </div>
         <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-rule px-3.5 py-2">
           {snapshot?.checked_at ? <time dateTime={snapshot.checked_at} title={new Date(snapshot.checked_at).toLocaleString()} className="text-meta text-muted">Checked {new Date(snapshot.checked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> : <span />}

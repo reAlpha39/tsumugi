@@ -42,6 +42,7 @@ class HostBody(BaseModel):
     workspace_root: Path | None = None
     locale_emulator_path: str | None = None  # an explicit null clears it, as for the two below
     agy_path: str | None = None
+    codex_path: str | None = None
     user_tools_dir: str | None = None
 
 
@@ -54,7 +55,15 @@ class CliAgentBody(BaseModel):
     enabled: bool
 
 
-_CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
+NO_KEY = {"agy": "an agy runner has no key", "codex": "a codex runner has no key"}
+
+
+class CliGuardBody(BaseModel):
+    cli: Literal["agy", "codex"]  # the CLI runner types; another one is a 422
+    enabled: bool
+
+
+_CLEARABLE = {"locale_emulator_path", "agy_path", "codex_path", "user_tools_dir"}
 
 
 def _runners_view(settings: Settings) -> list[dict]:
@@ -71,6 +80,7 @@ def _host_view(settings: Settings) -> dict:
         "workspace_root": str(settings.workspace_root),
         "locale_emulator_path": settings.locale_emulator_path,
         "agy_path": settings.agy_path,
+        "codex_path": settings.codex_path,
         "user_tools_dir": settings.user_tools_dir,
         "lan_host_actions": settings.lan_host_actions,
     }
@@ -86,6 +96,15 @@ def get_agy_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
     with request.app.state.settings_lock:
         path = request.app.state.settings.agy_path
     return request.app.state.agy_usage.get(path, refresh=refresh)
+
+
+@router.get("/codex-usage")
+def get_codex_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
+    with request.app.state.settings_lock:
+        path = request.app.state.settings.codex_path
+    if not path:  # no Codex on this machine: nothing to read and nothing to show
+        return UsageSnapshot(unset=True)
+    return request.app.state.codex_usage.get(path, refresh=refresh)
 
 
 @router.get("/assistant")
@@ -145,7 +164,9 @@ def get_settings(request: Request) -> dict:
         saved = load_settings()  # the host settings as saved, which the next start uses
     with request.app.state.settings_lock:
         cli_agent = dict(request.app.state.settings.cli_custom_agent)
-    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved), "cli_custom_agent": cli_agent}
+        cli_guard = dict(request.app.state.settings.cli_content_guard)
+    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved), "cli_custom_agent": cli_agent,
+            "cli_content_guard": cli_guard}
 
 
 @router.put("/runners")
@@ -218,8 +239,8 @@ def put_key(name: str, body: KeyBody, request: Request) -> None:
         runner = _runner(request, name)
         if runner is None:
             raise HTTPException(status_code=404, detail="unknown runner")
-        if runner.type == "agy":
-            raise HTTPException(status_code=422, detail="an agy runner has no key")
+        if runner.type != "api":
+            raise HTTPException(status_code=422, detail=NO_KEY[runner.type])
         set_key(runner.name, runner.base_url, body.key)
 
 
@@ -261,3 +282,13 @@ def put_cli_custom_agent(body: CliAgentBody, request: Request) -> dict:
         save_changes(cli_custom_agent=values)
         app.state.settings = app.state.settings.model_copy(update={"cli_custom_agent": values})
         return {"cli_custom_agent": dict(values)}
+
+
+@router.put("/cli-content-guard")  # not host-only, as the custom agent switch (owner, 2026-12-15)
+def put_cli_content_guard(body: CliGuardBody, request: Request) -> dict:
+    app = request.app
+    with app.state.settings_lock:
+        values = {**app.state.settings.cli_content_guard, body.cli: body.enabled}
+        save_changes(cli_content_guard=values)
+        app.state.settings = app.state.settings.model_copy(update={"cli_content_guard": values})
+        return {"cli_content_guard": dict(values)}

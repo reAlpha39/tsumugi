@@ -1,0 +1,173 @@
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.core import proc
+from app.core.codex import NO_CODEX
+from app.core.config import RunnerConfig
+from app.translation.codex_runner import CodexRunner
+from app.translation.runners import ChunkRequest, RunnerError
+
+CODEX = "C:/codex/codex.exe"
+MODEL = "gpt-6-luna"
+REQ = ChunkRequest(system="sys-secret", user="user-secret", line_ids=(1, 2))
+PROMPT = "sys-secret\n\nuser-secret"
+DISABLED = ["shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
+            "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool"]
+
+
+def events(input_tokens=9713, output_tokens=16):
+    return "\n".join(json.dumps(e) for e in [
+        {"type": "thread.started", "thread_id": "t"},
+        {"type": "turn.started"},
+        {"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "x"}},
+        {"type": "turn.completed", "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens}},
+    ]) + "\n"
+
+
+class FakeCodex:
+    """A scripted codex process: on communicate it writes `reply` (unless None) to the -o file and returns the output."""
+
+    pid = 4343
+
+    def __init__(self, argv, reply='{"1": "Hello", "2": "Bye"}', stdout=None, stderr="", returncode=0, error=None):
+        self.argv, self.reply, self.stdout, self.stderr = argv, reply, events() if stdout is None else stdout, stderr
+        self.returncode, self.error, self.inputs = returncode, error, []
+
+    def communicate(self, input=None, timeout=None):
+        self.inputs.append(input)
+        if self.error:
+            raise self.error
+        if self.reply is not None:
+            Path(self.argv[self.argv.index("-o") + 1]).write_text(self.reply, encoding="utf-8")
+        return self.stdout, self.stderr
+
+    def poll(self):
+        return self.returncode
+
+
+@pytest.fixture
+def codex(monkeypatch):
+    state = SimpleNamespace(script={}, launched=[], killed=[], procs=[])
+
+    def popen(argv, **kwargs):
+        state.launched.append((argv, kwargs))
+        fake = FakeCodex(argv, **state.script)
+        state.procs.append(fake)
+        return fake
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(proc, "kill_tree", state.killed.append)
+    return state
+
+
+def runner(reasoning="default", path=CODEX, **kw):
+    config = RunnerConfig(name="cx", type="codex", model=MODEL, reasoning=reasoning, timeout_s=600, max_concurrency=2)
+    return CodexRunner(config, path, **kw)
+
+
+def test_it_is_a_runner_named_after_its_config():
+    r = runner()
+    assert (r.author, r.name, r.model, r.max_concurrency) == (f"codex:{MODEL}", "cx", MODEL, 2)
+
+
+def test_command_has_every_flag_and_no_prompt():
+    argv = runner(reasoning="medium").command("/tmp/x/reply.txt")
+    assert argv[:2] == [CODEX, "exec"] and argv[-1] == "-"
+    for flag in ("--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"):
+        assert flag in argv
+    assert argv[argv.index("-s") + 1] == "read-only"
+    assert argv[argv.index("-o") + 1] == "/tmp/x/reply.txt"
+    assert argv[argv.index("-m") + 1] == MODEL
+    assert "model_reasoning_effort=medium" in argv and "web_search=disabled" in argv
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--disable"] == DISABLED
+    assert not any('"' in a for a in argv)
+
+
+@pytest.mark.parametrize("reasoning, effort", [("off", "minimal"), ("low", "low"), ("high", "high")])
+def test_reasoning_mapping(reasoning, effort):
+    assert f"model_reasoning_effort={effort}" in runner(reasoning=reasoning).command("r")
+
+
+def test_default_reasoning_sends_no_effort():
+    assert not any(a.startswith("model_reasoning_effort") for a in runner().command("r"))
+
+
+def test_prompt_goes_to_stdin_not_argv(codex):
+    req = ChunkRequest(system="sys", user='「こんにちは」"x"', line_ids=(1, 2))
+    runner().translate(req)
+    argv, kwargs = codex.launched[0]
+    assert codex.procs[0].inputs == ['sys\n\n「こんにちは」"x"']
+    assert not any("こんにちは" in a for a in argv)
+    assert kwargs["stdin"] is subprocess.PIPE and kwargs["encoding"] == "utf-8"
+
+
+def test_reply_file_and_usage_are_read(codex):
+    result = runner().translate(REQ)
+    assert {i: r.text for i, r in result.replies.items()} == {1: "Hello", 2: "Bye"}
+    assert (result.tokens_in, result.tokens_out, result.model) == (9713, 16, MODEL)
+
+
+def test_missing_reply_file_is_failed(codex):
+    codex.script = {"reply": None, "stderr": f"echo {PROMPT}"}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert info.value.reason == "failed" and "sys-secret" not in str(info.value)
+
+
+def test_nonzero_exit_hides_the_prompt(codex):
+    codex.script = {"reply": None, "returncode": 2, "stderr": f"error with {PROMPT}"}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert "<prompt>" in str(info.value) and "sys-secret" not in str(info.value)
+
+
+def test_usage_limit_is_quota(codex):
+    codex.script = {"reply": None, "returncode": 1, "stderr": "You've hit your usage limit. Try again at 3:14 PM."}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert info.value.reason == "quota"
+
+
+def test_refusal_is_blocked(codex):
+    codex.script = {"reply": "I can't help with that."}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert info.value.reason == "blocked" and not info.value.guarded
+
+
+def test_guard_on_raises_before_starting(codex):
+    with pytest.raises(RunnerError) as info:
+        runner(guard=True).translate(ChunkRequest(system="s", user="1: 射精した", line_ids=(1,)))
+    assert info.value.guarded and codex.launched == []
+
+
+def test_no_path_is_an_error(codex):
+    with pytest.raises(RunnerError, match=NO_CODEX):
+        runner(path=None).translate(REQ)
+
+
+def test_timeout_kills_the_tree(codex):
+    codex.script = {"error": subprocess.TimeoutExpired("codex", 1)}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert info.value.reason == "timeout" and codex.killed
+
+
+def test_a_failed_turn_reports_codex_error_not_the_stderr_warning(codex):
+    failed = "\n".join(json.dumps(e) for e in [
+        {"type": "thread.started", "thread_id": "t"},
+        {"type": "error", "message": "The 'x' model is not supported when using Codex with a ChatGPT account."},
+        {"type": "turn.failed", "error": {"message": "The 'x' model is not supported when using Codex with a ChatGPT account."}},
+    ])
+    codex.script = {"reply": None, "returncode": 1, "stdout": failed, "stderr": "WARNING: This thread is configured to ask a human for approval."}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert "model is not supported" in str(info.value) and "WARNING" not in str(info.value)
+
+
+def test_command_never_asks_for_approval():
+    assert "approval_policy=never" in runner().command("r")

@@ -101,3 +101,10 @@ test('the Sort select lists the keys and reports the chosen one', async () => {
   await userEvent.selectOptions(select, 'Timeout')
   expect(onSort).toHaveBeenCalledWith('timeout')
 })
+
+test('a codex row reads CODEX and shows its reasoning', () => {
+  show({ runners: [{ ...agy, name: 'cx', type: 'codex', model: 'gpt-6-luna', reasoning: 'high' }] })
+  const [, row] = screen.getAllByRole('row')
+  expect(within(row).getByText('CODEX')).toBeInTheDocument()
+  expect(within(row).queryByText(/JSON|Key/)).toBeNull()
+})

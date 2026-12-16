@@ -318,3 +318,13 @@ test('the JSON mode hint shows on an API runner only', () => {
   show({ saved: agyView })
   expect(screen.queryByText(/Asks for a JSON reply/)).toBeNull()
 })
+
+test('Kind Codex CLI shows Reasoning and the Codex model hint, and hides the API fields', async () => {
+  const { user } = show({ saved: null })
+  await user.selectOptions(screen.getByLabelText('Kind'), 'Codex CLI')
+  expect(screen.getByLabelText('Reasoning')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Endpoint')).toBeNull()
+  expect(screen.queryByLabelText('JSON mode')).toBeNull()
+  expect(screen.queryByLabelText(/^Batch:/)).toBeNull()
+  expect(screen.getByText('The Codex model id, for example gpt-6-luna.')).toBeInTheDocument()
+})

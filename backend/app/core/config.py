@@ -29,7 +29,7 @@ def default_workspace() -> Path:
 
 class RunnerConfig(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9 ._-]{1,64}$")  # keyring username; no exotic characters
-    type: Literal["api", "agy"] = "api"  # agy runs the agent CLI: no endpoint, no key
+    type: Literal["api", "agy", "codex"] = "api"  # agy and codex run a CLI: no endpoint, no key
     base_url: str | None = None
     model: str
     json_mode: bool = True
@@ -85,10 +85,13 @@ class Settings(BaseModel):
     locale_emulator_path: str | None = None
     tool_dir: Path = _REPO_ROOT / "tools"
     agy_path: str | None = None  # the agent CLI that Let an agent extract runs
+    codex_path: str | None = None  # the Codex CLI that codex runners and the usage panel run
     user_tools_dir: str | None = None  # extra extraction tools the user offers that agent
     lan_host_actions: bool = False  # lets a LAN session do the host actions that do not need the Windows screen
     # one value per CLI runner type ("agy"): True sends its calls through Tsumugi's custom agent; a missing key is CLI default
     cli_custom_agent: dict[str, bool] = Field(default_factory=dict)
+    # one value per CLI runner type; True keeps prompts with explicit words from that CLI; a missing key is off
+    cli_content_guard: dict[str, bool] = Field(default_factory=dict)
     base_style_guide: str | None = None  # None: the shipped base guide (translation/base_style_guide.md)
 
 

@@ -5,7 +5,7 @@ import * as api from '../../services/api'
 import { HostAccess } from './HostAccess'
 import { findToast, mountToaster } from '../../test/toast'
 
-const hostBody = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null }
+const hostBody = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, codex_path: null, user_tools_dir: null }
 const host = { ...hostBody, lan_host_actions: false }
 
 test('regenerate token shows the new link, on the address the server runs at now', async () => {
@@ -165,3 +165,11 @@ test('shows the agy path hint', () => {
 })
 
 beforeEach(mountToaster)
+
+test('the Codex path saves as codex_path, and an empty field sends null', async () => {
+  const put = vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...host, codex_path: 'C:/codex/codex.exe' })
+  render(<HostAccess host={host} />)
+  await userEvent.type(screen.getByLabelText('Codex path'), 'C:/codex/codex.exe')
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(put).toHaveBeenCalledWith({ ...hostBody, codex_path: 'C:/codex/codex.exe' })
+})

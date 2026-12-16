@@ -566,3 +566,31 @@ def test_a_non_zero_exit_with_nothing_usable_raises_as_today(agy):
     with pytest.raises(RunnerError) as raised:
         runner().translate(REQ)
     assert raised.value.reason in ("failed", "timeout") and raised.value.reset_s is None
+
+
+def _guarded_runner(monkeypatch, guard):
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a) or FakeProc((envelope(), "")))
+    return AgyRunner(RunnerConfig(name="a", type="agy", model=MODEL), AGY, guard=guard), started
+
+
+EXPLICIT_REQ = ChunkRequest(system="s", user="1: 射精した", line_ids=(1, 2))
+
+
+def test_guard_on_raises_before_starting_agy(monkeypatch):
+    runner, started = _guarded_runner(monkeypatch, True)
+    with pytest.raises(RunnerError) as info:
+        runner.translate(EXPLICIT_REQ)
+    assert info.value.guarded and info.value.reason == "blocked" and not started
+
+
+def test_guard_off_sends_the_same_prompt(monkeypatch):
+    runner, started = _guarded_runner(monkeypatch, False)
+    assert runner.translate(EXPLICIT_REQ).replies[1].text == "Hello"
+    assert started
+
+
+def test_guard_on_lets_a_clean_prompt_through(monkeypatch):
+    runner, started = _guarded_runner(monkeypatch, True)
+    runner.translate(REQ)
+    assert started

@@ -26,6 +26,7 @@ from app.api import (
     vndb,
 )
 from app.agy_usage import AgyUsageService
+from app.codex_usage import read_codex_usage
 from app.assistant.engine import TurnRegistry
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
@@ -40,6 +41,7 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Game Translator")
     app.state.assistant_turns = TurnRegistry()
     app.state.agy_usage = AgyUsageService()
+    app.state.codex_usage = AgyUsageService(read_codex_usage, cli="Codex")
     app.state.settings = settings
     app.state.sessions = set()
     app.state.settings_lock = threading.Lock()

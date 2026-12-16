@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.qc.punctuation import with_dialogue_quotes
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
+from app.core.codex import NO_CODEX, CodexPathError, resolve_codex
 from app.core.config import RunnerConfig, Settings
 from app.core.secrets import get_key
 from app.semantic_macros import with_semantic_rules
@@ -47,6 +48,7 @@ from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
+from app.translation.codex_runner import CodexRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
 from app.translation.chunker import (
     FLUENCY_LINES,
@@ -428,7 +430,7 @@ def _call_once(
             }]}
             if e.reason in ("failed", "timeout"):  # a quota error is the gate's business, never a streak
                 run.streaks.failed(str(e)[:200], trace)
-            elif e.reason == "blocked":
+            elif e.reason == "blocked" and not e.guarded:  # the guard is the owner's setting, not the CLI refusing
                 run.streaks.blocked((e.detail or str(e))[:200], trace)
             raise
     if is_fallback:  # an id nobody asked for is not an answer
@@ -762,7 +764,11 @@ def _hand_off(
     if not _proceed(db, job, run):
         raise _Stopped()
     lines, name = describe_lines(ids), run.runner.name
-    if kind == "blocked":
+    if kind == "blocked" and error.guarded:
+        text = (f"The content guard kept the prompt from {name} for {lines}. "
+                f"Sending it to {fallback.name} with the full prompt, {request.prompt_chars:,} characters")
+        sentence = f"(Answered by {fallback.name}: the content guard kept the prompt from {name}.)"
+    elif kind == "blocked":
         text = f"{name} blocked the prompt for {lines}. Sending it to {fallback.name} with the full prompt, {request.prompt_chars:,} characters"
         sentence = f"(Answered by {fallback.name}: {name} blocked the prompt.)"
     else:
@@ -839,7 +845,9 @@ def _solve(
         return [], [_failure(piece, error)]
     ladder_exhausted = False
     if error.reason == "blocked":
-        if fallback:
+        # a guarded block tries less context on the stage's own runner first: a listed word often sits only in context
+        guarded = error if error.guarded else None
+        if fallback and not guarded:
             handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
@@ -852,7 +860,8 @@ def _solve(
             step_req = run.build_request(db, project, piece, config, step.history, step.characters)
             ids = [line.id for line in piece]
             describe = describe_lines(ids)
-            text = f"{run.runner.name} blocked the prompt. Retrying {describe} with {step.label}"
+            text = (f"The content guard kept the prompt from {run.runner.name}. Retrying {describe} with {step.label}"
+                    if error.guarded else f"{run.runner.name} blocked the prompt. Retrying {describe} with {step.label}")
             _note(db, run, ids, text, step_req, "blocked", attempt)
             try:
                 result = _call(db, run, job, step_req)
@@ -875,6 +884,11 @@ def _solve(
         else:
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(steps) and not run.streaks.halted.is_set()
+        if guarded and fallback:  # no step answered, whether the guard, the CLI or a failure stopped it
+            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", guarded, diagnostics)
+            if isinstance(handed, tuple):
+                return handed
+            fallback_error = (fallback.name, handed)
     else:
         if error.reason == "failed":
             if run.streaks.halted.is_set():
@@ -902,6 +916,8 @@ def _solve(
         if error.reason is None:  # no reason to split on
             return [], [_failure(piece, error, fallback_error)]
     if len(piece) == 1:
+        if error.reason == "blocked" and error.guarded:
+            return [], [Failure([piece[0].id], f"Kept from {run.runner.name} by the content guard", error.detail, blocked=True)]
         if error.reason == "blocked" and ladder_exhausted:
             return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail, blocked=True)]
         return [], [_failure(piece, error, fallback_error)]
@@ -2087,10 +2103,15 @@ def _named_config(settings: Settings, name: str) -> RunnerConfig:
 
 def runner_named(settings: Settings, name: str) -> Runner:
     config = _named_config(settings, name)
+    if config.type == "codex":  # no endpoint and no key
+        if (codex := resolve_codex(settings.codex_path)) is None:
+            raise CodexPathError(NO_CODEX)
+        return CodexRunner(config, codex, guard=settings.cli_content_guard.get("codex", False))
     if config.type == "agy":  # no endpoint and no key
         if (agy := resolve_agy(settings.agy_path)) is None:
             raise AgyPathError(NO_AGY)
-        return AgyRunner(config, agy, custom_agent=settings.cli_custom_agent.get("agy", False))
+        return AgyRunner(config, agy, custom_agent=settings.cli_custom_agent.get("agy", False),
+                         guard=settings.cli_content_guard.get("agy", False))
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
