@@ -24,3 +24,13 @@ def test_old_settings_file_loads_with_cli_default():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
     assert load_settings().cli_custom_agent == {}
+
+
+def test_runner_named_guard_defaults_off():
+    settings = Settings(runners=[AGY_RUNNER], agy_path=sys.executable)
+    assert runner_named(settings, "a")._guard is False
+
+
+def test_runner_named_passes_the_guard():
+    settings = Settings(runners=[AGY_RUNNER], agy_path=sys.executable, cli_content_guard={"agy": True})
+    assert runner_named(settings, "a")._guard is True

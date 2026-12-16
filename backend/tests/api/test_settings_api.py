@@ -741,3 +741,23 @@ def test_other_saves_keep_the_cli_custom_agent(client):
 
 def test_settings_read_shows_cli_default_when_unset(client):
     assert client.get("/api/settings").json()["cli_custom_agent"] == {}
+
+
+CLI_GUARD = "/api/settings/cli-content-guard"
+
+
+def test_cli_content_guard_saves_and_returns_values(app, client):
+    r = client.put(CLI_GUARD, json={"cli": "codex", "enabled": True})
+    assert r.status_code == 200 and r.json() == {"cli_content_guard": {"codex": True}}
+    assert load_settings().cli_content_guard == {"codex": True}
+    assert app.state.settings.cli_content_guard == {"codex": True}
+    assert client.get("/api/settings").json()["cli_content_guard"] == {"codex": True}
+
+
+def test_cli_content_guard_from_lan_session_is_allowed(lan_client):
+    assert lan_client.put(CLI_GUARD, json={"cli": "agy", "enabled": True}).status_code == 200
+
+
+def test_cli_content_guard_refuses_unknown_cli(client):
+    assert client.put(CLI_GUARD, json={"cli": "gemini", "enabled": True}).status_code == 422
+    assert load_settings().cli_content_guard == {}

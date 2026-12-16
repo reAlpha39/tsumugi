@@ -54,6 +54,11 @@ class CliAgentBody(BaseModel):
     enabled: bool
 
 
+class CliGuardBody(BaseModel):
+    cli: Literal["agy", "codex"]  # the CLI runner types; another one is a 422
+    enabled: bool
+
+
 _CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
 
 
@@ -145,7 +150,9 @@ def get_settings(request: Request) -> dict:
         saved = load_settings()  # the host settings as saved, which the next start uses
     with request.app.state.settings_lock:
         cli_agent = dict(request.app.state.settings.cli_custom_agent)
-    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved), "cli_custom_agent": cli_agent}
+        cli_guard = dict(request.app.state.settings.cli_content_guard)
+    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved), "cli_custom_agent": cli_agent,
+            "cli_content_guard": cli_guard}
 
 
 @router.put("/runners")
@@ -261,3 +268,13 @@ def put_cli_custom_agent(body: CliAgentBody, request: Request) -> dict:
         save_changes(cli_custom_agent=values)
         app.state.settings = app.state.settings.model_copy(update={"cli_custom_agent": values})
         return {"cli_custom_agent": dict(values)}
+
+
+@router.put("/cli-content-guard")  # not host-only, as the custom agent switch (owner, 2026-12-15)
+def put_cli_content_guard(body: CliGuardBody, request: Request) -> dict:
+    app = request.app
+    with app.state.settings_lock:
+        values = {**app.state.settings.cli_content_guard, body.cli: body.enabled}
+        save_changes(cli_content_guard=values)
+        app.state.settings = app.state.settings.model_copy(update={"cli_content_guard": values})
+        return {"cli_content_guard": dict(values)}

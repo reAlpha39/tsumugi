@@ -89,6 +89,8 @@ class Settings(BaseModel):
     lan_host_actions: bool = False  # lets a LAN session do the host actions that do not need the Windows screen
     # one value per CLI runner type ("agy"): True sends its calls through Tsumugi's custom agent; a missing key is CLI default
     cli_custom_agent: dict[str, bool] = Field(default_factory=dict)
+    # one value per CLI runner type; True keeps prompts with explicit words from that CLI; a missing key is off
+    cli_content_guard: dict[str, bool] = Field(default_factory=dict)
     base_style_guide: str | None = None  # None: the shipped base guide (translation/base_style_guide.md)
 
 

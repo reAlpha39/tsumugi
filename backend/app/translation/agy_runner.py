@@ -15,6 +15,7 @@ from pathlib import Path
 from app.core import proc
 from app.core.agy import AGY_AGENT, AGY_AGENT_NAME, AGY_NO_TOOLS, NO_AGY
 from app.core.config import RunnerConfig
+from app.translation.explicit import guard_error, is_explicit
 from app.translation.runners import (
     ChunkRequest,
     InvalidReply,
@@ -111,9 +112,10 @@ def _write_agent(folder: Path) -> None:
 
 class AgyRunner:
     def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic,
-                 *, custom_agent: bool = False):
+                 *, custom_agent: bool = False, guard: bool = False):
         self._config = config
         self._custom_agent = custom_agent  # False: agy's own system prompt, no agent file and no --agent=
+        self._guard = guard  # True: a prompt holding explicit text never reaches agy
         self._agy_path = agy_path
         self._clock = clock
         self.author = f"agy:{config.model}"
@@ -161,6 +163,8 @@ class AgyRunner:
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         # agy has no retries of its own; a failed call fails the chunk, and the pipeline retries missing ids once
         prompt = f"{req.system}\n\n{req.user}"
+        if self._guard and is_explicit(prompt):
+            raise guard_error("agy")
         if len(prompt) > MAX_PROMPT_CHARS:
             raise RunnerError(TOO_LONG, reason="too_long")
         if self._agy_path is None:

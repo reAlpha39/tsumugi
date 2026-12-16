@@ -83,13 +83,14 @@ def with_answered(note: str | None, reply: Reply) -> str | None:
 class RunnerError(Exception):
     def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None,
                  diagnostic_response: str | None = None, diagnostic_reason: str | None = None,
-                 reset_s: int | None = None) -> None:
+                 reset_s: int | None = None, guarded: bool = False) -> None:
         super().__init__(message)
         self.reason = reason
         self.detail = detail
         self.diagnostic_response = diagnostic_response
         self.diagnostic_reason = diagnostic_reason
         self.reset_s = reset_s  # seconds until a quota resets; set only for reason="quota"
+        self.guarded = guarded  # the content guard kept the prompt from the CLI; no call was made
 
 
 

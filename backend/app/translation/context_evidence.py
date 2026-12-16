@@ -8,6 +8,7 @@ from app.db.models import Character, Line
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.translation.candidates import find_candidates, plain_text
+from app.translation.explicit import EXPLICIT, H_FILE, is_explicit
 from app.translation.runners import ChunkRequest, Reply
 from app.translation.speakers import is_placeholder
 
@@ -28,15 +29,6 @@ Reply with only one JSON object:
 {"1": {"text": "<the sentences>", "note": "<what you based it on, one sentence>"}}
 Write no other text."""
 
-H_FILE = re.compile(r"(?i)(_h[._]|\dh\.|^h_|_h$)")
-HEARTS = re.compile(r"[♥♡❤]")
-# ponytail: a fixed word list (it also matches `ユイット`; a dropped line only costs a sample).
-# Upgrade path: a per-game list, or the runner's own block signal.
-EXPLICIT = re.compile(
-    "ペニス|チンポ|チンチン|ちんぽ|おちんちん|マンコ|まんこ|オマンコ|クリトリス|精液|ザーメン|射精|挿入|膣|子宮|乳首"
-    "|フェラ|セックス|アナル|ケツマンコ|イク|イッちゃ|イっちゃ|陰毛|勃起|愛液|潮吹|中出し|精子|おっぱい|パイズリ"
-    "|処女膜|絶頂|犯さ|犯し|レイプ|輪姦|性器|肉棒|おしっこ|オシッコ|イッ|ァー|ンッ|ぁっ|ぁん"
-)
 _FILE_SUFFIX = re.compile(r"\.(ks\.scn|txt\.scn|ks|scn|bgi|ws2|ss|ast|lua|ybn)$")
 _NOT_ENGLISH = re.compile(r"[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ<]")
 
@@ -47,10 +39,6 @@ def _base_name(path: str) -> str:
 
 def _label(line: Line) -> str:
     return (line.speaker_raw or "").strip() or "narration"
-
-
-def _is_explicit(text: str) -> bool:
-    return bool(HEARTS.search(text) or EXPLICIT.search(text))
 
 
 def _windows(lines: Sequence[Line], paths: Mapping[int, str], config: ParserConfig) -> list[list[Line]]:
@@ -70,7 +58,7 @@ def _windows(lines: Sequence[Line], paths: Mapping[int, str], config: ParserConf
         for j in range(count):
             start = max(0, min(len(rows) - WIN_LEN, int((j + 0.5) / count * len(rows)) - WIN_LEN // 2))
             out.append(rows[start : start + WIN_LEN])
-    return [w for w in out if not any(_is_explicit(plain_text(l, config)) for l in w)]
+    return [w for w in out if not any(is_explicit(plain_text(l, config)) for l in w)]
 
 
 def _facts(
