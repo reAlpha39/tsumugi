@@ -58,12 +58,22 @@ const GUARD_NOTE =
   'The content guard keeps prompts with explicit words away from the CLI, retrying with less context and then sending them to the Fallback runner. It does not cover the assistant chat or agent extraction.'
 const guard = (cli: string) => screen.getByRole('switch', { name: `Content guard for ${cli}` })
 
-test('rows are agy then codex; only agy has the custom agent switch', () => {
+test('rows are agy then codex, each with the custom agent switch', () => {
   render(<CliRunners agent={{}} guard={{}} />)
   const rows = screen.getAllByRole('listitem')
   expect(rows.map((r) => r.querySelector('span')?.textContent)).toEqual(['agy', 'codex'])
-  expect(within(rows[0]).getByRole('radiogroup')).toBeInTheDocument()
-  expect(within(rows[1]).queryByRole('radiogroup')).toBeNull()
+  expect(within(rows[0]).getByRole('radiogroup', { name: 'agy' })).toBeInTheDocument()
+  expect(within(rows[1]).getByRole('radiogroup', { name: 'codex' })).toBeInTheDocument()
+})
+
+test('picking Custom agent for codex saves it for codex only', async () => {
+  const put = vi.spyOn(api, 'putCliCustomAgent').mockResolvedValue({ cli_custom_agent: { codex: true } })
+  render(<CliRunners agent={{}} guard={{}} />)
+  const codex = within(screen.getByRole('radiogroup', { name: 'codex' }))
+  await userEvent.click(codex.getByRole('radio', { name: 'Custom agent' }))
+  expect(put).toHaveBeenCalledWith('codex', true)
+  await waitFor(() => expect(codex.getByRole('radio', { name: 'Custom agent' })).toHaveAttribute('aria-checked', 'true'))
+  expect(agy().getByRole('radio', { name: 'CLI default' })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('the content guard switch shows the saved value, off when missing', () => {

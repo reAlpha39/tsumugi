@@ -727,7 +727,7 @@ def test_cli_custom_agent_is_not_host_only(lan_client):
 
 
 def test_cli_custom_agent_refuses_an_unknown_cli(client):
-    assert client.put(CLI_AGENT, json={"cli": "codex", "enabled": True}).status_code == 422
+    assert client.put(CLI_AGENT, json={"cli": "claude", "enabled": True}).status_code == 422
     assert load_settings().cli_custom_agent == {}
 
 
@@ -783,3 +783,8 @@ def test_host_saves_and_clears_codex_path(client):
 @pytest.mark.parametrize("flag", [{"batch": True}, {"structured_output": True}])
 def test_codex_runner_refuses_batch_and_structured_output(client, flag):
     assert client.put("/api/settings/runners", json=[{**CODEX, **flag}]).status_code == 422
+
+
+def test_cli_custom_agent_takes_codex(client):
+    r = client.put(CLI_AGENT, json={"cli": "codex", "enabled": True})
+    assert r.status_code == 200 and r.json() == {"cli_custom_agent": {"codex": True}}

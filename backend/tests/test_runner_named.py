@@ -60,3 +60,9 @@ def test_prompt_limit_is_none_for_codex():
     from app.translation.pipeline import prompt_limit
 
     assert prompt_limit(Settings(runners=[CODEX_RUNNER]), "c") is None
+
+
+def test_runner_named_codex_custom_agent_follows_the_switch():
+    settings = Settings(runners=[CODEX_RUNNER], codex_path=sys.executable, cli_custom_agent={"codex": True})
+    assert runner_named(settings, "c")._custom_agent is True
+    assert runner_named(Settings(runners=[CODEX_RUNNER], codex_path=sys.executable), "c")._custom_agent is False
