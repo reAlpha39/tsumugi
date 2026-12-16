@@ -381,8 +381,8 @@ export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high'
 
 export interface RunnerConfig {
   name: string
-  type: 'api' | 'agy'
-  base_url: string | null // null for an agy runner
+  type: 'api' | 'agy' | 'codex'
+  base_url: string | null // null for an agy or codex runner
   model: string
   json_mode: boolean
   structured_output: boolean // send each request's reply schema; an API runner with JSON mode only
@@ -402,6 +402,7 @@ export interface HostSettings {
   workspace_root: string
   locale_emulator_path: string | null
   agy_path: string | null
+  codex_path: string | null
   user_tools_dir: string | null
   lan_host_actions: boolean
 }
@@ -411,6 +412,7 @@ export interface SettingsOut {
   host: HostSettings
   /** One value per CLI runner type; a missing key is CLI default. */
   cli_custom_agent: Record<string, boolean>
+  cli_content_guard: Record<string, boolean>
 }
 
 /**
@@ -914,7 +916,7 @@ export interface BaseStyleGuideOut { text: string; default_text: string; is_defa
 
 // Project overview (GET /projects/{slug}/overview)
 export interface OverviewProgress { total: number; done: number; accepted: number; approved: number; edited: number; triage: number; drafted: number; untranslated: number }
-export interface UsageRow { id: string; label: string; detail: string | null; kind: 'api' | 'agy' | null; stages: string[]; calls: number | null; tokens_in: number; tokens_out: number; cost: number | null; cost_label: 'subscription' | 'not_reported' | null }
+export interface UsageRow { id: string; label: string; detail: string | null; kind: 'api' | 'agy' | 'codex' | null; stages: string[]; calls: number | null; tokens_in: number; tokens_out: number; cost: number | null; cost_label: 'subscription' | 'not_reported' | null }
 export interface UsageTotals { runs: number; run_seconds: number; tokens_in: number; tokens_out: number; cost: number | null; cost_complete: boolean }
 export interface WaitingItem { kind: 'triage' | 'reference' | 'spot_check' | 'patch'; count: number | null; reason: 'not_built' | 'stale' | null }
 export interface OverviewRun { id: number; status: JobStatus; created_at: string; started_at: string | null; finished_at: string | null; lines: number; tokens_in: number | null; tokens_out: number | null }

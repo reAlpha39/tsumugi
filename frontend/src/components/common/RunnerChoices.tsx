@@ -3,17 +3,18 @@ import type { RunnerChoice, RunnerType } from './runnerType'
 
 const GROUPS: { type: RunnerType; label: string }[] = [
   { type: 'agy', label: 'AGY' },
+  { type: 'codex', label: 'CODEX' },
   { type: 'api', label: 'API' },
 ]
 
-/** Runner options grouped AGY then API, A to Z inside each; an empty group is left out. */
+/** Runner options grouped AGY, CODEX, then API, A to Z inside each; an empty group is left out. */
 export function RunnerOptions({ runners }: { runners: RunnerChoice[] }): JSX.Element {
   return (
     <>
       {GROUPS.map(({ type, label }) => {
-        // Anything that is not agy counts as API.
+        // Anything that is not agy or codex counts as API.
         const members = runners
-          .filter((r) => (r.type === 'agy' ? 'agy' : 'api') === type)
+          .filter((r) => (r.type === 'agy' || r.type === 'codex' ? r.type : 'api') === type)
           .sort((a, b) => a.name.localeCompare(b.name))
         if (members.length === 0) return null
         return (
@@ -29,6 +30,8 @@ export function RunnerOptions({ runners }: { runners: RunnerChoice[] }): JSX.Ele
     </>
   )
 }
+
+const LABEL: Record<RunnerType, string> = { agy: 'AGY', codex: 'CODEX', api: 'API' }
 
 /** Absolutely positioned: the caller must wrap the select in a `relative` container. */
 export function RunnerTypeTag({
@@ -51,7 +54,7 @@ export function RunnerTypeTag({
         .filter(Boolean)
         .join(' ')}
     >
-      {type === 'agy' ? 'AGY' : 'API'}
+      {LABEL[type]}
     </span>
   )
 }

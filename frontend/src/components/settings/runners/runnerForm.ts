@@ -81,14 +81,14 @@ export function draftOf(view: RunnerView): RunnerDraft {
 
 /**
  * The draft with another kind. The timeout default follows only while it still holds the other kind's default, so a typed
- * value stays. An agy runner ignores reasoning, so switching to agy resets it to Default.
+ * value stays. An agy runner ignores reasoning, so switching to agy resets it to Default; a codex runner keeps it.
  */
 export function withKind(draft: RunnerDraft, type: RunnerDraft['type']): RunnerDraft {
   // A typed key belongs to the kind it was typed on, so switching kind drops it and opens the field, even on a switch back.
   const next = { ...draft, type, key: '', keyError: null, replacing: true }
-  if (type === 'agy') {
-    const agy = { ...next, reasoning: 'default' as const, batch: false }
-    return draft.timeout_s === API_TIMEOUT ? { ...agy, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL } : agy
+  if (type !== 'api') {
+    const cli = { ...next, reasoning: type === 'agy' ? ('default' as const) : draft.reasoning, batch: false }
+    return draft.timeout_s === API_TIMEOUT ? { ...cli, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL } : cli
   }
   if (draft.timeout_s === AGY_TIMEOUT) return { ...next, timeout_s: API_TIMEOUT }
   return next
@@ -142,6 +142,9 @@ export function toUpdate(draft: RunnerDraft, saved: RunnerView | null): RunnerUp
     ...(saved && saved.name !== draft.name ? { previous_name: saved.name } : {}),
   }
   // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
+  if (draft.type === 'codex') {
+    return { ...common, type: 'codex', base_url: null, json_mode: true, structured_output: false, reasoning: draft.reasoning, batch: false }
+  }
   return draft.type === 'agy'
     ? { ...common, type: 'agy', base_url: null, json_mode: true, structured_output: false, reasoning: 'default', batch: false }
     : { ...common, type: 'api', base_url: draft.base_url, json_mode: draft.json_mode, structured_output: draft.json_mode && draft.structured_output, reasoning: draft.reasoning, batch: draft.batch }

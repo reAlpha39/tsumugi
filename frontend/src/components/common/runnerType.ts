@@ -1,4 +1,4 @@
-export type RunnerType = 'agy' | 'api'
+export type RunnerType = 'agy' | 'codex' | 'api'
 
 export type RunnerChoice = {
   name: string

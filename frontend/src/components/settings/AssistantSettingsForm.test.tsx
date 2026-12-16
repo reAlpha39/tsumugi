@@ -225,3 +225,8 @@ test('clear all 409 says to stop the turn first', async () => {
 })
 
 beforeEach(mountToaster)
+
+test('a codex runner is not offered', () => {
+  render(<AssistantSettingsForm value={{ ...value, runner: null }} runners={[...runners, { ...agy, name: 'cx', type: 'codex' }]} onSaved={() => {}} />)
+  expect(within(runnerSelect()).queryByRole('option', { name: 'cx' })).toBeNull()
+})
