@@ -289,7 +289,7 @@ export const getCodexUsage = (refresh = false) =>
   request<AgyUsageSnapshot>('GET', `/api/settings/codex-usage${refresh ? '?refresh=true' : ''}`)
 export const putCliContentGuard = (cli: 'agy' | 'codex', enabled: boolean) =>
   request<{ cli_content_guard: Record<string, boolean> }>('PUT', '/api/settings/cli-content-guard', { cli, enabled })
-export const putCliCustomAgent = (cli: 'agy', enabled: boolean) =>
+export const putCliCustomAgent = (cli: 'agy' | 'codex', enabled: boolean) =>
   request<{ cli_custom_agent: Record<string, boolean> }>('PUT', '/api/settings/cli-custom-agent', { cli, enabled })
 export const putHostSettings = (body: Partial<HostSettings>) => request<HostSettings>('PUT', '/api/settings/host', body)
 export const regenerateToken = () => request<{ token: string }>('POST', '/api/settings/token/regenerate')

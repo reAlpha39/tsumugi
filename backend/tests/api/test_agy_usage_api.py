@@ -38,7 +38,7 @@ def test_lan_session_reads_running_path_refresh_and_released_settings_lock(app, 
     assert calls == ["running-agy", "running-agy"]
 
 
-def test_no_running_path_is_operational_error_without_child(app, lan_client, monkeypatch):
+def test_no_running_path_reports_unset_without_child(app, lan_client, monkeypatch):
     app.state.settings = app.state.settings.model_copy(update={"agy_path": None})
     def forbidden(*args, **kwargs):
         pytest.fail("absent running path must not launch a child")
@@ -47,7 +47,7 @@ def test_no_running_path_is_operational_error_without_child(app, lan_client, mon
     assert response.status_code == 200
     body = response.json()
     assert body["groups"] == [] and body["checked_at"] is None and body["stale"] is False
-    assert body["error"]
+    assert body["unset"] is True and body["error"] is None  # the panel leaves agy out on a machine without it
 
 
 def test_failed_refresh_retains_data_and_safe_error_on_cache_hit(app, lan_client):

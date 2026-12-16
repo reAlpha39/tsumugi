@@ -41,8 +41,8 @@ export function CliRunners({ agent, guard }: { agent: Record<string, boolean>; g
       setBusy(false)
     }
   }
-  const chooseAgent = (custom: boolean) =>
-    save(agents, setAgents, 'agy', custom, () => putCliCustomAgent('agy', custom), (r) => r.cli_custom_agent, 'Could not change the agent setting.')
+  const chooseAgent = (cli: Cli, custom: boolean) =>
+    save(agents, setAgents, cli, custom, () => putCliCustomAgent(cli, custom), (r) => r.cli_custom_agent, 'Could not change the agent setting.')
   const toggleGuard = (cli: Cli) => {
     const on = !(guards[cli] ?? false)
     return save(guards, setGuards, cli, on, () => putCliContentGuard(cli, on), (r) => r.cli_content_guard, 'Could not change the content guard.')
@@ -57,28 +57,26 @@ export function CliRunners({ agent, guard }: { agent: Record<string, boolean>; g
             <li key={cli} className="flex flex-wrap items-center gap-3 border-t border-rule py-2.5">
               <span className="font-semibold">{cli}</span>
               <div className="ml-auto flex flex-wrap items-center gap-3">
-                {cli === 'agy' && (
-                  <div role="radiogroup" aria-label={cli} className="inline-flex rounded-control border border-rule bg-paper p-0.5">
-                    {SIDES.map(({ custom, label }) => {
-                      const selected = (agents[cli] ?? false) === custom
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          disabled={busy}
-                          onClick={() => void chooseAgent(custom)}
-                          className={`rounded px-2 py-0.5 text-meta transition-colors disabled:opacity-50 ${
-                            selected ? 'bg-surface text-ink font-medium' : 'text-muted hover:text-ink'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
+                <div role="radiogroup" aria-label={cli} className="inline-flex rounded-control border border-rule bg-paper p-0.5">
+                  {SIDES.map(({ custom, label }) => {
+                    const selected = (agents[cli] ?? false) === custom
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={busy}
+                        onClick={() => void chooseAgent(cli, custom)}
+                        className={`rounded px-2 py-0.5 text-meta transition-colors disabled:opacity-50 ${
+                          selected ? 'bg-surface text-ink font-medium' : 'text-muted hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
                 <button
                   type="button"
                   role="switch"
