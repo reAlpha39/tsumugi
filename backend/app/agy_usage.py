@@ -35,6 +35,7 @@ class UsageSnapshot(BaseModel):
     checked_at: AwareDatetime | None = None
     stale: bool = False
     error: str | None = None
+    unset: bool = False  # the CLI's path is not set; the panel leaves that CLI out
 
 
 class UsageReadError(Exception):
@@ -160,8 +161,8 @@ def read_usage(path: str) -> list[UsageGroup]:
 
 class AgyUsageService:
     def __init__(self, read: Callable[[str], list[UsageGroup]] = read_usage, *,
-                 clock: Callable[[], float] = time.monotonic, now: Callable[[], datetime] = utc_now):
-        self._read, self._clock, self._now = read, clock, now
+                 clock: Callable[[], float] = time.monotonic, now: Callable[[], datetime] = utc_now, cli: str = "AGY"):
+        self._read, self._clock, self._now, self._cli = read, clock, now, cli
         self._lock = Lock()
         self._path: str | None = None
         self._snapshot = UsageSnapshot()
@@ -190,12 +191,12 @@ class AgyUsageService:
         finished = None
         try:
             if not path:
-                raise UsageReadError("Set the AGY path in Settings")
+                raise UsageReadError(f"Set the {self._cli} path in Settings")
             groups = self._read(path)
             snapshot = UsageSnapshot(groups=groups, checked_at=self._now())
             finished = self._clock()
         except BaseException as error:
-            message = str(error) if isinstance(error, UsageReadError) else "AGY usage check failed"
+            message = str(error) if isinstance(error, UsageReadError) else f"{self._cli} usage check failed"
             snapshot = previous.model_copy(update={"stale": previous.checked_at is not None, "error": message})
             if not isinstance(error, Exception):
                 interrupted = error

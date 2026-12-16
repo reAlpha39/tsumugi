@@ -98,6 +98,15 @@ def get_agy_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
     return request.app.state.agy_usage.get(path, refresh=refresh)
 
 
+@router.get("/codex-usage")
+def get_codex_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
+    with request.app.state.settings_lock:
+        path = request.app.state.settings.codex_path
+    if not path:  # no Codex on this machine: nothing to read and nothing to show
+        return UsageSnapshot(unset=True)
+    return request.app.state.codex_usage.get(path, refresh=refresh)
+
+
 @router.get("/assistant")
 def get_assistant(request: Request) -> dict:
     with request.app.state.settings_lock:
