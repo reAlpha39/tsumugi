@@ -51,6 +51,26 @@ interface RunnerFormFieldsProps {
 /** Every field of a runner's popup, with the errors under the fields they belong to. */
 export function RunnerFormFields({ draft, errors, saved, busy, usedBy, nameRef, onChange, onKind, onClearKey }: RunnerFormFieldsProps) {
   const isApi = draft.type === 'api'
+  const modelHint = draft.type === 'agy' ? 'Copy the model id from the output of agy models.'
+    : draft.type === 'codex' ? 'The Codex model id, for example gpt-6-luna.' : undefined
+  const slow = SLOW_LEVELS.includes(draft.reasoning)
+  const reasoningField = (
+    <Field label="Reasoning">
+      <select
+        className={input}
+        disabled={busy}
+        aria-describedby={slow ? 'runner-reasoning-hint' : undefined}
+        value={draft.reasoning}
+        onChange={(e) => onChange({ reasoning: e.target.value as Reasoning })}
+      >
+        <option value="default">Default</option>
+        <option value="off">Off</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+      </select>
+    </Field>
+  )
   // An invalid field shows its message under it, read through aria-describedby.
   const bad = (field: DraftField) => ({
     id: `runner-${field}`,
@@ -71,15 +91,16 @@ export function RunnerFormFields({ draft, errors, saved, busy, usedBy, nameRef, 
           <select className={input} disabled={busy} value={draft.type} onChange={(e) => onKind(e.target.value as RunnerDraft['type'])}>
             <option value="api">API</option>
             <option value="agy">AGY</option>
+            <option value="codex">Codex CLI</option>
           </select>
         </Field>
       </div>
 
-      <Field label="Model" hint={isApi ? undefined : 'Copy the model id from the output of agy models.'} hintId="runner-model-hint">
+      <Field label="Model" hint={modelHint} hintId="runner-model-hint">
         <input
           className={input}
           disabled={busy}
-          aria-describedby={isApi ? undefined : 'runner-model-hint'}
+          aria-describedby={modelHint ? 'runner-model-hint' : undefined}
           value={draft.model}
           onChange={(e) => onChange({ model: e.target.value })}
         />
@@ -97,6 +118,13 @@ export function RunnerFormFields({ draft, errors, saved, busy, usedBy, nameRef, 
         </Field>
       </div>
 
+      {draft.type === 'codex' && (
+        <>
+          <div className="w-32 max-[720px]:w-full">{reasoningField}</div>
+          {slow && <p id="runner-reasoning-hint" className="text-meta text-muted">{REASONING_HINT}</p>}
+        </>
+      )}
+
       {isApi && (
         <>
           <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3 max-[720px]:grid-cols-1">
@@ -111,23 +139,9 @@ export function RunnerFormFields({ draft, errors, saved, busy, usedBy, nameRef, 
                 }}
               />
             </Field>
-            <Field label="Reasoning">
-              <select
-                className={input}
-                disabled={busy}
-                aria-describedby={SLOW_LEVELS.includes(draft.reasoning) ? 'runner-reasoning-hint' : undefined}
-                value={draft.reasoning}
-                onChange={(e) => onChange({ reasoning: e.target.value as Reasoning })}
-              >
-                <option value="default">Default</option>
-                <option value="off">Off</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </Field>
+            {reasoningField}
           </div>
-          {SLOW_LEVELS.includes(draft.reasoning) && <p id="runner-reasoning-hint" className="text-meta text-muted">{REASONING_HINT}</p>}
+          {slow && <p id="runner-reasoning-hint" className="text-meta text-muted">{REASONING_HINT}</p>}
 
           <div>
             <label className="flex items-center gap-2">

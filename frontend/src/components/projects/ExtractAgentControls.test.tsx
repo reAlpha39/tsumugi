@@ -107,3 +107,8 @@ test('a save finishing after switching projects does not report to the new proje
 })
 
 beforeEach(mountToaster)
+
+test('a codex runner is not offered', () => {
+  render(<ExtractAgentControls {...props} runners={[...runners, { ...runner('cx', 'agy'), type: 'codex' }]} />)
+  expect(screen.queryByRole('option', { name: 'cx' })).toBeNull()
+})

@@ -44,7 +44,7 @@ export function ExtractAgentControls({ slug, runners, runner, mode, disabled, on
         <select aria-label="Runner" className={`rounded-control border border-rule bg-input px-2 py-1${type ? ` ${TAGGED_SELECT}` : ''}`} aria-describedby={type ? tagId : undefined} value={runner ?? ''} disabled={disabled || saving || !runnersLoaded} onChange={(event) => void saveRunner(event.target.value || null)}>
           <option value="">agy (default)</option>
           {runner && !selected && <option value={runner}>{runner}{runnersLoaded ? ' (missing)' : ''}</option>}
-          <RunnerOptions runners={runners} />
+          <RunnerOptions runners={runners.filter((r) => r.type !== 'codex')} />
         </select>
         {type && <RunnerTypeTag id={tagId} type={type} disabled={disabled || saving || !runnersLoaded} />}
       </span>

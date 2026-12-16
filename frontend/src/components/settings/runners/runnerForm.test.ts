@@ -227,3 +227,18 @@ test('sortRunners keeps list order among ties in both directions', () => {
   expect(names(sortRunners(list, 'parallel', 'asc', {}))).toEqual(['z', 'y', 'x'])
   expect(names(sortRunners(list, 'parallel', 'desc', {}))).toEqual(['z', 'y', 'x'])
 })
+
+const codexDraft = { ...draftOf(local), type: 'codex' as const, base_url: '', timeout_s: '600' }
+
+test('switching to codex keeps reasoning and drops endpoint, key and batch', () => {
+  const d = withKind({ ...draftOf(local), reasoning: 'high', batch: true, key: 'k' }, 'codex')
+  expect(d).toMatchObject({ type: 'codex', reasoning: 'high', batch: false, key: '', timeout_s: '600' })
+})
+
+test('codex toUpdate sends no endpoint and keeps reasoning', () => {
+  expect(toUpdate({ ...codexDraft, reasoning: 'low' }, null)).toMatchObject({ type: 'codex', base_url: null, reasoning: 'low', batch: false, structured_output: false })
+})
+
+test('codex draft needs no endpoint', () => {
+  expect(validateDraft({ ...codexDraft, name: 'c' }, []).base_url).toBeUndefined()
+})
