@@ -347,3 +347,11 @@ test('with no CLI path set at all, the panel says so instead of opening empty', 
   expect(within(panel()).getByText('No CLI path set.')).toBeInTheDocument()
   expect(within(panel()).queryByRole('status')).toBeNull()
 })
+
+test('a Codex-only machine still shows when usage was checked', async () => {
+  fetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  codexFetcher.mockResolvedValueOnce(reply({ ...codex, checked_at: '2026-11-13T11:58:00Z', stale: false, error: null }))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).getByText(/^Checked/)).toHaveAttribute('dateTime', '2026-11-13T11:58:00Z')
+})

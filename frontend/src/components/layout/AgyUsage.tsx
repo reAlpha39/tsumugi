@@ -129,6 +129,7 @@ export function AgyUsage() {
   // A part whose CLI has no path on this machine is left out.
   const parts = [{ title: 'AGY', part: snapshot }, { title: 'Codex', part: codex }]
     .filter((p): p is { title: string; part: AgyUsageSnapshot } => !!p.part && !p.part.unset)
+  const checkedAt = parts.find(p => p.part.checked_at)?.part.checked_at  // AGY's when it has one, else Codex's
   const low = parts.flatMap(p => p.part.groups).some(group => group.limits.some(limit => limit.remaining_percent !== null && limit.remaining_percent <= 10))
   return (
     <div ref={root}>
@@ -165,7 +166,7 @@ export function AgyUsage() {
           </section>)}
         </div>
         <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-rule px-3.5 py-2">
-          {snapshot?.checked_at ? <time dateTime={snapshot.checked_at} title={new Date(snapshot.checked_at).toLocaleString()} className="text-meta text-muted">Checked {new Date(snapshot.checked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> : <span />}
+          {checkedAt ? <time dateTime={checkedAt} title={new Date(checkedAt).toLocaleString()} className="text-meta text-muted">Checked {new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> : <span />}
           <button type="button" disabled={pending} onClick={() => void read(true)} className="flex items-center gap-1.5 rounded-control border border-rule px-2 py-1 text-meta hover:bg-paper disabled:opacity-50">
             <RefreshCw size={14} aria-hidden="true" className={pending ? 'animate-spin' : ''} />
             {pending ? 'Checking…' : 'Refresh'}
