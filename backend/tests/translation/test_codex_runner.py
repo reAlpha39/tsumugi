@@ -155,3 +155,19 @@ def test_timeout_kills_the_tree(codex):
     with pytest.raises(RunnerError) as info:
         runner().translate(REQ)
     assert info.value.reason == "timeout" and codex.killed
+
+
+def test_a_failed_turn_reports_codex_error_not_the_stderr_warning(codex):
+    failed = "\n".join(json.dumps(e) for e in [
+        {"type": "thread.started", "thread_id": "t"},
+        {"type": "error", "message": "The 'x' model is not supported when using Codex with a ChatGPT account."},
+        {"type": "turn.failed", "error": {"message": "The 'x' model is not supported when using Codex with a ChatGPT account."}},
+    ])
+    codex.script = {"reply": None, "returncode": 1, "stdout": failed, "stderr": "WARNING: This thread is configured to ask a human for approval."}
+    with pytest.raises(RunnerError) as info:
+        runner().translate(REQ)
+    assert "model is not supported" in str(info.value) and "WARNING" not in str(info.value)
+
+
+def test_command_never_asks_for_approval():
+    assert "approval_policy=never" in runner().command("r")

@@ -37,17 +37,38 @@ DISABLED_FEATURES = (
 EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high"}  # "default" sends none
 
 
-def _usage(stdout: str) -> dict:
-    """The usage of the last `turn.completed` event Codex printed with --json, or {}."""
-    usage: dict = {}
+def _events(stdout: str) -> list[dict]:
+    """The JSON events Codex printed with --json; other lines are skipped."""
+    events = []
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _usage(stdout: str) -> dict:
+    """The usage of the last `turn.completed` event, or {}."""
+    usage: dict = {}
+    for event in _events(stdout):
+        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
             usage = event["usage"]
     return usage
+
+
+def _turn_error(stdout: str) -> str | None:
+    """Codex's own reason for a failed turn (the last `turn.failed` or `error` event), which stderr does not carry."""
+    reason = None
+    for event in _events(stdout):
+        error = event.get("error")
+        if event.get("type") == "turn.failed" and isinstance(error, dict) and isinstance(error.get("message"), str):
+            reason = error["message"]
+        elif event.get("type") == "error" and isinstance(event.get("message"), str):
+            reason = event["message"]
+    return reason
 
 
 class CodexRunner:
@@ -70,7 +91,7 @@ class CodexRunner:
             self._codex_path, "exec", "--json", "-s", "read-only", "--ephemeral", "--ignore-user-config",
             "--ignore-rules", "--skip-git-repo-check", "-o", reply_path, "-m", self.model,
             *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
-            "-c", "web_search=disabled",
+            "-c", "web_search=disabled", "-c", "approval_policy=never",
             *[arg for feature in DISABLED_FEATURES for arg in ("--disable", feature)],
             "-",
         ]
@@ -114,7 +135,7 @@ class CodexRunner:
         if QUOTA_TEXT in f"{stderr}\n{stdout}".lower():
             raise _error("codex quota reached", stderr or stdout, prompt, reason="quota")
         if code != 0:
-            raise _error(f"codex exited with code {code}", stderr or stdout, prompt, reason=reason)
+            raise _error(f"codex exited with code {code}", _turn_error(stdout) or stderr or stdout, prompt, reason=reason)
         if reply is None or not reply.strip():
             raise _error("codex returned an empty response", stderr, prompt, reason=reason)
         try:
