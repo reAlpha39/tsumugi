@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.projects import _project, project_ctx
-from app.core.agy import AgyPathError, NO_AGY
+from app.core.agy import AgyPathError
 from app.db.models import Line, PromptTemplate
 from app.projects import ProjectContext
 from app.queries import refuse_if_pipeline_running
@@ -127,7 +127,7 @@ def create_try(stage: str, body: TryBody, request: Request, ctx: ProjectContext 
     try:
         runner = runner_named(request.app.state.settings, body.runner)
     except AgyPathError as exc:
-        raise HTTPException(status_code=409, detail=NO_AGY) from exc
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     templates = [TemplateText(t.system, t.user) for t in body.templates]

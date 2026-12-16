@@ -68,6 +68,12 @@ def test_validation(client, project_slug, db_for, monkeypatch):
     monkeypatch.setattr(prompts, 'runner_named', no_agy)
     r = client.post(url, json=body)
     assert (r.status_code, r.json()['detail']) == (409, NO_AGY)
+    from app.core.codex import NO_CODEX, CodexPathError
+    def no_codex(settings, name):
+        raise CodexPathError(NO_CODEX)
+    monkeypatch.setattr(prompts, 'runner_named', no_codex)
+    r = client.post(url, json=body)
+    assert (r.status_code, r.json()['detail']) == (409, NO_CODEX)
 
 
 def test_a_line_with_no_source_is_named(client, project_slug, db_for, monkeypatch):

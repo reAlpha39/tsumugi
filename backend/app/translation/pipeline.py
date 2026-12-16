@@ -846,7 +846,8 @@ def _solve(
     ladder_exhausted = False
     if error.reason == "blocked":
         # a guarded block tries less context on the stage's own runner first: a listed word often sits only in context
-        if fallback and not error.guarded:
+        guarded = error if error.guarded else None
+        if fallback and not guarded:
             handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
@@ -883,8 +884,8 @@ def _solve(
         else:
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(steps) and not run.streaks.halted.is_set()
-        if error.reason == "blocked" and error.guarded and fallback:  # every step was still guarded
-            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
+        if guarded and fallback:  # no step answered, whether the guard, the CLI or a failure stopped it
+            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", guarded, diagnostics)
             if isinstance(handed, tuple):
                 return handed
             fallback_error = (fallback.name, handed)
