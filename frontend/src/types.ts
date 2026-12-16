@@ -942,4 +942,5 @@ export interface AgyUsageSnapshot {
   checked_at: string | null
   stale: boolean
   error: string | null
+  unset?: boolean // the CLI's path is not set: the panel leaves that CLI out
 }
