@@ -103,7 +103,7 @@ def test_usage_sends_initialize_initialized_and_read(server):
 
 def test_usage_error_reply_raises(server):
     server["stdout"] = _lines({"id": 2, "error": {"message": "not logged in"}})
-    with pytest.raises(UsageReadError, match="Codex returned no usage"):
+    with pytest.raises(UsageReadError, match="^Codex returned no usage: not logged in$"):
         read_codex_usage("codex")
 
 
@@ -134,3 +134,9 @@ def test_usage_kills_a_silent_server(server, monkeypatch):
 def test_unset_path_is_an_error():
     with pytest.raises(UsageReadError):
         read_codex_usage("")
+
+
+def test_usage_error_reply_without_a_message_keeps_the_plain_text(server):
+    server["stdout"] = _lines({"id": 2, "error": {"code": -32603}})
+    with pytest.raises(UsageReadError, match="^Codex returned no usage$"):
+        read_codex_usage("codex")
