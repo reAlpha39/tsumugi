@@ -39,6 +39,7 @@ export function HostAccess({
   const [workspace, setWorkspace] = useState(host.workspace_root)
   const [emulator, setEmulator] = useState(host.locale_emulator_path ?? '')
   const [agy, setAgy] = useState(host.agy_path ?? '')
+  const [codex, setCodex] = useState(host.codex_path ?? '')
   const [toolsDir, setToolsDir] = useState(host.user_tools_dir ?? '')
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -46,7 +47,7 @@ export function HostAccess({
   const [busy, setBusy] = useState(false)
   const [lanActions, setLanActions] = useState(host.lan_host_actions)
 
-  const { dirty, markSaved } = useBaseline([bindHost, port, workspace, emulator, agy, toolsDir])
+  const { dirty, markSaved } = useBaseline([bindHost, port, workspace, emulator, agy, codex, toolsDir])
   useReportDirty(dirty, onDirtyChange)
 
   const save = async () => {
@@ -65,6 +66,7 @@ export function HostAccess({
         workspace_root: workspace,
         locale_emulator_path: emulator.trim() || null,
         agy_path: agy.trim() || null,
+        codex_path: codex.trim() || null,
         user_tools_dir: toolsDir.trim() || null,
       })
       setBindHost(result.bind_host)
@@ -72,6 +74,7 @@ export function HostAccess({
       setWorkspace(result.workspace_root)
       setEmulator(result.locale_emulator_path ?? '')
       setAgy(result.agy_path ?? '')
+      setCodex(result.codex_path ?? '')
       setToolsDir(result.user_tools_dir ?? '')
       markSaved([
         result.bind_host,
@@ -79,6 +82,7 @@ export function HostAccess({
         result.workspace_root,
         result.locale_emulator_path ?? '',
         result.agy_path ?? '',
+        result.codex_path ?? '',
         result.user_tools_dir ?? '',
       ])
       setSaved(true)
@@ -139,6 +143,12 @@ export function HostAccess({
               <input className={input} value={agy} onChange={(e) => setAgy(e.target.value)} />
             </Field>
             <p className="text-meta text-muted">Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.</p>
+          </div>
+          <div className="@min-[560px]:col-span-2">
+            <Field label="Codex path">
+              <input className={input} value={codex} onChange={(e) => setCodex(e.target.value)} />
+            </Field>
+            <p className="text-meta text-muted">Full path to codex.exe, or codex if it is on PATH. Codex runners and the usage panel use it.</p>
           </div>
           <div className="@min-[560px]:col-span-2">
             <Field label="Extra tools folder">

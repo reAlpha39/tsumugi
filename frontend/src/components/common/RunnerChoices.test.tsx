@@ -34,6 +34,11 @@ describe('RunnerOptions', () => {
     ])
   })
 
+  test('puts codex runners in their own group between AGY and API', () => {
+    const select = renderSelect([...list, { name: 'c', type: 'codex' }])
+    expect(groups(select).map(([label]) => label)).toEqual(['AGY', 'CODEX', 'API'])
+  })
+
   test('leaves out a group with no runner', () => {
     const select = renderSelect(list.filter((r) => r.type === 'api'))
     expect(groups(select)).toEqual([['API', ['a-api', 'z-api']]])
@@ -64,6 +69,11 @@ describe('RunnerTypeTag', () => {
     render(<RunnerTypeTag id="t" type="api" />)
     expect(screen.getByText('API')).toHaveAttribute('id', 't')
     expect(screen.getByText('API')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  test('reads CODEX for a codex runner', () => {
+    render(<RunnerTypeTag id="t" type="codex" />)
+    expect(screen.getByText('CODEX')).toBeInTheDocument()
   })
 
   test('dims with a disabled select', () => {

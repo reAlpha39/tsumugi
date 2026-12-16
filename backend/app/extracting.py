@@ -282,6 +282,8 @@ def resolve_extract_runner(settings: Settings, project: Project) -> RunnerConfig
         raise HTTPException(status_code=409, detail="the extract runner is not in Settings")
     if runner.batch:
         raise HTTPException(status_code=409, detail="a batch runner cannot extract")
+    if runner.type == "codex":
+        raise HTTPException(status_code=409, detail="a Codex runner cannot extract")
     return runner
 
 

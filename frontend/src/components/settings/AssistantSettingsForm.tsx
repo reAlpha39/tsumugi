@@ -125,7 +125,8 @@ export function AssistantSettingsForm({
   }
 
   const known = runner === null || runners.some((r) => r.name === runner)
-  const choices = runners.map((r) => (r.batch ? { ...r, disabled: true, label: `${r.name} (batch)` } : r))
+  // The assistant cannot run on Codex: the server refuses it.
+  const choices = runners.filter((r) => r.type !== 'codex').map((r) => (r.batch ? { ...r, disabled: true, label: `${r.name} (batch)` } : r))
   const tagId = useId()
   const selectId = useId()
   const type = runnerTypeOf(runners, runner)

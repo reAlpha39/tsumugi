@@ -94,6 +94,8 @@ def resolve_chat_runner(settings):
     config = next((r for r in settings.runners if r.name == name), None)
     if config is None:
         raise AssistantRunnerError('Assistant runner not found.')
+    if config.type == 'codex':
+        raise AssistantRunnerError('A Codex runner cannot be used for the assistant.')
     if config.type == 'agy':
         return AgyChatRunner(config, resolve_agy(settings.agy_path))
     if config.batch:

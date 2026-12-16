@@ -23,6 +23,12 @@ const smaller = {
   groups: [{ name: 'Unfamiliar models', limits: [{ name: 'New daily allowance', remaining_percent: 11.5, resets_at: reset }] }],
 }
 let fetcher: ReturnType<typeof vi.fn>
+let codexFetcher: ReturnType<typeof vi.fn>
+const NO_CODEX = { groups: [], checked_at: null, stale: false, error: null, unset: true }
+const codex = {
+  groups: [{ name: 'Codex', limits: [{ name: 'Five-hour', remaining_percent: 40, resets_at: reset }, { name: 'Weekly', remaining_percent: 87.5, resets_at: reset }] }],
+  checked_at: '2026-11-13T11:59:00Z', stale: false, error: null, unset: false,
+}
 const reply = (body: unknown) => Response.json(body)
 const toggle = () => screen.getByRole('button', { name: 'AGY usage' })
 const panel = () => screen.getByRole('dialog', { name: 'AGY usage' })
@@ -40,7 +46,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-13T12:00:00Z'))
   fetcher = vi.fn().mockImplementation(async () => reply(snapshot))
-  vi.stubGlobal('fetch', fetcher)
+  codexFetcher = vi.fn().mockImplementation(async () => reply(NO_CODEX))
+  // Codex reads go to their own mock, so the agy tests count and order agy reads only.
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => (String(url).includes('codex-usage') ? codexFetcher : fetcher)(url, init))
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -270,4 +278,43 @@ test('a delayed reply schedules the nearest reset from current time, rather than
   expect(screen.getByText('-')).toBeInTheDocument()
   expect(screen.getByText('7%')).toBeInTheDocument()
   expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+
+test('the panel shows agy groups, then a Codex heading with its groups', async () => {
+  codexFetcher.mockResolvedValueOnce(reply(codex))
+  render(<AgyUsage />)
+  await open()
+  const heading = within(panel()).getByRole('heading', { name: 'Codex' })
+  const tables = within(panel()).getAllByRole('table')
+  expect(tables).toHaveLength(2)
+  expect(within(tables[0]).getByText('Gemini Models')).toBeInTheDocument()
+  expect(within(tables[1]).getByText('87.5%')).toBeInTheDocument()
+  expect(heading.compareDocumentPosition(tables[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('refresh reads both', async () => {
+  render(<AgyUsage />)
+  await open()
+  await click(within(panel()).getByRole('button', { name: 'Refresh' }))
+  expect(fetcher).toHaveBeenLastCalledWith('/api/settings/agy-usage?refresh=true', expect.anything())
+  expect(codexFetcher).toHaveBeenLastCalledWith('/api/settings/codex-usage?refresh=true', expect.anything())
+})
+
+test('a Codex read error shows on the Codex part only', async () => {
+  codexFetcher.mockResolvedValueOnce(reply({ ...NO_CODEX, unset: false, error: 'Codex usage check timed out' }))
+  render(<AgyUsage />)
+  await open()
+  const alerts = within(panel()).getAllByRole('alert')
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0]).toHaveTextContent('Codex usage check timed out')
+  expect(within(panel()).getByRole('heading', { name: 'Codex' })).toBeInTheDocument()
+  expect(within(panel()).getByText('Gemini Models')).toBeInTheDocument()
+})
+
+test('no Codex part when the Codex read reports no path', async () => {
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).queryByRole('heading', { name: 'Codex' })).toBeNull()
+  expect(within(panel()).getAllByRole('table')).toHaveLength(1)
 })

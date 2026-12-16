@@ -29,7 +29,7 @@ def test_lan_session_reads_running_path_refresh_and_released_settings_lock(app, 
     assert response.status_code == 200
     expected = {"groups": [{"name": "Unknown group", "limits": [{"name": "Odd limit",
         "remaining_percent": 12.5, "resets_at": "2026-11-14T01:00:00Z", "disabled": False, "description": None}]}],
-        "checked_at": "2026-11-13T00:00:00Z", "stale": False, "error": None}
+        "checked_at": "2026-11-13T00:00:00Z", "stale": False, "error": None, "unset": False}
     assert response.json() == expected
     assert client.put("/api/settings/host", json={"agy_path": "saved-for-next-start"}).status_code == 200
     assert lan_client.get(URL).json() == expected
