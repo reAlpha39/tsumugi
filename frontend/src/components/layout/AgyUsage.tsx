@@ -157,6 +157,7 @@ export function AgyUsage() {
         </header>
         <div className="min-h-0 overflow-y-auto px-3.5 scroll-thin">
           {pending && !parts.length && <p role="status" className="py-3 text-muted">Checking usage…</p>}
+          {!pending && !parts.length && snapshot?.unset && codex?.unset && <p className="py-3 text-muted">No CLI path set.</p>}
           {parts.map(({ title, part }, index) => <section key={title} aria-label={title}>
             <h3 className={`pt-2.5 text-meta font-semibold ${index ? 'border-t border-rule' : ''}`}>{title}</h3>
             {part.error && <p role="alert" className="py-2 text-ochre-ink">{part.stale ? 'Stale · ' : ''}{part.error}</p>}
