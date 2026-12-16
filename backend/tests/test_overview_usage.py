@@ -213,3 +213,11 @@ def test_an_unknown_stage_sorts_last_instead_of_failing(db, make_job):
     rows = usage(db)["rows"]
     assert [r["id"] for r in rows] == ["runner:a:api", "runner:b:agy"]
     assert rows[0]["stages"] == ["draft", "polish"]
+
+
+def test_overview_codex_cost_label_is_subscription(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, {"draft": {"name": "c", "kind": "codex"}}, {"draft": _stage(1, 10, 1)})
+    db.flush()
+    (row,) = usage(db)["rows"]
+    assert row["cost"] is None and row["cost_label"] == "subscription"

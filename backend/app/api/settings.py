@@ -42,6 +42,7 @@ class HostBody(BaseModel):
     workspace_root: Path | None = None
     locale_emulator_path: str | None = None  # an explicit null clears it, as for the two below
     agy_path: str | None = None
+    codex_path: str | None = None
     user_tools_dir: str | None = None
 
 
@@ -54,12 +55,15 @@ class CliAgentBody(BaseModel):
     enabled: bool
 
 
+NO_KEY = {"agy": "an agy runner has no key", "codex": "a codex runner has no key"}
+
+
 class CliGuardBody(BaseModel):
     cli: Literal["agy", "codex"]  # the CLI runner types; another one is a 422
     enabled: bool
 
 
-_CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
+_CLEARABLE = {"locale_emulator_path", "agy_path", "codex_path", "user_tools_dir"}
 
 
 def _runners_view(settings: Settings) -> list[dict]:
@@ -76,6 +80,7 @@ def _host_view(settings: Settings) -> dict:
         "workspace_root": str(settings.workspace_root),
         "locale_emulator_path": settings.locale_emulator_path,
         "agy_path": settings.agy_path,
+        "codex_path": settings.codex_path,
         "user_tools_dir": settings.user_tools_dir,
         "lan_host_actions": settings.lan_host_actions,
     }
@@ -225,8 +230,8 @@ def put_key(name: str, body: KeyBody, request: Request) -> None:
         runner = _runner(request, name)
         if runner is None:
             raise HTTPException(status_code=404, detail="unknown runner")
-        if runner.type == "agy":
-            raise HTTPException(status_code=422, detail="an agy runner has no key")
+        if runner.type != "api":
+            raise HTTPException(status_code=422, detail=NO_KEY[runner.type])
         set_key(runner.name, runner.base_url, body.key)
 
 

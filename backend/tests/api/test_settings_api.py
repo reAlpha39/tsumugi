@@ -30,7 +30,7 @@ def test_get_settings_shape(client):
          "reasoning": "default", "batch": False, "chunk_size": 30, "has_key": False}
     ]
     assert set(body["host"]) == {
-        "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir",
+        "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "codex_path", "user_tools_dir",
         "lan_host_actions",
     }
 
@@ -761,3 +761,25 @@ def test_cli_content_guard_from_lan_session_is_allowed(lan_client):
 def test_cli_content_guard_refuses_unknown_cli(client):
     assert client.put(CLI_GUARD, json={"cli": "gemini", "enabled": True}).status_code == 422
     assert load_settings().cli_content_guard == {}
+
+
+CODEX = {"name": "cx", "type": "codex", "model": "gpt-6-luna"}
+
+
+def test_put_key_refuses_codex_runner(client):
+    client.put("/api/settings/runners", json=[CODEX])
+    r = client.put("/api/settings/runners/cx/key", json={"key": "k"})
+    assert (r.status_code, r.json()) == (422, {"detail": "a codex runner has no key"})
+
+
+def test_host_saves_and_clears_codex_path(client):
+    assert client.put("/api/settings/host", json={"codex_path": "C:/codex/codex.exe"}).status_code == 200
+    assert load_settings().codex_path == "C:/codex/codex.exe"
+    assert client.get("/api/settings").json()["host"]["codex_path"] == "C:/codex/codex.exe"
+    assert client.put("/api/settings/host", json={"codex_path": None}).status_code == 200
+    assert load_settings().codex_path is None
+
+
+@pytest.mark.parametrize("flag", [{"batch": True}, {"structured_output": True}])
+def test_codex_runner_refuses_batch_and_structured_output(client, flag):
+    assert client.put("/api/settings/runners", json=[{**CODEX, **flag}]).status_code == 422

@@ -876,3 +876,10 @@ def test_xp3brute_leftovers_are_removed(ctx, settings, agy, start):
     run_extract(ctx, settings, job_id)
     for name in ("xp3brute-in", "xp3brute-out"):
         assert not (ctx.dir / "agent-extract" / name).exists()
+
+
+def test_codex_runner_is_409(ctx, settings):
+    settings = _extract_runner(ctx, settings, kind='codex')
+    with pytest.raises(HTTPException) as error:
+        start_extract(ctx, settings)
+    assert (error.value.status_code, error.value.detail) == (409, 'a Codex runner cannot extract')
