@@ -338,3 +338,12 @@ test('no AGY part when the agy read reports no path', async () => {
   expect(within(panel()).queryByRole('alert')).toBeNull()
   expect(within(panel()).getAllByRole('table')).toHaveLength(1)
 })
+
+test('with no CLI path set at all, the panel says so instead of opening empty', async () => {
+  fetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  codexFetcher.mockResolvedValueOnce(reply(NO_CODEX))
+  render(<AgyUsage />)
+  await open()
+  expect(within(panel()).getByText('No CLI path set.')).toBeInTheDocument()
+  expect(within(panel()).queryByRole('status')).toBeNull()
+})
