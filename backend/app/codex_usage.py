@@ -84,7 +84,9 @@ def _ask(child: subprocess.Popen) -> dict:
             continue
         if isinstance(reply, dict) and reply.get("id") == 2:
             if not isinstance(reply.get("result"), dict):
-                raise UsageReadError("Codex returned no usage")
+                error = reply.get("error")
+                reason = error.get("message") if isinstance(error, dict) else None
+                raise UsageReadError(f"Codex returned no usage: {reason}" if reason else "Codex returned no usage")
             return reply["result"]
     raise UsageReadError("Codex usage check timed out")
 
