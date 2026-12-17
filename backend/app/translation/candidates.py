@@ -1,7 +1,7 @@
 """Candidate finder, samples and evidence for glossary preparation (spec 2.2)."""
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import re
 
@@ -25,8 +25,15 @@ _KATAKANA = re.compile(r"[ァ-ヴー]{3,}")
 _JOINED_KATAKANA = re.compile(r"(?:[ァ-ヴー]{2,}・)+[ァ-ヴー]{2,}")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
 _HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
-_ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
+_ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[おご]?[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
 _KINDS = ("katakana", "kanji", "address")
+_KANJI_CHAR = re.compile(r"[一-鿿々]")
+_POLITE_PREFIXES = "おご"
+
+
+def _polite_form_of(term: str, known: Callable[[str], bool]) -> bool:
+    """True for a term of お or ご, a kanji and more, when `known` says the term without the prefix is."""
+    return len(term) > 1 and term[0] in _POLITE_PREFIXES and bool(_KANJI_CHAR.match(term[1])) and known(term[1:])
 
 
 @dataclass(frozen=True)
@@ -83,18 +90,24 @@ def _address_variants(match: re.Match[str]) -> set[str]:
 
 
 def _unshadowed(lines_by_variant: Mapping[str, list[int]]) -> dict[str, list[int]]:
-    """Drops a variant when a longer one that ends with it holds the same number of lines: it is only that tail."""
+    """Drops a variant when a longer one that ends with it holds exactly the same lines: it is only that tail."""
     shadowed = {
         variant[i:]
         for variant, ids in lines_by_variant.items()
         for i in range(1, len(variant))
-        if len(lines_by_variant.get(variant[i:], ())) == len(ids)
+        if lines_by_variant.get(variant[i:]) == ids
     }
     return {variant: ids for variant, ids in lines_by_variant.items() if variant not in shadowed}
 
 
 def _only_marks(term: str) -> bool:
     return all(ch in "ー・" for ch in term)
+
+
+def _is_polite_address_body(text: str, run: re.Match[str]) -> bool:
+    """True for a kanji run that is the body of a お/ご address (主人様 in ご主人様): the address kind has the whole form."""
+    start = run.start()
+    return start > 0 and text[start - 1] in _POLITE_PREFIXES and bool(_ADDRESS.fullmatch(text[start - 1 : run.end()]))
 
 
 def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dict[str, list[int]]]:
@@ -110,7 +123,7 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
         in_line = {
             "katakana": set(_KATAKANA.findall(text))
             | {t for t in _JOINED_KATAKANA.findall(text) if not _only_marks(t)},
-            "kanji": set(_KANJI.findall(text)),
+            "kanji": {m[0] for m in _KANJI.finditer(text) if not _is_polite_address_body(text, m)},
             "address": {v for m in _ADDRESS.finditer(text) for v in _address_variants(m)},
         }
         for kind, terms in in_line.items():
@@ -129,11 +142,13 @@ def find_candidates(
     cap: int | None = CAP,
     min_lines_for: Callable[[str, tuple[str, ...]], int] | None = None,
     skip_if: Callable[[str], bool] | None = None,
+    settled: AbstractSet[str] = frozenset(),
 ) -> tuple[list[Candidate], int]:
     """Finds glossary candidates appearing in at least MIN_LINES lines, capped at cap (None keeps every one).
 
     `is_name(term)` drops a term a character's name covers (`person_names.name_term_filter`).
     `min_lines_for(term, kinds)` replaces MIN_LINES per term; `skip_if(term)` drops terms beside `skip`.
+    `settled` holds the keys the project already decided: a お/ご + kanji address whose bare form is there is dropped.
     Returns (capped_candidates, total_before_cap).
     """
     position = {line.id: i for i, line in enumerate(lines)}
@@ -155,6 +170,8 @@ def find_candidates(
         if _only_marks(term):
             continue
         if is_name(term):
+            continue
+        if "address" in kinds and (_polite_form_of(term, is_name) or _polite_form_of(term, settled.__contains__)):
             continue
 
         candidates.append(Candidate(term=term, kinds=kinds, line_ids=tuple(line_ids)))
