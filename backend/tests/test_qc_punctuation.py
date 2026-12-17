@@ -69,6 +69,14 @@ from app.qc.punctuation import with_dialogue_quotes
     ("そうなんだよ」", '"That\'s how it is."', '"That\'s how it is."'),  # speech continued from a line before
     ("（どうしよう……）", '"What do I do..."', '"What do I do..."'),  # inner thought
     ("ちなみに、今やっているのはババ抜きだ。", '"A," he said, "B."', '"A," he said, "B."'),  # four quotes
+    # a speech whose only quotes are an inner name: wrap it, the inner quotes become single
+    ("「名付けて『どすこいスペシャル』♪」", 'I call it "Dosukoi Special"♪', '"I call it \'Dosukoi Special\'♪"'),
+    ("「『どすこい』って名前よ」", '"Dosukoi" is its name.', '"\'Dosukoi\' is its name."'),
+    ("「名付けて『どすこい』♪」", '[l]I call it "Dosukoi"♪[r]', '[l]"I call it \'Dosukoi\'♪"[r]'),
+    # a model's JSON escaping left in the text: \" is a quote
+    ("「せめてカツカレーって名前に入れて」", '"Could you at least put \\"katsu curry\\" in the name?"',
+     '"Could you at least put "katsu curry" in the name?"'),
+    ("ちなみに、ババ抜きだ。", 'He called it \\"babanuki\\".', 'He called it "babanuki".'),  # narration too
 ])
 def test_with_dialogue_quotes(source, text, expected):
     assert with_dialogue_quotes(source, text) == expected
