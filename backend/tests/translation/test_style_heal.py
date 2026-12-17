@@ -541,11 +541,16 @@ def test_a_known_names_flag_is_asked_once_and_an_accept_restores_the_style(proje
 
 def test_a_second_known_names_flag_is_overridden(project_ctx):
     judge = judge_of({BIG: {"text": JOB10, "verdict": "flag"}})
-    heal(project_ctx, judge, judged=KN_FLAG)
+    job = heal(project_ctx, judge, judged=KN_FLAG)
     p = prop_of(project_ctx)
     assert p.status == "accepted" and holds(project_ctx) == STYLE
     assert p.note.endswith(f"(Accepted by the judge: {KNOWN_REASON.format(chr(39) + 'Arisu-chan' + chr(39))})")
     assert "absent" not in p.note and p.payload["judged"]["overrode"] == JOB10
+    judged = p.payload["judged"]
+    assert judged["verdict"] == "accept" and judged["labeled"] is True and "waiting" not in judged
+    assert job.summary["style_judge"]["accepted"] == 1 and job.summary["style_judge"]["flagged"] == 0
+    reason = KNOWN_REASON.format("'Arisu-chan'")
+    assert f'Judge re-checked the style of "{BIG}" (\'Arisu-chan\' is known): accepted: {reason}' in logs_of(project_ctx, job)
 
 
 def test_a_known_names_re_ask_edit_is_applied(project_ctx):
@@ -626,3 +631,29 @@ def test_known_names_only_is_per_sentence():
     assert known_names_only("The heroine's warmth is absent; she calls him 'Arisu-chan'.", [arisu], []) == []
     assert known_names_only("Tone unknown; 'Arisu-chan' fits.", [arisu], []) == []
     assert known_names_only("'Arisu-chan' is missing from the list.", [arisu], []) == ["Arisu-chan"]
+
+
+def test_a_gate_flag_from_a_heal_logs_the_gate(project_ctx):
+    judge = judge_of({BIG: {"text": JOB10, "verdict": "flag"}})
+    job = heal(project_ctx, judge, judged=KN_FLAG, style="Brisk; calls him Foo-kun.")
+    assert f'Judge re-checked the style of "{BIG}" (\'Arisu-chan\' is known): flagged: {UNKNOWN_NAME}: Foo-kun (judge: {JOB10})' in logs_of(project_ctx, job)
+
+
+def test_an_owner_cleared_style_blocks_the_names_path(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, judged=OKURA_FLAG, glossary=[OKURA], edited=("personality_prompt",))
+    assert style_requests(judge) == []
+
+
+def test_known_names_only_edges():
+    from app.translation.style_judge import known_names_only
+
+    arisu = [Character(name_jp=BIG, name_en="Arisu Sagisawa", given_en="Arisu", family_en="Sagisawa")]
+    assert known_names_only("'Arisu-chan' is missing.", arisu, []) == []
+    assert known_names_only("'Arisu-chan' is unknown.", arisu, []) == []
+    assert known_names_only("She calls him 'Arisu-chan.' Also 'Sagisawa-san' is absent.", arisu, []) == []
+    assert known_names_only("She uses 'Arisu-chan', which is not in the character's register.", arisu, []) == []
+    assert known_names_only("'Arisu-chan' is not in the known names.", arisu, []) == ["Arisu-chan"]
+    assert known_names_only("\u2018Arisu-chan\u2019 is absent from Known characters.", arisu, []) == ["Arisu-chan"]
+    assert known_names_only("'Arisu-chan' isn\u2019t listed.", arisu, []) == ["Arisu-chan"]
+    assert known_names_only("'Arisu-chan' is absent", arisu, []) == ["Arisu-chan"]
