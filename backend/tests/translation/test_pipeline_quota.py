@@ -193,7 +193,7 @@ def test_the_owner_answering_fallback_sends_waiting_chunks_there_until_the_reset
     assert len(fb.requests) == 1 and len(runner.requests) == 1  # chunk 1 to the fallback, chunk 2 after the reset
     assert len(w.sleeps) == 3
     results, _ = w.results()
-    by_fb = [r for r in results if r.fallback == "failed"]
+    by_fb = [r for r in results if r.fallback == "quota"]  # its own count, not a failure
     (tagged,) = by_fb
     assert all(r.answered_by == "api:fb" and r.answered_with == "(Answered by fb: agy reached its quota.)"
                for r in tagged.replies.values())

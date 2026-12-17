@@ -350,22 +350,14 @@ test('strip ignores a missing or malformed batch summary', () => {
   expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
 })
 
-test('a job with summary.fallback shows the answered count and the blocked and failed split, with or without stages', () => {
-  const summary = { fallback: { answered: 2, blocked: 1, failed: 1 } }
+test('the strip shows no fallback count: it lives in This run', () => {
+  const summary = { fallback: { answered: 2, blocked: 1, failed: 1, quota: 0 } }
   const stages: JobStage[] = [{ key: 'draft', label: 'Draft', state: 'done', done: 3, total: 3 }]
   const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary, stages })} />)
-  expect(screen.getByText('2 answered by fallback')).toHaveClass('text-indigo')
-  expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
+  expect(screen.queryByText(/fallback/)).toBeNull()
   unmount()
   render(<PipelineStrip job={job({ status: 'done', summary })} />)
-  expect(screen.getByText('2 answered by fallback')).toBeInTheDocument()
-  expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
-})
-
-test('a job with no summary.fallback shows no fallback count', () => {
-  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} />)
-  expect(screen.queryByText(/answered by fallback/)).toBeNull()
-  expect(screen.queryByText(/blocked,/)).toBeNull()
+  expect(screen.queryByText(/fallback/)).toBeNull()
 })
 
 test('a job with summary.judge shows its counts, leaving out zero parts but asked', () => {

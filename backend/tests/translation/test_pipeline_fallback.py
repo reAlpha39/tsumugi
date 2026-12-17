@@ -634,7 +634,7 @@ def test_summary_counts_fallback_lines(ctx_with_lines, make_job_ctx):
     job_id, _ = _run_stage(ctx, make_job_ctx, runner, fb, "draft", chunk_size=3)
 
     with ctx.Session() as db:
-        assert db.get(Job, job_id).summary["fallback"] == {"answered": 6, "blocked": 3, "failed": 3}
+        assert db.get(Job, job_id).summary["fallback"] == {"answered": 6, "blocked": 3, "failed": 3, "quota": 0}
 
 
 def test_summary_counts_a_blocked_chunk_and_a_failed_line(ctx_with_lines, make_job_ctx):
@@ -653,9 +653,11 @@ def test_summary_counts_a_blocked_chunk_and_a_failed_line(ctx_with_lines, make_j
             RunnerResult({5: reply}, 1, 1, 1, "m"),  # the stage runner's own
         ],
     )
-    assert job.summary == {"stage": "draft", "fallback": {"answered": 4, "blocked": 3, "failed": 1}}
+    assert job.summary == {"stage": "draft", "fallback": {"answered": 4, "blocked": 3, "failed": 1, "quota": 0}}
     _count_fallback(job, [RunnerResult({6: reply}, 1, 1, 1, "m", fallback="failed")])  # a later chunk adds to it
-    assert job.summary["fallback"] == {"answered": 5, "blocked": 3, "failed": 2}
+    assert job.summary["fallback"] == {"answered": 5, "blocked": 3, "failed": 2, "quota": 0}
+    _count_fallback(job, [RunnerResult({7: reply, 8: reply}, 1, 1, 1, "m", fallback="quota")])  # a quota reroute
+    assert job.summary["fallback"] == {"answered": 7, "blocked": 3, "failed": 2, "quota": 2}
 
 
 def test_no_fallback_answers_leaves_no_fallback_key(ctx_with_lines, make_job_ctx, monkeypatch):
