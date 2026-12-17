@@ -1557,7 +1557,8 @@ def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int]
             record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome.removeprefix(FAILED_PREFIX)}')
             continue
         tally[outcome] += 1
-        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}: {settled.reason}')
+        why_settled = f"{settled.gate} (judge: {settled.reason})" if settled.gate else settled.reason or "no reason given"
+        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}: {why_settled}')
     return tally
 
 
