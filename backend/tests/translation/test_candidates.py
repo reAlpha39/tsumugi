@@ -194,6 +194,7 @@ def test_a_go_or_o_address_body_is_not_proposed_beside_the_prefixed_form(db):
 
 def test_a_run_longer_than_the_address_keeps_its_kanji_term(db):
     assert set(_terms(db, _lines("お嬢様学校"))) == {"お嬢様", "嬢様学校"}
+    assert set(_terms(db, _lines("お姉様方"))) == {"お姉様", "姉様方"}
 
 
 def test_everyday_o_and_go_words_are_unchanged(db):
