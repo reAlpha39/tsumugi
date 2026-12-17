@@ -23,7 +23,7 @@ A cheaper agent proposed each style below from sample lines that are often not t
 - "accept": the style fits the samples and the style guide.
 - "edit": the style is wrong in one detail and you are sure of a better one; give the whole replacement in "style", one or two plain English sentences, at most 300 characters. Never invent a habit the samples do not show.
 - "flag": you cannot settle it (the samples show no clear voice, two voices fit, it contradicts the guide): the owner decides.
-A style may name other people only by the English names listed above (Known characters and Glossary). Flag a style that names someone by a name or address form that is not listed there; generic family, school or self-reference address forms (Onii-chan, Senpai, Ore-sama) are fine. When you flag for such a name, quote it in single quotes in "text".
+A style may name other people only by the English names listed above (Known characters and Glossary). Flag a style that names someone by a name or address form that is not listed there; generic family, school or self-reference address forms (Onii-chan, Senpai, Ore-sama) are fine. A listed character's given or family name alone, with or without an address suffix, counts as listed (Nana-chan and Miyama-san for Nana Miyama). When you flag for such a name, quote it in single quotes in "text".
 Each sample line starts with its speaker tag in brackets. Lines marked (context) are other speakers around the character's lines: judge the voice only from the unmarked ones.
 Prefer accept when the style is reasonable.
 Reply with only one JSON object from each proposal number to:
@@ -153,6 +153,13 @@ def gate_name(gate: str) -> str:
 def quoted_names(reason: str) -> list[str]:
     """The names a reason quotes in single quotes, in order, once each."""
     return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason)))
+
+
+def known_names_only(reason: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> list[str]:
+    """The names `reason` quotes when it quotes some and every one is known, else []: a flag for such names
+    names no one the project does not know."""
+    names = quoted_names(reason)
+    return names if names and all(is_known(n, characters, glossary) for n in names) else []
 
 
 def judged_record(settled: Settled, runner: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> dict:
