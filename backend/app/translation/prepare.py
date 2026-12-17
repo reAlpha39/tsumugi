@@ -86,7 +86,7 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.style_judge import judged_record, known_names_only, label_sample, settle_style, style_judge_request, style_verdict
+from app.translation.style_judge import judged_record, label_sample, quoted_names, settle_style, style_judge_request, style_verdict
 from app.translation.speaker_merge import merge_held_speakers, merge_message
 from app.translation.style_heal import (
     FAILED_PREFIX, ROLLED_BACK, apply_heal, decline_walk_on_styles, heal_candidates, heal_inputs, heal_reason, waited_names,
@@ -1522,9 +1522,11 @@ def _judge_styles(env: _Env, judge: Runner) -> None:
 def _heal_why(reason: str, prop: Proposal) -> str:
     if reason == "samples":
         return "its samples now name their speakers"
-    names = waited_names((prop.payload or {}).get("judged") or {})
+    judged = (prop.payload or {}).get("judged") or {}
+    names = quoted_names(judged.get("reason") or "") if reason == "known_names" else waited_names(judged)
     quoted = ", ".join(f"'{n}'" for n in names)
-    return f"{quoted} {'is' if len(names) == 1 else 'are'} now known"
+    now = "" if reason == "known_names" else "now "
+    return f"{quoted} {'is' if len(names) == 1 else 'are'} {now}known"
 
 
 def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
@@ -1548,15 +1550,6 @@ def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int]
         if (settled := style_verdict(prop, res.replies.get(number), characters, glossary)) is None:
             tally["failed"] += 1
             continue
-        if prop.status == "accepted" and settled.verdict == "flag" and not settled.gate and (
-            names := known_names_only(settled.reason, characters, glossary)
-        ):
-            # the judge took a known name's part (`Nana-chan` for Nana Miyama) for an unknown one: keep the style
-            quoted = ", ".join(f"'{n}'" for n in names)
-            record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge flagged the style of "{prop.key}" only for names the project knows ({quoted}); it stays accepted')
-            prop.payload = {**prop.payload, "judged": {**judged_record(settled, judge.name, characters, glossary), "kept": True}}
-            tally["accepted"] += 1
-            continue
         because = _heal_why(why, prop)
         outcome = apply_heal(db, prop, holder, settled, judge.name, characters, glossary)
         if outcome.startswith(FAILED_PREFIX):
@@ -1564,7 +1557,7 @@ def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int]
             record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome.removeprefix(FAILED_PREFIX)}')
             continue
         tally[outcome] += 1
-        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}')
+        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}: {settled.reason}')
     return tally
 
 
