@@ -150,8 +150,8 @@ describe('format', () => {
     it('formats the run cost', () => {
       expect(costText({ cost: 0.04 })).toBe('$0.04')
       expect(costText({ cost: 2.05, batch_cost: 1.84 })).toBe('$2.05 (batch $1.84)')
-      expect(costText({ cost: 0.03, cost_partial: true })).toBe('$0.03 + agy')
-      expect(costText({ cost: 2.05, batch_cost: 1.84, cost_partial: true })).toBe('$2.05 (batch $1.84) + agy')
+      expect(costText({ cost: 0.03, cost_partial: true })).toBe('$0.03 + subs')
+      expect(costText({ cost: 2.05, batch_cost: 1.84, cost_partial: true })).toBe('$2.05 (batch $1.84) + subs')
       expect(costText({ cost: 0.0042 })).toBe('$0.0042')
     })
     it('rounds sub-cent costs to two significant figures', () => {

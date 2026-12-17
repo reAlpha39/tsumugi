@@ -16,7 +16,7 @@ it('the Cost row sits right after Tokens', () => {
   render(<MemoryRouter><RunSidebar job={j} progress={null} /></MemoryRouter>)
   const labels = rowLabels()
   expect(labels[labels.indexOf('Tokens') + 1]).toBe('Cost')
-  expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$0.03 + agy')
+  expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$0.03 + subs')
 })
 
 it('shows a dash for the cost with no run or no cost', () => {
