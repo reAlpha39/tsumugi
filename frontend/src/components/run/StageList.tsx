@@ -2,16 +2,15 @@ import { Check } from 'lucide-react'
 import type { JSX } from 'react'
 import type { JobOut } from '../../types'
 import { Card } from '../common/Card'
-import { batchWait, fallbackCounts, fallbackText, stageCount } from './stages'
+import { batchWait, stageCount } from './stages'
 
-/** The phone's vertical stage list: every stage with its state and count, and the fallback line under it. */
+/** The phone's vertical stage list: every stage with its state and count. */
 export function StageList({ job, className = '' }: { job: JobOut | null; className?: string }): JSX.Element | null {
   const stages = job?.stages ?? []
   if (!job || stages.length === 0) return null
 
   const isLive = job.status === 'running' || job.status === 'queued'
   const wait = batchWait(job)
-  const fb = fallbackCounts(job)
 
   return (
     <Card as="section" aria-labelledby="run-stages" className={`shrink-0 p-4 ${className}`}>
@@ -42,9 +41,6 @@ export function StageList({ job, className = '' }: { job: JobOut | null; classNa
           )
         })}
       </ol>
-      {fb && (
-        <p className="mt-1 text-indigo text-meta">{fallbackText(fb)}</p>
-      )}
     </Card>
   )
 }
