@@ -403,3 +403,9 @@ desktop session, then set its path in Settings > Host and access > Codex path (`
 to `codex.exe`). Every call runs `codex exec` read-only in an empty temp folder with the prompt on stdin, the machine's
 config and rules files ignored, web search and its other tools off. The nav rail's usage panel reads the plan's limits
 through `codex app-server` (no model call).
+
+A codex runner's Reasoning sets `model_reasoning_effort`: Off sends `minimal`, Default sends nothing (the model's own
+default), and Low, Medium, High, Extra high (`xhigh`) and Max (`max`) pass through. API runners offer the same levels
+(`reasoning.effort` on OpenRouter, `reasoning_effort` elsewhere; Off sends `none`). Which levels a model accepts is the
+provider's call (codex-cli 0.178.0 lists low, medium, high, xhigh, max and ultra); a level the model lacks fails the call
+with the provider's own error.

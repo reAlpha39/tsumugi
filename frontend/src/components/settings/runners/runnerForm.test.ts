@@ -242,3 +242,8 @@ test('codex toUpdate sends no endpoint and keeps reasoning', () => {
 test('codex draft needs no endpoint', () => {
   expect(validateDraft({ ...codexDraft, name: 'c' }, []).base_url).toBeUndefined()
 })
+
+test('Extra high and Max reasoning survive a switch between codex and API', () => {
+  expect(withKind({ ...codexDraft, reasoning: 'xhigh' }, 'api')).toMatchObject({ type: 'api', reasoning: 'xhigh' })
+  expect(withKind({ ...draftOf(local), reasoning: 'max' }, 'codex')).toMatchObject({ type: 'codex', reasoning: 'max' })
+})
