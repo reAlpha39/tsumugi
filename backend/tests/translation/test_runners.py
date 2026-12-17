@@ -35,7 +35,7 @@ def test_default_reasoning_sends_no_field(base_url):
     assert "reasoning" not in body and "reasoning_effort" not in body
 
 
-@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high")])
+@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "max")])
 def test_openrouter_reasoning_object(level, effort):
     body = _captured_body("https://openrouter.ai/api/v1", reasoning=level)
     assert body["reasoning"] == {"effort": effort} and "reasoning_effort" not in body
@@ -46,7 +46,7 @@ def test_openrouter_subdomain_counts():
     assert body["reasoning"] == {"effort": "low"} and "reasoning_effort" not in body
 
 
-@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high")])
+@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "max")])
 @pytest.mark.parametrize("base_url", ["https://notopenrouter.ai/v1", "https://openrouter.ai.evil.example/v1"])
 def test_other_host_reasoning_effort(level, effort, base_url):
     body = _captured_body(base_url, reasoning=level)

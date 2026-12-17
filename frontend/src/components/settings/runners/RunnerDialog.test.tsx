@@ -328,3 +328,12 @@ test('Kind Codex CLI shows Reasoning and the Codex model hint, and hides the API
   expect(screen.queryByLabelText(/^Batch:/)).toBeNull()
   expect(screen.getByText('The Codex model id, for example gpt-6-luna.')).toBeInTheDocument()
 })
+
+test('API and Codex runners offer Extra high and Max reasoning', async () => {
+  const { user } = show({ saved: null })
+  const levels = () => Array.from(screen.getByLabelText('Reasoning').querySelectorAll('option')).map((o) => o.textContent)
+  const all = ['Default', 'Off', 'Low', 'Medium', 'High', 'Extra high', 'Max']
+  expect(levels()).toEqual(all)
+  await user.selectOptions(screen.getByLabelText('Kind'), 'Codex CLI')
+  expect(levels()).toEqual(all)
+})

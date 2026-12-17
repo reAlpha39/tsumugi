@@ -42,7 +42,7 @@ def test_reasoning_round_trips(client):
 
 
 def test_unknown_reasoning_rejected(client):
-    assert client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "max"}]).status_code == 422
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "ultra"}]).status_code == 422
     assert load_settings().runners == []
 
 
@@ -788,3 +788,11 @@ def test_codex_runner_refuses_batch_and_structured_output(client, flag):
 def test_cli_custom_agent_takes_codex(client):
     r = client.put(CLI_AGENT, json={"cli": "codex", "enabled": True})
     assert r.status_code == 200 and r.json() == {"cli_custom_agent": {"codex": True}}
+
+
+@pytest.mark.parametrize("level", ["xhigh", "max"])
+@pytest.mark.parametrize("runner", [RUNNER, CODEX])
+def test_api_and_codex_runners_save_extra_high_and_max_reasoning(client, runner, level):
+    response = client.put("/api/settings/runners", json=[{**runner, "reasoning": level}])
+    assert response.status_code == 200
+    assert response.json()[0]["reasoning"] == level

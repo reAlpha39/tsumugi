@@ -377,7 +377,7 @@ export interface PatchBuilt {
   readiness: Readiness
 }
 
-export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high'
+export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export interface RunnerConfig {
   name: string

@@ -37,7 +37,7 @@ DISABLED_FEATURES = (
     "shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
     "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool",
 )
-EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high"}  # "default" sends none
+EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}  # "default" sends none
 
 
 def _events(stdout: str) -> list[dict]:
