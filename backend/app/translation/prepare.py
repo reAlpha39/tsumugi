@@ -86,7 +86,7 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.style_judge import settle_style, style_judge_request
+from app.translation.style_judge import label_sample, settle_style, style_judge_request
 from app.translation.speaker_merge import merge_held_speakers, merge_message
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
@@ -1128,6 +1128,30 @@ def _judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig)
     }
 
 
+def _style_judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig) -> dict[int, list[Sample]]:
+    """`_judge_samples` with each line's speaker tag in front, and a line the proposal's character does not speak
+    marked (context): the style judge must not read a neighbour's voice as the character's."""
+    ids = {lid for p in props for lid in p.payload.get("sample_line_ids") or []}
+    lines = {line.id: line for line in db.query(Line).filter(Line.id.in_(ids))} if ids else {}
+    owners = {c.name_jp: c.id for c in db.query(Character).filter(Character.name_jp.in_({p.key for p in props}))}
+    return {
+        p.id: [
+            Sample(
+                lid,
+                label_sample(
+                    plain_text(lines[lid], config),
+                    (lines[lid].speaker_raw or "").strip(" \t\u3000") or None,
+                    lines[lid].character_id is not None and lines[lid].character_id == owners.get(p.key),
+                ),
+                lines[lid].translation,
+            )
+            for lid in p.payload.get("sample_line_ids") or []
+            if lid in lines
+        ]
+        for p in props
+    }
+
+
 def _add_judge_tally(
     db: Session, env: _Env, tally: Counter[str], message: str | None = None, key: str = "judge"
 ) -> None:
@@ -1411,7 +1435,7 @@ def _suggest_for_flags(env: _Env, judge: Runner) -> None:
 
 def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
     """The style judge's requests for these proposals, split to the prompt budget."""
-    samples = _judge_samples(db, props, env.config)
+    samples = _style_judge_samples(db, props, env.config)
     project, characters, entries = db.get(Project, env.ctx.slug), db.query(Character).all(), db.query(GlossaryEntry).all()
     return [
         ([p.id for p in chunk], request)

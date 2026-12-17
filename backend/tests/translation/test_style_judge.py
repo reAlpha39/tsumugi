@@ -1,9 +1,10 @@
 import re
 
-from app.db.models import Character, GlossaryEntry, JobEvent, Proposal
+from app.characters import resolve_speakers
+from app.db.models import Character, GlossaryEntry, JobEvent, Line, Proposal
 from app.translation.runners import RunnerError
 from app.translation.runners import Reply
-from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME, settle_style, unknown_name
+from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME, label_sample, settle_style, unknown_name
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 
@@ -35,17 +36,28 @@ def style_requests(judge):
     return [r for r in judge.requests if r.system.startswith(STYLE_OPENING)]
 
 
-def seed(*, characters=((ARISU, ARISU_FIELDS),), key=ARISU, style="Brisk and teasing.", is_new=False, have_style=""):
+def tagged_lines(db, rows):
+    """Lines (tag, source, translation), tagged and resolved onto the characters, in this order."""
+    lines = add_lines(db, [("file1.ks", source, translation) for _, source, translation in rows])
+    for line, (tag, _, _) in zip(lines, rows, strict=True):
+        line.speaker_raw = tag
+    db.flush()
+    resolve_speakers(db)
+    return lines
+
+
+def seed(*, characters=((ARISU, ARISU_FIELDS),), key=ARISU, style="Brisk and teasing.", is_new=False, have_style="", sample_lines=None):
     def setup(db):
         for name_jp, fields in characters:
             add_character(db, name_jp, **fields)
         if have_style:
             db.query(Character).filter_by(name_jp=key).one().personality_prompt = have_style
-        line = add_lines(db, [("file1.ks", "はい。", "Yes.")])[0]
+        lines = tagged_lines(db, sample_lines) if sample_lines else add_lines(db, [("file1.ks", "はい。", "Yes.")])
+        line = lines[0]
         db.add(
             Proposal(
                 kind="character", key=key, status="pending", note="Agent note",
-                payload={"name": "", "is_new": is_new, "style": style, "held": {}, "line_count": 5, "sample_line_ids": [line.id]},
+                payload={"name": "", "is_new": is_new, "style": style, "held": {}, "line_count": 5, "sample_line_ids": [ln.id for ln in lines]},
             )
         )
 
@@ -243,3 +255,45 @@ def test_the_error_cut_is_defined_once():
     from app.translation import name_job, prepare, speakers
 
     assert name_job.ERROR_CUT is speakers.ERROR_CUT is prepare.ERROR_CUT
+
+
+MIXED = [("有里栖", "はい。", "Yes."), ("月子", "うん。", None), (None, "風が吹く。", None)]
+
+
+def test_label_sample_marks_own_and_context_lines():
+    assert label_sample("はい。", "有里栖", True) == "[有里栖] はい。"
+    assert label_sample("うん。", "月子", False) == "(context) [月子] うん。"
+    assert label_sample("風が吹く。", None, False) == "(context) [narration] 風が吹く。"
+
+
+def test_style_samples_mark_other_speakers_as_context(project_ctx):
+    judge = judge_of()
+    go(project_ctx, judge, characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)
+    [req] = style_requests(judge)
+    assert "- [有里栖] はい。 | Yes." in req.user
+    assert "- (context) [月子] うん。" in req.user
+    assert "- (context) [narration] 風が吹く。" in req.user
+
+
+def test_an_alias_line_is_the_characters_own(project_ctx):
+    judge = judge_of()
+    go(project_ctx, judge, characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)
+    assert "(context) [有里栖]" not in style_requests(judge)[0].user
+
+
+def test_the_glossary_judge_request_has_no_speaker_labels(project_ctx):
+    judge = judge_of()
+
+    def setup(db):
+        seed(characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)(db)
+        ids = [line.id for line in db.query(Line)]
+        glossary_proposal(db, "表示", sample_line_ids=ids)
+
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=setup)
+    glossary = [r for r in judge.requests if not r.system.startswith(STYLE_OPENING)]
+    assert glossary and all("(context)" not in r.user and "[narration]" not in r.user for r in glossary)
+
+
+def test_the_style_judge_prompt_explains_context_and_quoting():
+    assert "(context)" in JUDGE_STYLE_SYSTEM
+    assert "single quotes" in JUDGE_STYLE_SYSTEM

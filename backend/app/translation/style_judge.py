@@ -21,7 +21,8 @@ A cheaper agent proposed each style below from sample lines that are often not t
 - "accept": the style fits the samples and the style guide.
 - "edit": the style is wrong in one detail and you are sure of a better one; give the whole replacement in "style", one or two plain English sentences, at most 300 characters. Never invent a habit the samples do not show.
 - "flag": you cannot settle it (the samples show no clear voice, two voices fit, it contradicts the guide): the owner decides.
-A style may name other people only by the English names listed above (Known characters and Glossary). Flag a style that names someone by a name or address form that is not listed there; generic family, school or self-reference address forms (Onii-chan, Senpai, Ore-sama) are fine.
+A style may name other people only by the English names listed above (Known characters and Glossary). Flag a style that names someone by a name or address form that is not listed there; generic family, school or self-reference address forms (Onii-chan, Senpai, Ore-sama) are fine. When you flag for such a name, quote it in single quotes in "text".
+Each sample line starts with its speaker tag in brackets. Lines marked (context) are other speakers around the character's lines: judge the voice only from the unmarked ones.
 Prefer accept when the style is reasonable.
 Reply with only one JSON object from each proposal number to:
 - "text": one short reason for your verdict.
@@ -46,6 +47,12 @@ GENERIC_ADDRESS = frozenset(
 def _plain(text: str) -> str:
     """Casefolded, without combining marks: `Ojō` reads `ojo`."""
     return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch))
+
+
+def label_sample(text: str, tag: str | None, own: bool) -> str:
+    """A sample line with its speaker tag; a line the character does not speak is marked (context)."""
+    label = f"[{tag or 'narration'}] {text}"
+    return label if own else f"(context) {label}"
 
 
 def style_judge_request(
