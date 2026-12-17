@@ -83,17 +83,18 @@ export function stageText(s: JobStage, wait: BatchWait | null = null): string {
   return wait && BATCH_STAGES.has(s.key) && s.state === 'current' ? `${s.label} · ${count}` : `${s.label} ${count}`
 }
 
-/** Narrow `summary.fallback` (typed loosely) to its counts; null when the run never used the fallback runner. */
-export function fallbackCounts(job: JobOut | null): { answered: number; blocked: number; failed: number } | null {
-  const f = job?.summary?.fallback
-  if (typeof f !== 'object' || f === null) return null
-  const { answered, blocked, failed } = f as Record<string, unknown>
-  const n = (v: unknown) => (typeof v === 'number' ? v : 0)
-  return { answered: n(answered), blocked: n(blocked), failed: n(failed) }
+export interface FallbackCounts {
+  answered: number
+  blocked: number
+  failed: number
+  quota: number // lines sent there because the stage runner was out of quota; 0 for a run from before the count
 }
 
-/** The fallback line: "1,234 answered by fallback (1,000 blocked, 2,000 failed)". */
-export const fallbackText = (fb: { answered: number; blocked: number; failed: number }): string => {
-  const n = (v: number) => v.toLocaleString('en-US')
-  return `${n(fb.answered)} answered by fallback (${n(fb.blocked)} blocked, ${n(fb.failed)} failed)`
+/** Narrow `summary.fallback` (typed loosely) to its counts; null when the run never used the fallback runner. */
+export function fallbackCounts(job: JobOut | null): FallbackCounts | null {
+  const f = job?.summary?.fallback
+  if (typeof f !== 'object' || f === null) return null
+  const { answered, blocked, failed, quota } = f as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+  return { answered: n(answered), blocked: n(blocked), failed: n(failed), quota: n(quota) }
 }

@@ -489,7 +489,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
         raise FallbackFailed(f"Fallback {fallback.name} failed: {e}", fallback.name, e) from e
     return replace(
         answered,
-        fallback="failed",
+        fallback="quota",  # the stage runner is out of quota, not failing
         replies={
             lid: replace(reply, answered_by=fallback.author, answered_with=sentence)
             for lid, reply in answered.replies.items()
@@ -1053,6 +1053,7 @@ def _count_fallback(job: Job, results: list[RunnerResult]) -> None:
             "answered": tally.get("answered", 0) + count,
             "blocked": tally.get("blocked", 0) + (count if result.fallback == "blocked" else 0),
             "failed": tally.get("failed", 0) + (count if result.fallback == "failed" else 0),
+            "quota": tally.get("quota", 0) + (count if result.fallback == "quota" else 0),
         }
     if tally:
         job.summary = {**job.summary, "fallback": tally}

@@ -35,3 +35,17 @@ it('on a phone the column shows the stage list and scrolls as one', () => {
   expect(list.closest('aside')).toHaveClass('max-[720px]:overflow-y-auto')
   expect(screen.getByRole('region', { name: 'Files' })).toHaveClass('max-[720px]:flex-none')
 })
+
+it('the fallback rows sit after Retries, one per reason that happened', () => {
+  render(<MemoryRouter><RunSidebar job={job({ summary: { fallback: { answered: 8535, blocked: 0, failed: 1, quota: 8534 } } })} progress={null} /></MemoryRouter>)
+  const labels = rowLabels()
+  expect(labels.slice(labels.indexOf('Retries') + 1, labels.indexOf('Tokens'))).toEqual(['Fallback after quota', 'Fallback after a failure'])
+  expect(screen.getByText('Fallback after quota').nextElementSibling).toHaveTextContent('8,534')
+  expect(screen.getByText('Fallback after a failure').nextElementSibling).toHaveTextContent('1')
+  expect(screen.queryByText('Fallback after a block')).toBeNull()
+})
+
+it('a run that never used the fallback shows no fallback row', () => {
+  render(<MemoryRouter><RunSidebar job={job()} progress={null} /></MemoryRouter>)
+  expect(rowLabels().some((l) => l?.startsWith('Fallback'))).toBe(false)
+})

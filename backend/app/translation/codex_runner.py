@@ -8,8 +8,11 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
+from app.agy_usage import UsageGroup, UsageReadError
+from app.codex_usage import read_codex_usage
 from app.core import proc
 from app.core.codex import NO_CODEX
 from app.core.config import RunnerConfig
@@ -76,8 +79,10 @@ def _turn_error(stdout: str) -> str | None:
 
 class CodexRunner:
     def __init__(self, config: RunnerConfig, codex_path: str | None, clock: Callable[[], float] = time.monotonic,
-                 *, custom_agent: bool = False, guard: bool = False):
+                 *, custom_agent: bool = False, guard: bool = False,
+                 usage: Callable[[str], list[UsageGroup]] = read_codex_usage):
         self._config = config
+        self._usage = usage  # Codex's plan usage (no model call): where a quota hit learns its reset time
         self._codex_path = codex_path
         self._clock = clock
         self._custom_agent = custom_agent  # False: Codex's own system prompt, no instructions file
@@ -129,6 +134,21 @@ class CodexRunner:
             reply = reply_path.read_text(encoding="utf-8", errors="replace") if reply_path.exists() else None
         return stdout, stderr, p.returncode, reply
 
+    def _reset_s(self) -> int | None:
+        """Seconds until Codex can be called again: the latest reset among the used-up limits (a used-up weekly limit
+        outlasts the five-hour one), read from Codex's usage. None when that read fails or no limit is used up,
+        so the quota gate falls back to its own wait limit as before."""
+        # ponytail: "used up" is 0% left as Codex reports it; a hit just under 100% used reads as unknown.
+        try:
+            groups = self._usage(self._codex_path or "")
+        except UsageReadError:
+            return None
+        now = datetime.now(UTC)
+        # a reset already past is stale usage: waiting 0 s would only meet the quota again
+        resets = [l.resets_at for g in groups for l in g.limits
+                  if l.remaining_percent == 0 and l.resets_at and l.resets_at > now]
+        return math.ceil((max(resets) - now).total_seconds()) if resets else None
+
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         prompt = f"{req.system}\n\n{req.user}"
         if self._guard and is_explicit(prompt):
@@ -140,7 +160,9 @@ class CodexRunner:
         finished = self._clock()
         reason: Reason = "timeout" if (finished - started) >= self._config.timeout_s else "failed"
         if QUOTA_TEXT in f"{stderr}\n{stdout}".lower():
-            raise _error("codex quota reached", stderr or stdout, prompt, reason="quota")
+            error = _error("codex quota reached", stderr or stdout, prompt, reason="quota")
+            error.reset_s = self._reset_s()
+            raise error
         if code != 0:
             raise _error(f"codex exited with code {code}", _turn_error(stdout) or stderr or stdout, prompt, reason=reason)
         if reply is None or not reply.strip():

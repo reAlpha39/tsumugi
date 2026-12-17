@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 import type { JobOut } from '../../types'
 import { Card } from '../common/Card'
 import { pipelineJudgeCounts } from '../common/judgeCounts'
-import { batchWait, currentStage, fallbackCounts, fallbackText, stageCount } from './stages'
+import { batchWait, currentStage, stageCount } from './stages'
 
 const fmt = (n: number) => n.toLocaleString('en-US')
 
@@ -67,16 +67,12 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
     bar = <Bar label={label} done={done} total={total} fill={isLive ? 'bg-indigo-solid' : 'bg-step'} />
   }
 
-  const fb = fallbackCounts(job)
   const judge = pipelineJudgeCounts(job.summary)
 
   return (
     <Card as="section" aria-label="Run status" className={`flex-col gap-2 px-4 py-3 ${className}`}>
       <div className="flex items-baseline justify-between gap-2 text-sm">{head}</div>
       {bar}
-      {fb && (
-        <span className="text-indigo text-meta">{fallbackText(fb)}</span>
-      )}
       {judge && <span className="text-indigo text-meta">{judge}</span>}
     </Card>
   )

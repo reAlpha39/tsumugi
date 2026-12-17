@@ -69,10 +69,10 @@ test('no job renders nothing', () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-test('fallback and judge counts show under the bar', () => {
+test('the judge count shows under the bar, the fallback count does not', () => {
   const summary = { fallback: { answered: 8, blocked: 0, failed: 1 }, judge: { asked: 3, added: 1 } }
   render(<RunStatus job={job({ status: 'running', stages: stages(), summary })} />)
-  expect(screen.getByText('8 answered by fallback (0 blocked, 1 failed)')).toHaveClass('text-indigo', 'text-meta')
+  expect(screen.queryByText(/fallback/)).toBeNull()
   expect(screen.getByText(pipelineJudgeCounts(summary)!)).toHaveClass('text-indigo', 'text-meta')
 })
 
@@ -84,9 +84,4 @@ test('during a Draft batch wait the bar follows the batch count', () => {
   const bar = screen.getByRole('progressbar', { name: 'Draft' })
   expect(bar).toHaveAttribute('aria-valuenow', '412')
   expect(bar).toHaveAttribute('aria-valuemax', '980')
-})
-
-test('the fallback line formats every count', () => {
-  render(<RunStatus job={job({ status: 'running', stages: stages(), summary: { fallback: { answered: 1234, blocked: 1000, failed: 2000 } } })} />)
-  expect(screen.getByText('1,234 answered by fallback (1,000 blocked, 2,000 failed)')).toBeInTheDocument()
 })
