@@ -5,6 +5,7 @@ from app.db.models import Character, GlossaryEntry, Job, JobEvent, Line, Project
 from app.translation.name_job import run_name_speakers
 from app.translation.runners import RunnerError
 from app.translation.speakers import MAX_SPEAKERS
+from app.translation.style_scope import MIN_SPEAKER_LINES
 from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -289,7 +290,7 @@ def test_a_failed_later_call_keeps_the_earlier_batch_and_leaves_a_note(project_c
 
 
 def test_the_job_logs_a_proposal_its_new_character_settled(project_ctx):
-    seed_lines(project_ctx, "少女")
+    seed_lines(project_ctx, *["少女"] * MIN_SPEAKER_LINES)  # a walk-on's proposal would be declined, not re-keyed
     with project_ctx.Session() as db:
         db.add(Proposal(
         kind="character",
@@ -309,7 +310,7 @@ def test_the_job_logs_a_proposal_its_new_character_settled(project_ctx):
 
 
 def test_the_job_attaches_a_name_part_tag_and_settles_its_proposal(project_ctx):
-    seed_lines(project_ctx, "ニコラ", "少女")
+    seed_lines(project_ctx, *["ニコラ"] * MIN_SPEAKER_LINES, "少女")
     with project_ctx.Session() as db:
         db.add(Character(name_jp="ニコラ・ケフェウス", name_en="Nicola Cepheus", aliases=[], user_edited_fields=[]))
         db.add(Proposal(

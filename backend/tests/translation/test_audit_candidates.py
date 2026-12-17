@@ -151,3 +151,10 @@ def test_pick_samples_output_is_unchanged(project_ctx):
         picked = pick_samples(cand, by_id, SAMPLE_CONFIG, 4)
     # round-robin in file order: a, b, c, then a again
     assert [s.line_id for s in picked] == [lines[0].id, lines[2].id, lines[5].id, lines[1].id]
+
+
+def test_a_joined_term_holding_an_existing_entry_is_skipped_as_covered(project_ctx):
+    rows = [("a.ks", "クリーニング・フェアリーだ", "Cleaning Fairy.")] * 2
+    entry = GlossaryEntry(source_term="フェアリー")
+    assert "クリーニング・フェアリー" in cands(project_ctx, rows)
+    assert "クリーニング・フェアリー" not in cands(project_ctx, rows, entries=[entry])

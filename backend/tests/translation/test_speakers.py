@@ -16,6 +16,7 @@ from app.translation.speakers import (
     naming_request,
     unnamed_tags,
 )
+from app.translation.style_scope import MIN_SPEAKER_LINES
 from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -380,7 +381,7 @@ def test_a_glossary_english_with_a_forbidden_character_is_asked_of_the_model(db,
 
 def test_naming_a_tag_turns_its_open_new_speaker_proposal_into_that_character_s_style(db, project):
     glossary(db, 一登="Ichito")
-    lines = add_lines(db, ("一登", "a"))
+    lines = add_lines(db, *[("一登", "a")] * MIN_SPEAKER_LINES)  # a walk-on's proposal would be declined, not re-keyed
     db.add(Proposal(
         kind="character",
         key="一登",

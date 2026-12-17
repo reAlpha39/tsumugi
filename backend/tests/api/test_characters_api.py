@@ -5,6 +5,7 @@ from app.core.config import load_settings
 from app.db.models import Character, Line, Project, Proposal
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.patching import collect_exports
+from app.translation.style_scope import MIN_SPEAKER_LINES
 
 
 def _url(slug, tail=""):
@@ -440,6 +441,12 @@ def test_the_routes_need_a_session(app, project_slug):
 @pytest.mark.parametrize("how", ["create", "alias"])
 def test_a_character_taking_a_tag_settles_its_open_new_speaker_proposal(client, project_slug, db_for, how):
     with db_for(project_slug) as db:
+        first = db.query(Line).order_by(Line.id).first()
+        db.add_all(  # a walk-on holder's proposal would be declined, not re-keyed
+            Line(file_id=first.file_id, ordinal=1000 + i, line_type="dialogue", speaker_raw="リン", source_raw=f"話{i}",
+                 source_hash=f"rin{i}")
+            for i in range(MIN_SPEAKER_LINES)
+        )
         db.add(Proposal(
         kind="character",
         key="リン",

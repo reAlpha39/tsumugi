@@ -33,28 +33,34 @@ def test_a_character_with_no_style_and_twenty_lines_is_a_candidate(db):
     assert (c.term, c.is_new, c.count, c.name_en, c.gender, c.notes) == ("愛乃亜", False, 20, "Menoa", "female", "Club leader.")
 
 
-def test_a_tag_with_no_character_is_a_candidate_at_any_line_count(db):
-    add_speaker_lines(db, "少女", 3); resolve_speakers(db)
-    [c] = candidates(db)
-    assert (c.term, c.is_new, c.count, c.character_id) == ("少女", True, 3, None)
+def test_a_tag_with_no_character_needs_twenty_lines(db):
+    add_speaker_lines(db, "少女", 19); add_speaker_lines(db, "少年", 20); resolve_speakers(db)
+    assert [c.term for c in candidates(db)] == ["少年"]
+
+
+def test_group_and_mask_tags_are_not_candidates(db):
+    add_character(db, "ちゃみ"); add_character(db, "リンダ")
+    for tag in ("ちゃみ・リンダ", "？？？"): add_speaker_lines(db, tag, 30)
+    resolve_speakers(db)
+    assert candidates(db) == []
 
 
 def test_narration_choice_and_orphaned_lines_are_not_speaker_lines(db):
-    lines = add_speaker_lines(db, "少女", 4)
+    lines = add_speaker_lines(db, "少女", 23)
     lines[0].speaker_raw = None; lines[1].line_type = "choice"; lines[2].status = ORPHANED
     resolve_speakers(db)
     [c] = candidates(db)
-    assert c.count == 1
+    assert c.count == 20
 
 
 def test_a_tag_is_trimmed_before_it_is_matched(db):
-    add_speaker_lines(db, "少女", 2); add_speaker_lines(db, "　少女 ", 2); resolve_speakers(db)
+    add_speaker_lines(db, "少女", 10); add_speaker_lines(db, "　少女 ", 10); resolve_speakers(db)
     [c] = candidates(db)
-    assert (c.term, c.count) == ("少女", 4)
+    assert (c.term, c.count) == ("少女", 20)
 
 
 def test_skipped_keys_are_left_out_and_the_rest_ordered_by_lines_then_key_and_capped(db):
-    for tag, n in (("乙", 5), ("甲", 9), ("丙", 5), ("丁", 7)): add_speaker_lines(db, tag, n)
+    for tag, n in (("乙", 20), ("甲", 24), ("丙", 20), ("丁", 22)): add_speaker_lines(db, tag, n)
     resolve_speakers(db)
     assert [c.term for c in candidates(db, skip={"丁"})] == ["甲", "丙", "乙"]
     assert [c.term for c in candidates(db, skip={"丁"}, cap=2)] == ["甲", "丙"]

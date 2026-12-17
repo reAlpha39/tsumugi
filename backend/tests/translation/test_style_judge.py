@@ -1,11 +1,21 @@
 import re
 
-from app.db.models import Character, GlossaryEntry, JobEvent, Proposal
+from app.characters import resolve_speakers
+from app.db.models import Character, GlossaryEntry, JobEvent, Line, Proposal
 from app.translation.runners import RunnerError
 from app.translation.runners import Reply
-from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME, settle_style, unknown_name
+from app.translation.style_scope import MIN_SPEAKER_LINES
+from app.translation.style_judge import (
+    JUDGE_STYLE_SYSTEM,
+    UNKNOWN_NAME,
+    is_known,
+    label_sample,
+    quoted_names,
+    settle_style,
+    unknown_name,
+)
 from tests.fakes import PrepareRunner
-from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
+from tests.prepare_helpers import add_character, add_lines, add_speaker_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 
 STYLE_OPENING = JUDGE_STYLE_SYSTEM.split(".")[0]
 NUMBERED = re.compile(r"^(\d+)\. (.+)$", re.M)
@@ -35,17 +45,31 @@ def style_requests(judge):
     return [r for r in judge.requests if r.system.startswith(STYLE_OPENING)]
 
 
-def seed(*, characters=((ARISU, ARISU_FIELDS),), key=ARISU, style="Brisk and teasing.", is_new=False, have_style=""):
+def tagged_lines(db, rows):
+    """Lines (tag, source, translation), tagged and resolved onto the characters, in this order."""
+    lines = add_lines(db, [("file1.ks", source, translation) for _, source, translation in rows])
+    for line, (tag, _, _) in zip(lines, rows, strict=True):
+        line.speaker_raw = tag
+    db.flush()
+    resolve_speakers(db)
+    return lines
+
+
+def seed(*, characters=((ARISU, ARISU_FIELDS),), key=ARISU, style="Brisk and teasing.", is_new=False, have_style="", sample_lines=None):
     def setup(db):
         for name_jp, fields in characters:
             add_character(db, name_jp, **fields)
         if have_style:
             db.query(Character).filter_by(name_jp=key).one().personality_prompt = have_style
-        line = add_lines(db, [("file1.ks", "はい。", "Yes.")])[0]
+        lines = tagged_lines(db, sample_lines) if sample_lines else add_lines(db, [("file1.ks", "はい。", "Yes.")])
+        line = lines[0]
+        if any(name_jp == key for name_jp, _ in characters):
+            add_speaker_lines(db, key, MIN_SPEAKER_LINES)  # enough lines that the walk-on rule keeps its style
+            resolve_speakers(db)
         db.add(
             Proposal(
                 kind="character", key=key, status="pending", note="Agent note",
-                payload={"name": "", "is_new": is_new, "style": style, "held": {}, "line_count": 5, "sample_line_ids": [line.id]},
+                payload={"name": "", "is_new": is_new, "style": style, "held": {}, "line_count": 5, "sample_line_ids": [ln.id for ln in lines]},
             )
         )
 
@@ -67,7 +91,7 @@ def test_the_judge_accepts_a_style(project_ctx):
     job = go(project_ctx, judge)
     p = proposals(project_ctx, "character")[ARISU]
     assert p.status == "accepted" and p.note.endswith(" (Accepted by the judge: fine)")
-    assert p.payload["judged"] == {"verdict": "accept", "reason": "fine", "runner": "judge"}
+    assert p.payload["judged"] == {"verdict": "accept", "reason": "fine", "runner": "judge", "labeled": True}
     style, edited = style_of(project_ctx)
     assert style == "Brisk and teasing." and "personality_prompt" not in edited
     assert job.summary["style_judge"] == {"asked": 1, "accepted": 1, "edited": 0, "flagged": 0, "failed": 0}
@@ -243,3 +267,88 @@ def test_the_error_cut_is_defined_once():
     from app.translation import name_job, prepare, speakers
 
     assert name_job.ERROR_CUT is speakers.ERROR_CUT is prepare.ERROR_CUT
+
+
+MIXED = [("有里栖", "はい。", "Yes."), ("月子", "うん。", None), (None, "風が吹く。", None)]
+
+
+def test_label_sample_marks_own_and_context_lines():
+    assert label_sample("はい。", "有里栖", True) == "[有里栖] はい。"
+    assert label_sample("うん。", "月子", False) == "(context) [月子] うん。"
+    assert label_sample("風が吹く。", None, False) == "(context) [narration] 風が吹く。"
+
+
+def test_style_samples_mark_other_speakers_as_context(project_ctx):
+    judge = judge_of()
+    go(project_ctx, judge, characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)
+    [req] = style_requests(judge)
+    assert "- [有里栖] はい。 | Yes." in req.user
+    assert "- (context) [月子] うん。" in req.user
+    assert "- (context) [narration] 風が吹く。" in req.user
+
+
+def test_an_alias_line_is_the_characters_own(project_ctx):
+    judge = judge_of()
+    go(project_ctx, judge, characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)
+    assert "(context) [有里栖]" not in style_requests(judge)[0].user
+
+
+def test_the_glossary_judge_request_has_no_speaker_labels(project_ctx):
+    judge = judge_of()
+
+    def setup(db):
+        seed(characters=((ARISU, {**ARISU_FIELDS, "aliases": ["有里栖"]}),), sample_lines=MIXED)(db)
+        ids = [line.id for line in db.query(Line)]
+        glossary_proposal(db, "表示", sample_line_ids=ids)
+
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), judge=judge, setup=setup)
+    glossary = [r for r in judge.requests if not r.system.startswith(STYLE_OPENING)]
+    assert glossary and all("(context)" not in r.user and "[narration]" not in r.user for r in glossary)
+
+
+def test_the_style_judge_prompt_explains_context_and_quoting():
+    assert "(context)" in JUDGE_STYLE_SYSTEM
+    assert "single quotes" in JUDGE_STYLE_SYSTEM
+
+
+def judged_of(ctx, **kw):
+    go_kw = {k: v for k, v in kw.items() if k != "judge"}
+    go(ctx, kw["judge"], **go_kw)
+    return proposals(ctx, "character")[ARISU].payload["judged"]
+
+
+def test_quoted_names_ignore_apostrophes():
+    assert quoted_names("Nana's style names 'Okura' and 'Cleaning Fairy-san'.") == ["Okura", "Cleaning Fairy-san"]
+
+
+def test_is_known_is_whole_name_only(db):
+    chars = [add_character(db, "倉嶋 蘭", name_en="Ran Kurashima", given_en="Ran", family_en="Kurashima")]
+    fairy = GlossaryEntry(source_term="フェアリー", target_term="Fairy")
+    assert is_known("Ran-chan", chars, [fairy])
+    assert not is_known("Cleaning Fairy-san", chars, [fairy])
+    cleaning = GlossaryEntry(source_term="クリーニング・フェアリー", target_term="Cleaning Fairy")
+    assert is_known("Cleaning Fairy-san", chars, [fairy, cleaning])
+    assert not is_known("Okura", chars, [fairy])
+
+
+def test_a_flag_records_the_names_it_waits_for(project_ctx):
+    flag = {"text": "Uses the unlisted nickname 'Okura'.", "verdict": "flag"}
+    judged = judged_of(project_ctx, judge=judge_of({ARISU: flag}))
+    assert judged["waiting"] == ["Okura"] and judged["labeled"] is True
+
+
+def test_a_flag_quoting_only_known_names_waits_for_nothing(project_ctx):
+    flag = {"text": "Calls her 'Arisu' oddly.", "verdict": "flag"}
+    judged = judged_of(project_ctx, judge=judge_of({ARISU: flag}))
+    assert judged["waiting"] == []
+
+
+def test_a_gate_flag_records_its_name(project_ctx):
+    characters = ((ARISU, ARISU_FIELDS), ("一登", {"name_en": "Ichito", "given_en": "Ichito"}))
+    judged = judged_of(project_ctx, judge=judge_of(), characters=characters, style="Calls him Kazuto-kun.")
+    assert judged["gate_name"] == "Kazuto-kun" and judged["waiting"] == ["Kazuto-kun"]
+
+
+def test_an_accepted_style_is_labeled(project_ctx):
+    judged = judged_of(project_ctx, judge=judge_of())
+    assert judged["labeled"] is True and "waiting" not in judged

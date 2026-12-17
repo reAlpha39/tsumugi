@@ -43,7 +43,7 @@ def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_
         "name": "",
         "is_new": False,
         "style": "Style 1.",
-        "line_count": 20,
+        "line_count": 21,
         "held": {"name_en": "Menoa", "gender": "", "notes": ""},
         "sample_line_ids": chars["愛乃亜"].payload["sample_line_ids"],
     }

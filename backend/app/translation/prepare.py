@@ -86,8 +86,12 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.style_judge import settle_style, style_judge_request
+from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request, style_verdict
 from app.translation.speaker_merge import merge_held_speakers, merge_message
+from app.translation.style_heal import (
+    FAILED_PREFIX, ROLLED_BACK, apply_heal, decline_walk_on_styles, heal_candidates, heal_inputs, heal_reason, waited_names,
+)
+from app.translation.style_scope import WALK_ON_NOTE
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
@@ -458,6 +462,21 @@ def _merge_held_speakers(env: _Env) -> None:
     with env.ctx.Session() as db:
         for _, action, name, old_key in merge_held_speakers(db):
             record(db, env.job_id, PREPARE_STAGE, "judged", merge_message(old_key, action, name))
+        db.commit()
+
+
+def _decline_walk_on_styles(env: _Env) -> None:
+    with env.shared.lock, env.ctx.Session() as db:
+        declined = 0
+        for prop, outcome in decline_walk_on_styles(db):
+            if outcome.startswith("refused"):
+                record(db, env.job_id, PREPARE_STAGE, "warning", f'Left the style of "{prop.key}" in place: {outcome}')
+                continue
+            declined += 1
+            prefix = "Rolled back and declined" if outcome == ROLLED_BACK else "Declined"
+            record(db, env.job_id, PREPARE_STAGE, "judged", f'{prefix} the style of "{prop.key}": {WALK_ON_NOTE.lower()}')
+        job = db.get(Job, env.job_id)
+        job.summary = {**job.summary, "walk_on_declined": declined}
         db.commit()
 
 
@@ -1128,6 +1147,30 @@ def _judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig)
     }
 
 
+def _style_judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig) -> dict[int, list[Sample]]:
+    """`_judge_samples` with each line's speaker tag in front, and a line the proposal's character does not speak
+    marked (context): the style judge must not read a neighbour's voice as the character's."""
+    ids = {lid for p in props for lid in p.payload.get("sample_line_ids") or []}
+    lines = {line.id: line for line in db.query(Line).filter(Line.id.in_(ids))} if ids else {}
+    owners = {c.name_jp: c.id for c in db.query(Character).filter(Character.name_jp.in_({p.key for p in props}))}
+    return {
+        p.id: [
+            Sample(
+                lid,
+                label_sample(
+                    plain_text(lines[lid], config),
+                    (lines[lid].speaker_raw or "").strip(" \t\u3000") or None,
+                    lines[lid].character_id is not None and lines[lid].character_id == owners.get(p.key),
+                ),
+                lines[lid].translation,
+            )
+            for lid in p.payload.get("sample_line_ids") or []
+            if lid in lines
+        ]
+        for p in props
+    }
+
+
 def _add_judge_tally(
     db: Session, env: _Env, tally: Counter[str], message: str | None = None, key: str = "judge"
 ) -> None:
@@ -1268,12 +1311,12 @@ def _judge_batch(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
-    status: str = "pending",
+    statuses: tuple[str, ...] = ("pending",),
 ) -> bool:
-    """Asks the judge about these proposals (all `status`), as many requests as the prompt budget needs. False when
+    """Asks the judge about these proposals (each in one of `statuses`), as many requests as the prompt budget needs. False when
     the job was stopped: nothing of the call it interrupted is written."""
     with env.ctx.Session() as db:
-        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == status).order_by(Proposal.id).all()
+        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status.in_(statuses)).order_by(Proposal.id).all()
         parts = parts_for(env, db, props)
     for chunk_ids, request in parts:
         if request is None:
@@ -1347,13 +1390,15 @@ def _judge_all(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
-    status: str = "pending",
+    statuses: tuple[str, ...] = ("pending",),
+    reset: bool = True,
 ) -> None:
-    """Starts the job's judge counts (under `key`) at zero, then asks the judge about `ids` in batches of JUDGE_BATCH
+    """Starts the job's judge counts (under `key`) at zero (`reset=False` adds to counts already there), then asks the judge about `ids` in batches of JUDGE_BATCH
     until a Stop."""
     with env.ctx.Session() as db:
         job = db.get(Job, env.job_id)
-        job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
+        if reset or key not in job.summary:
+            job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
         if ids:  # an empty list only zeroes the tally
             _put_step(job, "judge_styles" if key == "style_judge" else "judge_terms", judge.name, len(ids))
         db.commit()
@@ -1361,7 +1406,7 @@ def _judge_all(
         for start in range(0, len(ids), JUDGE_BATCH):
             if not _judge_batch(
                 env, judge, ids[start : start + JUDGE_BATCH],
-                parts_for=parts_for, settle_with=settle_with, key=key, status=status,
+                parts_for=parts_for, settle_with=settle_with, key=key, statuses=statuses,
             ):
                 return
 
@@ -1405,18 +1450,20 @@ def _suggest_for_flags(env: _Env, judge: Runner) -> None:
     if ids:
         _judge_all(
             env, judge, ids, parts_for=_suggest_judge_parts, settle_with=_settle_suggest_batch,
-            key="flag_suggest", status="flagged",
+            key="flag_suggest", statuses=("flagged",),
         )
 
 
-def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
+def _style_judge_parts(
+    env: _Env, db: Session, props: Sequence[Proposal], *, heal: bool = False
+) -> list[tuple[list[int], ChunkRequest | None]]:
     """The style judge's requests for these proposals, split to the prompt budget."""
-    samples = _judge_samples(db, props, env.config)
+    samples = _style_judge_samples(db, props, env.config)
     project, characters, entries = db.get(Project, env.ctx.slug), db.query(Character).all(), db.query(GlossaryEntry).all()
     return [
         ([p.id for p in chunk], request)
         for chunk, request in split_to_fit(
-            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples, entries), props
+            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples, entries, heal=heal), props
         )
     ]
 
@@ -1434,9 +1481,7 @@ def _settle_style_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
             tally["failed"] += 1
             continue
         before = prop.payload
-        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
-                  **({"gate": settled.gate} if settled.gate else {})}
-        prop.payload = {**before, "judged": judged}
+        prop.payload = {**before, "judged": judged_record(settled, judge.name, characters, glossary)}
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
             tally["flagged"] += 1
@@ -1472,6 +1517,59 @@ def _judge_styles(env: _Env, judge: Runner) -> None:
         ]
     if ids:
         _judge_all(env, judge, ids, parts_for=_style_judge_parts, settle_with=_settle_style_batch, key="style_judge")
+
+
+def _heal_why(reason: str, prop: Proposal) -> str:
+    if reason == "samples":
+        return "its samples now name their speakers"
+    names = waited_names((prop.payload or {}).get("judged") or {})
+    quoted = ", ".join(f"'{n}'" for n in names)
+    return f"{quoted} {'is' if len(names) == 1 else 'are'} now known"
+
+
+def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
+    """Writes the verdicts of one heal call. Each proposal and its holder are read again here: one the owner changed
+    since it was chosen (settled it, edited the style) is left alone, and so is one whose answer is unusable."""
+    tally: Counter[str] = Counter(asked=len(ids))
+    props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids))}
+    characters, glossary, counts, lines = heal_inputs(db, list(props.values()))
+    holders = {c.name_jp: c for c in characters}
+    for number, pid in enumerate(ids, start=1):
+        if (prop := props.get(pid)) is None or (holder := holders.get(prop.key)) is None:
+            continue
+        if (why := heal_reason(prop, holder, characters, glossary, counts, lines)) is None:
+            tally["asked"] -= 1
+            if prop.status == "accepted" and (
+                holder.personality_prompt != (prop.payload or {}).get("style")
+                or "personality_prompt" in (holder.user_edited_fields or [])
+            ):
+                record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge left the style of "{prop.key}" alone: it changed since it was chosen')
+            continue
+        if (settled := style_verdict(prop, res.replies.get(number), characters, glossary)) is None:
+            tally["failed"] += 1
+            continue
+        because = _heal_why(why, prop)
+        outcome = apply_heal(db, prop, holder, settled, judge.name, characters, glossary)
+        if outcome.startswith(FAILED_PREFIX):
+            tally["failed"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome.removeprefix(FAILED_PREFIX)}')
+            continue
+        tally[outcome] += 1
+        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}')
+    return tally
+
+
+def _heal_styles(env: _Env, judge: Runner) -> None:
+    """Asks the style judge again about a flag whose names are now known, and once about a decision made on mixed
+    samples. Adds its counts to the first pass's."""
+    with env.ctx.Session() as db:
+        ids = heal_candidates(db)
+    if ids:
+        _judge_all(
+            env, judge, ids, parts_for=lambda e, db, props: _style_judge_parts(e, db, props, heal=True),
+            settle_with=_settle_heal_batch,
+            key="style_judge", statuses=("flagged", "accepted"), reset=False,
+        )
 
 
 def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _Env:
@@ -1605,6 +1703,8 @@ def run_prepare(
             _propose_family_names(env)
             if not _is_stopped(env):
                 hit_failed_limit = _ask_identities(env)
+        if not hit_failed_limit and not _is_stopped(env):
+            _decline_walk_on_styles(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             judge_env = _with_judge_fallback(env, judge, fallback)
             _judge_proposals(judge_env, judge)
@@ -1612,4 +1712,6 @@ def run_prepare(
                 _suggest_for_flags(judge_env, judge)
             if not _is_stopped(env):
                 _judge_styles(judge_env, judge)
+            if not _is_stopped(env):
+                _heal_styles(judge_env, judge)
         _finish(ctx, job_id, hit_failed_limit)
