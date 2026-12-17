@@ -136,3 +136,10 @@ def test_reply_accepts_names_and_strips():
     reply = Reply(text="  Aika's brother returns home.  ", note=None)
     assert parse_context_reply(reply) == "Aika's brother returns home."
     assert parse_context_reply(Reply(text="x" * 600, note=None)) == "x" * 600
+
+
+def test_a_joined_katakana_term_reaches_the_facts_as_the_whole_term():
+    lines, paths = corpus(files=2, per_file=30)
+    lines += make_lines(6, start_id=50000, file_id=1, speaker=None, text="クリーニング・フェアリーだ")
+    req, _ = request(lines, paths, blocked=True)
+    assert "クリーニング・フェアリー (6)" in req.user

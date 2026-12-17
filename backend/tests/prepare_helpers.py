@@ -148,8 +148,8 @@ def set_style_guide(ctx: ProjectContext, text: str) -> None:
 
 def seed_speakers(db: Session) -> None:
     add_character(db, "愛乃亜", name_en="Menoa")
-    add_speaker_lines(db, "愛乃亜", 20)
-    add_speaker_lines(db, "少女", 3)
+    add_speaker_lines(db, "愛乃亜", 21)
+    add_speaker_lines(db, "少女", 20)
     resolve_speakers(db)
 
 
