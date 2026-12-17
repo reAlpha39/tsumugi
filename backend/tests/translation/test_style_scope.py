@@ -1,4 +1,6 @@
 from app.characters import resolve_speakers
+from app.db.models import Character, Line
+from app.translation.prepare_characters import find_speaker_candidates
 from app.importer import ORPHANED
 from app.translation.style_scope import (
     MIN_SPEAKER_LINES,
@@ -46,3 +48,21 @@ def test_speaker_line_counts_skip_narration_choices_and_orphans(db):
     resolve_speakers(db)
     db.flush()
     assert speaker_line_counts(db) == {char.id: 1}
+
+
+def test_the_counts_match_the_ones_find_speaker_candidates_uses(db):
+    ids = []
+    for name, valid in (("太郎", 22), ("花子", 25)):
+        ids.append(add_character(db, name).id)
+        add_speaker_lines(db, name, valid)
+        junk = add_speaker_lines(db, name, 6)
+        junk[0].line_type, junk[1].line_type = "narration", "choice"
+        junk[2].status = ORPHANED
+        junk[3].speaker_raw, junk[4].speaker_raw, junk[5].speaker_raw = " ", "\u3000", ""
+    add_speaker_lines(db, None, 5)
+    resolve_speakers(db)
+    for line in db.query(Line).filter(Line.speaker_raw.in_((" ", "\u3000", ""))):
+        line.character_id = ids[0]  # a blank tag some character was bound to
+    db.flush()
+    used = {c.character_id: c.count for c in find_speaker_candidates(db.query(Line).all(), db.query(Character).all(), set())}
+    assert used == {ids[0]: 22, ids[1]: 25} == speaker_line_counts(db)

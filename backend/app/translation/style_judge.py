@@ -7,12 +7,14 @@ from collections.abc import Mapping, Sequence
 
 from app.glossary_forms import NOTE_CUT
 from app.db.models import Character, GlossaryEntry, Project, Proposal
+from app.proposals import _ACCEPT_REASON
 from app.translation.candidates import Sample
 from app.translation.names import _flat
 from app.translation.prepare_characters import STYLE_CUT
 from app.translation.prepare_judge import VERDICTS, Settled, judge_header
 from app.translation.speakers import KNOWN_NAMES
 from app.translation.runners import ChunkRequest, Reply
+from app.translation.speaker_merge import _FLAG_REASON
 
 UNKNOWN_NAME = "style names someone the project does not know"
 
@@ -64,8 +66,11 @@ def style_judge_request(
     props: Sequence[Proposal],
     samples: Mapping[int, Sequence[Sample]],
     glossary: Sequence[GlossaryEntry] = (),
+    *,
+    heal: bool = False,
 ) -> ChunkRequest:
-    """One numbered section per proposal: the character, the proposed style and why, and its sample lines."""
+    """One numbered section per proposal: the character, the proposed style and why, and its sample lines. A `heal`
+    request leaves the judge's own earlier verdict out of the reason, so it is not led by it."""
     by_key = {c.name_jp: c for c in characters}
     styles = " ".join(str(p.payload.get("style", "")) for p in props).casefold()
     named = [c for c in characters if any(w.casefold() in styles for w in _english_words(c) if len(w) >= MIN_NICKNAME)]
@@ -77,15 +82,25 @@ def style_judge_request(
         if holder is not None and (holder.name_en or "").strip():
             lines.append(f"   English name: {holder.name_en.strip()}")
         lines.append(f"   Proposed style: {prop.payload.get('style', '')}")
-        if prop.note:
-            lines.append(f"   Reason: {prop.note}")
+        note = _FLAG_REASON.sub("", _ACCEPT_REASON.sub("", prop.note or "")).strip() if heal else prop.note
+        if note:
+            lines.append(f"   Reason: {note}")
         lines.extend(
             f"   - {s.source} | {s.translation}" if (s.translation or "").strip() else f"   - {s.source}"
             for s in samples.get(prop.id, ())
         )
         sections.append("\n".join(lines))
     parts = judge_header(project, ordered, guide)
-    if known := [f"{e.source_term} = {e.target_term.strip()}" for e in glossary if (e.target_term or "").strip()][:KNOWN_NAMES]:
+    waiting = [n for p in props for n in (p.payload.get("judged") or {}).get("waiting", ())]
+
+    def rank(e: GlossaryEntry) -> int:  # the cap must not drop the name a flag waits for or a style uses
+        if any(is_known(n, [], [e]) for n in waiting):
+            return 0
+        term = e.target_term.strip().casefold()
+        return 1 if len(term) >= MIN_NICKNAME and term in styles else 2
+
+    entries = sorted((e for e in glossary if (e.target_term or "").strip()), key=rank)[:KNOWN_NAMES]
+    if known := [f"{e.source_term} = {e.target_term.strip()}" for e in entries]:
         parts.append("Glossary (Japanese = English):\n" + "\n".join(known))
     parts = [*parts, "Proposals to judge, each with sample lines:\n" + "\n".join(sections)]
     return ChunkRequest(JUDGE_STYLE_SYSTEM, "\n\n".join(parts), tuple(range(1, len(props) + 1)))
@@ -147,6 +162,8 @@ def judged_record(settled: Settled, runner: str, characters: Sequence[Character]
     if settled.gate:
         record |= {"gate": settled.gate, "gate_name": gate_name(settled.gate)}
     if settled.verdict == "flag":
+        # the gate's name skips `is_known`: the gate's own `known()` matches more loosely, so a name it refuses is
+        # never `is_known` when written
         names = [gate_name(settled.gate), *(n for n in quoted_names(settled.reason) if not is_known(n, characters, glossary))]
         record["waiting"] = list(dict.fromkeys(n for n in names if n))
     return record

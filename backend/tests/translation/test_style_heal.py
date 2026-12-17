@@ -287,6 +287,7 @@ def test_an_edit_reply_updates_style_and_payload_and_roll_back_still_works(proje
     heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
     p = prop_of(project_ctx)
     assert holds(project_ctx) == "Curt." and p.payload["style"] == "Curt." and p.status == "accepted"
+    assert p.note.count("Accepted by the judge") == 1 and p.note.endswith("(Accepted by the judge: Curter.)")
     with project_ctx.Session() as s:
         from app.proposals import rollback
 
@@ -383,3 +384,70 @@ def test_the_heal_request_carries_the_speaker_labels(project_ctx):
 def test_no_heal_without_a_judge_runner(project_ctx):
     heal(project_ctx, None, judged=OKURA_FLAG, glossary=[OKURA])
     assert prop_of(project_ctx).status == "flagged"
+
+
+def test_the_owner_editing_the_style_mid_run_leaves_it_alone_with_a_warning(project_ctx):
+    def owner_edits(req):
+        with project_ctx.Session() as db:
+            char = db.query(Character).filter_by(name_jp=BIG).one()
+            char.personality_prompt = "Owner's own."
+            char.user_edited_fields = ["personality_prompt"]
+            db.commit()
+
+    judge = judge_of({BIG: {"text": "Two voices fit.", "verdict": "flag"}})
+    real = judge.translate
+    judge.translate = lambda req, **kw: (owner_edits(req), real(req, **kw))[1] if req.system.startswith(STYLE_OPENING) else real(req, **kw)
+    job = heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    p = prop_of(project_ctx)
+    assert holds(project_ctx) == "Owner's own." and p.status == "accepted" and p.payload["judged"] == ACCEPTED
+    with project_ctx.Session() as db:
+        events = [(e.kind, e.message) for e in db.query(JobEvent).filter_by(job_id=job.id)]
+    assert ("warning", f'Judge left the style of "{BIG}" alone: it changed since it was chosen') in events
+
+
+def test_the_glossary_name_a_flag_waits_for_is_listed_past_the_cap(project_ctx):
+    fillers = [(f"甲{i}", f"Filler{i}") for i in range(45)]
+    judge = judge_of()
+    heal(project_ctx, judge, judged=OKURA_FLAG, glossary=[*fillers, OKURA])  # Okura has the highest id
+    (req,) = style_requests(judge)
+    assert "オクラ = Okura" in req.user
+
+
+def test_a_glossary_name_a_style_uses_is_listed_past_the_cap(project_ctx):
+    fillers = [(f"甲{i}", f"Filler{i}") for i in range(45)]
+    judge = judge_of()
+    run_prepare_job(
+        project_ctx, [], PrepareRunner(by_kind()), judge=judge,
+        setup=lambda db: (
+            [db.add(GlossaryEntry(source_term=s, target_term=t)) for s, t in [*fillers, OKURA]],
+            heal_setup(key=BIG, status="pending", style="Calls her Okura.")(db),
+        ),
+    )
+    (req,) = style_requests(judge)
+    assert "オクラ = Okura" in req.user
+
+
+def test_the_heal_request_does_not_show_the_judges_earlier_verdict(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, judged=OKURA_FLAG, glossary=[OKURA])
+    (req,) = style_requests(judge)
+    assert "Reason: Agent note" in req.user and "Flagged by" not in req.user
+
+
+def test_the_heal_request_does_not_show_the_judges_earlier_accept(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    (req,) = style_requests(judge)
+    assert "Reason: Agent note" in req.user and "Accepted by" not in req.user
+
+
+def test_a_flagged_style_decided_on_mixed_samples_is_asked_once(project_ctx):
+    no_label = {k: v for k, v in OKURA_FLAG.items() if k != "labeled"}
+    judge = judge_of({BIG: {"text": "Two voices fit.", "verdict": "flag"}})
+    heal(project_ctx, judge, judged={**no_label, "waiting": ["Unknown"]}, mixed=True)
+    assert len(style_requests(judge)) == 1
+    p = prop_of(project_ctx)
+    assert p.status == "flagged" and p.payload["judged"]["labeled"] is True
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []

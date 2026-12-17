@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.orm import Session
 
 from app.db.models import Character, GlossaryEntry, Line, Proposal
-from app.proposals import ProposalConflict, ProposalInvalid, accept, flag, rollback
+from app.proposals import _ACCEPT_REASON, ProposalConflict, ProposalInvalid, accept, flag, rollback
 from app.translation.prepare_judge import Settled
 from app.translation.speaker_merge import _FLAG_REASON
 from app.translation.style_judge import gate_name, is_known, judged_record, quoted_names
@@ -13,6 +13,7 @@ from app.translation.style_scope import WALK_ON_NOTE, speaker_line_counts, wants
 
 DECLINED = "declined"
 ROLLED_BACK = "rolled back and declined"
+FAILED_PREFIX = "failed: "
 _STATUSES = ("pending", "flagged", "accepted")
 
 
@@ -96,7 +97,9 @@ def heal_reason(
     return None
 
 
-def heal_inputs(db: Session, props: Sequence[Proposal]):
+def heal_inputs(
+    db: Session, props: Sequence[Proposal]
+) -> tuple[list[Character], list[GlossaryEntry], dict[int, int], dict[int, Line]]:
     """What `heal_reason` reads, once: the characters, the accepted glossary, the line counts and the proposals' sample lines."""
     ids = {lid for p in props for lid in (p.payload or {}).get("sample_line_ids") or []}
     lines = {ln.id: ln for ln in db.query(Line).filter(Line.id.in_(ids))} if ids else {}
@@ -142,8 +145,9 @@ def apply_heal(
             if was_accepted and settled.verdict == "edit":
                 holder.personality_prompt = settled.edits["style"]
                 judged["style"] = settled.edits["style"]  # a later rollback still matches
+                prop.note = f"{_ACCEPT_REASON.sub('', prop.note or '')} (Accepted by the judge: {settled.reason})".strip()
             prop.payload = {**prop.payload, **judged}
             db.flush()
     except (ProposalConflict, ProposalInvalid) as exc:
-        return f"failed: {exc}"
+        return f"{FAILED_PREFIX}{exc}"
     return {"flag": "flagged", "edit": "edited"}.get(settled.verdict, "accepted")
