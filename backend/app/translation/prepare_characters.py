@@ -11,8 +11,8 @@ from app.translation.names import NOTES_CUT, _flat
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply
 from app.translation.speakers import MAX_SPEAKERS, NAME_CUT, _ascii_marks, clean_speaker_name, is_placeholder, unnamed_tags
+from app.translation.style_scope import MIN_SPEAKER_LINES, wants_style  # noqa: F401  (re-exported)
 
-MIN_SPEAKER_LINES = 20
 CHARACTER_BATCH = 5
 SPEAKER_SAMPLES = 10
 STYLE_CUT = NOTES_CUT
@@ -74,7 +74,7 @@ def find_speaker_candidates(
         if character.name_jp in skip:
             continue
         char_lines = lines_by_char_id.get(character.id, [])
-        if len(char_lines) < MIN_SPEAKER_LINES:
+        if not wants_style(character.name_jp, len(char_lines), characters):
             continue
         candidates.append(
             SpeakerCandidate(
@@ -89,7 +89,7 @@ def find_speaker_candidates(
         )
 
     for tag, tag_lines in unnamed_tags(clean_lines).items():
-        if tag in skip:
+        if tag in skip or not wants_style(tag, len(tag_lines), characters):
             continue
         candidates.append(
             SpeakerCandidate(
