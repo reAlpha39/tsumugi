@@ -374,4 +374,4 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A hiragana word ending in お or ご before a kanji name is read as a お/ご form: あお田さん gives お田さん. Dropped when 田 is a known name.
 - A お/ご form is not proposed while the bare form is settled (an entry, or a glossary or audit proposal pending, flagged, accepted or declined); only the owner's rejection of the bare form lets it be asked.
 - The term audit's samples still match a candidate by substring, so a bare 姉ちゃん audit term is shown お姉ちゃん lines too (as QC reads a lone 姉ちゃん entry).
-- The scan prompt says an everyday phrase, and a fragment cut off one (責任取 from 責任取る), needs no entry. This is a prompt rule: a runner can still propose one, and the judge or the owner settles it.
+- The scan prompt says a fragment cut off an everyday verb or adjective phrase (責任取 from 責任取る) needs no entry. This is a prompt rule, measured only on 責任取 (the old prompt proposed no other such fragment in the field check): a runner can still propose one, and the judge or the owner settles it.

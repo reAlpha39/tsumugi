@@ -466,13 +466,13 @@ def test_rescan_proposes_family_name(project_ctx):
 
 
 
-def test_the_scan_prompt_narrows_recurring_phrase_and_names_the_cut_verb():
-    assert "recurring phrase" not in SYSTEM
-    assert "a catchphrase or coined phrase a character owns" in SYSTEM
+def test_the_scan_prompt_keeps_recurring_phrase_and_names_the_cut_verb():
+    assert "item, recurring phrase, or a term" in SYSTEM
+    assert "everyday phrase needs no entry" not in SYSTEM  # field check 2026-12-17: it declined accepted terms
     assert (
-        "An everyday phrase needs no entry even when it recurs, and neither does a fragment cut off one "
-        "(責任取 from 責任取る); a coined or setting-specific word cut before its okurigana is still a term "
-        "(魔法使 from 魔法使い)."
+        "Never propose ordinary words, ordinary loanwords, or sound effects. "
+        "A fragment cut off an everyday verb or adjective phrase (責任取 from 責任取る) needs no entry; "
+        "a coined or setting-specific word cut before its okurigana is still a term (魔法使 from 魔法使い)."
     ) in SYSTEM
 
 
