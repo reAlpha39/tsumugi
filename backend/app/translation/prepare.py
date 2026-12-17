@@ -106,10 +106,10 @@ NOTE_CUT = 300
 KNOWN_ENTRIES = 40
 
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
-Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, a catchphrase or coined phrase a character owns, or a term the samples render two or more ways.
+Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
 Propose a recurring person's name, shared surname or nickname with category "person".
 For a place name the samples use with a suffix such as の国, give its full English in "entry_note" ("Land of Kagami" for カガミの国).
-Never propose ordinary words, ordinary loanwords, or sound effects. An everyday phrase needs no entry even when it recurs, and neither does a fragment cut off one (責任取 from 責任取る); a coined or setting-specific word cut before its okurigana is still a term (魔法使 from 魔法使い).
+Never propose ordinary words, ordinary loanwords, or sound effects. A fragment cut off an everyday verb or adjective phrase (責任取 from 責任取る) needs no entry; a coined or setting-specific word cut before its okurigana is still a term (魔法使 from 魔法使い).
 Follow the style guide for honorifics and forms of address.
 Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
 Reply with only one JSON object from each candidate number to:
