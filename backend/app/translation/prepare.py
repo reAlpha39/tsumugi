@@ -86,9 +86,11 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request
+from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request, style_verdict
 from app.translation.speaker_merge import merge_held_speakers, merge_message
-from app.translation.style_heal import ROLLED_BACK, decline_walk_on_styles
+from app.translation.style_heal import (
+    ROLLED_BACK, apply_heal, decline_walk_on_styles, heal_candidates, heal_inputs, heal_reason, waited_names,
+)
 from app.translation.style_scope import WALK_ON_NOTE
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
@@ -1515,6 +1517,51 @@ def _judge_styles(env: _Env, judge: Runner) -> None:
         _judge_all(env, judge, ids, parts_for=_style_judge_parts, settle_with=_settle_style_batch, key="style_judge")
 
 
+def _heal_why(reason: str, prop: Proposal) -> str:
+    if reason == "samples":
+        return "its samples now name their speakers"
+    names = ", ".join(f"'{n}'" for n in waited_names((prop.payload or {}).get("judged") or {}))
+    return f"{names} {'is' if ',' not in names else 'are'} now known"
+
+
+def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
+    """Writes the verdicts of one heal call. Each proposal and its holder are read again here: one the owner changed
+    since it was chosen (settled it, edited the style) is left alone, and so is one whose answer is unusable."""
+    tally: Counter[str] = Counter(asked=len(ids))
+    props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids))}
+    characters, glossary, counts, lines = heal_inputs(db, list(props.values()))
+    holders = {c.name_jp: c for c in characters}
+    for number, pid in enumerate(ids, start=1):
+        if (prop := props.get(pid)) is None or (holder := holders.get(prop.key)) is None:
+            continue
+        if (why := heal_reason(prop, holder, characters, glossary, counts, lines)) is None:
+            continue
+        if (settled := style_verdict(prop, res.replies.get(number), characters, glossary)) is None:
+            tally["failed"] += 1
+            continue
+        because = _heal_why(why, prop)
+        outcome = apply_heal(db, prop, holder, settled, judge.name, characters, glossary)
+        if outcome.startswith("failed"):
+            tally["failed"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome[8:]}')
+            continue
+        tally[outcome] += 1
+        record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}')
+    return tally
+
+
+def _heal_styles(env: _Env, judge: Runner) -> None:
+    """Asks the style judge again about a flag whose names are now known, and once about a decision made on mixed
+    samples. Adds its counts to the first pass's."""
+    with env.ctx.Session() as db:
+        ids = heal_candidates(db)
+    if ids:
+        _judge_all(
+            env, judge, ids, parts_for=_style_judge_parts, settle_with=_settle_heal_batch,
+            key="style_judge", statuses=("flagged", "accepted"), reset=False,
+        )
+
+
 def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _Env:
     """The env the judge runs in: the judge's own fallback (the job's runner may be the fallback)."""
     judge_fallback = _fallback_for(judge, fallback)
@@ -1655,4 +1702,6 @@ def run_prepare(
                 _suggest_for_flags(judge_env, judge)
             if not _is_stopped(env):
                 _judge_styles(judge_env, judge)
+            if not _is_stopped(env):
+                _heal_styles(judge_env, judge)
         _finish(ctx, job_id, hit_failed_limit)
