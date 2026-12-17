@@ -22,6 +22,7 @@ SAMPLE_CUT = 70
 MIN_ADDRESS_PREFIX = 2
 
 _KATAKANA = re.compile(r"[ァ-ヴー]{3,}")
+_JOINED_KATAKANA = re.compile(r"(?:[ァ-ヴー]{2,}・)+[ァ-ヴー]{2,}")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
 _HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
 _ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
@@ -92,6 +93,10 @@ def _unshadowed(lines_by_variant: Mapping[str, list[int]]) -> dict[str, list[int
     return {variant: ids for variant, ids in lines_by_variant.items() if variant not in shadowed}
 
 
+def _only_marks(term: str) -> bool:
+    return all(ch in "ー・" for ch in term)
+
+
 def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dict[str, list[int]]]:
     """For each kind, every term with the distinct line ids that hold it, in line order."""
     by_kind: dict[str, dict[str, list[int]]] = {kind: defaultdict(list) for kind in _KINDS}
@@ -103,7 +108,8 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
         except ParseError:
             continue
         in_line = {
-            "katakana": set(_KATAKANA.findall(text)),
+            "katakana": set(_KATAKANA.findall(text))
+            | {t for t in _JOINED_KATAKANA.findall(text) if not _only_marks(t)},
             "kanji": set(_KANJI.findall(text)),
             "address": {v for m in _ADDRESS.finditer(text) for v in _address_variants(m)},
         }
@@ -146,7 +152,7 @@ def find_candidates(
             continue
         if term in skip or (skip_if and skip_if(term)):
             continue
-        if all(ch == "ー" for ch in term):
+        if _only_marks(term):
             continue
         if is_name(term):
             continue

@@ -139,3 +139,26 @@ def test_form_evidence_reads_a_translation_with_a_line_break_as_one_line(db):
     lines = add_lines(db, [("a.ks", "水鏡湖", "Water Mirror\nLake")] * 5)
     cand = find_candidates(lines, SAMPLE_CONFIG, NO_NAMES, set())[0][0]
     assert form_evidence(cand, "Water Mirror Lake", {l.id: l for l in lines})["form_lines"] == 5
+
+
+def test_a_joined_katakana_name_is_one_candidate(db):
+    rows = [("a.ks", "クリーニング・フェアリーだ", None)] * 6 + [("a.ks", "フェアリーだ", None)] * 10
+    found, _ = find_candidates(add_lines(db, rows), SAMPLE_CONFIG, NO_NAMES, set())
+    by_term = {c.term: c.count for c in found}
+    assert by_term["クリーニング・フェアリー"] == 6
+    assert by_term["フェアリー"] == 16
+
+
+def test_long_mark_and_short_joins_are_not_terms(db):
+    rows = [("a.ks", t, None) for t in ("ー・ー", "ア・イ", "ーー・ーー") for _ in range(5)]
+    found, _ = find_candidates(add_lines(db, rows), SAMPLE_CONFIG, NO_NAMES, set())
+    assert not {"ー・ー", "ア・イ", "ーー・ーー"} & {c.term for c in found}
+
+
+def test_a_joined_name_a_character_holds_is_not_a_candidate(db):
+    from app.person_names import name_term_filter
+
+    lines = add_lines(db, [("a.ks", "ニコラ・セフェウスだ", None)] * 5)
+    drop = name_term_filter([Character(name_jp="ニコラ・セフェウス", aliases=[])])
+    found, _ = find_candidates(lines, SAMPLE_CONFIG, drop, set())
+    assert "ニコラ・セフェウス" not in {c.term for c in found}
