@@ -374,3 +374,13 @@ def test_qc_env_knows_whether_the_engine_writes_cp932(db, engine, cp932):
     db.query(Project).one().engine = engine
     db.commit()
     assert qc_env(db).cp932 is cp932
+
+
+def test_a_blank_translation_of_a_blank_source_is_not_empty():
+    # A BGI message holding only an ideographic space is a blank box in game; keeping it is the right translation.
+    assert run_qc("　", "　", SAMPLE_CONFIG, []) == []
+
+
+def test_a_blank_translation_of_a_source_with_text_is_still_empty():
+    got = run_qc("「あ」", "　", SAMPLE_CONFIG, [])
+    assert [i.rule for i in got] == ["EMPTY_TRANSLATION"]

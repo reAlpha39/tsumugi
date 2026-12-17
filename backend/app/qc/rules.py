@@ -31,6 +31,12 @@ REIMPORT_NEEDED = "Re-import needed"
 _RESIDUAL_JP = re.compile(r"[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]")
 
 
+def blank_source(source_raw: str) -> bool:
+    """A message with no text at all (a BGI message holding only an ideographic space is a blank box in game): its
+    only right translation is itself, so it is never sent to a runner and keeping it is not an empty translation."""
+    return not source_raw.strip()
+
+
 def reimport_message(reason: str) -> str:
     """QC issue and pipeline failure for a source that no longer parses (parser_config changed since the import)."""
     return f"{REIMPORT_NEEDED}: the source no longer parses with the parser settings ({reason})"
@@ -118,7 +124,7 @@ def run_qc(
     config = effective_config(config, engine=env.engine, line_type=line_type)
     if TAG_PRESERVATION not in ignored:
         issues += _tag_issues(source_raw, translation, config)
-    if EMPTY_TRANSLATION not in ignored and not translation.strip():
+    if EMPTY_TRANSLATION not in ignored and not translation.strip() and not blank_source(source_raw):
         issues.append(Issue(EMPTY_TRANSLATION, "Translation is empty", "error"))
 
     if not translation.strip():
