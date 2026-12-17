@@ -1,6 +1,6 @@
 # Next session: Japanese interpretation before English Review
 
-**Status: noted only; not started.** On 2026-11-10 the owner asked to save this recommendation and run it in a new session. Do not launch the experiment as part of saving this handoff.
+**Status: completed 2026-11-10 after the owner resumed it.** Japanese-first missed all four repeated error opportunities; current Review repaired one. The feasibility gate failed, so no fresh-set expansion or deployment. See [results](2026-11-10-source-first-review-results.md) and [frozen execution protocol](2026-11-10-source-first-review-protocol.md). The proposal below records the original handoff; the owner initially saved it without starting it.
 
 ## Why this is next
 
@@ -43,4 +43,4 @@ Carry forward the previous measurement fixes: glossary Judge questions and inval
 - New preservation/challenge inputs and audited helpers: `.superpowers/heldout-review-eval-2026-11-09/` and `.superpowers/heldout-review-challenge-2026-11-09/`. These are private artifacts; verify availability and hashes rather than assuming temporary files survived.
 - Windows host: SSH `realpha39@rec39`; repo `D:\Code\oss\game-translator`; interpreter `backend\.venv\Scripts\python.exe`. Last verified deployed product checkout: `2d15b45`. The later SSH recheck timed out, so check connectivity first in the new session. The owner starts/restarts the real server from the desktop; do not replace it with an SSH-started server.
 
-No new product code, model calls or live changes were made for this next-session note.
+Saving the original note made no product changes or model calls. The subsequently authorized run completed 40 serial calls on copies, with live inputs/settings unchanged; see the results above.
