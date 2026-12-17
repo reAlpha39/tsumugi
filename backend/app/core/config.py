@@ -34,7 +34,7 @@ class RunnerConfig(BaseModel):
     model: str
     json_mode: bool = True
     structured_output: bool = False  # send a request's reply schema; put_runners refuses it without api and json_mode
-    reasoning: Literal["default", "off", "low", "medium", "high"] = "default"  # default sends no field
+    reasoning: Literal["default", "off", "low", "medium", "high", "xhigh", "max"] = "default"  # default sends no field; a provider without a level refuses the call
     batch: bool = False  # draft by OpenRouter batch; put_runners refuses it on any other runner
     max_concurrency: int = Field(default=2, ge=1, le=8)
     chunk_size: int = Field(default=30, ge=1, le=100, strict=True)

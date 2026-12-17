@@ -108,3 +108,10 @@ test('a codex row reads CODEX and shows its reasoning', () => {
   expect(within(row).getByText('CODEX')).toBeInTheDocument()
   expect(within(row).queryByText(/JSON|Key/)).toBeNull()
 })
+
+test('a row names Extra high and Max reasoning', () => {
+  show({ runners: [{ ...agy, name: 'cx', type: 'codex', model: 'gpt-6.2-sol', reasoning: 'xhigh' }, { ...agy, name: 'cy', type: 'codex', model: 'gpt-6.2-sol', reasoning: 'max' }] })
+  const [, first, second] = screen.getAllByRole('row')
+  expect(within(first).getAllByText(/Extra high/).length).toBeGreaterThan(0)
+  expect(within(second).getAllByText(/^Max/).length).toBeGreaterThan(0)
+})

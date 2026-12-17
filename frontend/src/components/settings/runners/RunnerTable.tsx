@@ -9,7 +9,7 @@ import { SELECT } from '../../common/controls'
 import { secondaryButton } from '../../common/buttons'
 import { hostOf, RUNNER_SORTS, usedBy, type RunnerSortKey } from './runnerForm'
 
-const REASONING_LABELS: Record<Reasoning, string> = { default: 'Default', off: 'Off', low: 'Low', medium: 'Medium', high: 'High' }
+const REASONING_LABELS: Record<Reasoning, string> = { default: 'Default', off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 // Between 720 and 960 px the number columns and Reasoning fold into the Model cell; below 720 px each row stacks.
 const NUM = '@max-[960px]:hidden'
