@@ -216,7 +216,7 @@ def test_a_flag_waiting_for_an_unknown_name_is_not_asked(project_ctx):
 
 def test_a_flag_that_waits_for_nothing_and_is_labeled_is_never_asked(project_ctx):
     judge = judge_of()
-    heal(project_ctx, judge, judged={**OKURA_FLAG, "waiting": []}, glossary=[OKURA], mixed=True)
+    heal(project_ctx, judge, judged={**OKURA_FLAG, "reason": "Two voices; 'Okura' is fine.", "waiting": []}, glossary=[OKURA], mixed=True)
     assert style_requests(judge) == []
 
 
@@ -372,7 +372,7 @@ def test_heal_counts_add_to_the_first_pass(project_ctx):
     assert job.summary["style_judge"]["asked"] == 2 and job.summary["style_judge"]["accepted"] == 2
     with project_ctx.Session() as db:
         messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
-    assert f'Judge re-checked the style of "{BIG}" (\'Okura\' is now known): accepted' in messages
+    assert f'Judge re-checked the style of "{BIG}" (\'Okura\' is now known): accepted: fine' in messages
 
 
 def test_the_heal_request_carries_the_speaker_labels(project_ctx):
@@ -461,11 +461,12 @@ def test_a_flag_quoting_only_a_known_given_name_keeps_an_accepted_style(project_
     job = heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
     p = prop_of(project_ctx)
     assert holds(project_ctx) == STYLE and p.status == "accepted"
-    assert "Flagged by" not in p.note and p.payload["judged"]["labeled"] is True
+    assert "Flagged by" not in p.note and p.note.endswith("(Accepted by the judge: old)")
+    judged = p.payload["judged"]
+    assert judged["verdict"] == "accept" and judged["labeled"] is True and "waiting" not in judged
+    assert judged["overrode"] == "Uses the unlisted name 'Arisu-chan'."
     assert job.summary["style_judge"]["accepted"] == 1 and job.summary["style_judge"]["flagged"] == 0
-    with project_ctx.Session() as db:
-        logs = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
-    assert any("only for names the project knows ('Arisu-chan')" in m for m in logs)
+    assert any(KNOWN_REASON.format("'Arisu-chan'") in m for m in logs_of(project_ctx, job))
     second = judge_of()
     again(project_ctx, second)
     assert style_requests(second) == []
@@ -512,3 +513,116 @@ def test_the_style_request_lists_given_and_family_english(project_ctx):
     judge = judge_of()
     heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
     assert f"{BIG} = Arisu Sagisawa (given Arisu, family Sagisawa)" in style_requests(judge)[0].user
+
+
+# ---- old flags that named only known people: the `known_names` heal ----
+
+KNOWN_REASON = "Its only objection named known names ({})."
+JOB10 = "The address form 'Arisu-chan' is absent from Known characters and Glossary."
+KN_FLAG = {"verdict": "flag", "reason": JOB10, "runner": "judge", "labeled": True, "waiting": []}
+
+
+def logs_of(ctx, job):
+    with ctx.Session() as db:
+        return [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
+
+
+def test_a_known_names_flag_is_asked_once_and_an_accept_restores_the_style(project_ctx):
+    judge = judge_of()
+    job = heal(project_ctx, judge, judged=KN_FLAG)
+    assert len(style_requests(judge)) == 1
+    p = prop_of(project_ctx)
+    assert p.status == "accepted" and holds(project_ctx) == STYLE
+    assert f'Judge re-checked the style of "{BIG}" (\'Arisu-chan\' is known): accepted: fine' in logs_of(project_ctx, job)
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_second_known_names_flag_is_overridden(project_ctx):
+    judge = judge_of({BIG: {"text": JOB10, "verdict": "flag"}})
+    heal(project_ctx, judge, judged=KN_FLAG)
+    p = prop_of(project_ctx)
+    assert p.status == "accepted" and holds(project_ctx) == STYLE
+    assert p.note.endswith(f"(Accepted by the judge: {KNOWN_REASON.format(chr(39) + 'Arisu-chan' + chr(39))})")
+    assert "absent" not in p.note and p.payload["judged"]["overrode"] == JOB10
+
+
+def test_a_known_names_re_ask_edit_is_applied(project_ctx):
+    heal(project_ctx, judge_of({BIG: {"text": "Curter.", "verdict": "edit", "style": "Curt."}}), judged=KN_FLAG)
+    assert prop_of(project_ctx).status == "accepted" and holds(project_ctx) == "Curt."
+
+
+def test_a_known_names_re_ask_flagged_for_two_voices_stays_flagged_and_is_not_asked_again(project_ctx):
+    judge = judge_of({BIG: {"text": "Two voices; 'Arisu' and 'Sagisawa' both speak.", "verdict": "flag"}})
+    heal(project_ctx, judge, judged=KN_FLAG)
+    assert prop_of(project_ctx).status == "flagged" and holds(project_ctx) == ""
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_mixed_objection_in_another_sentence_is_not_overridden(project_ctx):
+    judge = judge_of({BIG: {"text": "The heroine's warmth is absent; she calls him 'Arisu-chan'.", "verdict": "flag"}})
+    heal(project_ctx, judge, judged=KN_FLAG)
+    assert prop_of(project_ctx).status == "flagged"
+
+
+def test_a_known_names_flag_on_a_style_naming_an_unknown_person_gets_the_gate(project_ctx):
+    style = "Brisk; calls him Foo-kun."
+    judge = judge_of({BIG: {"text": JOB10, "verdict": "flag"}})
+    heal(project_ctx, judge, judged=KN_FLAG, style=style)
+    p = prop_of(project_ctx)
+    assert p.status == "flagged" and p.payload["judged"]["gate"] == f"{UNKNOWN_NAME}: Foo-kun"
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_first_pass_known_names_flag_is_accepted_without_a_heal_call(project_ctx):
+    judge = judge_of({BIG: {"text": JOB10, "verdict": "flag"}})
+    heal(project_ctx, judge, status="pending")
+    assert len(style_requests(judge)) == 1
+    p = prop_of(project_ctx)
+    assert p.status == "accepted" and holds(project_ctx) == STYLE and p.payload["judged"]["overrode"] == JOB10
+
+
+def test_a_names_re_ask_answered_with_a_known_names_flag_is_accepted(project_ctx):
+    judge = judge_of({BIG: {"text": "'Okura' is not listed.", "verdict": "flag"}})
+    heal(project_ctx, judge, judged=OKURA_FLAG, glossary=[OKURA])
+    assert prop_of(project_ctx).status == "accepted" and holds(project_ctx) == STYLE
+
+
+def test_an_unusable_reply_leaves_a_known_names_flag_flagged(project_ctx):
+    heal(project_ctx, judge_of({BIG: {"text": "?", "verdict": "maybe"}}), judged=KN_FLAG)
+    assert prop_of(project_ctx).status == "flagged"
+
+
+def test_an_owner_cleared_style_is_never_asked(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, judged=KN_FLAG, edited=("personality_prompt",))
+    assert style_requests(judge) == []
+
+
+def test_a_gate_flag_with_a_known_names_reason_is_not_asked(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, judged={**KN_FLAG, "gate": f"{UNKNOWN_NAME}: Foo-kun", "gate_name": "Foo-kun", "waiting": ["Foo-kun"]})
+    assert style_requests(judge) == []
+
+
+def test_an_unlabeled_known_names_flag_with_mixed_samples_is_asked_once_for_its_names(project_ctx):
+    judge = judge_of()
+    unlabeled = {k: v for k, v in KN_FLAG.items() if k != "labeled"}
+    job = heal(project_ctx, judge, judged=unlabeled, mixed=True)
+    assert len(style_requests(judge)) == 1
+    assert any("('Arisu-chan' is known)" in m for m in logs_of(project_ctx, job))
+
+
+def test_known_names_only_is_per_sentence():
+    from app.translation.style_judge import known_names_only
+
+    arisu = Character(name_jp=BIG, name_en="Arisu Sagisawa", given_en="Arisu", family_en="Sagisawa")
+    assert known_names_only(JOB10, [arisu], []) == ["Arisu-chan"]
+    assert known_names_only("The heroine's warmth is absent; she calls him 'Arisu-chan'.", [arisu], []) == []
+    assert known_names_only("Tone unknown; 'Arisu-chan' fits.", [arisu], []) == []
+    assert known_names_only("'Arisu-chan' is missing from the list.", [arisu], []) == ["Arisu-chan"]
