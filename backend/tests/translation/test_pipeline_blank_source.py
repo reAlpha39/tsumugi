@@ -63,3 +63,15 @@ def test_review_and_fluency_on_accepted_lines_leave_a_blank_source_out(ctx_with_
         assert review and fluency  # the other accepted lines are still there
         assert blank_id not in {l.id for l in review} | {l.id for l in fluency}
         assert (review_skipped, fluency_skipped) == (0, 0)  # not counted as needing a re-import
+
+
+def test_a_redraft_does_not_keep_a_kept_blank_source_again(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    blank_id = _add_blank(ctx, lines)
+    run_pipeline(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}), FakeRunner())
+    runner = FakeRunner()
+    run_pipeline(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True, "include_drafted": True}), runner)
+    assert all(blank_id not in req.line_ids for req in runner.requests)
+    with ctx.Session() as db:
+        assert db.query(Revision).filter_by(line_id=blank_id).count() == 1
+        assert db.get(Line, blank_id).status == "accepted"
