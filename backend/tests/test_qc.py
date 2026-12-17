@@ -338,3 +338,39 @@ def test_qc_label_mapping():
     assert qc_label({"rule": "TAG_PRESERVATION", "message": "Malformed tag: unclosed tag"}) == "Malformed tag"
 
 
+
+
+def test_a_cp932_game_flags_characters_shift_jis_cannot_store():
+    env = QcEnv(cp932=True)
+    assert run_qc("「カフェ」", '"Café, naïve—"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env) == [
+        Issue("ENCODING", "The game's text encoding cannot store: é ï", "error")
+    ]
+
+
+def test_a_cp932_game_takes_what_the_export_stores():
+    env = QcEnv(cp932=True)
+    # `—` is exported as `―`; `…`, `“ ”`, `♪` and `☆` are Shift-JIS
+    assert run_qc("「あ」", '"Wait—… “so”♪☆"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env) == []
+
+
+def test_a_cp932_game_flags_a_character_cp932_takes_but_the_tool_returns_as_a_question_mark():
+    env = QcEnv(cp932=True)
+    assert [i.message for i in run_qc("「あ」", '"Wait〜"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env)] == [
+        "The game's text encoding cannot store: 〜"
+    ]
+
+
+def test_an_encoding_issue_is_labelled_encoding():
+    assert qc_label({"rule": "ENCODING", "message": "The game's text encoding cannot store: é"}) == "Encoding"
+
+
+def test_an_encoding_issue_can_be_ignored_and_a_unicode_game_has_none():
+    assert run_qc("「あ」", '"Café"', SAMPLE_CONFIG, ["ENCODING"], env=QcEnv(cp932=True)) == []
+    assert run_qc("「あ」", '"Café"', SAMPLE_CONFIG, []) == []
+
+
+@pytest.mark.parametrize(("engine", "cp932"), [("bgi", True), ("siglus", True), ("kirikiri", False), ("artemis", False)])
+def test_qc_env_knows_whether_the_engine_writes_cp932(db, engine, cp932):
+    db.query(Project).one().engine = engine
+    db.commit()
+    assert qc_env(db).cp932 is cp932
