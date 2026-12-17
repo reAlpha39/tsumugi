@@ -3,6 +3,7 @@ from app.translation.candidates import (
     HONORIFICS,
     Candidate,
     Sample,
+    _unshadowed,
     find_candidates,
     form_evidence,
     name_keys,
@@ -162,3 +163,70 @@ def test_a_joined_name_a_character_holds_is_not_a_candidate(db):
     drop = name_term_filter([Character(name_jp="ニコラ・セフェウス", aliases=[])])
     found, _ = find_candidates(lines, SAMPLE_CONFIG, drop, set())
     assert "ニコラ・セフェウス" not in {c.term for c in found}
+
+
+def _terms(db, rows, *, is_name=NO_NAMES, settled=frozenset()):
+    found, _ = find_candidates(add_lines(db, rows), SAMPLE_CONFIG, is_name, set(), settled=settled)
+    return {c.term: c.count for c in found}
+
+
+def _lines(text, n=5):
+    return [("a.ks", f"「{text}」", None)] * n
+
+
+def test_an_o_prefixed_address_is_found_whole_and_without_its_bare_form(db):
+    assert _terms(db, _lines("お姉ちゃん")) == {"お姉ちゃん": 5}
+
+
+def test_the_prefixed_and_the_bare_form_are_counted_on_their_own_lines(db):
+    assert _terms(db, _lines("お姉ちゃん") + _lines("姉ちゃん")) == {"お姉ちゃん": 5, "姉ちゃん": 5}
+    assert _terms(db, _lines("お姉様") + _lines("姉様")) == {"お姉様": 5, "姉様": 5}
+
+
+def test_a_word_in_four_prefixed_and_four_bare_lines_is_no_candidate(db):
+    assert _terms(db, _lines("お姉ちゃん", 4) + _lines("姉ちゃん", 4)) == {}
+
+
+def test_a_go_or_o_address_body_is_not_proposed_beside_the_prefixed_form(db):
+    assert _terms(db, _lines("ご主人様")) == {"ご主人様": 5}
+    assert _terms(db, _lines("お嬢様")) == {"お嬢様": 5}
+
+
+def test_a_run_longer_than_the_address_keeps_its_kanji_term(db):
+    assert set(_terms(db, _lines("お嬢様学校"))) == {"お嬢様", "嬢様学校"}
+
+
+def test_everyday_o_and_go_words_are_unchanged(db):
+    assert _terms(db, _lines("ご飯とお茶")) == {}
+
+
+def test_the_prefixed_form_is_found_after_a_particle_or_word(db):
+    assert _terms(db, _lines("とお姉ちゃん")) == {"お姉ちゃん": 5}
+    assert _terms(db, _lines("ねえお姉ちゃん")) == {"お姉ちゃん": 5}
+
+
+def test_a_hiragana_word_ending_in_o_before_a_kanji_name_is_misread_as_prefixed(db):
+    assert _terms(db, _lines("あお田さん")) == {"お田さん": 5}
+
+
+def test_a_hiragana_o_address_is_found_as_before(db):
+    assert _terms(db, _lines("おにいちゃん")) == {"おにいちゃん": 5}
+
+
+def test_unshadowed_keeps_a_tail_on_other_lines_and_drops_one_on_the_same_lines():
+    assert _unshadowed({"お姉ちゃん": [1, 2], "姉ちゃん": [3, 4]}) == {"お姉ちゃん": [1, 2], "姉ちゃん": [3, 4]}
+    assert _unshadowed({"お姉ちゃん": [1, 2], "姉ちゃん": [1, 2]}) == {"お姉ちゃん": [1, 2]}
+
+
+def test_an_o_form_of_a_known_name_is_not_proposed(db):
+    from app.person_names import name_term_filter
+
+    for key, text in (("雪", "お雪さん"), ("姉", "お姉ちゃん")):
+        drop = name_term_filter([Character(name_jp=key, aliases=[])])
+        assert _terms(db, _lines(text), is_name=drop) == {}
+
+
+def test_an_o_form_is_dropped_when_its_bare_form_is_settled(db):
+    assert _terms(db, _lines("お姉ちゃん"), settled={"姉ちゃん"}) == {}
+    assert _terms(db, _lines("姉ちゃん"), settled={"お姉ちゃん"}) == {"姉ちゃん": 5}
+    assert _terms(db, _lines("おにいちゃん"), settled={"にいちゃん"}) == {"おにいちゃん": 5}
