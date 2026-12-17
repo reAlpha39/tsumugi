@@ -1878,7 +1878,10 @@ def _start(
             )
         elif stage == "draft":
             lines, skipped = select_lines(db, job)
-            _keep_blank_sources(db, job, [line for line in lines if blank_source(line.source_raw)])
+            # a blank source kept by an earlier run is left alone, so a redraft writes no new History entry
+            _keep_blank_sources(
+                db, job, [line for line in lines if blank_source(line.source_raw) and line.translation != line.source_raw]
+            )
             lines = [line for line in lines if not blank_source(line.source_raw)]
             chunks = make_chunks(lines, chunk_size)
             job.chunks_total = len(chunks)
