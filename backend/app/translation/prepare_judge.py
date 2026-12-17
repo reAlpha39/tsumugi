@@ -60,6 +60,7 @@ class Settled:
     gate: str = ""  # why the code gate turned the verdict into a flag, when it did
     proposed: str = ""  # the English the judge proposed in an edit the gate turned into a flag
     suggested: Mapping[str, str] = field(default_factory=dict)  # a flag's advice to the owner: the fields the judge would pick
+    overrode: str = ""  # the judge's own reason for a flag the code turned into an accept (it named only known names)
 
 
 def _known_line(c: Character, name_parts: bool) -> str:

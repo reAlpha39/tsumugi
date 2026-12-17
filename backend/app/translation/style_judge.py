@@ -155,17 +155,23 @@ def quoted_names(reason: str) -> list[str]:
     return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason)))
 
 
-NOT_LISTED = re.compile(r"\b(?:absent|missing|unlisted|not listed|isn't listed|not (?:in|among|on) the|not known|unknown)\b", re.IGNORECASE)
+NOT_LISTED = re.compile(r"\b(?:absent|missing from|unlisted|not listed|isn't listed|not (?:in|among|on) the|not known)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.;!?]+")
+KNOWN_NAMES_REASON = "Its only objection named known names ({})."
 
 
 def known_names_only(reason: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> list[str]:
-    """The names `reason` quotes when it objects that a name is not listed, quotes some and every one is known,
-    else []: such a flag names no one the project does not know. A reason without not-listed wording ("Two voices;
-    'Nana' and 'Tsukiko' both speak") is another objection and gives []."""
-    names = quoted_names(reason)
-    if not NOT_LISTED.search(reason) or not names:
-        return []
-    return names if all(is_known(n, characters, glossary) for n in names) else []
+    """The names `reason` quotes when every sentence that quotes a name also says it is not listed, and every quoted
+    name is known; else []. Such a flag names no one the project does not know. A sentence that quotes a name without
+    not-listed wording ("she calls him 'Nana-chan'") is another objection and gives []."""
+    names: list[str] = []
+    for sentence in _SENTENCE_END.split(reason):
+        quoted = quoted_names(sentence)
+        if quoted and not NOT_LISTED.search(sentence):
+            return []
+        names += quoted
+    names = list(dict.fromkeys(names))
+    return names if names and all(is_known(n, characters, glossary) for n in names) else []
 
 
 def judged_record(settled: Settled, runner: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> dict:
@@ -174,6 +180,8 @@ def judged_record(settled: Settled, runner: str, characters: Sequence[Character]
     record = {"verdict": settled.verdict, "reason": settled.reason, "runner": runner, "labeled": True}
     if settled.gate:
         record |= {"gate": settled.gate, "gate_name": gate_name(settled.gate)}
+    if settled.overrode:
+        record["overrode"] = settled.overrode
     if settled.verdict == "flag":
         # the gate's name skips `is_known`: the gate's own `known()` matches more loosely, so a name it refuses is
         # never `is_known` when written
@@ -215,7 +223,8 @@ def style_verdict(
     if verdict not in VERDICTS:
         return None
     reason = _flat(reply.text)[:NOTE_CUT]
-    if verdict == "flag":
+    names = known_names_only(reason, characters, glossary) if verdict == "flag" else []
+    if verdict == "flag" and not names:
         return Settled("flag", reason, {})
 
     style = str(payload.get("style") or "")
@@ -225,5 +234,8 @@ def style_verdict(
             return None
     if (name := unknown_name(style, characters, glossary)) is not None:
         return Settled("flag", reason, {}, f"{UNKNOWN_NAME}: {name}")
+    if names:  # a flag only for names the project knows: the style passed the gate, so it is accepted as proposed
+        quoted = ", ".join(f"'{n}'" for n in names)
+        return Settled("accept", KNOWN_NAMES_REASON.format(quoted), {}, overrode=reason)
     edits = {"style": style} if style != payload.get("style") else {}
     return Settled("edit" if edits else "accept", reason, edits)

@@ -8,7 +8,7 @@ from app.db.models import Character, GlossaryEntry, Line, Proposal
 from app.proposals import _ACCEPT_REASON, ProposalConflict, ProposalInvalid, accept, flag, rollback
 from app.translation.prepare_judge import Settled
 from app.translation.speaker_merge import _FLAG_REASON
-from app.translation.style_judge import gate_name, is_known, judged_record, quoted_names
+from app.translation.style_judge import gate_name, is_known, judged_record, known_names_only, quoted_names
 from app.translation.style_scope import WALK_ON_NOTE, speaker_line_counts, wants_style
 
 DECLINED = "declined"
@@ -73,8 +73,10 @@ def heal_reason(
     sample_lines: Mapping[int, Line],
 ) -> str | None:
     """Why the judge should look at this style proposal again: `names` (a flag whose waited-for names are now all
-    known) or `samples` (a decision made once on samples that held another speaker's lines); None when it should not
-    be asked: an owner's decision, a proposal the judge never judged, or one that needs nothing."""
+    known), `known_names` (a flag whose only objection named people the project knows, written before the judge saw
+    their given and family English) or `samples` (a decision made once on samples that held another speaker's
+    lines); None when it should not be asked: an owner's decision or cleared style, a proposal the judge never
+    judged, or one that needs nothing."""
     payload = prop.payload or {}
     judged = payload.get("judged") or {}
     if (
@@ -83,10 +85,15 @@ def heal_reason(
         or judged.get("runner") in (None, "", "name check")
     ):
         return None
-    if prop.status == "flagged" and not (holder.personality_prompt or "").strip():
+    if (
+        prop.status == "flagged" and not (holder.personality_prompt or "").strip()
+        and "personality_prompt" not in (holder.user_edited_fields or [])
+    ):
         waiting = waited_names(judged)
         if waiting and all(is_known(n, characters, glossary) for n in waiting):
             return "names"
+        if not judged.get("gate") and known_names_only(judged.get("reason") or "", characters, glossary):
+            return "known_names"
         return "samples" if not judged.get("labeled") and _mixed_samples(prop, holder, sample_lines) else None
     if (
         prop.status == "accepted" and judged.get("verdict") in ("accept", "edit") and not judged.get("labeled")
