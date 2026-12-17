@@ -99,13 +99,13 @@ function usd(n: number): string {
   return r < 0.0001 ? '<$0.0001' : `$${r}`
 }
 
-/** "$2.05 (batch $1.84)", "$0.03 + agy" when some calls report no cost, a dash when none do. */
+/** "$2.05 (batch $1.84)", "$0.03 + subs" when some calls run on a subscription (agy, Codex) and report no cost, a dash when none do. */
 export const costText = (
   stats: Pick<JobStats, 'cost' | 'batch_cost' | 'cost_partial'>,
 ): string => {
   if (typeof stats.cost !== 'number') return DASH
   const batch = typeof stats.batch_cost === 'number' ? ` (batch ${usd(stats.batch_cost)})` : ''
-  return `${usd(stats.cost)}${batch}${stats.cost_partial ? ' + agy' : ''}`
+  return `${usd(stats.cost)}${batch}${stats.cost_partial ? ' + subs' : ''}`
 }
 
 export const linesOf = (job: JobOut): number =>
