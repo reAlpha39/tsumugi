@@ -90,7 +90,7 @@ def style_judge_request(
             for s in samples.get(prop.id, ())
         )
         sections.append("\n".join(lines))
-    parts = judge_header(project, ordered, guide)
+    parts = judge_header(project, ordered, guide, name_parts=True)
     waiting = [n for p in props for n in (p.payload.get("judged") or {}).get("waiting", ())]
 
     def rank(e: GlossaryEntry) -> int:  # the cap must not drop the name a flag waits for or a style uses
@@ -155,11 +155,17 @@ def quoted_names(reason: str) -> list[str]:
     return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason)))
 
 
+NOT_LISTED = re.compile(r"\b(?:absent|missing|unlisted|not listed|isn't listed|not (?:in|among|on) the|not known|unknown)\b", re.IGNORECASE)
+
+
 def known_names_only(reason: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> list[str]:
-    """The names `reason` quotes when it quotes some and every one is known, else []: a flag for such names
-    names no one the project does not know."""
+    """The names `reason` quotes when it objects that a name is not listed, quotes some and every one is known,
+    else []: such a flag names no one the project does not know. A reason without not-listed wording ("Two voices;
+    'Nana' and 'Tsukiko' both speak") is another objection and gives []."""
     names = quoted_names(reason)
-    return names if names and all(is_known(n, characters, glossary) for n in names) else []
+    if not NOT_LISTED.search(reason) or not names:
+        return []
+    return names if all(is_known(n, characters, glossary) for n in names) else []
 
 
 def judged_record(settled: Settled, runner: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> dict:

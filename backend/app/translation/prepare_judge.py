@@ -62,15 +62,22 @@ class Settled:
     suggested: Mapping[str, str] = field(default_factory=dict)  # a flag's advice to the owner: the fields the judge would pick
 
 
-def judge_header(project: Project, characters: Sequence[Character], guide: str) -> list[str]:
-    """A judge request's opening parts: the languages, the style guide and the known characters."""
+def _known_line(c: Character, name_parts: bool) -> str:
+    line = f"{c.name_jp} = {c.name_en.strip()}"
+    parts = [f"{label} {text.strip()}" for label, text in (("given", c.given_en), ("family", c.family_en)) if (text or "").strip()]
+    return f"{line} ({', '.join(parts)})" if name_parts and parts else line
+
+
+def judge_header(project: Project, characters: Sequence[Character], guide: str, *, name_parts: bool = False) -> list[str]:
+    """A judge request's opening parts: the languages, the style guide and the known characters; with `name_parts`
+    each character also lists its given and family English."""
     parts = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
     ]
     if guide.strip():
         parts.append(f"Style guide:\n{guide.strip()}")
-    known = [f"{c.name_jp} = {c.name_en.strip()}" for c in characters if (c.name_en or "").strip()][:KNOWN_NAMES]
+    known = [_known_line(c, name_parts) for c in characters if (c.name_en or "").strip()][:KNOWN_NAMES]
     if known:
         parts.append("Known characters (Japanese = English):\n" + "\n".join(known))
     return parts
