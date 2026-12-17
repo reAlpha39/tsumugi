@@ -81,7 +81,10 @@ def with_dialogue_quotes(source_raw: str, text: str, speaker: str | None = None)
     translation that lost its opening or closing `"` (or both) gets it back, inside any engine codes at its edges.
     When a line with no speaker has no brackets at all in its Japanese (plain narration), one pair of straight quotes that wraps the whole
     English line is taken off. A speech that runs on into the next line, an inner thought in parentheses, narration
-    that quotes someone inline, and English with typographic quotes or several quoted parts are left as they are."""
+    that quotes someone inline, and English with typographic quotes or several quoted parts are left as they are.
+    A speech whose only quotes are inside it (a name it quotes) is wrapped, its inner quotes made single. A `\\"` a
+    model left from escaping its JSON is a plain `"` on every line."""
+    text = text.replace('\\"', '"')
     visible = visible_text(source_raw)
     source = visible.strip(" 　\t")
     if not text.strip():
@@ -100,6 +103,8 @@ def with_dialogue_quotes(source_raw: str, text: str, speaker: str | None = None)
         return f"{lead}{core}{trail}"
     if count == 0:
         core = f'"{core}"'
+    elif count % 2 == 0 and not (core.startswith('"') and core.endswith('"')):
+        core = '"' + core.replace('"', "'") + '"'
     elif count % 2 and core.startswith('"'):
         core = f'{core}"'
     elif count % 2 and core.endswith('"'):
