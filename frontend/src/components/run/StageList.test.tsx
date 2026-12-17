@@ -37,11 +37,11 @@ test('a paused run marks no stage current', () => {
   expect(items[2]).not.toHaveClass('text-indigo')
 })
 
-test('shows the fallback line under the list', () => {
+test('shows no fallback line: it lives in This run', () => {
   render(
     <StageList job={job({ status: 'running', stages: stages(), summary: { fallback: { answered: 1200, blocked: 3, failed: 2 } } })} />,
   )
-  expect(screen.getByText('1,200 answered by fallback (3 blocked, 2 failed)')).toBeInTheDocument()
+  expect(screen.queryByText(/fallback/)).toBeNull()
 })
 
 test('no stages renders nothing', () => {

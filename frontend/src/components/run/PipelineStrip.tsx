@@ -3,17 +3,10 @@ import { Check } from 'lucide-react'
 import type { JobOut } from '../../types'
 import { Card } from '../common/Card'
 import { pipelineJudgeCounts } from '../common/judgeCounts'
-import { batchWait, fallbackCounts, stageText } from './stages'
+import { batchWait, stageText } from './stages'
 
-/** One line: each stage with its count, then the fallback and judge counts. */
+/** One line: each stage with its count, then the judge counts. */
 export function PipelineStrip({ job, className = '' }: { job: JobOut | null; className?: string }) {
-  const fb = fallbackCounts(job)
-  const fallbackBlock = fb ? (
-    <span>
-      <span className="text-indigo">{`${fb.answered.toLocaleString('en-US')} answered by fallback`}</span>{' '}
-      <span className="text-indigo">{`(${fb.blocked} blocked, ${fb.failed} failed)`}</span>
-    </span>
-  ) : null
 
   const judge = pipelineJudgeCounts(job?.summary)
   const judgeBlock = judge ? <span className="text-indigo">{judge}</span> : null
@@ -38,7 +31,6 @@ export function PipelineStrip({ job, className = '' }: { job: JobOut | null; cla
           ›
         </span>
         <span className="rounded-control px-2.5 py-0.5 text-muted">{`QC ${processed} checked`}</span>
-        {fallbackBlock}
         {judgeBlock}
       </Card>
     )
@@ -71,7 +63,6 @@ export function PipelineStrip({ job, className = '' }: { job: JobOut | null; cla
           </Fragment>
         )
       })}
-      {fallbackBlock}
       {judgeBlock}
     </Card>
   )

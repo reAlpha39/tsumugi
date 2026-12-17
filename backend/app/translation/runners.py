@@ -68,7 +68,7 @@ class RunnerResult:
     model: str
     cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
     batch: bool = False  # answered by an OpenRouter batch: no latency of its own
-    fallback: Literal["blocked", "failed"] | None = None  # set by the pipeline when the fallback runner answered
+    fallback: Literal["blocked", "failed", "quota"] | None = None  # set by the pipeline when the fallback runner answered
     diagnostic_response: str | None = None
     diagnostic_reason: str | None = None
 

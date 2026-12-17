@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { batchWait, currentStage, fallbackText, STAGES, stageCount, stageOf, stageText } from './stages'
+import { batchWait, currentStage, fallbackCounts, STAGES, stageCount, stageOf, stageText } from './stages'
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
@@ -183,6 +183,8 @@ describe('stageCount and stageText', () => {
   })
 })
 
-test('fallbackText formats all three counts', () => {
-  expect(fallbackText({ answered: 1234, blocked: 1000, failed: 2000 })).toBe('1,234 answered by fallback (1,000 blocked, 2,000 failed)')
+test('fallbackCounts reads the quota count, 0 for a run from before it', () => {
+  expect(fallbackCounts(job({ summary: { fallback: { answered: 9, blocked: 1, failed: 2, quota: 6 } } }))).toEqual({ answered: 9, blocked: 1, failed: 2, quota: 6 })
+  expect(fallbackCounts(job({ summary: { fallback: { answered: 3, blocked: 1, failed: 2 } } }))).toEqual({ answered: 3, blocked: 1, failed: 2, quota: 0 })
+  expect(fallbackCounts(job({ summary: {} }))).toBeNull()
 })
