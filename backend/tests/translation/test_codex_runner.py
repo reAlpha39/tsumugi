@@ -179,6 +179,15 @@ def test_no_used_up_limit_leaves_the_reset_unknown(codex):
     assert info.value.reset_s is None
 
 
+def test_a_reset_already_past_reads_as_unknown(codex):
+    from datetime import UTC, datetime, timedelta
+    usage = _usage(("Five-hour", 0, datetime.now(UTC) - timedelta(minutes=5)))  # stale usage: no wait of 0 s, re-hit
+    codex.script = {"reply": None, "returncode": 1, "stderr": "You've hit your usage limit."}
+    with pytest.raises(RunnerError) as info:
+        runner(usage=usage).translate(REQ)
+    assert info.value.reset_s is None
+
+
 def test_refusal_is_blocked(codex):
     codex.script = {"reply": "I can't help with that."}
     with pytest.raises(RunnerError) as info:
