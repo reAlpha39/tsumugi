@@ -59,6 +59,12 @@ def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int
     ]
 
 
+def unstorable(text: str) -> list[str]:
+    """The distinct characters of `text` a cp932 build cannot store, in order of first appearance, after the
+    `LOOKALIKES` swap the export makes. QC reports them before a build would refuse the line."""
+    return list(dict.fromkeys(ch for ch in text.translate(LOOKALIKES) if not _stores(ch)))
+
+
 def _stores(text: str) -> bool:
     """True when the text survives a round trip through the JIS ranges VNTextPatch decodes."""
     try:

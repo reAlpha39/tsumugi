@@ -1,4 +1,4 @@
-"""QC rules: tag preservation, empty translation, residual Japanese, punctuation, box overflow, glossary."""
+"""QC rules: tag preservation, empty translation, residual Japanese, punctuation, encoding, box overflow, glossary."""
 
 from dataclasses import asdict, dataclass, replace
 import re
@@ -7,6 +7,7 @@ from typing import Literal
 from sqlalchemy.orm import Session, object_session
 
 from app.db.models import GlossaryEntry, Line, Project
+from app.engines.bgi.encoding import unstorable
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
@@ -24,6 +25,7 @@ RESIDUAL_JAPANESE = "RESIDUAL_JAPANESE"
 JP_PUNCTUATION = "JP_PUNCTUATION"
 BOX_OVERFLOW = "BOX_OVERFLOW"
 GLOSSARY_CONSISTENCY = "GLOSSARY_CONSISTENCY"
+ENCODING = "ENCODING"
 REIMPORT_NEEDED = "Re-import needed"
 
 _RESIDUAL_JP = re.compile(r"[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]")
@@ -48,6 +50,7 @@ class QcEnv:
     lines_per_box: int = 3
     glossary: tuple[GlossaryTerm, ...] = ()
     engine: str = "kirikiri"
+    cp932: bool = False  # the engine's scripts are cp932 (EngineAdapter.writes_cp932), so a build refuses what it cannot store
 
 
 def with_form(env: QcEnv, source: str, form: str) -> QcEnv:
@@ -149,6 +152,9 @@ def run_qc(
                 )
             )
 
+    if env.cp932 and ENCODING not in ignored and (lost := unstorable(translation)):
+        issues.append(Issue(ENCODING, f"The game's text encoding cannot store: {' '.join(lost)}", "error"))
+
     if BOX_OVERFLOW not in ignored:
         wrapped = wrap_lines(translation, env.chars_per_line)
         if len(wrapped) > env.lines_per_box:
@@ -216,6 +222,8 @@ def qc_label(issue: dict) -> str:
         return "Glossary"
     if rule == EMPTY_TRANSLATION:
         return "Empty translation"
+    if rule == ENCODING:
+        return "Encoding"
     if m := _TAG_ISSUE.match(issue.get("message", "")):
         return f"{m[1]} {m[2]} tag"
     msg = issue.get("message", "")
@@ -236,8 +244,11 @@ def qc_env(db: Session) -> QcEnv:
         for e in db.query(GlossaryEntry).all()
         if e.source_term and e.target_term
     )
-    return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms,
-                 engine=project.engine if project is not None else "kirikiri")
+    from app.patching import adapter_for  # app.patching imports QC through the engines; a top-level import cycles
+
+    engine = project.engine if project is not None else "kirikiri"
+    return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
+                 cp932=adapter_for(engine).writes_cp932())
 
 
 def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
