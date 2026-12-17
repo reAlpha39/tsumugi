@@ -451,3 +451,64 @@ def test_a_flagged_style_decided_on_mixed_samples_is_asked_once(project_ctx):
     second = judge_of()
     again(project_ctx, second)
     assert style_requests(second) == []
+
+
+# ---- a re-ask flag that quotes only names the project knows (one-night-after field check) ----
+
+
+def test_a_flag_quoting_only_a_known_given_name_keeps_an_accepted_style(project_ctx):
+    judge = judge_of({BIG: {"text": "Uses the unlisted name 'Arisu-chan'.", "verdict": "flag"}})
+    job = heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    p = prop_of(project_ctx)
+    assert holds(project_ctx) == STYLE and p.status == "accepted"
+    assert "Flagged by" not in p.note and p.payload["judged"]["labeled"] is True
+    assert job.summary["style_judge"]["accepted"] == 1 and job.summary["style_judge"]["flagged"] == 0
+    with project_ctx.Session() as db:
+        logs = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
+    assert any("only for names the project knows ('Arisu-chan')" in m for m in logs)
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_flag_quoting_a_known_family_name_keeps_an_accepted_style(project_ctx):
+    judge = judge_of({BIG: {"text": "'Sagisawa-san' is not listed.", "verdict": "flag"}})
+    heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    assert holds(project_ctx) == STYLE and prop_of(project_ctx).status == "accepted"
+
+
+def test_a_flag_quoting_an_unknown_name_still_rolls_back_an_accepted_style(project_ctx):
+    judge = judge_of({BIG: {"text": "Names 'Okura', who is not listed.", "verdict": "flag"}})
+    heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    p = prop_of(project_ctx)
+    assert holds(project_ctx) == "" and p.status == "flagged" and p.payload["judged"]["waiting"] == ["Okura"]
+
+
+def test_the_style_judge_prompt_counts_a_name_part_as_listed():
+    from app.translation.style_judge import JUDGE_STYLE_SYSTEM
+
+    assert "given or family name" in JUDGE_STYLE_SYSTEM and "Nana-chan" in JUDGE_STYLE_SYSTEM
+
+
+def test_a_two_voices_flag_quoting_known_names_still_rolls_back_an_accepted_style(project_ctx):
+    judge = judge_of({BIG: {"text": "Two voices; 'Arisu' and 'Sagisawa' both speak.", "verdict": "flag"}})
+    heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    assert holds(project_ctx) == "" and prop_of(project_ctx).status == "flagged"
+
+
+def test_the_field_check_reasons_count_as_known_name_flags():
+    from app.translation.style_judge import known_names_only
+
+    nana = Character(name_jp="深山 ナナ", name_en="Nana Miyama", given_en="Nana", family_en="Miyama")
+    tsukiko = Character(name_jp="久保寺 月子", name_en="Tsukiko Kubodera", given_en="Tsukiko", family_en="Kubodera")
+    chars = [nana, tsukiko]
+    assert known_names_only("The address form 'Nana-chan' is absent from Known characters and Glossary.", chars, []) == ["Nana-chan"]
+    assert known_names_only("The register shift fits, but 'Miyama-san' is absent from the approved names and glossary.", chars, []) == ["Miyama-san"]
+    assert known_names_only("'Kubodera-san' is not listed.", chars, []) == ["Kubodera-san"]
+    assert known_names_only("'Okura' is not listed.", chars, []) == []
+
+
+def test_the_style_request_lists_given_and_family_english(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, status="accepted", judged=ACCEPTED, have_style=STYLE, mixed=True)
+    assert f"{BIG} = Arisu Sagisawa (given Arisu, family Sagisawa)" in style_requests(judge)[0].user
