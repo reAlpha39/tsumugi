@@ -150,12 +150,19 @@ def gate_name(gate: str) -> str:
     return gate[len(prefix):] if gate.startswith(prefix) else ""
 
 
+_CURLY = str.maketrans("\u2018\u2019", "''")  # a model may quote with curly single quotes
+
+
 def quoted_names(reason: str) -> list[str]:
-    """The names a reason quotes in single quotes, in order, once each."""
-    return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason)))
+    """The names a reason quotes in single quotes (straight or curly), in order, once each."""
+    return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason.translate(_CURLY))))
 
 
-NOT_LISTED = re.compile(r"\b(?:absent|missing from|unlisted|not listed|isn't listed|not (?:in|among|on) the|not known)\b", re.IGNORECASE)
+NOT_LISTED = re.compile(
+    r"\b(?:absent|missing from|unlisted|not listed|isn't listed|not known"
+    r"|not (?:in|among|on) the (?:\w+ )?(?:list|glossary|names|characters))\b",
+    re.IGNORECASE,
+)
 _SENTENCE_END = re.compile(r"[.;!?]+")
 KNOWN_NAMES_REASON = "Its only objection named known names ({})."
 
@@ -164,6 +171,7 @@ def known_names_only(reason: str, characters: Sequence[Character], glossary: Seq
     """The names `reason` quotes when every sentence that quotes a name also says it is not listed, and every quoted
     name is known; else []. Such a flag names no one the project does not know. A sentence that quotes a name without
     not-listed wording ("she calls him 'Nana-chan'") is another objection and gives []."""
+    reason = reason.translate(_CURLY)
     names: list[str] = []
     for sentence in _SENTENCE_END.split(reason):
         quoted = quoted_names(sentence)
@@ -171,6 +179,8 @@ def known_names_only(reason: str, characters: Sequence[Character], glossary: Seq
             return []
         names += quoted
     names = list(dict.fromkeys(names))
+    if set(names) != set(quoted_names(reason)):  # a quote the split cut ('Nana-chan.') went unchecked
+        return []
     return names if names and all(is_known(n, characters, glossary) for n in names) else []
 
 
