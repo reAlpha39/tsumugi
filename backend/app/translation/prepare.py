@@ -1292,12 +1292,12 @@ def _judge_batch(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
-    status: str = "pending",
+    statuses: tuple[str, ...] = ("pending",),
 ) -> bool:
-    """Asks the judge about these proposals (all `status`), as many requests as the prompt budget needs. False when
+    """Asks the judge about these proposals (each in one of `statuses`), as many requests as the prompt budget needs. False when
     the job was stopped: nothing of the call it interrupted is written."""
     with env.ctx.Session() as db:
-        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == status).order_by(Proposal.id).all()
+        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status.in_(statuses)).order_by(Proposal.id).all()
         parts = parts_for(env, db, props)
     for chunk_ids, request in parts:
         if request is None:
@@ -1371,13 +1371,15 @@ def _judge_all(
     parts_for: _JudgeParts = _scan_judge_parts,
     settle_with: _SettleWith = _settle_batch,
     key: str = "judge",
-    status: str = "pending",
+    statuses: tuple[str, ...] = ("pending",),
+    reset: bool = True,
 ) -> None:
-    """Starts the job's judge counts (under `key`) at zero, then asks the judge about `ids` in batches of JUDGE_BATCH
+    """Starts the job's judge counts (under `key`) at zero (`reset=False` adds to counts already there), then asks the judge about `ids` in batches of JUDGE_BATCH
     until a Stop."""
     with env.ctx.Session() as db:
         job = db.get(Job, env.job_id)
-        job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
+        if reset or key not in job.summary:
+            job.summary = {**job.summary, key: dict.fromkeys(_tally_keys(key), 0)}
         if ids:  # an empty list only zeroes the tally
             _put_step(job, "judge_styles" if key == "style_judge" else "judge_terms", judge.name, len(ids))
         db.commit()
@@ -1385,7 +1387,7 @@ def _judge_all(
         for start in range(0, len(ids), JUDGE_BATCH):
             if not _judge_batch(
                 env, judge, ids[start : start + JUDGE_BATCH],
-                parts_for=parts_for, settle_with=settle_with, key=key, status=status,
+                parts_for=parts_for, settle_with=settle_with, key=key, statuses=statuses,
             ):
                 return
 
@@ -1429,7 +1431,7 @@ def _suggest_for_flags(env: _Env, judge: Runner) -> None:
     if ids:
         _judge_all(
             env, judge, ids, parts_for=_suggest_judge_parts, settle_with=_settle_suggest_batch,
-            key="flag_suggest", status="flagged",
+            key="flag_suggest", statuses=("flagged",),
         )
 
 

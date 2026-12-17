@@ -708,3 +708,45 @@ def test_the_judge_prompts_list_person():
     line = '"person" is a person\'s name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.'
     for prompt in (JUDGE_SCAN_SYSTEM, JUDGE_SUGGEST_SYSTEM):
         assert prompt.count(line) == 1 and '"other" or "person"' in prompt
+
+
+def test_judge_all_without_reset_adds_to_the_counts(project_ctx, monkeypatch):
+    from collections import Counter
+    from types import SimpleNamespace
+
+    import app.translation.prepare as prepare
+
+    with project_ctx.Session() as db:
+        job = Job(stage="prepare", options={}, status="running")
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    env = SimpleNamespace(ctx=project_ctx, job_id=job_id)
+
+    def fake_batch(env_, judge_, ids, *, key, statuses, **_):
+        assert statuses == ("flagged", "accepted")
+        with project_ctx.Session() as db:
+            prepare._add_judge_tally(db, env_, Counter(asked=len(ids)), key=key)
+            db.commit()
+        return True
+
+    monkeypatch.setattr(prepare, "_judge_batch", fake_batch)
+    judge = SimpleNamespace(name="judge")
+    kw = dict(parts_for=None, settle_with=None, key="style_judge", statuses=("flagged", "accepted"))
+    prepare._judge_all(env, judge, [1, 2, 3], **kw)
+    prepare._judge_all(env, judge, [4, 5], reset=False, **kw)
+    with project_ctx.Session() as db:
+        summary = db.get(Job, job_id).summary
+    assert summary["style_judge"]["asked"] == 5
+
+    prepare._judge_all(env, judge, [6], **kw)  # the default still starts from zero
+    with project_ctx.Session() as db:
+        assert db.get(Job, job_id).summary["style_judge"]["asked"] == 1
+
+    with project_ctx.Session() as db:  # reset=False on a job with no counts yet creates them
+        job = db.get(Job, job_id)
+        job.summary = {}
+        db.commit()
+    prepare._judge_all(env, judge, [], reset=False, **kw)
+    with project_ctx.Session() as db:
+        assert db.get(Job, job_id).summary["style_judge"]["asked"] == 0
