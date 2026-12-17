@@ -52,7 +52,8 @@ def find_speaker_candidates(
     *,
     cap: int = MAX_SPEAKERS,
 ) -> list[SpeakerCandidate]:
-    """Finds existing characters needing a style (>= 20 lines) and unnamed speaker tags, ordered by line count."""
+    """Finds existing characters and unnamed speaker tags needing a style (each >= 20 lines; group and mask tags are
+    left out), ordered by line count."""
     clean_lines = [
         line
         for line in lines

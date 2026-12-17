@@ -89,7 +89,7 @@ from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, Ru
 from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request, style_verdict
 from app.translation.speaker_merge import merge_held_speakers, merge_message
 from app.translation.style_heal import (
-    ROLLED_BACK, apply_heal, decline_walk_on_styles, heal_candidates, heal_inputs, heal_reason, waited_names,
+    FAILED_PREFIX, ROLLED_BACK, apply_heal, decline_walk_on_styles, heal_candidates, heal_inputs, heal_reason, waited_names,
 )
 from app.translation.style_scope import WALK_ON_NOTE
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
@@ -1454,14 +1454,16 @@ def _suggest_for_flags(env: _Env, judge: Runner) -> None:
         )
 
 
-def _style_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
+def _style_judge_parts(
+    env: _Env, db: Session, props: Sequence[Proposal], *, heal: bool = False
+) -> list[tuple[list[int], ChunkRequest | None]]:
     """The style judge's requests for these proposals, split to the prompt budget."""
     samples = _style_judge_samples(db, props, env.config)
     project, characters, entries = db.get(Project, env.ctx.slug), db.query(Character).all(), db.query(GlossaryEntry).all()
     return [
         ([p.id for p in chunk], request)
         for chunk, request in split_to_fit(
-            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples, entries), props
+            lambda chunk: style_judge_request(project, characters, env.guide, chunk, samples, entries, heal=heal), props
         )
     ]
 
@@ -1520,8 +1522,9 @@ def _judge_styles(env: _Env, judge: Runner) -> None:
 def _heal_why(reason: str, prop: Proposal) -> str:
     if reason == "samples":
         return "its samples now name their speakers"
-    names = ", ".join(f"'{n}'" for n in waited_names((prop.payload or {}).get("judged") or {}))
-    return f"{names} {'is' if ',' not in names else 'are'} now known"
+    names = waited_names((prop.payload or {}).get("judged") or {})
+    quoted = ", ".join(f"'{n}'" for n in names)
+    return f"{quoted} {'is' if len(names) == 1 else 'are'} now known"
 
 
 def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
@@ -1535,15 +1538,21 @@ def _settle_heal_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int]
         if (prop := props.get(pid)) is None or (holder := holders.get(prop.key)) is None:
             continue
         if (why := heal_reason(prop, holder, characters, glossary, counts, lines)) is None:
+            tally["asked"] -= 1
+            if prop.status == "accepted" and (
+                holder.personality_prompt != (prop.payload or {}).get("style")
+                or "personality_prompt" in (holder.user_edited_fields or [])
+            ):
+                record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge left the style of "{prop.key}" alone: it changed since it was chosen')
             continue
         if (settled := style_verdict(prop, res.replies.get(number), characters, glossary)) is None:
             tally["failed"] += 1
             continue
         because = _heal_why(why, prop)
         outcome = apply_heal(db, prop, holder, settled, judge.name, characters, glossary)
-        if outcome.startswith("failed"):
+        if outcome.startswith(FAILED_PREFIX):
             tally["failed"] += 1
-            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome[8:]}')
+            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not re-check the style of "{prop.key}": {outcome.removeprefix(FAILED_PREFIX)}')
             continue
         tally[outcome] += 1
         record(db, env.job_id, PREPARE_STAGE, "judged", f'Judge re-checked the style of "{prop.key}" ({because}): {outcome}')
@@ -1557,7 +1566,8 @@ def _heal_styles(env: _Env, judge: Runner) -> None:
         ids = heal_candidates(db)
     if ids:
         _judge_all(
-            env, judge, ids, parts_for=_style_judge_parts, settle_with=_settle_heal_batch,
+            env, judge, ids, parts_for=lambda e, db, props: _style_judge_parts(e, db, props, heal=True),
+            settle_with=_settle_heal_batch,
             key="style_judge", statuses=("flagged", "accepted"), reset=False,
         )
 
