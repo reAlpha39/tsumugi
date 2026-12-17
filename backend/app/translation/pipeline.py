@@ -45,7 +45,7 @@ from app.engines.kirikiri.tags import mask_for_line, unmask
 from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import apply_qc, reimport_message
+from app.qc.rules import apply_qc, blank_source, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.codex_runner import CodexRunner
@@ -252,6 +252,28 @@ def save_translation(
             revision_id=revision.id,
         )
     )
+
+
+def _keep_blank_sources(db: Session, job: Job, lines: list[Line]) -> None:
+    """A source with no text keeps itself as its translation and is accepted, with no runner call: a model answers
+    such a line with blank text, which no stage takes, so it failed on every run."""
+    config = parser_config(db.query(Project).one())
+    for line in lines:
+        revision = Revision(line_id=line.id, stage="draft", author="rule", job_id=job.id, text=line.source_raw)
+        db.add(revision)
+        db.flush()  # for revision.id
+        line.translation = line.source_raw
+        line.status = "drafted"
+        line.qc_ignored = []
+        apply_qc(line, config)
+        if line.qc_status == "clean":
+            line.status = "accepted"
+        db.add(AiResponse(line_id=line.id, job_id=job.id, stage="draft", author="rule", action="kept",
+                          note="The source holds no text; kept as it is.", revision_id=revision.id))
+    if lines:
+        count = "1 line" if len(lines) == 1 else f"{len(lines)} lines"
+        record(db, job.id, job.stage, "info", f"Kept {count} whose source holds no text ({_ids([l.id for l in lines])})",
+               line_ids=[line.id for line in lines])
 
 
 def _ids(ids: list[int]) -> str:
@@ -1856,6 +1878,8 @@ def _start(
             )
         elif stage == "draft":
             lines, skipped = select_lines(db, job)
+            _keep_blank_sources(db, job, [line for line in lines if blank_source(line.source_raw)])
+            lines = [line for line in lines if not blank_source(line.source_raw)]
             chunks = make_chunks(lines, chunk_size)
             job.chunks_total = len(chunks)
             job.summary = {
