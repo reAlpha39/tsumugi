@@ -466,6 +466,55 @@ def test_rescan_proposes_family_name(project_ctx):
 
 
 
+def test_the_scan_prompt_narrows_recurring_phrase_and_names_the_cut_verb():
+    assert "recurring phrase" not in SYSTEM
+    assert "a catchphrase or coined phrase a character owns" in SYSTEM
+    assert (
+        "An everyday phrase needs no entry even when it recurs, and neither does a fragment cut off one "
+        "(責任取 from 責任取る); a coined or setting-specific word cut before its okurigana is still a term "
+        "(魔法使 from 魔法使い)."
+    ) in SYSTEM
+
+
+def _held(kind, key, status):
+    return lambda db: db.add(Proposal(kind=kind, key=key, status=status, payload={}))
+
+
+@pytest.mark.parametrize(
+    "kind,status",
+    [("glossary", "pending"), ("glossary", "flagged"), ("glossary", "accepted"), ("glossary", "declined"), ("audit", "pending"), ("audit", "declined")],
+)
+def test_a_prefixed_form_is_not_asked_when_the_bare_form_is_settled(project_ctx, kind, status):
+    rows = [("file1.ks", "「お姉ちゃん」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=_held(kind, "姉ちゃん", status))
+    assert "お姉ちゃん" not in proposals(project_ctx)
+
+
+def test_a_prefixed_form_is_not_asked_when_the_bare_form_is_a_glossary_entry(project_ctx):
+    rows = [("file1.ks", "「お姉ちゃん」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=lambda db: db.add(GlossaryEntry(source_term="姉ちゃん", target_term="Nee-chan")))
+    assert "お姉ちゃん" not in proposals(project_ctx)
+
+
+def test_a_prefixed_form_is_asked_when_the_bare_form_was_rejected(project_ctx):
+    rows = [("file1.ks", "「お姉ちゃん」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=_held("glossary", "姉ちゃん", "rejected"))
+    assert "お姉ちゃん" in proposals(project_ctx)
+
+
+def test_asking_declined_terms_again_asks_for_the_prefixed_form_too(project_ctx):
+    rows = [("file1.ks", "「お姉ちゃん」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), ASK_AGAIN, setup=_held("glossary", "姉ちゃん", "declined"))
+    assert "お姉ちゃん" in proposals(project_ctx)
+
+
+@pytest.mark.parametrize("kind", ["glossary", "audit"])
+def test_a_declined_bare_form_keeps_its_polite_prefixed_form_out(project_ctx, kind):
+    rows = [("file1.ks", "「ご苦労様」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(propose_all), setup=_held(kind, "苦労様", "declined"))
+    assert "ご苦労様" not in proposals(project_ctx)
+
+
 PERSON_LINE = '"person" is a person\'s name, name part, name with an honorific, or nickname; never a role or title such as 師匠 or 当主様.'
 
 

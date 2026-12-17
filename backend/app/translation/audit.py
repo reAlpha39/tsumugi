@@ -1,7 +1,7 @@
 """Term audit: candidate terms and their evidence over already translated lines (spec 2026-11-14, Part 2)."""
 
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence, Set as AbstractSet
 import re
 import sys
 from dataclasses import dataclass, replace
@@ -95,6 +95,7 @@ def audit_candidates(
     is_name: Callable[[str], bool],
     entries: Sequence[GlossaryEntry],
     skip: set[str],
+    settled: AbstractSet[str] = frozenset(),
 ) -> tuple[list[Candidate], int]:
     """Candidates over translated, non-orphaned lines that no glossary entry already covers."""
     return find_candidates(
@@ -105,6 +106,7 @@ def audit_candidates(
         cap=AUDIT_CAP,
         min_lines_for=audit_min_lines,
         skip_if=lambda term: is_covered(term, entries),
+        settled=settled,
     )
 
 
