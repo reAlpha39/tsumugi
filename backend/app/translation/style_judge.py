@@ -33,6 +33,8 @@ Example reply: {"1": {"text": "Matches the teasing in the samples.", "verdict": 
 
 _HONORIFIC = re.compile(r"[A-Za-z][\w']*(?:-[A-Za-z][\w']*)*-(?:kun|san|chan|sama|senpai|sensei|dono|tan)\b", re.IGNORECASE)
 _SUFFIX = re.compile(r"-[A-Za-z]+$")
+QUOTED_NAME = re.compile(r"(?<!\w)'([^']{1,40})'(?!\w)")
+ADDRESS_SUFFIX = re.compile(r"-(?:kun|san|chan|sama|senpai|sensei|dono|tan)$", re.IGNORECASE)
 MIN_NICKNAME = 3  # letters of a truncated known name (`Ichi-chan` for Ichito) that still count as it
 GENERIC_ADDRESS = frozenset(
     # kinship
@@ -118,6 +120,38 @@ def unknown_name(style: str, characters: Sequence[Character], glossary: Sequence
     return next((token for token in _HONORIFIC.findall(style) if not known(token)), None)
 
 
+def is_known(name: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> bool:
+    """Whether `name`, less one address suffix, is a whole known English name: a character's name, given, family or
+    speaker English, or a glossary English. No prefix matching."""
+    wanted = _plain(ADDRESS_SUFFIX.sub("", name.strip()))
+    known = [t for c in characters for t in (c.name_en, c.given_en, c.family_en, c.speaker_en)]
+    known += [e.target_term for e in glossary]
+    return bool(wanted) and any(wanted == _plain(t.strip()) for t in known if (t or "").strip())
+
+
+def gate_name(gate: str) -> str:
+    """The name an UNKNOWN_NAME gate flagged, or "" for any other gate."""
+    prefix = f"{UNKNOWN_NAME}: "
+    return gate[len(prefix):] if gate.startswith(prefix) else ""
+
+
+def quoted_names(reason: str) -> list[str]:
+    """The names a reason quotes in single quotes, in order, once each."""
+    return list(dict.fromkeys(m.strip() for m in QUOTED_NAME.findall(reason)))
+
+
+def judged_record(settled: Settled, runner: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> dict:
+    """What a proposal's `judged` holds after a style verdict. A flag also records the names it waits for: the gate's
+    name and the quoted names that no character or glossary English backs yet."""
+    record = {"verdict": settled.verdict, "reason": settled.reason, "runner": runner, "labeled": True}
+    if settled.gate:
+        record |= {"gate": settled.gate, "gate_name": gate_name(settled.gate)}
+    if settled.verdict == "flag":
+        names = [gate_name(settled.gate), *(n for n in quoted_names(settled.reason) if not is_known(n, characters, glossary))]
+        record["waiting"] = list(dict.fromkeys(n for n in names if n))
+    return record
+
+
 def settle_style(
     prop: Proposal,
     reply: Reply | None,
@@ -131,6 +165,18 @@ def settle_style(
     holder = next((c for c in characters if c.name_jp == prop.key), None)
     if prop.status != "pending" or payload.get("is_new") or holder is None or (holder.personality_prompt or "").strip():
         return None
+    return style_verdict(prop, reply, characters, glossary)
+
+
+def style_verdict(
+    prop: Proposal,
+    reply: Reply | None,
+    characters: Sequence[Character],
+    glossary: Sequence[GlossaryEntry],
+) -> Settled | None:
+    """The verdict on `reply` for the style `prop` proposes, after the code gate; None when the answer is missing or
+    unusable."""
+    payload = prop.payload
     if reply is None:
         return None
     extra = reply.extra if isinstance(reply.extra, dict) else {}

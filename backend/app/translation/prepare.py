@@ -86,7 +86,7 @@ from app.translation.prepare_judge import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.style_judge import label_sample, settle_style, style_judge_request
+from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request
 from app.translation.speaker_merge import merge_held_speakers, merge_message
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
@@ -1458,9 +1458,7 @@ def _settle_style_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
             tally["failed"] += 1
             continue
         before = prop.payload
-        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
-                  **({"gate": settled.gate} if settled.gate else {})}
-        prop.payload = {**before, "judged": judged}
+        prop.payload = {**before, "judged": judged_record(settled, judge.name, characters, glossary)}
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
             tally["flagged"] += 1

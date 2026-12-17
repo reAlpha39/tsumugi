@@ -4,7 +4,15 @@ from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, JobEvent, Line, Proposal
 from app.translation.runners import RunnerError
 from app.translation.runners import Reply
-from app.translation.style_judge import JUDGE_STYLE_SYSTEM, UNKNOWN_NAME, label_sample, settle_style, unknown_name
+from app.translation.style_judge import (
+    JUDGE_STYLE_SYSTEM,
+    UNKNOWN_NAME,
+    is_known,
+    label_sample,
+    quoted_names,
+    settle_style,
+    unknown_name,
+)
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 
@@ -79,7 +87,7 @@ def test_the_judge_accepts_a_style(project_ctx):
     job = go(project_ctx, judge)
     p = proposals(project_ctx, "character")[ARISU]
     assert p.status == "accepted" and p.note.endswith(" (Accepted by the judge: fine)")
-    assert p.payload["judged"] == {"verdict": "accept", "reason": "fine", "runner": "judge"}
+    assert p.payload["judged"] == {"verdict": "accept", "reason": "fine", "runner": "judge", "labeled": True}
     style, edited = style_of(project_ctx)
     assert style == "Brisk and teasing." and "personality_prompt" not in edited
     assert job.summary["style_judge"] == {"asked": 1, "accepted": 1, "edited": 0, "flagged": 0, "failed": 0}
@@ -297,3 +305,46 @@ def test_the_glossary_judge_request_has_no_speaker_labels(project_ctx):
 def test_the_style_judge_prompt_explains_context_and_quoting():
     assert "(context)" in JUDGE_STYLE_SYSTEM
     assert "single quotes" in JUDGE_STYLE_SYSTEM
+
+
+def judged_of(ctx, **kw):
+    go_kw = {k: v for k, v in kw.items() if k != "judge"}
+    go(ctx, kw["judge"], **go_kw)
+    return proposals(ctx, "character")[ARISU].payload["judged"]
+
+
+def test_quoted_names_ignore_apostrophes():
+    assert quoted_names("Nana's style names 'Okura' and 'Cleaning Fairy-san'.") == ["Okura", "Cleaning Fairy-san"]
+
+
+def test_is_known_is_whole_name_only(db):
+    chars = [add_character(db, "倉嶋 蘭", name_en="Ran Kurashima", given_en="Ran", family_en="Kurashima")]
+    fairy = GlossaryEntry(source_term="フェアリー", target_term="Fairy")
+    assert is_known("Ran-chan", chars, [fairy])
+    assert not is_known("Cleaning Fairy-san", chars, [fairy])
+    cleaning = GlossaryEntry(source_term="クリーニング・フェアリー", target_term="Cleaning Fairy")
+    assert is_known("Cleaning Fairy-san", chars, [fairy, cleaning])
+    assert not is_known("Okura", chars, [fairy])
+
+
+def test_a_flag_records_the_names_it_waits_for(project_ctx):
+    flag = {"text": "Uses the unlisted nickname 'Okura'.", "verdict": "flag"}
+    judged = judged_of(project_ctx, judge=judge_of({ARISU: flag}))
+    assert judged["waiting"] == ["Okura"] and judged["labeled"] is True
+
+
+def test_a_flag_quoting_only_known_names_waits_for_nothing(project_ctx):
+    flag = {"text": "Calls her 'Arisu' oddly.", "verdict": "flag"}
+    judged = judged_of(project_ctx, judge=judge_of({ARISU: flag}))
+    assert judged["waiting"] == []
+
+
+def test_a_gate_flag_records_its_name(project_ctx):
+    characters = ((ARISU, ARISU_FIELDS), ("一登", {"name_en": "Ichito", "given_en": "Ichito"}))
+    judged = judged_of(project_ctx, judge=judge_of(), characters=characters, style="Calls him Kazuto-kun.")
+    assert judged["gate_name"] == "Kazuto-kun" and judged["waiting"] == ["Kazuto-kun"]
+
+
+def test_an_accepted_style_is_labeled(project_ctx):
+    judged = judged_of(project_ctx, judge=judge_of())
+    assert judged["labeled"] is True and "waiting" not in judged
