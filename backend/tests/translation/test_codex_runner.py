@@ -87,7 +87,7 @@ def test_command_has_every_flag_and_no_prompt():
     assert not any('"' in a for a in argv)
 
 
-@pytest.mark.parametrize("reasoning, effort", [("off", "minimal"), ("low", "low"), ("high", "high")])
+@pytest.mark.parametrize("reasoning, effort", [("off", "minimal"), ("low", "low"), ("high", "high"), ("xhigh", "xhigh"), ("max", "max")])
 def test_reasoning_mapping(reasoning, effort):
     assert f"model_reasoning_effort={effort}" in runner(reasoning=reasoning).command("r")
 
