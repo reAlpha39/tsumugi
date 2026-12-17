@@ -106,10 +106,10 @@ NOTE_CUT = 300
 KNOWN_ENTRIES = 40
 
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
-Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
+Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, a catchphrase or coined phrase a character owns, or a term the samples render two or more ways.
 Propose a recurring person's name, shared surname or nickname with category "person".
 For a place name the samples use with a suffix such as の国, give its full English in "entry_note" ("Land of Kagami" for カガミの国).
-Never propose ordinary words, ordinary loanwords, or sound effects.
+Never propose ordinary words, ordinary loanwords, or sound effects. An everyday phrase needs no entry even when it recurs, and neither does a fragment cut off one (責任取 from 責任取る); a coined or setting-specific word cut before its okurigana is still a term (魔法使 from 魔法使い).
 Follow the style guide for honorifics and forms of address.
 Distinguish a person from an organisation. If a company or institution takes a personal suffix in Japanese, propose its complete English rendering; a source-supported narrow exception to a generic personal-honorific rule may be proposed for owner review.
 Reply with only one JSON object from each candidate number to:
@@ -935,6 +935,15 @@ def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_dec
     )
 
 
+def settled_keys(db: Session, entries: Sequence[GlossaryEntry]) -> set[str]:
+    """Terms the project already decided: glossary source terms and the keys of glossary and audit proposals in
+    any status but rejected. `find_candidates` leaves a お/ご form out when its bare form is here."""
+    held = db.query(Proposal.key).filter(
+        Proposal.kind.in_(("glossary", AUDIT_KIND)), Proposal.status.in_(("pending", "flagged", "accepted", "declined"))
+    )
+    return {e.source_term for e in entries if e.source_term} | {key for (key,) in held}
+
+
 STEP_KINDS = ("naming", "batches", "judge_terms", "judge_styles")
 
 
@@ -967,7 +976,9 @@ def _plan(
 
         # Glossary batches
         skip = _skipped_terms(db, entries, include_declined=include_declined)
-        candidates, total_candidates = find_candidates(lines, config, name_term_filter(characters), skip)
+        candidates, total_candidates = find_candidates(
+            lines, config, name_term_filter(characters), skip, settled=settled_keys(db, entries)
+        )
         glossary_batches = [
             _Batch("glossary", tuple(candidates[i : i + BATCH]))
             for i in range(0, len(candidates), BATCH)
