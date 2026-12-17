@@ -36,6 +36,7 @@ from app.translation.prepare import (
     _scan_flag_line,
     _scan_verdict_line,
     _with_judge_fallback,
+    settled_keys,
 )
 from app.translation.prepare_judge import UNBACKED_EDIT, Settled, settle, split_to_fit
 from app.translation.prepare_style import BASE_STYLE_GUIDE, without_context_placeholder
@@ -62,7 +63,9 @@ def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: st
         lines = db.query(Line).filter(Line.status != ORPHANED).all()
         characters = db.query(Character).all()
         entries = db.query(GlossaryEntry).all()
-        candidates, total = audit_candidates(lines, config, name_term_filter(characters), entries, audit_skip_keys(db))
+        candidates, total = audit_candidates(
+            lines, config, name_term_filter(characters), entries, audit_skip_keys(db), settled=settled_keys(db, entries)
+        )
         guide = (project.style_guide or "").strip() or without_context_placeholder(base_style)
         fits, alone = audit_batches(
             lambda terms: audit_request(project, characters, entries, terms, guide), audit_terms(candidates, lines, config, engine=project.engine)

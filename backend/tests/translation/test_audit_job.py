@@ -229,6 +229,20 @@ def test_a_term_with_a_pending_flagged_accepted_or_rejected_glossary_proposal_is
     assert set(proposals(project_ctx, kind="audit")) == {peak(4)} and job.summary["audit"]["checked"] == 1
 
 
+def test_an_o_prefixed_form_is_not_audited_when_the_bare_form_is_a_flagged_glossary_proposal(project_ctx):
+    rows = [("a.ks", "「お姉ちゃん」", "Onee-chan")] * 5
+    runner = audit_runner({"お姉ちゃん": ["Onee-chan"]})
+    run_audit_job(project_ctx, rows, runner, setup=lambda db: db.add(Proposal(kind="glossary", key="姉ちゃん", status="flagged", payload={})))
+    assert asked_terms(runner) == [] and proposals(project_ctx, kind="audit") == {}
+
+
+def test_an_o_prefixed_form_is_audited_without_a_settled_bare_form(project_ctx):
+    rows = [("a.ks", "「お姉ちゃん」", "Onee-chan")] * 5
+    runner = audit_runner({"お姉ちゃん": ["Onee-chan"]})
+    run_audit_job(project_ctx, rows, runner)
+    assert asked_terms(runner) == ["お姉ちゃん"]
+
+
 def test_a_term_with_a_declined_glossary_proposal_is_asked(project_ctx):
     rows, spellings = peaks(1)
     runner = audit_runner(spellings)
