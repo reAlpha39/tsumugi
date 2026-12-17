@@ -143,10 +143,11 @@ class CodexRunner:
             groups = self._usage(self._codex_path or "")
         except UsageReadError:
             return None
-        resets = [l.resets_at for g in groups for l in g.limits if l.remaining_percent == 0 and l.resets_at]
-        if not resets:
-            return None
-        return max(0, math.ceil((max(resets) - datetime.now(UTC)).total_seconds()))
+        now = datetime.now(UTC)
+        # a reset already past is stale usage: waiting 0 s would only meet the quota again
+        resets = [l.resets_at for g in groups for l in g.limits
+                  if l.remaining_percent == 0 and l.resets_at and l.resets_at > now]
+        return math.ceil((max(resets) - now).total_seconds()) if resets else None
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         prompt = f"{req.system}\n\n{req.user}"
