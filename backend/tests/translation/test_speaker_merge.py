@@ -1,8 +1,10 @@
+from app.characters import resolve_speakers
 from app.db.models import Character, JobEvent, Proposal
 from app.proposals import accept
-from app.translation.speaker_merge import merge_held_speakers
+from app.translation.speaker_merge import WALK_ON, merge_held_speakers, merge_message
+from app.translation.style_scope import MIN_SPEAKER_LINES, WALK_ON_NOTE
 from tests.fakes import PrepareRunner
-from tests.prepare_helpers import add_character, by_kind, run_prepare_job
+from tests.prepare_helpers import add_character, add_speaker_lines, by_kind, run_prepare_job
 
 KEY = "鷺澤 有里栖"
 TAG = "有里栖"
@@ -25,7 +27,15 @@ def character_proposal(db, key, *, is_new, status="pending", **extra):
 
 
 def holder(db, **fields):
-    return add_character(db, KEY, aliases=[TAG], name_en="Arisu Sagisawa", gender="female", notes="Quiet.", **fields)
+    char = add_character(db, KEY, aliases=[TAG], name_en="Arisu Sagisawa", gender="female", notes="Quiet.", **fields)
+    big_holder_lines(db, KEY)
+    return char
+
+
+def big_holder_lines(db, tag):
+    """A holder with enough lines to want a speaking style."""
+    add_speaker_lines(db, tag, MIN_SPEAKER_LINES)
+    resolve_speakers(db)
 
 
 def by_key(db, key):
@@ -172,10 +182,56 @@ def test_a_new_speaker_key_equal_to_the_holder_name_rekeys_onto_itself(db):
 def test_the_scan_logs_the_old_tag_of_a_rekey(project_ctx):
     def setup(db):
         add_character(db, "常坂 雪那", aliases=["雪那"])
+        big_holder_lines(db, "常坂 雪那")
         character_proposal(db, "雪那", is_new=True)
 
-    job = run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), setup=setup)
+    # the holder has 20 lines, so the batches would propose its style themselves; answer none so only the stale tag is left
+    job = run_prepare_job(project_ctx, [], PrepareRunner(by_kind(character=lambda req: {})), setup=setup)
 
     with project_ctx.Session() as db:
         events = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id, kind="judged")]
     assert '"雪那": now the speaking style for 常坂 雪那' in events
+
+
+def test_a_held_proposal_for_a_walk_on_holder_is_declined(db):
+    add_character(db, "女の子", aliases=["少女"])
+    add_speaker_lines(db, "女の子", 2)
+    resolve_speakers(db)
+    character_proposal(db, "少女", is_new=True)
+
+    [(prop, action, name, old_key)] = merge_held_speakers(db)
+
+    assert (action, name, old_key) == (WALK_ON, "女の子", "少女")
+    assert prop.key == "少女" and prop.status == "declined" and WALK_ON_NOTE in prop.note
+
+
+def test_a_walk_on_holder_is_declined_even_when_it_has_a_style(db):
+    add_character(db, "女の子", aliases=["少女"], personality_prompt="Written.")
+    character_proposal(db, "少女", is_new=True)
+
+    [(_, action, _, _)] = merge_held_speakers(db)
+
+    assert action == WALK_ON
+
+
+def test_a_walk_on_decline_drops_the_flag_reason_from_the_note(db):
+    add_character(db, "女の子", aliases=["少女"])
+    flagged = character_proposal(db, "少女", is_new=True, status="flagged")
+    flagged.note = "Agent note (Flagged by the name check: reads like Yukina)"
+
+    merge_held_speakers(db)
+
+    assert flagged.note == f"Agent note ({WALK_ON_NOTE})"
+
+
+def test_a_held_proposal_for_a_big_holder_rekeys_as_before(db):
+    holder(db)
+    character_proposal(db, TAG, is_new=True)
+
+    [(prop, action, _, _)] = merge_held_speakers(db)
+
+    assert (prop.key, action, prop.status) == (KEY, "rekeyed", "pending")
+
+
+def test_a_walk_on_message_names_the_tag_and_holder():
+    assert merge_message("少女", WALK_ON, "女の子") == f'"少女": {WALK_ON_NOTE.lower()} (女の子)'
