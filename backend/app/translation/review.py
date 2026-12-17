@@ -15,7 +15,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
-from app.qc.rules import apply_qc, qc_env
+from app.qc.rules import apply_qc, blank_source, qc_env
 from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
 from app.translation.earlier import earlier_text
@@ -63,7 +63,8 @@ def select_review_lines(
         )
         query = query.filter(Line.id.in_(repaired_in_job_sub))
 
-    candidates = query.order_by(Line.file_id, Line.ordinal).all()
+    # a source with no text is kept as itself at Draft (pipeline._keep_blank_sources) and never sent to a runner
+    candidates = [line for line in query.order_by(Line.file_id, Line.ordinal) if not blank_source(line.source_raw)]
     project = db.query(Project).one()
     config = parser_config(project)
     lines = [line for line in candidates if _parses(line, config)]
