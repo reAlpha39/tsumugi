@@ -88,6 +88,8 @@ from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.style_judge import judged_record, label_sample, settle_style, style_judge_request
 from app.translation.speaker_merge import merge_held_speakers, merge_message
+from app.translation.style_heal import ROLLED_BACK, decline_walk_on_styles
+from app.translation.style_scope import WALK_ON_NOTE
 from app.translation.speakers import ERROR_CUT, KNOWN_NAMES, MAX_SPEAKERS, Naming, ask_order, name_speakers, speaker_lines, unnamed_tags, usable_english
 
 if TYPE_CHECKING:
@@ -458,6 +460,21 @@ def _merge_held_speakers(env: _Env) -> None:
     with env.ctx.Session() as db:
         for _, action, name, old_key in merge_held_speakers(db):
             record(db, env.job_id, PREPARE_STAGE, "judged", merge_message(old_key, action, name))
+        db.commit()
+
+
+def _decline_walk_on_styles(env: _Env) -> None:
+    with env.shared.lock, env.ctx.Session() as db:
+        declined = 0
+        for prop, outcome in decline_walk_on_styles(db):
+            if outcome.startswith("refused"):
+                record(db, env.job_id, PREPARE_STAGE, "warning", f'Left the style of "{prop.key}" in place: {outcome}')
+                continue
+            declined += 1
+            prefix = "Rolled back and declined" if outcome == ROLLED_BACK else "Declined"
+            record(db, env.job_id, PREPARE_STAGE, "judged", f'{prefix} the style of "{prop.key}": {WALK_ON_NOTE.lower()}')
+        job = db.get(Job, env.job_id)
+        job.summary = {**job.summary, "walk_on_declined": declined}
         db.commit()
 
 
@@ -1629,6 +1646,8 @@ def run_prepare(
             _propose_family_names(env)
             if not _is_stopped(env):
                 hit_failed_limit = _ask_identities(env)
+        if not hit_failed_limit and not _is_stopped(env):
+            _decline_walk_on_styles(env)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
             judge_env = _with_judge_fallback(env, judge, fallback)
             _judge_proposals(judge_env, judge)

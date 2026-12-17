@@ -4,6 +4,7 @@ from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, JobEvent, Line, Proposal
 from app.translation.runners import RunnerError
 from app.translation.runners import Reply
+from app.translation.style_scope import MIN_SPEAKER_LINES
 from app.translation.style_judge import (
     JUDGE_STYLE_SYSTEM,
     UNKNOWN_NAME,
@@ -14,7 +15,7 @@ from app.translation.style_judge import (
     unknown_name,
 )
 from tests.fakes import PrepareRunner
-from tests.prepare_helpers import add_character, add_lines, by_kind, glossary_proposal, proposals, run_prepare_job
+from tests.prepare_helpers import add_character, add_lines, add_speaker_lines, by_kind, glossary_proposal, proposals, run_prepare_job
 
 STYLE_OPENING = JUDGE_STYLE_SYSTEM.split(".")[0]
 NUMBERED = re.compile(r"^(\d+)\. (.+)$", re.M)
@@ -62,6 +63,9 @@ def seed(*, characters=((ARISU, ARISU_FIELDS),), key=ARISU, style="Brisk and tea
             db.query(Character).filter_by(name_jp=key).one().personality_prompt = have_style
         lines = tagged_lines(db, sample_lines) if sample_lines else add_lines(db, [("file1.ks", "はい。", "Yes.")])
         line = lines[0]
+        if any(name_jp == key for name_jp, _ in characters):
+            add_speaker_lines(db, key, MIN_SPEAKER_LINES)  # enough lines that the walk-on rule keeps its style
+            resolve_speakers(db)
         db.add(
             Proposal(
                 kind="character", key=key, status="pending", note="Agent note",
