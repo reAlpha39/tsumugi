@@ -1,7 +1,21 @@
 from types import SimpleNamespace
 
+import pytest
+
 from app.db.models import Character
-from app.person_names import expected_english, is_group, name_kind, name_part, name_term_filter, owners, owners_of
+from app.person_names import (
+    all_owners,
+    expected_english,
+    is_group,
+    name_kind,
+    name_part,
+    name_term_filter,
+    nickname_owners,
+    owners,
+    owners_of,
+    rename_updates,
+    strip_honorifics,
+)
 
 
 def _char(
@@ -247,3 +261,62 @@ def test_name_term_filter_drops_family_plus_given_name_of_a_given_name_only_char
 def test_name_term_filter_ignores_group_speakers():
     drop = name_term_filter(TERM_CAST)
     assert drop("一登")  # one owner: 常坂 一登; the group speaker is not a second owner
+
+
+TSUKIKO = _char(11, "久保寺 月子", "Kubodera", "Tsukiko", ["久保寺", "月子", "久保寺月子"])
+NANA = _char(12, "深山 ナナ", "Miyama", "Nana")
+NANA_TSUKIKO = _char(13, "ナナ・月子")
+TSUKIKO_MOTHER = Character(id=14, name_jp="月子の母", given_en="Tsukiko's Mother", name_en="Tsukiko's Mother",
+                           aliases=[], auto_named=True, user_edited_fields=[], family_en="")
+KIN_CAST = [TSUKIKO, NANA, NANA_TSUKIKO, TSUKIKO_MOTHER]
+
+
+def _described(id: int, name_jp: str) -> Character:
+    return Character(id=id, name_jp=name_jp, given_en=name_jp, name_en=name_jp, aliases=[], auto_named=True,
+                     user_edited_fields=[], family_en="")
+
+
+def test_kinship_suffixes_strip():
+    assert strip_honorifics("月ねえ") == ("月", "ねえ")
+    assert strip_honorifics("月ねえちゃん") == ("月", "ねえちゃん")
+    assert strip_honorifics("雪姉ちゃん") == ("雪", "姉ちゃん")
+    assert strip_honorifics("麦にーちゃん") == ("麦", "にーちゃん")
+
+
+def test_a_shortened_given_name_has_its_one_owner():
+    assert nickname_owners("月ねえ", KIN_CAST) == [TSUKIKO]
+    assert owners("月ねえ", KIN_CAST) == []
+    assert all_owners("月ねえ", KIN_CAST) == [TSUKIKO]
+
+
+def test_a_stem_two_given_names_share_has_no_owner():
+    assert nickname_owners("月ねえ", [*KIN_CAST, _char(15, "久保寺 月美", "Kubodera", "Tsukimi")]) == []
+
+
+@pytest.mark.parametrize("term", ["月", "つきねえ", "月子ねえ", "久ねえ"])
+def test_no_nickname_owner_without_suffix_kanji_stem_shorter_given_name(term):
+    assert nickname_owners(term, KIN_CAST) == []
+
+
+def test_everyday_words_with_an_honorific_own_nothing():
+    cast = [_char(21, "神崎 真", "Kanzaki", "Makoto"), _described(22, "主人公"), _described(23, "母親")]
+    assert [nickname_owners(t, cast) for t in ("神様", "主君", "母さん")] == [[], [], []]
+
+
+def test_owners_of_links_an_unlinked_nickname_row():
+    assert owners_of(_entry("月ねえ"), KIN_CAST) == [TSUKIKO]
+
+
+def test_a_shortened_name_row_is_a_nickname_and_stays_a_scan_candidate():
+    assert name_kind(_entry("月ねえ"), KIN_CAST) == "nickname"
+    drop = name_term_filter(KIN_CAST)
+    assert not drop("月ねえ") and drop("月子ねえ")
+    assert name_kind(_entry("月子ねえ"), KIN_CAST) == "address"
+
+
+def test_a_renamed_character_leaves_its_nickname_row_alone(db):
+    from app.db.models import GlossaryEntry
+    tsukiko = Character(name_jp="久保寺 月子", family_en="Kubodera", given_en="Tsukiko", name_en="Kubodera Tsukiko")
+    db.add_all([tsukiko, GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person")])
+    db.flush()
+    assert rename_updates(db, tsukiko, "Kubodera", "Tsukino") == []
