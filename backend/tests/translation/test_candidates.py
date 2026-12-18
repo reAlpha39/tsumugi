@@ -1,3 +1,5 @@
+import pytest
+
 from app.characters import Character
 from app.translation.candidates import (
     HONORIFICS,
@@ -231,3 +233,47 @@ def test_an_o_form_is_dropped_when_its_bare_form_is_settled(db):
     assert _terms(db, _lines("お姉ちゃん"), settled={"姉ちゃん"}) == {}
     assert _terms(db, _lines("姉ちゃん"), settled={"お姉ちゃん"}) == {"姉ちゃん": 5}
     assert _terms(db, _lines("おにいちゃん"), settled={"にいちゃん"}) == {"おにいちゃん": 5}
+
+
+def _kin(db, text, n=5, is_name=NO_NAMES):
+    lines = add_lines(db, [("a.ks", text, None)] * n)
+    return {c.term: c for c in find_candidates(lines, SAMPLE_CONFIG, is_name, set())[0]}
+
+
+def test_a_kanji_stem_with_a_kinship_suffix_is_an_address(db):
+    found = _kin(db, "「月ねえ、待って」")
+    assert "address" in found["月ねえ"].kinds and found["月ねえ"].count == 5
+
+
+def test_a_kinship_address_before_a_particle_is_found(db):
+    assert "月ねえ" in _kin(db, "月ねえに聞く")
+
+
+def test_a_long_kinship_form_is_found_whole(db):
+    found = _kin(db, "「月ねえちゃん」")
+    assert "月ねえちゃん" in found and "ねえちゃん" not in found
+
+
+def test_a_katakana_stem_takes_a_kinship_suffix(db):
+    assert "ツキねえ" in _kin(db, "「ツキねえ！」")
+
+
+def test_a_hiragana_stem_never_takes_a_kinship_suffix(db):
+    assert not any(t.endswith("ねえ") for t in _kin(db, "知らねえよ"))
+
+
+@pytest.mark.parametrize("text", ["家の中にいる", "別にいい", "中にいっぱい", "海にいく", "兄ちゃん、中にいた"])
+def test_ni_before_a_verb_of_i_is_no_address(db, text):
+    assert not any("にい" in t for t in _kin(db, text))
+
+
+def test_ni_chan_kinship_is_found(db):
+    assert "麦にーちゃん" in _kin(db, "「麦にーちゃん」")
+
+
+def test_a_noun_before_negative_nee_is_kept_for_the_runner(db):
+    assert "関係ねえ" in _kin(db, "関係ねえよ")  # accepted (spec section 1): the runner declines it
+
+
+def test_is_name_drops_a_covered_kinship_address(db):
+    assert "月ねえ" not in _kin(db, "「月ねえ」", is_name=lambda t: t == "月ねえ")
