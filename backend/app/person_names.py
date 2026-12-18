@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 
 from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, character_keys
 from app.db.models import Character, GlossaryEntry, Proposal
-from app.translation.candidates import HONORIFICS, name_keys
+from app.translation.candidates import HONORIFICS, KINSHIP, name_keys
 
 # Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
 # is unchanged. The base guide renders 姉, 兄, 殿 and 嬢 as -nee, -nii, -dono and -jou.
-MATCH_HONORIFICS = (*HONORIFICS, "姉", "兄", "殿", "嬢")
+MATCH_HONORIFICS = (*HONORIFICS, *KINSHIP, "姉", "兄", "殿", "嬢")
 _LONGEST_FIRST = tuple(sorted(MATCH_HONORIFICS, key=len, reverse=True))
 _GROUP_SPLIT = re.compile(r"[・･]")
+_ALL_KANJI = re.compile(r"[一-鿿々]+")
 
 NameKind = Literal["name", "address", "nickname"]
 NamePart = Literal["family", "given", "full"]
@@ -66,9 +67,34 @@ def owners(term: str, characters: Sequence[Character]) -> list[Character]:
     return sorted(found, key=lambda c: c.id)
 
 
+def nickname_owners(term: str, characters: Sequence[Character]) -> list[Character]:
+    """The one character a shortened given name plus a suffix (`月ねえ` for 月子) belongs to: an all-kanji stem that
+    starts a longer all-kanji given name. Several characters sharing the stem, or none, give []. A group speaker or
+    a role description (`母親`) never qualifies."""
+    from app.translation.name_conflicts import is_description  # here: name_conflicts -> proposals -> person_names cycles
+
+    stem, suffixes = strip_honorifics(term)
+    if not suffixes or not _ALL_KANJI.fullmatch(stem):
+        return []
+    found = [
+        c for c in characters
+        if not is_group(c, characters) and not is_description(c)
+        and any(
+            name_part(c, part) == "given" and _ALL_KANJI.fullmatch(part) and part.startswith(stem) and len(part) > len(stem)
+            for part in _parts(c.name_jp)
+        )
+    ]
+    return found if len(found) == 1 else []
+
+
+def all_owners(term: str, characters: Sequence[Character]) -> list[Character]:
+    """`owners`, else the shortened-name owner."""
+    return owners(term, characters) or nickname_owners(term, characters)
+
+
 def owners_of(entry: GlossaryEntry, characters: Sequence[Character]) -> list[Character]:
     linked = next((c for c in characters if c.id == entry.character_id), None) if entry.character_id else None
-    return [linked] if linked else owners(entry.source_term, characters)
+    return [linked] if linked else all_owners(entry.source_term, characters)
 
 
 def name_kind(entry: GlossaryEntry, characters: Sequence[Character]) -> NameKind:
@@ -182,9 +208,6 @@ def tag_person_rows(db: Session) -> tuple[int, int]:
             proposal.payload = {**proposal.payload, "category": "person"}  # a new dict: JSON changes are tracked by assignment
             tagged_proposals += 1
     return tagged_entries, tagged_proposals
-
-
-_ALL_KANJI = re.compile(r"[一-鿿々]+")
 
 
 def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
