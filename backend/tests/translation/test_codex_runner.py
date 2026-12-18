@@ -16,7 +16,7 @@ MODEL = "gpt-6-luna"
 REQ = ChunkRequest(system="sys-secret", user="user-secret", line_ids=(1, 2))
 PROMPT = "sys-secret\n\nuser-secret"
 DISABLED = ["shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
-            "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool"]
+            "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool", "hooks"]
 
 
 def events(input_tokens=9713, output_tokens=16):
@@ -252,3 +252,9 @@ def test_cli_default_sends_no_instructions(codex):
     runner().translate(REQ)
     argv, kwargs = codex.launched[0]
     assert not any(a.startswith("model_instructions_file") for a in argv)
+
+
+def test_command_leaves_out_the_context_codex_does_not_need():
+    argv = runner().command("r")
+    assert "include_environment_context=false" in argv and "include_permissions_instructions=false" in argv
+    assert "hooks" in [argv[i + 1] for i, a in enumerate(argv) if a == "--disable"]
