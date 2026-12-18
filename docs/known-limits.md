@@ -304,6 +304,15 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
   - The term audit gets the same name filter. Its category for a name is the model's; no code tags it.
   - The name filter keeps a kanji compound that starts with a family name or a full name when the rest holds no name (常坂家, 八坂歩乃可, and also 常坂一登達). A full name of a given-name-only character (常坂一登) is dropped there and comes through the family-name proposal instead.
 
+## Kinship addresses and shortened names
+
+- A noun plus ねえ reaches the runner (仕方ねぇ on toriko). The model declines it; if more appear, a gate is the fix.
+- The greedy kanji prefix makes a one-off term such as 流石月ねえ now and then.
+- There is no bare にい candidate.
+- Only kanji or katakana stems are found; つきねえ and つっきー are not.
+- A shortened name has an owner only through the given name of a character that is not an auto-named description, and none when two given names share the stem.
+- 創君 on dc5, dc5fl and dc5fl-test stays `other` until moved by hand.
+
 ## One person under two names (2026-12-11)
 
 - An accepted identity proposal leaves the Characters list; Roll back is API-only (`POST /api/projects/{slug}/proposals/{id}/rollback`). In the UI, edit the two characters' notes instead.
