@@ -535,6 +535,16 @@ def test_a_shared_surname_is_proposed_as_person(project_ctx):
     assert stored["魔法陣"].payload["category"] == "other"
 
 
+def _tsukiko_setup(db):
+    db.add(Character(name_jp="久保寺 月子", family_en="Kubodera", given_en="Tsukiko", name_en="Kubodera Tsukiko"))
+
+
+def test_a_shortened_given_name_is_proposed_as_person(project_ctx):
+    rows = [("file1.ks", "「月ねえ、待って」", None)] * 5
+    run_prepare_job(project_ctx, rows, PrepareRunner(_answer_other), setup=_tsukiko_setup)
+    assert proposals(project_ctx, "glossary")["月ねえ"].payload["category"] == "person"
+
+
 def test_a_person_row_from_part_one_is_not_proposed_again(project_ctx):
     def setup(db):
         _tokisaka_setup(db)

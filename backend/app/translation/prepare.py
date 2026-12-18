@@ -19,7 +19,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
-from app.person_names import name_term_filter, owners
+from app.person_names import all_owners, name_term_filter
 from app.projects import ProjectContext, parser_config
 from app.proposals import AUDIT_KIND, CATEGORIES, CONTEXT_KIND, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
@@ -415,7 +415,7 @@ def _glossary_proposal(
         english, note = found[1], f"{note} ({source})" if note else source
     payload = {
         "english": english,
-        "category": "person" if owners(cand.term, characters) else parsed.category,
+        "category": "person" if all_owners(cand.term, characters) else parsed.category,
         "entry_note": parsed.entry_note,
         "marker": parsed.marker,
         "evidence": form_evidence(cand, english, by_id),
