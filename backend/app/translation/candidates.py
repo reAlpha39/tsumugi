@@ -31,7 +31,7 @@ _JOINED_KATAKANA = re.compile(r"(?:[ァ-ヴー]{2,}・)+[ァ-ヴー]{2,}")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
 _HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
 _ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[おご]?[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
-_KINSHIP_ADDRESS = re.compile(rf"(?:[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})(?:{'|'.join(map(re.escape, KINSHIP))})")
+_KINSHIP_ADDRESS = re.compile(rf"(?:[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})(?:{'|'.join(map(re.escape, sorted(KINSHIP, key=len, reverse=True)))})")
 _KINDS = ("katakana", "kanji", "address")
 _KANJI_CHAR = re.compile(r"[一-鿿々]")
 _POLITE_PREFIXES = "おご"

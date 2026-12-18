@@ -289,6 +289,11 @@ def test_a_shortened_given_name_has_its_one_owner():
     assert all_owners("月ねえ", KIN_CAST) == [TSUKIKO]
 
 
+def test_a_one_part_name_owns_its_nickname():
+    solo = _char(16, "月子", "", "Tsukiko")
+    assert nickname_owners("月ねえ", [solo]) == [solo]
+
+
 def test_a_stem_two_given_names_share_has_no_owner():
     assert nickname_owners("月ねえ", [*KIN_CAST, _char(15, "久保寺 月美", "Kubodera", "Tsukimi")]) == []
 
