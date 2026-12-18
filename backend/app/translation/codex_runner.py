@@ -38,8 +38,11 @@ NO_USABLE_ENTRY = "codex reply had no usable entry"
 # Measured on codex-cli 0.172.0 (2026-12-15): with these off a one-line call costs 9,713 input tokens instead of 16,883.
 DISABLED_FEATURES = (
     "shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
-    "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool",
+    "image_generation", "in_app_browser", "view_image", "skill_search", "tool_suggest", "sleep_tool", "hooks",
 )
+# Left out of the prompt: the environment context (cwd, shell, date) and the sandbox text; a one-line call fell from
+# 4,341 to 4,135 input tokens with these and hooks off (codex-cli 0.178.0, 2026-12-18).
+TRIM_CONTEXT = ("include_environment_context=false", "include_permissions_instructions=false")
 EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}  # "default" sends none
 
 
@@ -102,6 +105,7 @@ class CodexRunner:
             *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
             "-c", "web_search=disabled", "-c", "approval_policy=never",
             *(["-c", f"model_instructions_file={INSTRUCTIONS_FILE}"] if self._custom_agent else []),
+            *[arg for key in TRIM_CONTEXT for arg in ("-c", key)],
             *[arg for feature in DISABLED_FEATURES for arg in ("--disable", feature)],
             "-",
         ]
