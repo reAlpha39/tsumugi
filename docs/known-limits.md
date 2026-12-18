@@ -306,11 +306,12 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 ## Kinship addresses and shortened names
 
-- A noun plus ねえ reaches the runner (仕方ねぇ on toriko). The model declines it; if more appear, a gate is the fix.
+- A noun plus ねえ (仕方ねぇ on toriko) reaches the runner, which should decline it; the toriko field check confirms that. If more such terms appear, gating bare ねえ forms on a known character stem is the fix.
 - The greedy kanji prefix makes a one-off term such as 流石月ねえ now and then.
 - There is no bare にい candidate.
 - Only kanji or katakana stems are found; つきねえ and つっきー are not.
 - A shortened name has an owner only through the given name of a character that is not an auto-named description, and none when two given names share the stem.
+- An existing alias ending in a kana kinship suffix (an owner-added つきねえ) now reads as an address, not a name, because `strip_honorifics` strips the suffix; the Characters tab lists it under Address. Renames are unchanged (its stem is not a name part).
 - 創君 on dc5, dc5fl and dc5fl-test stays `other` until moved by hand.
 
 ## One person under two names (2026-12-11)
