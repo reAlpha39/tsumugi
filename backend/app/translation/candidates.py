@@ -15,6 +15,11 @@ from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 MIN_LINES = 5
 CAP = 200
 HONORIFICS = ("様", "ちゃん", "さん", "くん", "君", "先輩", "先生")
+KINSHIP = (
+    "ねえちゃん", "ねぇちゃん", "ねーちゃん", "ねえさん", "ねぇさん", "ねーさん", "ねえさま", "ねぇさま",
+    "にいちゃん", "にぃちゃん", "にーちゃん", "にいさん", "にぃさん", "にーさん", "にいさま", "にぃさま",
+    "ねえ", "ねぇ", "ねー",
+)  # fmt: skip
 SAMPLES = 5
 SAMPLES_TRANSLATED = 8
 SAMPLES_BLOCKED = 3
@@ -26,6 +31,7 @@ _JOINED_KATAKANA = re.compile(r"(?:[ァ-ヴー]{2,}・)+[ァ-ヴー]{2,}")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
 _HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
 _ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[おご]?[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
+_KINSHIP_ADDRESS = re.compile(rf"(?:[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})(?:{'|'.join(map(re.escape, sorted(KINSHIP, key=len, reverse=True)))})")
 _KINDS = ("katakana", "kanji", "address")
 _KANJI_CHAR = re.compile(r"[一-鿿々]")
 _POLITE_PREFIXES = "おご"
@@ -124,7 +130,8 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
             "katakana": set(_KATAKANA.findall(text))
             | {t for t in _JOINED_KATAKANA.findall(text) if not _only_marks(t)},
             "kanji": {m[0] for m in _KANJI.finditer(text) if not _is_polite_address_body(text, m)},
-            "address": {v for m in _ADDRESS.finditer(text) for v in _address_variants(m)},
+            "address": {v for m in _ADDRESS.finditer(text) for v in _address_variants(m)}
+            | {m[0] for m in _KINSHIP_ADDRESS.finditer(text)},
         }
         for kind, terms in in_line.items():
             for term in terms:
