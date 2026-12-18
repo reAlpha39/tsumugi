@@ -98,5 +98,6 @@ Not changed: `family_detect` (reads bare terms only), `family_names` (compares t
 ## Field check
 
 - Rescan `one-night-after` (Reference on its usual runner): 月ねえ is proposed as `person`; Characters lists it under 久保寺 月子's Nicknames; no にい term is proposed.
+- The noun + ねえ choice (owner, 2026-12-18: no gate on bare ねえ): a Reference run on `toriko` (it has no characters or glossary yet, so this is its first full run; on a copy if the owner prefers). The runner must decline 仕方ねぇ (`english` null) or the judge flag it. If it is proposed as a term, gate bare ねえ forms on a known stem (the fix named under section 1, "Accepted").
 - With the owner's OK, set 創君 to `person` on `dc5` through the API: it moves to 玖星 創眞's Nicknames and leaves the Glossary tab.
 - Characters tab in Light and Dark at 896 and 1440 px.
