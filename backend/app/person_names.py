@@ -15,8 +15,8 @@ from app.characters import MIN_NAME_PART, NAME_PART_SPLIT, apply_english_name, c
 from app.db.models import Character, GlossaryEntry, Proposal
 from app.translation.candidates import HONORIFICS, KINSHIP, name_keys
 
-# Suffixes that make a row an address form of a name. Matching only: candidates.HONORIFICS (the scan's address regex)
-# is unchanged. The base guide renders 姉, 兄, 殿 and 嬢 as -nee, -nii, -dono and -jou.
+# Suffixes that make a row an address form of a name. KINSHIP is shared with the scan (candidates._KINSHIP_ADDRESS);
+# the other extra suffixes (姉, 兄, 殿, 嬢) are matching only. The base guide renders them as -nee, -nii, -dono and -jou.
 MATCH_HONORIFICS = (*HONORIFICS, *KINSHIP, "姉", "兄", "殿", "嬢")
 _LONGEST_FIRST = tuple(sorted(MATCH_HONORIFICS, key=len, reverse=True))
 _GROUP_SPLIT = re.compile(r"[・･]")

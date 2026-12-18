@@ -245,6 +245,11 @@ def test_a_kanji_stem_with_a_kinship_suffix_is_an_address(db):
     assert "address" in found["月ねえ"].kinds and found["月ねえ"].count == 5
 
 
+@pytest.mark.parametrize("term", ["月ねぇ", "月ねー"])
+def test_the_other_short_kinship_spellings_are_found(db, term):
+    assert term in _kin(db, f"「{term}、待って」")
+
+
 def test_a_kinship_address_before_a_particle_is_found(db):
     assert "月ねえ" in _kin(db, "月ねえに聞く")
 
