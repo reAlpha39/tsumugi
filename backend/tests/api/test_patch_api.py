@@ -364,8 +364,21 @@ def test_build_install_uninstall_refused_while_the_project_is_busy(client, proje
 def test_readiness(client, project_slug):
     r = client.get(f"/api/projects/{project_slug}/patch/readiness")
     assert r.json() == {
-        "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0
+        "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0,
+        "error_lines": [],
     }
+
+
+def test_readiness_route_returns_error_lines(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.status != "orphaned").first()
+        file = db.get(ScriptFile, line.file_id)
+        line.translation, line.status, line.qc_status = "é", "drafted", "error"
+        line.qc_issues = [{"rule": "ENCODING", "message": "cannot store: é", "severity": "error", "key": ""}]
+        db.commit()
+        expected = {"id": line.id, "file": file.relative_path, "label": "Encoding"}
+    body = client.get(f"/api/projects/{project_slug}/patch/readiness").json()
+    assert body["errors"] == 1 and body["error_lines"] == [expected]
 
 
 def test_build_saves_the_time_the_build_started(client, project_slug, db_for, monkeypatch, fake_tools):

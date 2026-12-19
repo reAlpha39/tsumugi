@@ -23,10 +23,12 @@ from app.patching import (
     build,
     collect_exports,
     install,
+    readiness,
     speaker_names,
     validate_encoding,
 )
 from app.projects import create_project
+from app.queries import progress
 from tests.conftest import import_sample
 from tests.fixtures import SAMPLE_KS
 
@@ -888,3 +890,55 @@ def test_partial_failed_pack_is_never_treated_as_legacy(tmp_path, monkeypatch, l
         build(ctx, load_settings())
     with pytest.raises(ValueError, match="macro policy changed"):
         install(ctx, load_settings())
+
+
+ENCODING_ISSUE = {"rule": "ENCODING", "message": "cannot store: é", "severity": "error", "key": ""}
+
+
+def error_line(db, path, ordinal, status="drafted", issues=None):
+    script = db.query(ScriptFile).filter_by(relative_path=path).one_or_none()
+    if script is None:
+        script = ScriptFile(relative_path=path, source_sha256="x")
+        db.add(script)
+        db.flush()
+    line = Line(file_id=script.id, ordinal=ordinal, line_type="dialogue", source_raw="あ", source_hash="h",
+                translation="é", status=status, qc_status="error", qc_issues=[ENCODING_ISSUE] if issues is None else issues)
+    db.add(line)
+    db.flush()
+    return line
+
+
+def test_readiness_lists_error_lines_in_script_order(db):
+    b1 = error_line(db, "b.ks", 1, "drafted")
+    a5 = error_line(db, "a.ks", 5, "reviewed")
+    a2 = error_line(db, "a.ks", 2, "approved")
+    assert readiness(db)["error_lines"] == [
+        {"id": a2.id, "file": "a.ks", "label": "Encoding"},
+        {"id": a5.id, "file": "a.ks", "label": "Encoding"},
+        {"id": b1.id, "file": "b.ks", "label": "Encoding"},
+    ]
+
+
+def test_readiness_labels_the_first_error_issue(db):
+    warning = {"rule": "GLOSSARY", "message": "Glossary: x", "severity": "warning", "key": ""}
+    line = error_line(db, "a.ks", 0, issues=[warning, ENCODING_ISSUE])
+    assert readiness(db)["error_lines"] == [{"id": line.id, "file": "a.ks", "label": "Encoding"}]
+
+
+def test_readiness_leaves_out_orphaned_error_lines(db):
+    kept = error_line(db, "a.ks", 0)
+    error_line(db, "a.ks", 1, "orphaned")
+    result = readiness(db)
+    assert [item["id"] for item in result["error_lines"]] == [kept.id]
+    assert result["errors"] == 1
+
+
+def test_readiness_shows_at_most_twenty(db):
+    for ordinal in range(25):
+        error_line(db, "a.ks", ordinal)
+    result = readiness(db)
+    assert len(result["error_lines"]) == 20 and result["errors"] == 25
+
+
+def test_progress_has_no_error_lines(db):
+    assert "error_lines" not in progress(db)
