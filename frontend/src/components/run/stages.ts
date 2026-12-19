@@ -10,11 +10,12 @@ export const STAGES: Record<string, { label: string; text: string; bar: string }
   autofix: { label: 'Auto-fix', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
   rereview: { label: 'Re-review', text: 'text-indigo', bar: 'border-indigo' },
   escalate: { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
+  rereview_check: { label: 'Re-review check', text: 'text-indigo', bar: 'border-indigo' },
 }
 
 /** The word and colours a pipeline stage is shown with. */
 export const stageOf = (stage: string) =>
-  STAGES[stage] ?? { label: stage.charAt(0).toUpperCase() + stage.slice(1), text: 'text-muted', bar: 'border-rule' }
+  STAGES[stage] ?? { label: (stage.charAt(0).toUpperCase() + stage.slice(1)).replaceAll('_', ' '), text: 'text-muted', bar: 'border-rule' }
 
 /** Finds the currently active stage in the job's stages list. */
 export function currentStage(job: JobOut | null): JobStage | null {
