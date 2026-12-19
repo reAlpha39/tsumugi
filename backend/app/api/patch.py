@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app import patching
 from app.api.projects import _project_lock, project_ctx
+from app.build_policy import read_errors_left_out
 from app.core.config import Settings
 from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
@@ -58,7 +59,9 @@ def _host_action(action: Callable[[ProjectContext, Settings], Any], ctx: Project
 
 @router.post("/patch/install", dependencies=[Depends(require_host_action)])
 def install(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    return {"name": _host_action(patching.install, ctx, request).name}
+    name = _host_action(patching.install, ctx, request).name
+    errors_left_out = read_errors_left_out(ctx.dir / "build")
+    return {"name": name} if errors_left_out is None else {"name": name, "errors_left_out": errors_left_out}
 
 
 @router.post("/patch/uninstall", status_code=204, dependencies=[Depends(require_host_action)])

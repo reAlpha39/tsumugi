@@ -687,7 +687,7 @@ def test_recorded_policy_changes_refuse_install_for_file_and_folder(tmp_path, mo
         (artifact / "script").write_bytes(b"patch")
     else:
         artifact.write_bytes(b"patch")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {"semantic_macros": {"narrator": "first_person"}, "skip_blocks": [["foo", "bar"]]}
         db.commit()
@@ -844,7 +844,7 @@ def test_interrupted_rebuild_does_not_expose_old_semantic_artifact_as_legacy(tmp
         (artifact / "scene").write_bytes(b"semantic")
     else:
         artifact.write_bytes(b"semantic")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {}
         db.commit()

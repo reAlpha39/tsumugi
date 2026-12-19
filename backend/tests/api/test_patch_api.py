@@ -381,6 +381,38 @@ def test_readiness_route_returns_error_lines(client, project_slug, db_for):
     assert body["errors"] == 1 and body["error_lines"] == [expected]
 
 
+def _build_with_one_error_line(client, project_slug, db_for, monkeypatch) -> int:
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:
+        ones = db.query(Line).filter(Line.status != "orphaned").order_by(Line.ordinal).all()
+        ones[0].translation, ones[0].status = "One", "accepted"
+        ones[1].translation, ones[1].status, ones[1].qc_status = "Two", "drafted", "error"
+        db.commit()
+        error_id = ones[1].id
+    assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 200
+    return error_id
+
+
+def test_install_returns_the_count_the_build_left_out(client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    error_id = _build_with_one_error_line(client, project_slug, db_for, monkeypatch)
+    url = f"/api/projects/{project_slug}/patch"
+    assert client.post(f"{url}/install").json() == {"name": "patch.xp3", "errors_left_out": 1}
+    with db_for(project_slug) as db:
+        db.get(Line, error_id).qc_status = "ok"
+        db.commit()
+    assert client.post(f"{url}/uninstall").status_code == 204
+    assert client.post(f"{url}/install").json()["errors_left_out"] == 1  # the build's number, not live counts
+
+
+def test_install_with_an_old_record_has_no_count(client, project_slug, db_for, ctx_for, sample_game, monkeypatch, fake_tools):
+    _build_with_one_error_line(client, project_slug, db_for, monkeypatch)
+    record = ctx_for(project_slug).dir / "build" / "semantic-policy.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    del data["errors_left_out"]
+    record.write_text(json.dumps(data), encoding="utf-8")
+    assert client.post(f"/api/projects/{project_slug}/patch/install").json() == {"name": "patch.xp3"}
+
+
 def test_build_saves_the_time_the_build_started(client, project_slug, db_for, monkeypatch, fake_tools):
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
     before = datetime.now(UTC)
