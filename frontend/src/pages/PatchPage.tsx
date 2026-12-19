@@ -79,9 +79,46 @@ function shares(readiness: Readiness, slug: string): Share[] {
         </>
       ),
     },
-    { key: 'errors', count: errors, icon: CircleAlert, bar: 'bg-crimson', text: `${errors} errors. They ship as the original Japanese.` },
+    {
+      key: 'errors',
+      count: errors,
+      icon: CircleAlert,
+      bar: 'bg-crimson',
+      text: (
+        <>
+          {`${errors} errors. They ship as the original Japanese.`}
+          {errorLinesList(readiness, slug)}
+        </>
+      ),
+    },
     { key: 'untranslated', count: total - translated, icon: Minus, bar: 'bg-rule', text: `${total - translated} untranslated` },
   ]
+}
+
+function errorLinesList({ errors, error_lines }: Readiness, slug: string): ReactNode {
+  if (error_lines.length === 0) return null
+  return (
+    <ul className="mt-1 flex flex-col gap-0.5 pl-4">
+      {error_lines.map(({ id, file, label }) => (
+        <li key={id}>
+          <Link to={`/p/${slug}/lines?line=${id}`} className="text-indigo underline">
+            {`#${id}`}
+          </Link>
+          <span className="text-muted">{` ${file} ${label}`}</span>
+        </li>
+      ))}
+      {errors > error_lines.length && <li className="text-muted">{`and ${errors - error_lines.length} more`}</li>}
+    </ul>
+  )
+}
+
+/** The Build and Install outcomes' note on lines that went out as the original Japanese. */
+function leftOutNote(count: number | undefined): ReactNode {
+  if (!count) return null
+  const subject = count === 1 ? '1 line has' : `${count} lines have`
+  return (
+    <span className="mt-2 block text-muted">{`${subject} QC errors and ship${count === 1 ? 's' : ''} as the original Japanese.`}</span>
+  )
 }
 
 function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) {
@@ -149,17 +186,23 @@ function PatchScreen({ slug }: { slug: string }) {
     act(async () => {
       const built = await buildPatch(slug)
       setReadiness(built.readiness)
-      return built.patch
+      return (
+        <>
+          {built.patch}
+          {leftOutNote(built.readiness.errors)}
+        </>
+      )
     }, (err) => buildError(err, slug, engine))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
   // A BGI or Artemis install is loose scripts rather than an archive, which the engine may or may not pick up: say so
   // plainly. A Siglus install replaces the game's own Scene.pck, so say where the original went.
   const install = () =>
     act(async () => {
-      const name = (await installPatch(slug)).name
+      const installed = await installPatch(slug)
       return (
         <>
-          {`Installed as ${name}`}
+          {`Installed as ${installed.name}`}
+          {leftOutNote(installed.errors_left_out)}
           {LOOSE_SCRIPTS.has(engine) && (
             <span className="mt-2 block text-muted">
               The patch is installed as loose script files. Check in the game that the translated text shows.
