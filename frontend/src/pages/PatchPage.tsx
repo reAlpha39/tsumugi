@@ -118,6 +118,14 @@ function leftOutNote(count: number | undefined): ReactNode {
   )
 }
 
+/** The Build outcome's note on BGI messages that did not fit and were drawn at a smaller font. */
+function fontLoweredNote(count: number | undefined): ReactNode {
+  if (!count) return null
+  return (
+    <span className="mt-2 block text-muted">{`Font made smaller for ${count === 1 ? '1 message' : `${count} messages`} that did not fit.`}</span>
+  )
+}
+
 function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) {
   const items = shares(readiness, slug)
   // The counts can overlap (a line with an error can also be in triage), so the bar is scaled to whichever is larger.
@@ -190,6 +198,7 @@ function PatchScreen({ slug }: { slug: string }) {
         <>
           {built.patch}
           {leftOutNote(built.readiness.errors)}
+          {fontLoweredNote(built.font_lowered)}
         </>
       )
     }, (err) => buildError(err, slug, engine))
