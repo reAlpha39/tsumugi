@@ -1221,11 +1221,11 @@ def _save_review(
         if decision is None or reply is None or reply.extra.get("action") not in ("restore", "flag", "rewrite"):
             continue
         if decision == "keep":
-            replies[line_id] = Reply("", f"Re-review check kept Fluency's rewrite: {note or 'no reason given'}",
+            replies[line_id] = Reply("", f"Verify kept Fluency's rewrite: {note or 'no reason given'}",
                                      {"action": "keep"})
         else:  # restore or flag: re-review's answer stands, with the check's note beside its own
             joined = f"{reply.note} " if reply.note else ""
-            replies[line_id] = replace(reply, note=f"{joined}Re-review check agreed: {note or 'no reason given'}")
+            replies[line_id] = replace(reply, note=f"{joined}Verify agreed: {note or 'no reason given'}")
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     include_accepted = bool(job.options.get("review_accepted"))

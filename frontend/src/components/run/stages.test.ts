@@ -3,8 +3,8 @@ import { batchWait, currentStage, fallbackCounts, STAGES, stageCount, stageOf, s
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
-  test('the re-review check reads as words, not its code key', () => {
-    expect(stageOf('rereview_check').label).toBe('Re-review check')
+  test('the re-review check reads as Verify, not its code key', () => {
+    expect(stageOf('rereview_check').label).toBe('Verify')
   })
 
   test('an unknown key with an underscore reads as words', () => {

@@ -83,7 +83,7 @@ def test_check_keep_keeps_fluency_text(ctx_with_lines, make_job_ctx):
         assert job.summary["rereview_check"] == {"asked": 1, "kept_fluency": 1}
         assert job.summary["rereview"]["restored"] == 0 and job.summary["rereview"]["kept"] == 1
     [kept] = _ai(ctx, lid, "review", "kept")
-    assert kept.note.startswith("Re-review check kept Fluency's rewrite:") and "only a hedge" in kept.note
+    assert kept.note.startswith("Verify kept Fluency's rewrite:") and "only a hedge" in kept.note
     [row] = _ai(ctx, lid, CHECK_STAGE, "kept")
     assert row.author == "check:fake-check"
     assert len(check.check_requests()) == 1
@@ -103,7 +103,7 @@ def test_check_restore_confirms_rereview(ctx_with_lines, make_job_ctx):
         assert job.summary["rereview"]["restored"] == 1
     assert len(_ai(ctx, lid, CHECK_STAGE, "confirmed")) == 1
     [restored] = _ai(ctx, lid, "review", "restored")
-    assert "lost a nuance" in restored.note and "Re-review check agreed: meaning lost" in restored.note
+    assert "lost a nuance" in restored.note and "Verify agreed: meaning lost" in restored.note
 
 
 def _assert_fell_back(ctx, job_id, lid):
