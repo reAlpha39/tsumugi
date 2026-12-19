@@ -15,3 +15,13 @@ def test_every_parser_key_has_a_block_or_is_an_extraction_key():
         f"missing: {sorted(expected - block_keys - extraction_keys)}; "
         f"extra: {sorted((block_keys | extraction_keys) - expected)}"
     )
+
+
+def test_bgi_default_font_size_is_checked_and_written_only_when_set():
+    import pytest
+
+    assert ks_parser.ParserConfig.from_dict({"bgi_default_font_size": 36}).to_dict()["bgi_default_font_size"] == 36
+    assert "bgi_default_font_size" not in ks_parser.ParserConfig().to_dict()
+    for bad in (0, 7, 201, "36", True):
+        with pytest.raises(ValueError, match="bgi_default_font_size"):
+            ks_parser.ParserConfig.from_dict({"bgi_default_font_size": bad})

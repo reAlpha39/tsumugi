@@ -50,3 +50,14 @@ def wrap_lines(text: str, width: int) -> list[str]:
 
 def wrap_for_export(text: str, width: int) -> str:
     return "[r]".join(wrap_lines(text, width))
+
+
+def box_for(chars_per_line: int, lines_per_box: int, default: int | None, size: int | None) -> tuple[int, int]:
+    """The (width, rows) a message drawn at `size` fits, given the project box measured at `default`.
+
+    A larger font holds proportionally fewer characters and rows; no size, no default or a size at or below the
+    default leaves the project box alone.
+    """
+    if default is None or size is None or size <= default:
+        return chars_per_line, lines_per_box
+    return max(1, chars_per_line * default // size), max(1, lines_per_box * default // size)

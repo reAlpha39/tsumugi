@@ -130,6 +130,11 @@ def _check_row_cap(v: Any) -> bool:
     return v is None or (isinstance(v, int) and not isinstance(v, bool) and MIN_CAP <= v <= MAX_CAP)
 
 
+def _check_font_size(v: Any) -> bool:
+    """A BGI default message font size; None is unset. A bool is rejected by name, as for the row cap."""
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 8 <= v <= 200)
+
+
 _CHECKS = {
     "semantic_macros": valid_mapping,
     "boundary_tags": _is_str_list,
@@ -149,6 +154,7 @@ _CHECKS = {
     "siglus_game_font": lambda v: v is None or _check_font(v),
     "advhd_reader": _check_advhd_reader,
     "hibiki_row_cap": _check_row_cap,
+    "bgi_default_font_size": _check_font_size,
 }
 
 
@@ -185,6 +191,8 @@ class ParserConfig:
     advhd_reader: str | None = None
     # A Hibiki game's per-row character cap the build writes into its exe (the owner's choice); None leaves the exe.
     hibiki_row_cap: int | None = None
+    # A BGI game's default message font size (the size the project box is measured at); None leaves every size alone.
+    bgi_default_font_size: int | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -239,6 +247,8 @@ class ParserConfig:
             out["advhd_reader"] = self.advhd_reader
         if self.hibiki_row_cap is not None:
             out["hibiki_row_cap"] = self.hibiki_row_cap
+        if self.bgi_default_font_size is not None:
+            out["bgi_default_font_size"] = self.bgi_default_font_size
         return out
 
 
