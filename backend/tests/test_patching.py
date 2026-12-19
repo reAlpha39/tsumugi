@@ -217,7 +217,7 @@ def yuris_project(tmp_path, body):
 def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp_path, monkeypatch):
     """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so a cp932 engine's
     build has to refuse it before the export runs."""
-    ctx = yuris_project(tmp_path, "An \u2013 en dash")
+    ctx = yuris_project(tmp_path, "An \u00e6 ligature")
 
     def never(adapter_self, workdir, config, messages, out_dir, names=None):
         raise AssertionError("the export ran with text cp932 cannot hold")
@@ -231,7 +231,7 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
 def test_a_refused_build_removes_the_previous_patch(tmp_path, monkeypatch, failure):
     """A patch left in `build/` is what Install takes, so a build refused before it packs anything must not leave
     the last good one there: Install would ship the previous translation with nothing saying so."""
-    ctx = yuris_project(tmp_path, "An \u2013 en dash" if failure == "encoding" else "Fine")
+    ctx = yuris_project(tmp_path, "An \u00e6 ligature" if failure == "encoding" else "Fine")
     old = ctx.dir / "build" / "patch.ypf"
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_bytes(b"OLD")
@@ -461,6 +461,38 @@ def test_speaker_names_skips_a_glossary_entry_with_no_target(db):
     ])
     db.commit()
     assert speaker_names(db) == {"\u9234\u82bd": "Suzume"}
+
+
+def test_bgi_build_exports_plain_letters(tmp_path, monkeypatch):
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="B", game_path=game, extracted_dir=None, game_exe=None, engine="bgi")
+    with ctx.Session() as db:
+        char = Character(name_jp="\u9234\u82bd", speaker_en="Ren\u00e9e")
+        db.add(char)
+        script = ScriptFile(relative_path="001_prologue.bgi", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=1, line_type="message", source_raw="\u3042", source_hash="h1",
+                    translation="caf\u00e9", status="accepted", character_id=char.id))
+        db.commit()
+
+    seen = {}
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        seen["messages"] = messages
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.bgi").write_bytes(b"BGI")
+        return out_dir / "patch.bgi"
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", export)
+    monkeypatch.setattr(BgiAdapter, "build_patch", pack)
+    build(ctx, load_settings())  # does not raise UnencodableText
+    (message,) = seen["messages"]["001_prologue.bgi"]
+    assert (message.body, message.speaker) == ("cafe", "Renee")
 
 
 def test_build_passes_the_names_map(tmp_path, monkeypatch):

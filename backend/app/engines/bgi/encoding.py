@@ -1,7 +1,8 @@
 """Shift-JIS is what a BGI script stores, and VNTextPatch corrupts what cp932 cannot hold without saying so.
 
 Measured on the real tool: `–` (en dash), `é` and any emoji raise `UnicodeEncodeError`; `…` and `“ ”` encode fine, as
-do plain ASCII and Japanese. VNTextPatch is worse than an error — it writes `?` for some of them, and an emoji produced
+do plain ASCII and Japanese. `é` still cannot be stored, so the export writes `e` (`exportable`); a letter with no
+plain form (`ø`, `ß`) and an emoji still refuse the build. VNTextPatch is worse than an error — it writes `?` for some of them, and an emoji produced
 a script `extractlocal` could not read at all, both while exiting 0. So the build refuses here instead.
 
 Python's cp932 codec is not the same set as the JIS ranges VNTextPatch decodes. Measured with one `insertlocal` →
@@ -11,14 +12,17 @@ that bites in practice is `〜` U+301C, which Japanese text round-tripped throug
 So a character must both round-trip through cp932 *and* use only lead bytes VNTextPatch decodes.
 """
 
+import unicodedata
 from dataclasses import replace
+from functools import lru_cache
 
 from app.engines.base import ExportMessage
 
 MAX_NAMED = 20  # enough to act on; a broken glossary can put hundreds of lines in one build
-# A character drafts use that Shift-JIS lacks, to the cp932 one that looks the same. A model writes `—` U+2014 for the
-# source's `――`; `―` U+2015 is the dash the Japanese text itself uses. Anything else unencodable still fails the build.
-LOOKALIKES = str.maketrans({"\u2014": "\u2015"})
+# A character drafts use that Shift-JIS lacks, to the one it stores that looks the same. A model writes `—` U+2014 for
+# the source's `――`; `―` U+2015 is the dash the Japanese text itself uses. A no-break space and an en dash become a
+# space and a hyphen. An accented letter is swapped by `exportable`; anything else unencodable fails the build.
+LOOKALIKES = str.maketrans({"\u2014": "\u2015", "\u00a0": " ", "\u2013": "-"})
 
 
 class UnencodableText(ValueError):
@@ -34,12 +38,25 @@ class UnencodableText(ValueError):
         super().__init__(f"{len(lines)} {plural} {verb} text Shift-JIS cannot store: {shown}{more}")
 
 
+@lru_cache(maxsize=None)
+def _plain_letter(ch: str) -> str:
+    """The one ASCII letter a letter cp932 cannot store reduces to (`é` to `e`, `ˢ` to `s`), else the character."""
+    if _stores(ch) or not unicodedata.category(ch).startswith("L"):
+        return ch
+    base = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+    return base if len(base) == 1 and base.isascii() and base.isalpha() else ch
+
+
+def exportable(text: str) -> str:
+    """The text as the export writes it: `LOOKALIKES` applied, then each swappable letter made its plain letter."""
+    return "".join(_plain_letter(ch) for ch in text.translate(LOOKALIKES))
+
+
 def with_lookalikes(messages: dict[str, list[ExportMessage]]) -> dict[str, list[ExportMessage]]:
-    """The messages with each `LOOKALIKES` character swapped in body and speaker, as a new mapping."""
+    """The messages with `exportable` applied to body and speaker, as a new mapping."""
     return {
         rel: [
-            replace(m, body=m.body.translate(LOOKALIKES),
-                    speaker=None if m.speaker is None else m.speaker.translate(LOOKALIKES))
+            replace(m, body=exportable(m.body), speaker=None if m.speaker is None else exportable(m.speaker))
             for m in msgs
         ]
         for rel, msgs in messages.items()
@@ -60,9 +77,9 @@ def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int
 
 
 def unstorable(text: str) -> list[str]:
-    """The distinct characters of `text` a cp932 build cannot store, in order of first appearance, after the
-    `LOOKALIKES` swap the export makes. QC reports them before a build would refuse the line."""
-    return list(dict.fromkeys(ch for ch in text.translate(LOOKALIKES) if not _stores(ch)))
+    """The distinct characters of `text` a cp932 build cannot store, in order of first appearance, after the swap
+    the export makes (`exportable`). QC reports them before a build would refuse the line."""
+    return list(dict.fromkeys(ch for ch in exportable(text) if not _stores(ch)))
 
 
 def _stores(text: str) -> bool:
