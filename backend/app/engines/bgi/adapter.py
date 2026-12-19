@@ -3,6 +3,7 @@ import json
 import logging
 import os  # the install code moved to `loose_install`, and BGI's install tests patch `os.replace` here
 import shutil
+import struct
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -22,7 +23,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
-from app.engines.bgi.fonts import read_fonts
+from app.engines.bgi.fonts import FontCall, read_fonts, script_fonts
 from app.engines.bgi.markup import from_plain, to_plain
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
@@ -167,11 +168,14 @@ class BgiAdapter(EngineAdapter):
             return []
         with tempfile.TemporaryDirectory() as tmp:
             scn_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
+            lowered: dict[str, list[tuple[FontCall, int]]] = {}
             scn_dir.mkdir()
             json_dir.mkdir()
             for rel, msgs in messages.items():  # basenames are unique (the import checked)
                 entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
-                shutil.copyfile(workdir / "source" / rel, scn_dir / rel.rsplit("/", 1)[-1])
+                staged = scn_dir / rel.rsplit("/", 1)[-1]
+                shutil.copyfile(workdir / "source" / rel, staged)
+                lowered[rel] = _lower_fonts(workdir, rel, msgs, staged)
                 text = json.dumps(entries, ensure_ascii=False)
                 (json_dir / f"{Path(rel).stem}.json").write_text(text, encoding="utf-8")
             try:
@@ -179,6 +183,9 @@ class BgiAdapter(EngineAdapter):
             except subprocess.CalledProcessError as e:
                 raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
         written = [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
+        for rel, path in zip(messages, written):
+            if path.is_file():
+                _check_fonts(path, rel, lowered[rel])
         if missing := [p.name for p in written if not p.is_file()]:  # the patch would quietly lack the translation
             raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
         return written
@@ -261,6 +268,52 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
         _, tokens = to_plain(entry["message"])
         replaced[m.ordinal] = {**entry, **speaker, "message": from_plain(m.body, tokens)}
     return [replaced.get(i, entry) for i, entry in enumerate(entries)]
+
+
+def _operand(data: bytes, offset: int) -> int | None:
+    return struct.unpack_from("<i", data, offset)[0] if offset + 4 <= len(data) else None
+
+
+def _lower_fonts(workdir: Path, rel: str, msgs: list[ExportMessage], staged: Path) -> list[tuple[FontCall, int]]:
+    """Write each lowered `_Font` size into the staged copy of `rel`; the `(call, new size)` pairs, for the read-back.
+
+    A message carrying `font_from` says its call is to be lowered to its `font_size`. The operand must still read the
+    call's own size first: the walk read the same file, so a mismatch means the file changed under us.
+    """
+    lowering = [m for m in msgs if m.font_from is not None]
+    if not lowering:
+        return []
+    fonts = script_fonts(workdir, rel)
+    if fonts is None:
+        raise RuntimeError(f"{rel}: cannot lower the font size, the script's font calls cannot be read")
+    data, done, covered = bytearray(staged.read_bytes()), [], set()
+    for call in fonts.calls:
+        mine = [m for m in lowering if m.ordinal in call.entries]
+        if not mine:
+            continue
+        targets = {m.font_size for m in mine}
+        if len(targets) != 1 or None in targets or {m.font_from for m in mine} != {call.size}:
+            raise RuntimeError(f"{rel}: messages disagree on lowering the font call of size {call.size}")
+        (target,) = targets
+        if _operand(data, call.offset) != call.size:
+            raise RuntimeError(f"{rel}: the font size at offset {call.offset} is not {call.size}")
+        struct.pack_into("<i", data, call.offset, target)
+        done.append((call, target))
+        covered.update(m.ordinal for m in mine)
+        logger.info("BGI font lowered in %s at offset %d: %d to %d for %d messages",
+                    rel, call.offset, call.size, target, len(mine))
+    if stray := sorted(m.ordinal for m in lowering if m.ordinal not in covered):
+        raise RuntimeError(f"{rel}: messages {stray} ask for a smaller font but no font call sizes them")
+    staged.write_bytes(bytes(data))
+    return done
+
+
+def _check_fonts(written: Path, rel: str, lowered: list[tuple[FontCall, int]]) -> None:
+    """Every lowered operand must read its new size in the script `insertlocal` wrote."""
+    data = written.read_bytes()
+    for call, target in lowered:
+        if _operand(data, call.offset) != target:
+            raise RuntimeError(f"{rel}: the written script does not hold font size {target} at offset {call.offset}")
 
 
 def named(unreadable: list[str]) -> str:

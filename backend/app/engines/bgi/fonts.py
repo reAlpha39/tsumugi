@@ -12,6 +12,8 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.wrap import box_for, wrap_lines
+
 logger = logging.getLogger(__name__)
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
@@ -151,3 +153,34 @@ def script_fonts(workdir: Path, rel: str) -> ScriptFonts | None:
     except (OSError, ValueError, TypeError):
         return None
     return read_fonts(data, count, rel)
+
+
+def _fits(text: str, cpl: int, lpb: int, default: int, size: int) -> bool:
+    width, rows = box_for(cpl, lpb, default, size)
+    return len(wrap_lines(text, width)) <= rows
+
+
+def fit_size(call_size: int, texts: list[str], cpl: int, lpb: int, default: int) -> int:
+    """The largest size from `call_size` down to `default` at which every text that fits at `default` also fits.
+
+    A text that fits nowhere is left out (it overflows as any long line does); `call_size` when none needs lowering.
+    """
+    fittable = [t for t in texts if _fits(t, cpl, lpb, default, default)]
+    return next(
+        (s for s in range(call_size, default, -1) if all(_fits(t, cpl, lpb, default, s) for t in fittable)), default
+    )
+
+
+def drawn_sizes(
+    fonts: ScriptFonts, texts: dict[int, str], cpl: int, lpb: int, default: int
+) -> dict[int, tuple[int, int | None]]:
+    """Ordinal to `(drawn size, the call's own size when lowered else None)` for every entry some call sized.
+
+    `texts` holds the translated entries only; a call at or below the default is never lowered.
+    """
+    out: dict[int, tuple[int, int | None]] = {}
+    for call in fonts.calls:
+        covered = [texts[i] for i in call.entries if i in texts]
+        target = call.size if call.size <= default else fit_size(call.size, covered, cpl, lpb, default)
+        out.update({i: (target, call.size if target < call.size else None) for i in call.entries})
+    return out
