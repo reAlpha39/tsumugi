@@ -398,7 +398,7 @@ def test_install_returns_the_count_the_build_left_out(client, project_slug, db_f
     url = f"/api/projects/{project_slug}/patch"
     assert client.post(f"{url}/install").json() == {"name": "patch.xp3", "errors_left_out": 1}
     with db_for(project_slug) as db:
-        db.get(Line, error_id).qc_status = "ok"
+        db.get(Line, error_id).qc_status = "clean"
         db.commit()
     assert client.post(f"{url}/uninstall").status_code == 204
     assert client.post(f"{url}/install").json()["errors_left_out"] == 1  # the build's number, not live counts

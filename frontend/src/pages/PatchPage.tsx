@@ -57,6 +57,7 @@ interface Share {
   icon: LucideIcon
   bar: string
   text: ReactNode
+  detail?: ReactNode
 }
 
 function shares(readiness: Readiness, slug: string): Share[] {
@@ -84,12 +85,8 @@ function shares(readiness: Readiness, slug: string): Share[] {
       count: errors,
       icon: CircleAlert,
       bar: 'bg-crimson',
-      text: (
-        <>
-          {`${errors} errors. They ship as the original Japanese.`}
-          {errorLinesList(readiness, slug)}
-        </>
-      ),
+      text: `${errors} ${errors === 1 ? 'error' : 'errors'}. They ship as the original Japanese.`,
+      detail: errorLinesList(readiness, slug),
     },
     { key: 'untranslated', count: total - translated, icon: Minus, bar: 'bg-rule', text: `${total - translated} untranslated` },
   ]
@@ -98,13 +95,13 @@ function shares(readiness: Readiness, slug: string): Share[] {
 function errorLinesList({ errors, error_lines }: Readiness, slug: string): ReactNode {
   if (error_lines.length === 0) return null
   return (
-    <ul className="mt-1 flex flex-col gap-0.5 pl-4">
+    <ul className="mt-1 flex flex-col gap-0.5 pl-[22px]">
       {error_lines.map(({ id, file, label }) => (
         <li key={id}>
           <Link to={`/p/${slug}/lines?line=${id}`} className="text-indigo underline">
             {`#${id}`}
           </Link>
-          <span className="text-muted">{` ${file} ${label}`}</span>
+          <span className="text-muted [overflow-wrap:anywhere]">{` ${file} · ${label}`}</span>
         </li>
       ))}
       {errors > error_lines.length && <li className="text-muted">{`and ${errors - error_lines.length} more`}</li>}
@@ -131,10 +128,13 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
         What ships
       </h3>
       <ul className="flex flex-col gap-1">
-        {items.map(({ key, icon: Icon, text }) => (
-          <li key={key} className="flex items-center gap-2">
-            <Icon size={14} aria-hidden="true" className="shrink-0 text-muted" />
-            <span>{text}</span>
+        {items.map(({ key, icon: Icon, text, detail }) => (
+          <li key={key}>
+            <div className="flex items-center gap-2">
+              <Icon size={14} aria-hidden="true" className="shrink-0 text-muted" />
+              <span>{text}</span>
+            </div>
+            {detail}
           </li>
         ))}
       </ul>

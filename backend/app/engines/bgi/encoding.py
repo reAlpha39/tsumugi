@@ -1,9 +1,10 @@
 """Shift-JIS is what a BGI script stores, and VNTextPatch corrupts what cp932 cannot hold without saying so.
 
 Measured on the real tool: `–` (en dash), `é` and any emoji raise `UnicodeEncodeError`; `…` and `“ ”` encode fine, as
-do plain ASCII and Japanese. `é` still cannot be stored, so the export writes `e` (`exportable`); a letter with no
-plain form (`ø`, `ß`) and an emoji still refuse the build. VNTextPatch is worse than an error — it writes `?` for some of them, and an emoji produced
-a script `extractlocal` could not read at all, both while exiting 0. So the build refuses here instead.
+do plain ASCII and Japanese. `é` still cannot be stored, so the export writes `e` (`exportable`); a letter with no plain
+form (`ø`, `ß`) and an emoji still refuse the build. VNTextPatch is worse than an error — it writes `?` for some of them,
+and an emoji produced a script `extractlocal` could not read at all, both while exiting 0. So the build refuses here
+instead.
 
 Python's cp932 codec is not the same set as the JIS ranges VNTextPatch decodes. Measured with one `insertlocal` →
 `extractlocal` round trip per character over all 9,376 codepoints cp932 accepts, 2,262 of them survive the encoder and

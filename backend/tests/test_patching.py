@@ -4,6 +4,7 @@ import inspect
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from app.core.config import load_settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
@@ -495,6 +496,8 @@ def test_bgi_build_exports_plain_letters(tmp_path, monkeypatch):
     build(ctx, load_settings())  # does not raise UnencodableText
     (message,) = seen["messages"]["001_prologue.bgi"]
     assert (message.body, message.speaker) == ("cafe", "Renee")
+    with ctx.Session() as db:
+        assert db.scalars(select(Line.translation)).one() == "caf\u00e9"  # the swap is export-only
 
 
 def test_build_passes_the_names_map(tmp_path, monkeypatch):
