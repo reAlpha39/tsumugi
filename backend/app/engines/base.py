@@ -14,6 +14,7 @@ class ExtractedMessage:
     speaker_raw: str | None
     source_raw: str
     source_hash: str
+    font_size: int | None = None  # the literal size the game draws the message at, when the engine can tell
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,8 @@ class ExportMessage:
     source_hash: str
     speaker: str | None
     body: str
+    font_size: int | None = None  # the size the message is drawn at (BGI)
+    font_from: int | None = None  # its `_Font` call's own size, set only when the build lowers that call
 
 
 @dataclass(frozen=True)

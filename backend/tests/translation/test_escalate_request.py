@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import re
 
@@ -365,3 +366,18 @@ def test_escalate_budget_counts_the_block(ctx_with_lines, monkeypatch):
         with_block = _build(db, line)
         assert with_block.window[1] < no_block.window[1]
         assert with_block.prompt_chars <= budget
+
+
+def test_the_box_is_the_lines_own_at_its_font_size(db, imported_lines):
+    line = imported_lines[0]
+    line.status, line.font_size = "drafted", 45
+    project = db.query(Project).one()
+    project.chars_per_line, project.lines_per_box = 48, 3
+    project.parser_config = {**(project.parser_config or {}), "bgi_default_font_size": 36}
+
+    request = build_escalate_request(db, project, [line], replace(SAMPLE_CONFIG, bgi_default_font_size=36))
+
+    assert "38 characters per row, 2 rows" in request.user
+    line.font_size = None
+    request = build_escalate_request(db, project, [line], replace(SAMPLE_CONFIG, bgi_default_font_size=36))
+    assert "48 characters per row, 3 rows" in request.user

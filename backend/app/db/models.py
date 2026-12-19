@@ -114,6 +114,7 @@ class Line(Base):
     character_id: Mapped[int | None] = mapped_column(Integer, default=None)
     source_raw: Mapped[str] = mapped_column(Text)
     source_hash: Mapped[str] = mapped_column(String)
+    font_size: Mapped[int | None] = mapped_column(Integer, default=None)  # BGI: the `_Font` size at this message
     translation: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String, default="untranslated")
     qc_status: Mapped[str] = mapped_column(String, default="clean")

@@ -15,18 +15,28 @@ import type { ProjectOut } from '../../types'
 /** Engines whose imports do not read Kirikiri parser keys. */
 const PARSER_IS_KIRIKIRIS = new Set(['bgi', 'artemis'])
 
+const MIN_FONT_SIZE = 8
+const MAX_FONT_SIZE = 200
+
 function TextBoxSection({
   project,
+  hasFontSize,
+  onSaved,
   onDirtyChange,
 }: {
   project: ProjectOut
+  /** BGI draws each message at a font size the build can lower. */
+  hasFontSize: boolean
+  onSaved: () => void
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const state = useProjectSave()
   const [chars, setChars] = useState(String(project.chars_per_line))
   const [lines, setLines] = useState(String(project.lines_per_box))
+  const savedSize = project.parser_config.bgi_default_font_size
+  const [fontSize, setFontSize] = useState(typeof savedSize === 'number' ? String(savedSize) : '')
 
-  const { dirty, markSaved } = useBaseline({ chars, lines })
+  const { dirty, markSaved } = useBaseline({ chars, lines, fontSize })
   useReportDirty(dirty, onDirtyChange)
 
   const onSave = async () => {
@@ -36,10 +46,22 @@ function TextBoxSection({
       state.fail('Both sizes must be whole numbers of at least 1.')
       return
     }
-    const saved = await state.save(() => updateProject(project.id, { chars_per_line, lines_per_box }))
-    if (saved) {
-      markSaved({ chars, lines })
+    const size = fontSize.trim()
+    const bgi_default_font_size = size === '' ? null : Number(size)
+    if (hasFontSize && bgi_default_font_size !== null && !(Number.isInteger(bgi_default_font_size) && bgi_default_font_size >= MIN_FONT_SIZE && bgi_default_font_size <= MAX_FONT_SIZE)) {
+      state.fail(`The default font size must be a whole number from ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE}.`)
+      return
     }
+    // A parser_config save re-checks every translated line, so send it only when the size changed.
+    const sendsConfig = hasFontSize && bgi_default_font_size !== (typeof savedSize === 'number' ? savedSize : null)
+    const { bgi_default_font_size: _old, ...rest } = project.parser_config
+    const parser_config = bgi_default_font_size === null ? rest : { ...rest, bgi_default_font_size }
+    const saved = await state.save(() =>
+      updateProject(project.id, sendsConfig ? { chars_per_line, lines_per_box, parser_config } : { chars_per_line, lines_per_box }),
+    )
+    if (!saved) return
+    markSaved({ chars, lines, fontSize: size })
+    if (sendsConfig) onSaved()
   }
 
   return (
@@ -53,6 +75,12 @@ function TextBoxSection({
           <span className={fieldLabel}>Lines per box</span>
           <input type="number" className={`${control} w-28`} value={lines} onChange={(e) => setLines(e.target.value)} />
         </label>
+        {hasFontSize && (
+          <label className="flex flex-col gap-1">
+            <span className={fieldLabel}>Default font size</span>
+            <input type="number" className={`${control} w-28`} value={fontSize} onChange={(e) => setFontSize(e.target.value)} />
+          </label>
+        )}
       </div>
       <SaveRow label="Save text box" state={state} onSave={onSave} />
     </PartCard>
@@ -136,7 +164,12 @@ export function TextBoxPage(): JSX.Element {
     >
       {data && (
         <>
-          <TextBoxSection project={data.project} onDirtyChange={setBoxDirty} />
+          <TextBoxSection
+            project={data.project}
+            hasFontSize={engine === 'bgi'}
+            onSaved={refreshProject}
+            onDirtyChange={setBoxDirty}
+          />
           {engine === 'siglus' && (
             <MessageFontSection project={data.project} onSaved={refreshProject} onDirtyChange={setFontDirty} />
           )}
@@ -144,8 +177,8 @@ export function TextBoxPage(): JSX.Element {
           {PARSER_IS_KIRIKIRIS.has(engine) ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
-                The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools,
-                so the message box size above is all that applies.
+                The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools
+                {engine === 'bgi' ? '.' : ', so the message box size above is all that applies.'}
               </p>
             </PartCard>
           ) : (

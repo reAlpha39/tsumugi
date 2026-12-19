@@ -185,7 +185,7 @@ def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfi
         return None
     masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
-    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db), line_type=line.line_type)]
+    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db), line_type=line.line_type, font_size=line.font_size)]
     if not new or any(issue["rule"] != BOX_OVERFLOW for issue in new) or is_progress(old, new):
         return None
     if _was_restored(db, line, text):
@@ -213,7 +213,7 @@ def apply_fix(
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
     env = qc_env(db)
     old_issues = line.qc_issues or []
-    new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)
+    new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
     new_issues = [asdict(i) for i in new_issues_raw]
 
     before = line.translation or ""

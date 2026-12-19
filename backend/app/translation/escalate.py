@@ -10,6 +10,7 @@ from app.db.models import Line, Project
 from app.glossary_forms import notes_for_lines
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import parser_config
+from app.wrap import box_for
 from app.qc.rules import qc_label
 from app.queries import line_id_in, needs_escalation_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS
@@ -121,7 +122,9 @@ def build_escalate_request(
         "style_guide": project.style_guide or "",
         "characters": characters_block(db, context) if characters else EMPTY,
         "glossary": glossary_block(db, context, show_ids=judge_on),
-        "box": f"{project.chars_per_line} characters per row, {project.lines_per_box} rows",
+        "box": "{} characters per row, {} rows".format(
+            *box_for(project.chars_per_line, project.lines_per_box, config.bgi_default_font_size, target.font_size)
+        ),
         "term_rule": term_rule_text("escalate", judge_on),
         "lines": json.dumps(
             [

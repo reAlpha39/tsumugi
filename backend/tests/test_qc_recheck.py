@@ -466,3 +466,23 @@ def test_unresolved_macro_reads_as_a_tag_problem_in_triage(db):
     assert labels == ["Untranslated game macro"]
     assert reason_group(labels[0]) == "tag-problem"
     assert line_groups(labels) == {"tag-problem"}
+
+
+def test_preview_reads_the_lines_box_at_its_font_size(db):
+    project = db.query(Project).one()
+    project.chars_per_line, project.lines_per_box = 48, 3
+    project.parser_config = {**(project.parser_config or {}), "bgi_default_font_size": 36}
+    sf = ScriptFile(relative_path="sized.bgi", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    sixteen = " ".join(["aaaa"] * 16)
+    sized = _make_line(db, sf.id, 1, "あ", sixteen)
+    sized.font_size = 45
+    _make_line(db, sf.id, 2, "あ", sixteen)
+    db.flush()
+
+    report = preview(db)
+
+    assert report.checked == 2 and report.sent_back == 1
+    assert report.samples[0]["line_id"] == sized.id
+    assert "at font size 45" in report.samples[0]["message"]

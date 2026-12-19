@@ -236,7 +236,7 @@ or a sweep of a whole dump without running an extraction. It walks `.bgi` script
 lacks with its offset. It reports all 118 scripts of
 this game clean, and the four above as unknown against the table before this change.
 
-It walks with `bgi_opcodes_table.json` beside it, which is the table the shipped `VNTextPatch.Shared.dll` was built
+It walks with `backend/app/engines/bgi/opcodes_table.json`, which is the table the shipped `VNTextPatch.Shared.dll` was built
 from, so no VNTranslationTools checkout is needed to use it (only `--update` reads the C# source):
 
     python tools/bgi_opcodes.py <script or dump folder> [--solve]

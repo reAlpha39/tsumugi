@@ -96,6 +96,7 @@ def _match_file(db: Session, file_id: int, messages: list[ExtractedMessage]) -> 
                     speaker_raw=m.speaker_raw,
                     source_raw=m.source_raw,
                     source_hash=m.source_hash,
+                    font_size=m.font_size,
                     translation=None,
                     status="untranslated",
                 )
@@ -105,5 +106,6 @@ def _match_file(db: Session, file_id: int, messages: list[ExtractedMessage]) -> 
             line.line_type = m.line_type
             line.speaker_raw = m.speaker_raw
             line.source_raw = m.source_raw
+            line.font_size = m.font_size
     db.flush()
     return len(kept), len(moved), new, len(orphans)
