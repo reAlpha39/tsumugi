@@ -59,7 +59,7 @@ test('the shares list the untranslated lines and what ships for the others', asy
   renderPatch(false)
   expect(await screen.findByText(/1 approved by you/)).toBeInTheDocument()
   expect(screen.getByText('1 edited by you')).toBeInTheDocument() // human edits are counted, so the shares add up
-  expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
+  expect(screen.getByText(/1 error\. They ship as the original Japanese/)).toBeInTheDocument()
   expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Triage' })).toHaveAttribute('href', '/p/s/triage')
 })
@@ -221,7 +221,6 @@ test('sections are wrapped in cards and page heading is outside cards', async ()
   expect(heading.closest('.rounded-card')).toBeNull()
 })
 
-
 const withErrors = (errors: number, error_lines: Readiness['error_lines'] = []) => ({ ...readiness, errors, error_lines })
 
 test('lists the lines that ship as Japanese', async () => {
@@ -235,8 +234,8 @@ test('lists the lines that ship as Japanese', async () => {
   const first = await screen.findByRole('link', { name: '#41' })
   expect(first).toHaveAttribute('href', '/p/s/lines?line=41')
   expect(screen.getByRole('link', { name: '#57' })).toHaveAttribute('href', '/p/s/lines?line=57')
-  expect(first.closest('li')).toHaveTextContent('scene_a.bgi')
-  expect(first.closest('li')).toHaveTextContent('Encoding')
+  expect(first.closest('li')).toHaveTextContent('#41 scene_a.bgi · Encoding')
+  expect(screen.getByText('2 errors. They ship as the original Japanese.')).toBeInTheDocument()
   expect(screen.queryByText(/and \d+ more/)).toBeNull()
 })
 
