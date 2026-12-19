@@ -45,8 +45,22 @@ def invalidate_build_policy(build_dir: Path) -> None:
 
 
 def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
-                       masking_context: tuple, built_at: datetime) -> None:
-    _write_record(build_dir, _record(engine, mapping, masking_context, built_at))
+                       masking_context: tuple, built_at: datetime, errors_left_out: int) -> None:
+    _write_record(build_dir, _record(engine, mapping, masking_context, built_at) | {"errors_left_out": errors_left_out})
+
+
+def _read_record(build_dir: Path) -> dict | None:
+    try:
+        record = json.loads((build_dir / POLICY_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def read_errors_left_out(build_dir: Path) -> int | None:
+    """What the last build left out for a QC error; None when its record is missing, old or still being written."""
+    count = (_read_record(build_dir) or {}).get("errors_left_out")
+    return count if isinstance(count, int) else None
 
 
 def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str],
@@ -59,5 +73,7 @@ def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str
         return False
     if built_at is None:
         return False
+    if isinstance(record, dict):
+        record = {k: v for k, v in record.items() if k != "errors_left_out"}  # a fact about the build, not its identity
     expected = _record(engine, mapping, masking_context, built_at)
     return record == json.loads(json.dumps(expected, ensure_ascii=False))

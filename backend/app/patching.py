@@ -193,6 +193,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
         _remove(patch_path(ctx.dir / "build", project.engine, settings))
         messages = collect_exports(db, project, adapter)
+        errors_left_out = progress(db)["errors"]  # the lines that ship as the Japanese; Install reports this number
         config = dict(project.parser_config)
         names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
@@ -213,7 +214,8 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
             _remove(patch)
             raise ValueError("build the patch again: macro policy changed")
         write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
-                           masking_context=masking_context, built_at=started)
+                           masking_context=masking_context, built_at=started,
+                           errors_left_out=errors_left_out)
         project.patch_built_at = started
         db.commit()
     return patch
