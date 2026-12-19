@@ -118,11 +118,11 @@ function leftOutNote(count: number | undefined): ReactNode {
   )
 }
 
-/** The Build outcome's note on BGI messages that did not fit and were drawn at a smaller font. */
+/** The Build outcome's note on BGI messages drawn at a smaller font because a message under their `_Font` call did not fit. */
 function fontLoweredNote(count: number | undefined): ReactNode {
   if (!count) return null
   return (
-    <span className="mt-2 block text-muted">{`Font made smaller for ${count === 1 ? '1 message' : `${count} messages`} that did not fit.`}</span>
+    <span className="mt-2 block text-muted">{`${count === 1 ? '1 message is' : `${count} messages are`} drawn at a smaller font so the text fits the box.`}</span>
   )
 }
 

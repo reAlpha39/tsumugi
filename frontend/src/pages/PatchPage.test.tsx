@@ -267,8 +267,8 @@ test('the build outcome has no note without errors', async () => {
 })
 
 test.each([
-  [3, 'Font made smaller for 3 messages that did not fit.'],
-  [1, 'Font made smaller for 1 message that did not fit.'],
+  [3, '3 messages are drawn at a smaller font so the text fits the box.'],
+  [1, '1 message is drawn at a smaller font so the text fits the box.'],
 ])('the build outcome notes messages drawn at a smaller font (%s)', async (lowered, note) => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'buildPatch').mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: withErrors(0), font_lowered: lowered })
@@ -283,7 +283,7 @@ test.each([[0], [undefined]])('the build outcome has no font note for %s', async
   renderPatch(false)
   await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
   expect(await screen.findByText('C:/ws/s/build/patch.xp3')).toBeInTheDocument()
-  expect(screen.queryByText(/Font made smaller/)).toBeNull()
+  expect(screen.queryByText(/drawn at a smaller font/)).toBeNull()
 })
 
 test('the install note follows the install reply', async () => {

@@ -90,6 +90,32 @@ test('saving a default font size sends it with the other parser keys', async () 
   )
 })
 
+test('saving with the default font size unchanged sends the box sizes only', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1, bgi_default_font_size: 36 })
+  expect(await screen.findByLabelText('Default font size')).toHaveValue(36)
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+    }),
+  )
+})
+
+test('saving with no default font size set and the field blank sends the box sizes only', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1 })
+  await screen.findByLabelText('Default font size')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+    }),
+  )
+})
+
 test('clearing the default font size sends the config without the key', async () => {
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
   renderBgi({ other: 1, bgi_default_font_size: 36 })

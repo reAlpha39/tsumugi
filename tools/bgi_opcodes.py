@@ -6,9 +6,9 @@ and the import reports it as unreadable. This says which opcode, and in which sc
 (see the changelog in `tools/README.md` and the patches in `tools/VNTextPatch/patches/`).
 
 The table it walks with is `backend/app/engines/bgi/opcodes_table.json` (the backend's font-size walk reads the same
-copy): the opcodes the shipped `VNTextPatch.Shared.dll` was built from, so no VNTranslationTools checkout is needed. Regenerate it after changing a table (or after taking a
-newer VNTextPatch), from a checkout of https://github.com/reAlpha39/VNTranslationTools built the way
-`tools/README.md` describes:
+copy): the opcodes the shipped `VNTextPatch.Shared.dll` was built from, so no VNTranslationTools checkout is
+needed. Regenerate it after changing a table (or after taking a newer VNTextPatch), from a checkout of
+https://github.com/reAlpha39/VNTranslationTools built the way `tools/README.md` describes:
 
     python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
 

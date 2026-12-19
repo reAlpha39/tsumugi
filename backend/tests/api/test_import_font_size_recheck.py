@@ -17,16 +17,27 @@ def _import(db, adapter, *sizes):
     return projects._apply(db, db.query(Project).one(), result, adapter)
 
 
-def test_only_translated_lines_whose_font_size_changed_are_rechecked(db, monkeypatch):
+def _translated_then_resized(db, monkeypatch, *, default_size):
     adapter = SimpleNamespace(engine_name=lambda: "bgi")
     _import(db, adapter, None, None)
     for line in db.query(Line):
         line.translation, line.status = "Hello", "accepted"
+    project = db.query(Project).one()
+    project.parser_config = {"bgi_default_font_size": default_size} if default_size else {}
     db.flush()
     rechecked = []
     monkeypatch.setattr(projects, "recheck_lines", lambda _db, lines, cause: rechecked.append((lines, cause)))
-
     _import(db, adapter, 45, None)
+    return rechecked
 
-    ((lines, cause),) = rechecked
+
+def test_only_translated_lines_whose_font_size_changed_are_rechecked_when_the_default_is_set(db, monkeypatch):
+    ((lines, cause),) = _translated_then_resized(db, monkeypatch, default_size=36)
+
     assert [l.source_raw for l in lines] == ["t0"] and cause == "re-import"
+
+
+def test_a_font_size_change_alone_rechecks_nothing_when_the_default_is_unset(db, monkeypatch):
+    ((lines, _cause),) = _translated_then_resized(db, monkeypatch, default_size=None)
+
+    assert lines == []

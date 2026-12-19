@@ -266,10 +266,11 @@ def test_a_script_whose_count_differs_imports_with_no_sizes_and_one_warning(tmp_
     from .helpers import bgi_script, font_call
 
     data = bgi_script(*font_call(45), (0x0003, "こんにちは"), (0x0140,))
-    folder = write_pairs(tmp_path / "raw", {"s": (data, [{"message": "あ"}, {"message": "い"}])})
+    folder = write_pairs(tmp_path / "raw", {"mismatch_scene": (data, [{"message": "あ"}, {"message": "い"}])})
 
     with caplog.at_level("WARNING", logger="app.engines.bgi.fonts"):
         (file,) = import_folder(settings, folder, tmp_path / "w").files
 
     assert [m.font_size for m in file.messages] == [None, None]
-    assert len([r for r in caplog.records if "s" in r.getMessage()]) == 1
+    (warning,) = caplog.records
+    assert "mismatch_scene" in warning.getMessage()

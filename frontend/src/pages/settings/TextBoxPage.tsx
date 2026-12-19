@@ -52,14 +52,16 @@ function TextBoxSection({
       state.fail(`The default font size must be a whole number from ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE}.`)
       return
     }
+    // A parser_config save re-checks every translated line, so send it only when the size changed.
+    const sendsConfig = hasFontSize && bgi_default_font_size !== (typeof savedSize === 'number' ? savedSize : null)
     const { bgi_default_font_size: _old, ...rest } = project.parser_config
     const parser_config = bgi_default_font_size === null ? rest : { ...rest, bgi_default_font_size }
     const saved = await state.save(() =>
-      updateProject(project.id, hasFontSize ? { chars_per_line, lines_per_box, parser_config } : { chars_per_line, lines_per_box }),
+      updateProject(project.id, sendsConfig ? { chars_per_line, lines_per_box, parser_config } : { chars_per_line, lines_per_box }),
     )
     if (!saved) return
     markSaved({ chars, lines, fontSize: size })
-    if (hasFontSize) onSaved()
+    if (sendsConfig) onSaved()
   }
 
   return (

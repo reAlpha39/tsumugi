@@ -42,7 +42,7 @@ in the build record and the Patch page notes).
   left out. The operand at the call's file offset must read the original size before writing and the new size in the
   written script; either mismatch refuses the Build naming the script.
 - Build record and Build reply gain `font_lowered` (number of messages drawn smaller); the Patch page shows
-  `Font made smaller for N messages that did not fit.` (singular `1 message`), nothing at 0.
+  `N messages are drawn at a smaller font so the text fits the box.` (singular `1 message is drawn ...`), nothing at 0.
 - `FontCall.entries`: the messages whose size this call set, up to the next `_Font` call of any form.
 - Logging: the gate and an unrecognised `_Font` call log one `logger.warning` naming the script; each lowered call logs
   `logger.info` with script, operand offset, from, to and the number of messages.
@@ -266,13 +266,13 @@ in the build record and the Patch page notes).
   `PARSER_IS_KIRIKIRIS` drops its last clause for BGI only (Artemis keeps it): BGI reads `The parser settings are Kirikiri's. This
   game's scripts come from Extract with bundled tools.`)
 - Modify: `frontend/src/types.ts` (`PatchBuilt` gains `font_lowered?: number`)
-- Modify: `frontend/src/pages/PatchPage.tsx` (Build outcome: `Font made smaller for N messages that did not fit.`)
+- Modify: `frontend/src/pages/PatchPage.tsx` (Build outcome: `N messages are drawn at a smaller font so the text fits the box.`)
 - Test: `frontend/src/pages/settings/TextBoxPage.test.tsx`, `frontend/src/pages/PatchPage.test.tsx`
 
 - [ ] **Step 1: Write the failing tests:** the field shows on a BGI project and not on Kirikiri; entering 36 and
   saving sends `parser_config` with `bgi_default_font_size: 36` and the project's other keys; clearing it sends
   `parser_config` without the key; a Build reply with `font_lowered: 3` shows
-  `Font made smaller for 3 messages that did not fit.`, with 1 `Font made smaller for 1 message that did not fit.`,
+  `3 messages are drawn at a smaller font so the text fits the box.`, with 1 `1 message is drawn at a smaller font so the text fits the box.`,
   with 0 or absent nothing.
 - [ ] **Step 2: Run** `npx vitest run src/pages/PatchPage.test.tsx src/pages/settings/TextBoxPage.test.tsx`.
   Expected: FAIL.

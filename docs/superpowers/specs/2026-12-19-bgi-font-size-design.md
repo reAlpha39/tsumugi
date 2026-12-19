@@ -53,6 +53,7 @@ and the config is in the binary save data. It is set per project (decision A).
   choices, `0x0140`/`0x0143`, `0x0160`, the three stack clears) over `one-night-after`'s 118 scripts that have a
   sidecar: 117 give exactly the sidecar's entries, text for text; `op_skip` gives 4 events against 10 entries and
   falls under the gate below. `prologue_01` entry 73 comes out at size 45.
+  The implementation's walk matched all 118 scripts, `op_skip` included (read-only sweep on the Windows box, 2026-12-19); the prototype's 4 events against 10 entries on `op_skip` came from the prototype.
 - The walk tracks the current size. Only the exact sequence `push n; push; push; push 1; 0x0021; push "_Font";
   0x001C` sets it to `n` (0 is the default). Any other `_Font` call sets it to unknown until the next recognised call,
   and is logged. A script starts at the default. A message takes the size current at its display opcode; a choice
@@ -115,7 +116,7 @@ and the config is in the binary save data. It is set per project (decision A).
     and a changed `_Font` operand, then checks the code bytes are unchanged apart from string operands and that
     operand.
 - The build record and the Build reply gain `font_lowered: int` (messages drawn smaller); the Patch page shows after a
-  Build `Font made smaller for N messages that did not fit.` The detail goes to the server log.
+  Build `N messages are drawn at a smaller font so the text fits the box.` (`1 message is drawn ...`). The count is every translated message under a lowered call, not only the ones that overflowed. The detail goes to the server log.
 - QC keeps the original size: such a line keeps its `BOX_OVERFLOW` warning and stays `drafted`, which exports. So
   Triage still lists a line the Build fixed with a smaller font (`docs/known-limits.md`).
 
