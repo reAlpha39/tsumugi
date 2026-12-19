@@ -1,4 +1,6 @@
-from app.wrap import map_visible, visible_len, visible_text, wrap_for_export, wrap_lines
+import pytest
+
+from app.wrap import box_for, map_visible, visible_len, visible_text, wrap_for_export, wrap_lines
 
 
 def test_tags_zero_width():
@@ -37,3 +39,18 @@ def test_visible_text():
 def test_map_visible():
     assert map_visible("a。[x 。]b。", str.upper) == "A。[x 。]B。"
 
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        ((48, 3, 36, 45), (38, 2)),
+        ((48, 3, 36, 24), (48, 3)),
+        ((48, 3, 36, 36), (48, 3)),
+        ((48, 3, None, 45), (48, 3)),
+        ((48, 3, 36, None), (48, 3)),
+        ((4, 1, 10, 75), (1, 1)),
+    ],
+)
+def test_box_for_shrinks_the_box_for_a_larger_font(args, expected):
+    assert box_for(*args) == expected

@@ -42,6 +42,105 @@ test('a kirikiri project keeps the parser fields', async () => {
   expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
 })
 
+function renderBgi(parserConfig: Record<string, unknown>, engine = 'bgi') {
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), engine, parser_config: parserConfig })
+  vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
+  return render(
+    <EngineContext.Provider value={engine}>
+      <MemoryRouter initialEntries={['/p/s/settings/text-box']}>
+        <TextBoxPage />
+      </MemoryRouter>
+    </EngineContext.Provider>,
+  )
+}
+
+test('a bgi project has a Default font size field and an Artemis or Kirikiri one does not', async () => {
+  const bgi = renderBgi({})
+  expect(await screen.findByLabelText('Default font size')).toBeInTheDocument()
+  bgi.unmount()
+  const artemis = renderBgi({}, 'artemis')
+  await screen.findByText(/The parser settings are Kirikiri's/)
+  expect(screen.queryByLabelText('Default font size')).not.toBeInTheDocument()
+  artemis.unmount()
+  renderPage('kirikiri')
+  await screen.findByRole('button', { name: '+ Add setting' })
+  expect(screen.queryByLabelText('Default font size')).not.toBeInTheDocument()
+})
+
+test('the bgi card no longer says the box size is all that applies; the artemis card still does', async () => {
+  const bgi = renderBgi({})
+  await screen.findByLabelText('Default font size')
+  expect(screen.getByText(/This game's scripts come from Extract with bundled tools\.$/)).toBeInTheDocument()
+  bgi.unmount()
+  renderBgi({}, 'artemis')
+  expect(await screen.findByText(/so the message box size above is all that applies/)).toBeInTheDocument()
+})
+
+test('saving a default font size sends it with the other parser keys', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1 })
+  await userEvent.type(await screen.findByLabelText('Default font size'), '36')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+      parser_config: { other: 1, bgi_default_font_size: 36 },
+    }),
+  )
+})
+
+test('saving with the default font size unchanged sends the box sizes only', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1, bgi_default_font_size: 36 })
+  expect(await screen.findByLabelText('Default font size')).toHaveValue(36)
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+    }),
+  )
+})
+
+test('saving with no default font size set and the field blank sends the box sizes only', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1 })
+  await screen.findByLabelText('Default font size')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+    }),
+  )
+})
+
+test('clearing the default font size sends the config without the key', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ other: 1, bgi_default_font_size: 36 })
+  const field = await screen.findByLabelText('Default font size')
+  expect(field).toHaveValue(36)
+  await userEvent.clear(field)
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+      parser_config: { other: 1 },
+    }),
+  )
+})
+
+test('a default font size outside 8 to 200 is refused before anything is sent', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({})
+  await userEvent.type(await screen.findByLabelText('Default font size'), '7')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  expect(await screen.findByText('The default font size must be a whole number from 8 to 200.')).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+})
+
 const SIGLUS_CONFIG = { siglus_const_profile: 0, siglus_game_font: 'Noto Sans CJK JP DemiLight' }
 
 function renderSiglus(parserConfig: Record<string, unknown> = SIGLUS_CONFIG, setDirty: (dirty: boolean) => void = () => {}) {

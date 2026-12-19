@@ -71,7 +71,7 @@ def test_solve_offers_the_shape_that_walks_clean(tmp_path):
 
 
 def test_the_committed_table_holds_every_opcode_we_patched():
-    """`tools/bgi_opcodes_table.json` is what the tool walks with when no checkout is around, so a table change that
+    """`backend/app/engines/bgi/opcodes_table.json` is what the tool walks with when no checkout is around, so a table change that
     is not written back into it would have the tool report an opcode the shipped DLL already reads."""
     table = bgi_opcodes.load_snapshot()
     for opcode in (0x0462, 0x0463, 0x0464, 0x0468, 0x0469, 0x04B0,  # 2026-11-01, Happy Weekend and Triple Pairing

@@ -5,10 +5,10 @@ VNTextPatch's BGI disassembler throws `The given key was not present in the dict
 and the import reports it as unreadable. This says which opcode, and in which script, so the table can be extended
 (see the changelog in `tools/README.md` and the patches in `tools/VNTextPatch/patches/`).
 
-The table it walks with is `bgi_opcodes_table.json` beside this file: the opcodes the shipped `VNTextPatch.Shared.dll`
-was built from, so no VNTranslationTools checkout is needed. Regenerate it after changing a table (or after taking a
-newer VNTextPatch), from a checkout of https://github.com/reAlpha39/VNTranslationTools built the way
-`tools/README.md` describes:
+The table it walks with is `backend/app/engines/bgi/opcodes_table.json` (the backend's font-size walk reads the same
+copy): the opcodes the shipped `VNTextPatch.Shared.dll` was built from, so no VNTranslationTools checkout is
+needed. Regenerate it after changing a table (or after taking a newer VNTextPatch), from a checkout of
+https://github.com/reAlpha39/VNTranslationTools built the way `tools/README.md` describes:
 
     python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
 
@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
-TABLE_PATH = Path(__file__).with_name("bgi_opcodes_table.json")
+TABLE_PATH = Path(__file__).resolve().parents[1] / "backend/app/engines/bgi/opcodes_table.json"
 DOTENV = Path(__file__).resolve().parents[1] / "local.env"  # git-ignored, one KEY=value per machine
 SOURCE_KEY = "VNTRANSLATIONTOOLS_DIR"
 TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')

@@ -45,8 +45,9 @@ def invalidate_build_policy(build_dir: Path) -> None:
 
 
 def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
-                       masking_context: tuple, built_at: datetime, errors_left_out: int) -> None:
-    _write_record(build_dir, _record(engine, mapping, masking_context, built_at) | {"errors_left_out": errors_left_out})
+                       masking_context: tuple, built_at: datetime, errors_left_out: int, font_lowered: int) -> None:
+    _write_record(build_dir, _record(engine, mapping, masking_context, built_at)
+                  | {"errors_left_out": errors_left_out, "font_lowered": font_lowered})
 
 
 def _read_record(build_dir: Path) -> dict | None:
@@ -63,6 +64,12 @@ def read_errors_left_out(build_dir: Path) -> int | None:
     return count if isinstance(count, int) else None
 
 
+def read_font_lowered(build_dir: Path) -> int | None:
+    """How many messages the last build drew at a smaller font; None when its record is missing, old or still being written."""
+    count = (_read_record(build_dir) or {}).get("font_lowered")
+    return count if isinstance(count, int) else None
+
+
 def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str],
                          masking_context: tuple, built_at: datetime | None) -> bool:
     try:
@@ -74,6 +81,7 @@ def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str
     if built_at is None:
         return False
     if isinstance(record, dict):
-        record = {k: v for k, v in record.items() if k != "errors_left_out"}  # a fact about the build, not its identity
+        # facts about the build, not its identity
+        record = {k: v for k, v in record.items() if k not in ("errors_left_out", "font_lowered")}
     expected = _record(engine, mapping, masking_context, built_at)
     return record == json.loads(json.dumps(expected, ensure_ascii=False))

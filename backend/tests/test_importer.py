@@ -112,3 +112,19 @@ def test_file_moved_to_another_folder_keeps_its_lines(db):  # e.g. patch2.xp3 sh
 def test_file_missing_from_reimport_orphans_its_lines(db):
     run(db, "あ")
     assert apply_import(db, ImportResult([ExtractedFile("b.ks", "sha", [msg(0, "い")])], False)) == ImportSummary(0, 0, 1, 1)
+
+
+def test_reimport_writes_the_font_size_onto_kept_and_new_lines(db):
+    def run_sized(*pairs):
+        messages = [
+            ExtractedMessage(i, "narration", None, t, hashlib.sha1(t.encode()).hexdigest(), size)
+            for i, (t, size) in enumerate(pairs)
+        ]
+        return apply_import(db, ImportResult([ExtractedFile("a.ks", "sha", messages)], False))
+
+    run_sized(("あ", None))
+    assert [l.font_size for l in db.query(Line)] == [None]
+
+    assert run_sized(("あ", 45), ("い", 36)) == ImportSummary(kept=1, moved=0, new=1, orphaned=0)
+
+    assert {l.source_raw: l.font_size for l in db.query(Line)} == {"あ": 45, "い": 36}

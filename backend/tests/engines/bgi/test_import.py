@@ -189,11 +189,11 @@ def test_import_failure_leaves_source_untouched(tmp_path, settings, monkeypatch)
     (work / "source/keep.txt").write_text("kept", encoding="utf-8")
     real, calls = bgi_adapter._messages, []
 
-    def boom(entries):
+    def boom(entries, sizes):
         calls.append(entries)
         if len(calls) == 2:
             raise OSError("disk full")
-        return real(entries)
+        return real(entries, sizes)
 
     monkeypatch.setattr(bgi_adapter, "_messages", boom)
     with pytest.raises(OSError, match="disk full"):
@@ -247,3 +247,30 @@ def test_the_duplicate_name_message_names_both_files():
 
     with pytest.raises(ImportFailed, match=r"duplicate script name: scene\.bgi \(scene\.bgi and SCENE\.bgi\)"):
         _check_unique_basenames(["scene.bgi", "SCENE.bgi"])
+
+
+def test_each_message_carries_its_font_size(tmp_path, settings):
+    from .helpers import bgi_script, font_call
+
+    message = ((0x0003, "こんにちは"), (0x0140,))
+    data = bgi_script(*font_call(45), *message, *font_call(0), *message)
+    entries = [{"message": "こんにちは"}, {"message": "こんにちは"}]
+    folder = write_pairs(tmp_path / "raw", {"s": (data, entries)})
+
+    (file,) = import_folder(settings, folder, tmp_path / "w").files
+
+    assert [m.font_size for m in file.messages] == [45, None]
+
+
+def test_a_script_whose_count_differs_imports_with_no_sizes_and_one_warning(tmp_path, settings, caplog):
+    from .helpers import bgi_script, font_call
+
+    data = bgi_script(*font_call(45), (0x0003, "こんにちは"), (0x0140,))
+    folder = write_pairs(tmp_path / "raw", {"mismatch_scene": (data, [{"message": "あ"}, {"message": "い"}])})
+
+    with caplog.at_level("WARNING", logger="app.engines.bgi.fonts"):
+        (file,) = import_folder(settings, folder, tmp_path / "w").files
+
+    assert [m.font_size for m in file.messages] == [None, None]
+    (warning,) = caplog.records
+    assert "mismatch_scene" in warning.getMessage()

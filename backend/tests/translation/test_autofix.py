@@ -1,4 +1,6 @@
 import json
+from dataclasses import replace
+
 import pytest
 
 from app.db.models import AiResponse, GlossaryEntry, Line, Project, PromptTemplate, Revision, ScriptFile
@@ -657,3 +659,20 @@ def test_an_edited_autofix_template_still_gets_the_block(ctx_with_lines):
             template=TemplateText(system="S", user="U {{lines}}"),
         )
         assert RESTORE_BLOCK_INTRO in request.user
+
+
+def test_acceptance_judges_a_sized_line_against_its_own_box(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = replace(SAMPLE_CONFIG, bgi_default_font_size=36)
+    sixteen = " ".join(["aaaa"] * 16)  # fits 48 x 3, wraps to 3 rows at 38 x 2
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 48, 3
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation, line.font_size = "drafted", LONG * 4, 45
+        apply_qc(line, config, env=qc_env(db))
+        assert [i["rule"] for i in line.qc_issues] == [BOX_OVERFLOW]
+        db.commit()
+        outcome = apply_fix(db, line, Reply(text=sixteen, note=""), author="fake_runner", job_id=None, config=config)
+        assert outcome.action == "kept"
+        assert line.translation == LONG * 4

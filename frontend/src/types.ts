@@ -378,6 +378,7 @@ export type Readiness = Progress & { error_lines: ErrorLine[] }
 export interface PatchBuilt {
   patch: string
   readiness: Readiness
+  font_lowered?: number // BGI: messages drawn at a smaller font; absent for a build made before this existed
 }
 
 export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
