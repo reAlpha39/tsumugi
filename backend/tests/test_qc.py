@@ -342,9 +342,16 @@ def test_qc_label_mapping():
 
 def test_a_cp932_game_flags_characters_shift_jis_cannot_store():
     env = QcEnv(cp932=True)
-    assert run_qc("「カフェ」", '"Café, naïve—"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env) == [
-        Issue("ENCODING", "The game's text encoding cannot store: é ï", "error")
+    assert run_qc("「カフェ」", '"Café, Bjørn—"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env) == [
+        Issue("ENCODING", "The game's text encoding cannot store: ø", "error")
     ]
+
+
+def test_cp932_accepted_accent_has_no_encoding_issue():
+    env = QcEnv(cp932=True)
+    assert run_qc("\u300c\u3042\u300d", '"Caf\u00e9 time"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env) == []
+    issues = run_qc("\u300c\u3042\u300d", '"Bj\u00f8rn"', SAMPLE_CONFIG, ["JP_PUNCTUATION"], env=env)
+    assert [i.rule for i in issues] == ["ENCODING"]
 
 
 def test_a_cp932_game_takes_what_the_export_stores():

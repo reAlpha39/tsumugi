@@ -370,7 +370,10 @@ export interface RunScope {
   file_ids?: number[]
 }
 
-export type Readiness = Progress
+export type ErrorLine = { id: number; file: string; label: string }
+
+// error_lines holds at most 20 lines; `errors` is the full count.
+export type Readiness = Progress & { error_lines: ErrorLine[] }
 
 export interface PatchBuilt {
   patch: string

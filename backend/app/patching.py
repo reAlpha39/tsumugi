@@ -21,7 +21,9 @@ from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalik
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import macro_problems
+from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
+from app.qc.rules import qc_label
 from app.queries import progress
 from app.wrap import wrap_for_export
 
@@ -129,8 +131,24 @@ def speaker_names(db: Session) -> dict[str, str]:
     return names
 
 
+ERROR_LINES_SHOWN = 20
+
+
 def readiness(db: Session) -> dict:
-    return progress(db)
+    """`progress` plus the first lines (script order) that ship as the original Japanese because they have a QC
+    error: the same set `progress` counts as `errors`, so a count above the list's length means more."""
+    rows = db.execute(
+        select(Line, ScriptFile.relative_path)
+        .join(ScriptFile, Line.file_id == ScriptFile.id)
+        .where(Line.status != ORPHANED, Line.qc_status == "error")
+        .order_by(ScriptFile.relative_path, Line.ordinal)
+        .limit(ERROR_LINES_SHOWN)
+    ).all()
+    error_lines = [
+        {"id": line.id, "file": path, "label": qc_label(next((i for i in line.qc_issues if i.get("severity") == "error"), {}))}
+        for line, path in rows
+    ]
+    return {**progress(db), "error_lines": error_lines}
 
 
 def validate_encoding(messages: dict[str, list[ExportMessage]]) -> None:
@@ -175,6 +193,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
         _remove(patch_path(ctx.dir / "build", project.engine, settings))
         messages = collect_exports(db, project, adapter)
+        errors_left_out = progress(db)["errors"]  # the lines that ship as the Japanese; Install reports this number
         config = dict(project.parser_config)
         names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
@@ -195,7 +214,8 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
             _remove(patch)
             raise ValueError("build the patch again: macro policy changed")
         write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
-                           masking_context=masking_context, built_at=started)
+                           masking_context=masking_context, built_at=started,
+                           errors_left_out=errors_left_out)
         project.patch_built_at = started
         db.commit()
     return patch
