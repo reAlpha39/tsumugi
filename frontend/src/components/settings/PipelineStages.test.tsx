@@ -886,7 +886,7 @@ test('choosing a runner for the Judge saves it as stage_runners.judge', async ()
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', judge: 'senior' } })
 })
 
-const RESTORE_CHECK = 'Check re-review restores'
+const RESTORE_CHECK = 'Verify re-review restores'
 
 test('re-review check checkbox saves the option', async () => {
   const upd = vi

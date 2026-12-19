@@ -302,7 +302,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
                   checked={restoreCheck}
                   onChange={(e) => void chooseRestoreCheck(e.target.checked)}
                 />
-                Check re-review restores
+                Verify re-review restores
               </label>
               <span className="mt-1 block text-meta text-muted">
                 {escalate === ''
