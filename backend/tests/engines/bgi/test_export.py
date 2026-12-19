@@ -5,6 +5,8 @@ BGI's break is a newline; `[r]` and the PSB's `\\n` are Kirikiri conventions and
 
 import json
 import shutil
+import struct
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,12 +15,15 @@ from app.core.config import load_settings
 from app.db.models import Line, ScriptFile
 from app.engines.base import ExportMessage, StaleExport
 from app.engines.bgi.adapter import BGI_BREAK, BgiAdapter, is_bgi, wrap_bgi
+from app.engines.bgi.fonts import script_fonts
 from app.engines.bgi.markup import CUE, from_plain, to_plain
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash
 from app.engines.kirikiri.tags import mask, unmask
 from app.patching import _adapter, collect_exports
+
+from .helpers import bgi_script, font_call
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
 
@@ -206,3 +211,86 @@ def test_a_cue_survives_the_pipeline_and_the_export(db, project):
     db.flush()
     (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
     assert from_plain(message.body, tokens) == "Ah " + CUE + " yes"
+
+
+# --- a lowered `_Font` call ---------------------------------------------------------------------------------------
+
+FONT_MESSAGE = "こんにちは"
+FONT_SCRIPT = bgi_script(*font_call(65), (0x0003, FONT_MESSAGE), (0x0140,))
+
+
+@pytest.fixture
+def font_workdir(tmp_path):
+    work = tmp_path / "w"
+    (work / "source").mkdir(parents=True)
+    (work / "source/font.bgi").write_bytes(FONT_SCRIPT)
+    (work / "source/font.bgi.json").write_text(json.dumps([{"message": FONT_MESSAGE}], ensure_ascii=False), "utf-8")
+    return work
+
+
+def font_offset(work: Path) -> int:
+    return script_fonts(work, "font.bgi").calls[0].offset
+
+
+def font_insertlocal(monkeypatch, rewrite=None):
+    """`insertlocal` that copies the staged script, `rewrite(bytes)` applied to what it writes."""
+    def fake(settings, name, args, cwd=None):
+        scn_dir, out_dir = Path(args[1]), Path(args[3])
+        for script in scn_dir.glob("*.bgi"):
+            data = script.read_bytes()
+            (out_dir / script.name).write_bytes(rewrite(data) if rewrite else data)
+
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake)
+
+
+def font_message(**fields) -> ExportMessage:
+    return ExportMessage(0, entry_hash(None, FONT_MESSAGE), None, "Hi", **fields)
+
+
+def test_a_lowered_call_writes_its_new_size_into_the_script(tmp_path, font_workdir, monkeypatch, caplog):
+    font_insertlocal(monkeypatch)
+    out = tmp_path / "patch"
+    with caplog.at_level("INFO", logger="app.engines.bgi.adapter"):
+        export(font_workdir, out, {"font.bgi": [font_message(font_size=54, font_from=65)]})
+    offset = font_offset(font_workdir)
+    assert struct.unpack_from("<i", (out / "font.bgi").read_bytes(), offset) == (54,)
+    assert "font.bgi" in caplog.text and str(offset) in caplog.text and "65" in caplog.text and "54" in caplog.text
+    assert (font_workdir / "source/font.bgi").read_bytes() == FONT_SCRIPT  # the staged source is never touched
+
+
+def test_a_message_that_was_not_lowered_leaves_the_script_as_it_was(tmp_path, font_workdir, monkeypatch):
+    font_insertlocal(monkeypatch)
+    out = tmp_path / "patch"
+    export(font_workdir, out, {"font.bgi": [font_message(font_size=65)]})
+    assert (out / "font.bgi").read_bytes() == FONT_SCRIPT
+
+
+def test_an_operand_that_is_not_the_calls_size_refuses_the_build(tmp_path, font_workdir, monkeypatch):
+    font_insertlocal(monkeypatch)
+    data = bytearray(FONT_SCRIPT)
+    struct.pack_into("<i", data, font_offset(font_workdir), 66)
+    (font_workdir / "source/font.bgi").write_bytes(bytes(data))
+    with pytest.raises(RuntimeError, match="font.bgi"):
+        export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=65)]})
+
+
+def test_a_staged_copy_whose_operand_is_not_the_calls_size_refuses_the_build(
+    tmp_path, font_workdir, monkeypatch
+):
+    font_insertlocal(monkeypatch)
+    real = script_fonts(font_workdir, "font.bgi")
+    lying = replace(real, calls=(replace(real.calls[0], size=66),))  # the walk says 66, the file holds 65
+    monkeypatch.setattr("app.engines.bgi.adapter.script_fonts", lambda workdir, rel: lying)
+    with pytest.raises(RuntimeError, match="font.bgi.*not 66"):
+        export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=66)]})
+
+
+def test_a_written_script_that_lost_the_new_size_refuses_the_build(tmp_path, font_workdir, monkeypatch):
+    offset = font_offset(font_workdir)
+
+    def reset(data: bytes) -> bytes:
+        return data[:offset] + struct.pack("<i", 65) + data[offset + 4:]
+
+    font_insertlocal(monkeypatch, reset)
+    with pytest.raises(RuntimeError, match="font.bgi"):
+        export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=65)]})

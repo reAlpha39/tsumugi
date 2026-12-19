@@ -148,3 +148,8 @@ def test_qc_and_build_agree_on_every_character(ch):
     text = f"a{ch}b"
     built = with_lookalikes({"a.bgi": [ExportMessage(1, "h", None, text)]})
     assert (not unstorable(text)) == (not unencodable(built))
+
+
+def test_with_lookalikes_keeps_the_font_size_and_where_it_came_from():
+    out = with_lookalikes({"a.bgi": [ExportMessage(1, "h", None, "a\u2014b", font_size=54, font_from=65)]})
+    assert (out["a.bgi"][0].font_size, out["a.bgi"][0].font_from) == (54, 65)

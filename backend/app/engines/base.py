@@ -42,6 +42,8 @@ class ExportMessage:
     source_hash: str
     speaker: str | None
     body: str
+    font_size: int | None = None  # the size the message is drawn at (BGI)
+    font_from: int | None = None  # its `_Font` call's own size, set only when the build lowers that call
 
 
 @dataclass(frozen=True)

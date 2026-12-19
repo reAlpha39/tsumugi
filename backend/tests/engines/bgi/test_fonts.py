@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engines.bgi.fonts import read_fonts, script_fonts
+from app.engines.bgi.fonts import drawn_sizes, fit_size, read_fonts, script_fonts
 
 from .helpers import bgi_script, font_call
 
@@ -92,3 +92,41 @@ def test_real_prologue_01():
 
     assert count == 1131 and len(fonts.sizes) == 1131
     assert fonts.sizes[73] == 45
+
+
+TEN = " ".join(["aaaa"] * 10)
+FORTY = " ".join(["aaaa"] * 40)
+
+
+@pytest.mark.parametrize("texts, expected", [
+    ([TEN], 54),
+    (["aaaa"], 65),  # fits at the call's size: nothing to lower
+    ([FORTY], 65),  # five rows even at 36: left out
+    ([TEN, FORTY], 54),
+])
+def test_fit_size_is_the_largest_size_where_every_fittable_text_fits(texts, expected):
+    assert fit_size(65, texts, 48, 3, 36) == expected
+
+
+def test_drawn_sizes_lowers_a_call_and_every_entry_it_sized():
+    fonts = read_fonts(bgi_script(*font_call(65), *MESSAGE, *MESSAGE), 2)
+
+    assert drawn_sizes(fonts, {0: TEN}, 48, 3, 36) == {0: (54, 65), 1: (54, 65)}
+
+
+def test_drawn_sizes_never_lowers_a_call_at_or_below_the_default():
+    fonts = read_fonts(bgi_script(*font_call(30), *MESSAGE), 1)
+
+    assert drawn_sizes(fonts, {0: FORTY}, 48, 3, 36) == {0: (30, None)}
+
+
+def test_drawn_sizes_leaves_a_call_whose_texts_fit():
+    fonts = read_fonts(bgi_script(*font_call(65), *MESSAGE), 1)
+
+    assert drawn_sizes(fonts, {0: "aaaa"}, 48, 3, 36) == {0: (65, None)}
+
+
+def test_drawn_sizes_has_no_entry_for_a_message_with_no_call():
+    fonts = read_fonts(bgi_script(*MESSAGE, *font_call(65), *MESSAGE), 2)
+
+    assert drawn_sizes(fonts, {0: TEN, 1: TEN}, 48, 3, 36) == {1: (54, 65)}
