@@ -288,6 +288,23 @@ def test_parser_config_change_rechecks_qc(client, project_slug):  # tag classes 
         assert line.qc_status == "error" and [i["message"] for i in line.qc_issues] == ["Missing tag [r]"]
 
 
+def test_default_font_size_change_rechecks_the_box(client, project_slug):
+    sixteen = " ".join(["aaaa"] * 16)
+    client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 48, "lines_per_box": 3})
+    with session_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.translation, line.status, line.font_size = sixteen, "drafted", 45
+        db.commit()
+        line_id = line.id
+    config = {**SAMPLE_CONFIG.to_dict(), "bgi_default_font_size": 36}
+    assert client.patch(f"/api/projects/{project_slug}", json={"parser_config": config}).status_code == 200
+    with session_for(project_slug) as db:
+        assert "BOX_OVERFLOW" in [i["rule"] for i in db.get(Line, line_id).qc_issues]
+    assert client.patch(f"/api/projects/{project_slug}", json={"parser_config": SAMPLE_CONFIG.to_dict()}).status_code == 200
+    with session_for(project_slug) as db:
+        assert "BOX_OVERFLOW" not in [i["rule"] for i in db.get(Line, line_id).qc_issues]
+
+
 def _add_new_line_to_game(game):
     write_xp3(game / "data.xp3", {"scenario/first.ks": ks_bytes(SAMPLE_KS + "新しい行[p]\r\n", "cp932")})
 

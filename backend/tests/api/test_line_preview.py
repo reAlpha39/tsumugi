@@ -66,3 +66,18 @@ def test_preview_semantic_markers_are_not_saved(client, project_slug, db_for):
     assert result.json()["lines"] == ["I"]
     with db_for(project_slug) as db:
         assert db.get(Line, line_id).translation == "I [name]"
+
+
+def test_preview_of_a_sized_line_uses_its_box(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 48, 3
+        project.parser_config = {"bgi_default_font_size": 36}
+        line = db.query(Line).first()
+        line.font_size = 45
+        db.commit()
+        line_id = line.id
+    body = client.post(f'/api/projects/{project_slug}/lines/{line_id}/preview', json={'translation': 'word ' * 20}).json()
+    assert (body['chars_per_line'], body['lines_per_box']) == (38, 2)
+    item = next(i for i in client.get(f'/api/projects/{project_slug}/lines').json()['items'] if i['id'] == line_id)
+    assert (item['preview']['chars_per_line'], item['preview']['lines_per_box']) == (38, 2)

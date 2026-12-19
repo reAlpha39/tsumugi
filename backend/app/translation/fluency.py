@@ -380,7 +380,7 @@ def apply_fluency(
         if proposed_form:
             entry = db.get(GlossaryEntry, proposed_form.entry_id)
             env = with_form(env, entry.source_term, proposed_form.form)
-        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)]
+        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)]
         candidate_counts = issue_ids(candidate_issues)
         current_counts = issue_ids(line.qc_issues or [])
         if not (candidate_counts <= current_counts):
