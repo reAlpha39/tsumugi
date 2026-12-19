@@ -18,6 +18,23 @@ def test_the_cue_becomes_a_placeholder_and_comes_back_byte_for_byte():
     assert from_plain(view, tokens) == source
 
 
+def test_the_player_name_placeholders_are_kept_for_the_game_to_fill_in():
+    # ONE NIGHT AFTER, prologue_01 #514: the engine writes the player's chosen name where these strings stand
+    source = "「ちなみに俺の名前は主人公（姓）主人公（名）」"
+    view, tokens = to_plain(source)
+    assert view == "「ちなみに俺の名前は[T0][T1]」"
+    assert tokens == ("主人公（姓）", "主人公（名）")
+    assert from_plain('"By the way, my name is [T1] [T0]."', tokens) == '"By the way, my name is 主人公（名） 主人公（姓）."'
+
+
+def test_a_cue_and_a_player_name_number_their_placeholders_in_reading_order():
+    source = "主人公（名）" + CUE + "あ"
+    view, tokens = to_plain(source)
+    assert view == "[T0][T1]あ"
+    assert tokens == ("主人公（名）", CUE)
+    assert from_plain(view, tokens) == source
+
+
 def test_every_cue_in_a_message_gets_its_own_placeholder():
     source = CUE + "あ" + CUE
     view, tokens = to_plain(source)

@@ -23,6 +23,11 @@ import re
 
 # `FF 01` as it appears once the two bytes are decoded as cp932. Carried verbatim; never encoded again.
 CUE = "\uf8f3\x01"
+# ONE NIGHT AFTER writes the player's chosen family and given name where these strings stand, in the text and the
+# name box alike, so they go back to the game unchanged.
+PLAYER_NAMES = ("主人公（姓）", "主人公（名）")
+# Everything carried through as a `[Tn]` placeholder, in reading order.
+KEPT = re.compile("|".join(re.escape(t) for t in (CUE, *PLAYER_NAMES)))
 RUBY = re.compile(r"<R\s*(?P<reading>[^>]*)>(?P<base>.*?)</R>", re.S)
 # A `<` that opens no complete tag on this line: markup whose body is not in this string.
 STRAY_OPEN = re.compile(r"<(?![^<>]*>)")
@@ -31,20 +36,17 @@ STRAY_OPEN = re.compile(r"<(?![^<>]*>)")
 def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     """The message as the pipeline should see it, and the tokens that must come back on export.
 
-    The cue becomes the tag `[Tn]` (see the module note for why not `[[Tn]]`). A ruby span
+    The cue and a player-name placeholder become the tag `[Tn]` (see the module note for why not `[[Tn]]`). A ruby span
     becomes `base《reading》` with no placeholder: the reading is a hint the translator is told to drop. A stray `<` is
     dropped, since it is markup with no body.
     """
     tokens: list[str] = []
-    parts: list[str] = []
-    rest = message
-    while (at := rest.find(CUE)) >= 0:
-        parts.append(rest[:at])
-        parts.append(f"[T{len(tokens)}]")
-        tokens.append(CUE)
-        rest = rest[at + len(CUE) :]
-    parts.append(rest)
-    text = "".join(parts)
+
+    def placeholder(m: re.Match[str]) -> str:
+        tokens.append(m.group(0))
+        return f"[T{len(tokens) - 1}]"
+
+    text = KEPT.sub(placeholder, message)
 
     text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], text)
     return STRAY_OPEN.sub("", text), tuple(tokens)
