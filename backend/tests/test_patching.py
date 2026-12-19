@@ -1,6 +1,7 @@
 """The engine registry: which adapter class an engine name picks, and what Kirikiri answers about its scripts."""
 
 import inspect
+import json
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
 from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.advhd.adapter import AdvhdAdapter
-from app.engines.bgi.adapter import BgiAdapter
+from app.engines.bgi.adapter import BgiAdapter, wrap_bgi
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult, StaleExport
 from app.engines.hibiki.adapter import HibikiAdapter
@@ -31,6 +32,7 @@ from app.patching import (
 from app.projects import create_project
 from app.queries import progress
 from tests.conftest import import_sample
+from tests.engines.bgi.helpers import bgi_script, font_call
 from tests.fixtures import SAMPLE_KS
 
 
@@ -690,7 +692,7 @@ def test_recorded_policy_changes_refuse_install_for_file_and_folder(tmp_path, mo
         (artifact / "script").write_bytes(b"patch")
     else:
         artifact.write_bytes(b"patch")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0, font_lowered=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {"semantic_macros": {"narrator": "first_person"}, "skip_blocks": [["foo", "bar"]]}
         db.commit()
@@ -847,7 +849,7 @@ def test_interrupted_rebuild_does_not_expose_old_semantic_artifact_as_legacy(tmp
         (artifact / "scene").write_bytes(b"semantic")
     else:
         artifact.write_bytes(b"semantic")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0, font_lowered=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {}
         db.commit()
@@ -945,3 +947,76 @@ def test_readiness_shows_at_most_twenty(db):
 
 def test_progress_has_no_error_lines(db):
     assert "error_lines" not in progress(db)
+
+
+# --- BGI font size: the build wraps each message at the box of the size it is drawn at ---------------------------
+
+TEN = "one two three four five six seven eight nine ten"
+
+
+def _font_project(db, ctx, default, *, count=1):
+    """A BGI project whose `font.bgi` has a `_Font(65)` call over `count` messages, one translated line each."""
+    project = db.query(Project).one()
+    project.engine, project.chars_per_line, project.lines_per_box = "bgi", 48, 3
+    project.parser_config = {"bgi_default_font_size": default} if default else {}
+    source = ctx.dir / "source"
+    source.mkdir(exist_ok=True)
+    messages = [op for _ in range(count) for op in ((0x0003, "\u3053\u3093\u306b\u3061\u306f"), (0x0140,))]
+    (source / "font.bgi").write_bytes(bgi_script(*font_call(65), *messages))
+    (source / "font.bgi.json").write_text(json.dumps([{"message": "x"}] * count), encoding="utf-8")
+    script = ScriptFile(relative_path="font.bgi", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add_all(Line(file_id=script.id, ordinal=i, line_type="message", source_raw="\u3042", source_hash=f"h{i}",
+                    translation=TEN, status="accepted") for i in range(count))
+    db.commit()
+    return project
+
+
+def test_without_the_setting_a_bgi_message_wraps_at_the_project_width(db, project_ctx):
+    project = _font_project(db, project_ctx, None)
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["font.bgi"]
+    assert message.body == wrap_bgi(TEN, 48) and message.font_size is None and message.font_from is None
+
+
+def test_a_message_the_size_does_not_fit_is_wrapped_at_the_lowered_size_box(db, project_ctx):
+    project = _font_project(db, project_ctx, 36)
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["font.bgi"]
+    assert (message.font_size, message.font_from) == (54, 65)
+    assert message.body == wrap_bgi(TEN, 32)  # 48 * 36 // 54
+
+
+def test_a_script_whose_sidecar_count_changed_wraps_at_the_project_width(db, project_ctx):
+    project = _font_project(db, project_ctx, 36)
+    (project_ctx.dir / "source/font.bgi.json").write_text(json.dumps([{"message": "x"}] * 2), encoding="utf-8")
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["font.bgi"]
+    assert message.body == wrap_bgi(TEN, 48) and message.font_size is None and message.font_from is None
+
+
+def test_a_non_bgi_engine_ignores_the_setting(db, project_ctx):
+    project = _font_project(db, project_ctx, 36)
+    project.engine = "yuris"
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["font.bgi"]
+    assert message.body == wrap_bgi(TEN, 48) and message.font_size is None
+
+
+def _build_font_project(project_ctx, monkeypatch):
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.bgi").write_bytes(b"BGI")
+        return out_dir / "patch.bgi"
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", export)
+    monkeypatch.setattr(BgiAdapter, "build_patch", pack)
+    build(project_ctx, load_settings())
+
+
+@pytest.mark.parametrize(("default", "lowered"), [(None, 0), (36, 2)])
+def test_the_build_record_counts_the_messages_it_lowered(db, project_ctx, monkeypatch, default, lowered):
+    from app.build_policy import read_font_lowered
+    _font_project(db, project_ctx, default, count=2)
+    _build_font_project(project_ctx, monkeypatch)
+    assert read_font_lowered(project_ctx.dir / "build") == lowered

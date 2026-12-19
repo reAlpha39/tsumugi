@@ -550,3 +550,26 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, 
     with db_for(slug) as db:
         cleared = db.get(Project, slug)
         assert (cleared.installed_patch_name, cleared.installed_patch_sha256, cleared.installed_files) == (None, None, {})
+
+
+def test_build_reply_carries_the_messages_it_lowered(client, project_slug, db_for, ctx_for, monkeypatch):
+    from app.engines.bgi.adapter import BgiAdapter
+    from tests.engines.bgi.helpers import bgi_script, font_call
+    with db_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.engine, project.chars_per_line, project.lines_per_box = "bgi", 48, 3
+        project.parser_config = {"bgi_default_font_size": 36}
+        source = ctx_for(project_slug).dir / "source"
+        source.mkdir(exist_ok=True)
+        (source / "font.bgi").write_bytes(bgi_script(*font_call(65), (0x0003, "\u3053"), (0x0140,)))
+        (source / "font.bgi.json").write_text('[{"message": "x"}]', encoding="utf-8")
+        script = ScriptFile(relative_path="font.bgi", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=0, line_type="message", source_raw="\u3042", source_hash="h",
+                    translation="one two three four five six seven eight nine ten", status="accepted"))
+        db.commit()
+    monkeypatch.setattr(BgiAdapter, "export_scripts", lambda self, workdir, config, messages, out_dir, names=None: [])
+    monkeypatch.setattr(BgiAdapter, "build_patch", lambda self, scripts, out, workdir: out / "patch.bgi")
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert r.status_code == 200 and r.json()["font_lowered"] == 1
