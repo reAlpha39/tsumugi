@@ -21,7 +21,7 @@ test('shows stage tabs, selects Review and marks changed templates', async () =>
   </Routes></MemoryRouter>)
   expect(screen.getByRole('heading', { name: 'Prompts' })).toBeInTheDocument()
   const tabs = await screen.findAllByRole('tab')
-  expect(tabs.map((tab) => tab.textContent?.replace('changed from default', ''))).toEqual(['Draft', 'Review', 'Fluency', 'Auto-fix', 'Escalate', 'Re-review check', 'Judge'])
+  expect(tabs.map((tab) => tab.textContent?.replace('changed from default', ''))).toEqual(['Draft', 'Review', 'Fluency', 'Auto-fix', 'Escalate', 'Verify', 'Judge'])
   expect(within(tabs[1]).getByText('changed from default')).toHaveClass('sr-only')
   expect(tabs[1].querySelector('.bg-ochre')).toHaveAttribute('aria-hidden', 'true')
   expect(tabs[0].querySelector('.bg-ochre')).toBeNull()

@@ -10,7 +10,7 @@ export const STAGES: Record<string, { label: string; text: string; bar: string }
   autofix: { label: 'Auto-fix', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
   rereview: { label: 'Re-review', text: 'text-indigo', bar: 'border-indigo' },
   escalate: { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
-  rereview_check: { label: 'Re-review check', text: 'text-indigo', bar: 'border-indigo' },
+  rereview_check: { label: 'Verify', text: 'text-indigo', bar: 'border-indigo' },
 }
 
 /** The word and colours a pipeline stage is shown with. */
