@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
+import type { Readiness } from '../types'
 import { PatchPage } from './PatchPage'
 
-const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
+const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0, error_lines: [] }
 
 function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri') {
   return render(
@@ -22,7 +23,7 @@ function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri')
 }
 
 test('LAN client cannot install or launch but can build', async () => {
-  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
+  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0, error_lines: [] })
   renderPatch(false)
   expect(await screen.findByText(/4 accepted by the pipeline/)).toBeInTheDocument()
   expect(screen.getByText(/1 still in triage/)).toBeInTheDocument()
@@ -58,7 +59,7 @@ test('the shares list the untranslated lines and what ships for the others', asy
   renderPatch(false)
   expect(await screen.findByText(/1 approved by you/)).toBeInTheDocument()
   expect(screen.getByText('1 edited by you')).toBeInTheDocument() // human edits are counted, so the shares add up
-  expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
+  expect(screen.getByText(/1 error\. They ship as the original Japanese/)).toBeInTheDocument()
   expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Triage' })).toHaveAttribute('href', '/p/s/triage')
 })
@@ -220,3 +221,64 @@ test('sections are wrapped in cards and page heading is outside cards', async ()
   expect(heading.closest('.rounded-card')).toBeNull()
 })
 
+const withErrors = (errors: number, error_lines: Readiness['error_lines'] = []) => ({ ...readiness, errors, error_lines })
+
+test('lists the lines that ship as Japanese', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(
+    withErrors(2, [
+      { id: 41, file: 'scene_a.bgi', label: 'Encoding' },
+      { id: 57, file: 'scene_b.bgi', label: 'Encoding' },
+    ]),
+  )
+  renderPatch(false)
+  const first = await screen.findByRole('link', { name: '#41' })
+  expect(first).toHaveAttribute('href', '/p/s/lines?line=41')
+  expect(screen.getByRole('link', { name: '#57' })).toHaveAttribute('href', '/p/s/lines?line=57')
+  expect(first.closest('li')).toHaveTextContent('#41 scene_a.bgi · Encoding')
+  expect(screen.getByText('2 errors. They ship as the original Japanese.')).toBeInTheDocument()
+  expect(screen.queryByText(/and \d+ more/)).toBeNull()
+})
+
+test('says how many more there are', async () => {
+  const lines = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, file: 'a.bgi', label: 'Encoding' }))
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(withErrors(25, lines))
+  renderPatch(false)
+  expect(await screen.findByText('and 5 more')).toBeInTheDocument()
+})
+
+test.each([
+  [3, '3 lines have QC errors and ship as the original Japanese.'],
+  [1, '1 line has QC errors and ships as the original Japanese.'],
+])('the build outcome notes lines left out (%s)', async (errors, note) => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: withErrors(errors) })
+  renderPatch(false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByText(note)).toBeInTheDocument()
+})
+
+test('the build outcome has no note without errors', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: withErrors(0) })
+  renderPatch(false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByText('C:/ws/s/build/patch.xp3')).toBeInTheDocument()
+  expect(screen.queryByText(/QC errors and ships?/)).toBeNull()
+})
+
+test('the install note follows the install reply', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(withErrors(0))
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3', errors_left_out: 2 })
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('2 lines have QC errors and ship as the original Japanese.')).toBeInTheDocument()
+})
+
+test('an install reply without a count shows no note, whatever the page says', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(withErrors(4))
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as patch.xp3')).toBeInTheDocument()
+  expect(screen.queryByText(/QC errors and ships?/)).toBeNull()
+})

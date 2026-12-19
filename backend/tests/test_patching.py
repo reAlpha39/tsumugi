@@ -4,6 +4,7 @@ import inspect
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from app.core.config import load_settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
@@ -23,10 +24,12 @@ from app.patching import (
     build,
     collect_exports,
     install,
+    readiness,
     speaker_names,
     validate_encoding,
 )
 from app.projects import create_project
+from app.queries import progress
 from tests.conftest import import_sample
 from tests.fixtures import SAMPLE_KS
 
@@ -217,7 +220,7 @@ def yuris_project(tmp_path, body):
 def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp_path, monkeypatch):
     """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so a cp932 engine's
     build has to refuse it before the export runs."""
-    ctx = yuris_project(tmp_path, "An \u2013 en dash")
+    ctx = yuris_project(tmp_path, "An \u00e6 ligature")
 
     def never(adapter_self, workdir, config, messages, out_dir, names=None):
         raise AssertionError("the export ran with text cp932 cannot hold")
@@ -231,7 +234,7 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
 def test_a_refused_build_removes_the_previous_patch(tmp_path, monkeypatch, failure):
     """A patch left in `build/` is what Install takes, so a build refused before it packs anything must not leave
     the last good one there: Install would ship the previous translation with nothing saying so."""
-    ctx = yuris_project(tmp_path, "An \u2013 en dash" if failure == "encoding" else "Fine")
+    ctx = yuris_project(tmp_path, "An \u00e6 ligature" if failure == "encoding" else "Fine")
     old = ctx.dir / "build" / "patch.ypf"
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_bytes(b"OLD")
@@ -463,6 +466,40 @@ def test_speaker_names_skips_a_glossary_entry_with_no_target(db):
     assert speaker_names(db) == {"\u9234\u82bd": "Suzume"}
 
 
+def test_bgi_build_exports_plain_letters(tmp_path, monkeypatch):
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="B", game_path=game, extracted_dir=None, game_exe=None, engine="bgi")
+    with ctx.Session() as db:
+        char = Character(name_jp="\u9234\u82bd", speaker_en="Ren\u00e9e")
+        db.add(char)
+        script = ScriptFile(relative_path="001_prologue.bgi", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=1, line_type="message", source_raw="\u3042", source_hash="h1",
+                    translation="caf\u00e9", status="accepted", character_id=char.id))
+        db.commit()
+
+    seen = {}
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        seen["messages"] = messages
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.bgi").write_bytes(b"BGI")
+        return out_dir / "patch.bgi"
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", export)
+    monkeypatch.setattr(BgiAdapter, "build_patch", pack)
+    build(ctx, load_settings())  # does not raise UnencodableText
+    (message,) = seen["messages"]["001_prologue.bgi"]
+    assert (message.body, message.speaker) == ("cafe", "Renee")
+    with ctx.Session() as db:
+        assert db.scalars(select(Line.translation)).one() == "caf\u00e9"  # the swap is export-only
+
+
 def test_build_passes_the_names_map(tmp_path, monkeypatch):
     """Every other engine ignores it, but the build hands the map to the export all the same: an engine that writes a
     name into the script cannot reach the DB from its export."""
@@ -653,7 +690,7 @@ def test_recorded_policy_changes_refuse_install_for_file_and_folder(tmp_path, mo
         (artifact / "script").write_bytes(b"patch")
     else:
         artifact.write_bytes(b"patch")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {"semantic_macros": {"narrator": "first_person"}, "skip_blocks": [["foo", "bar"]]}
         db.commit()
@@ -810,7 +847,7 @@ def test_interrupted_rebuild_does_not_expose_old_semantic_artifact_as_legacy(tmp
         (artifact / "scene").write_bytes(b"semantic")
     else:
         artifact.write_bytes(b"semantic")
-    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at)
+    write_build_policy(build_dir, engine="hibiki", mapping=mapping, masking_context=context, built_at=built_at, errors_left_out=0)
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).parser_config = {}
         db.commit()
@@ -856,3 +893,55 @@ def test_partial_failed_pack_is_never_treated_as_legacy(tmp_path, monkeypatch, l
         build(ctx, load_settings())
     with pytest.raises(ValueError, match="macro policy changed"):
         install(ctx, load_settings())
+
+
+ENCODING_ISSUE = {"rule": "ENCODING", "message": "cannot store: é", "severity": "error", "key": ""}
+
+
+def error_line(db, path, ordinal, status="drafted", issues=None):
+    script = db.query(ScriptFile).filter_by(relative_path=path).one_or_none()
+    if script is None:
+        script = ScriptFile(relative_path=path, source_sha256="x")
+        db.add(script)
+        db.flush()
+    line = Line(file_id=script.id, ordinal=ordinal, line_type="dialogue", source_raw="あ", source_hash="h",
+                translation="é", status=status, qc_status="error", qc_issues=[ENCODING_ISSUE] if issues is None else issues)
+    db.add(line)
+    db.flush()
+    return line
+
+
+def test_readiness_lists_error_lines_in_script_order(db):
+    b1 = error_line(db, "b.ks", 1, "drafted")
+    a5 = error_line(db, "a.ks", 5, "reviewed")
+    a2 = error_line(db, "a.ks", 2, "approved")
+    assert readiness(db)["error_lines"] == [
+        {"id": a2.id, "file": "a.ks", "label": "Encoding"},
+        {"id": a5.id, "file": "a.ks", "label": "Encoding"},
+        {"id": b1.id, "file": "b.ks", "label": "Encoding"},
+    ]
+
+
+def test_readiness_labels_the_first_error_issue(db):
+    warning = {"rule": "GLOSSARY", "message": "Glossary: x", "severity": "warning", "key": ""}
+    line = error_line(db, "a.ks", 0, issues=[warning, ENCODING_ISSUE])
+    assert readiness(db)["error_lines"] == [{"id": line.id, "file": "a.ks", "label": "Encoding"}]
+
+
+def test_readiness_leaves_out_orphaned_error_lines(db):
+    kept = error_line(db, "a.ks", 0)
+    error_line(db, "a.ks", 1, "orphaned")
+    result = readiness(db)
+    assert [item["id"] for item in result["error_lines"]] == [kept.id]
+    assert result["errors"] == 1
+
+
+def test_readiness_shows_at_most_twenty(db):
+    for ordinal in range(25):
+        error_line(db, "a.ks", ordinal)
+    result = readiness(db)
+    assert len(result["error_lines"]) == 20 and result["errors"] == 25
+
+
+def test_progress_has_no_error_lines(db):
+    assert "error_lines" not in progress(db)

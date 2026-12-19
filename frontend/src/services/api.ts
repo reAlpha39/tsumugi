@@ -269,7 +269,7 @@ export const getOverview = (slug: string) => request<OverviewData>('GET', `${bas
 // Patch
 export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)
 export const buildPatch = (slug: string) => request<PatchBuilt>('POST', `${base(slug)}/patch/build`)
-export const installPatch = (slug: string) => request<{ name: string }>('POST', `${base(slug)}/patch/install`)
+export const installPatch = (slug: string) => request<{ name: string; errors_left_out?: number }>('POST', `${base(slug)}/patch/install`)
 export const uninstallPatch = (slug: string) => request<void>('POST', `${base(slug)}/patch/uninstall`)
 export const launchGame = (slug: string) => request<void>('POST', `${base(slug)}/launch`)
 
