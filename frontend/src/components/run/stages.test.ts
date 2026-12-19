@@ -3,6 +3,14 @@ import { batchWait, currentStage, fallbackCounts, STAGES, stageCount, stageOf, s
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
+  test('the re-review check reads as words, not its code key', () => {
+    expect(stageOf('rereview_check').label).toBe('Re-review check')
+  })
+
+  test('an unknown key with an underscore reads as words', () => {
+    expect(stageOf('some_stage').label).toBe('Some stage')
+  })
+
   test('stageOf("autofix") is coloured like Draft and never ochre, which belongs to Triage', () => {
     const autofix = stageOf('autofix')
     const draft = stageOf('draft')
