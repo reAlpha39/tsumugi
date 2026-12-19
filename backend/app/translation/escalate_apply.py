@@ -150,7 +150,7 @@ def apply_escalate(
         entry = db.get(GlossaryEntry, proposed_form.entry_id)
         env = with_form(env, entry.source_term, proposed_form.form)
     old = line.qc_issues or []
-    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type)]
+    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)]
     # A line holding a flag needs only no new issue (the flag is what the rewrite fixes); a line that is only
     # failing QC must also clear one, since "Too long for box" has the same id whatever the length.
     only_no_new = bool(line.flags) or not old

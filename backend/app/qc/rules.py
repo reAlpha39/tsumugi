@@ -14,7 +14,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import effective_config, keep_tags, macro_problems, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
 from app.translation.names import plain_source
-from app.wrap import visible_text, wrap_lines
+from app.wrap import box_for, visible_text, wrap_lines
 
 Severity = Literal["error", "warning"]
 
@@ -112,6 +112,7 @@ def run_qc(
     ignored: list[str],
     env: QcEnv = QcEnv(),
     *, line_type: str = "narration",
+    font_size: int | None = None,
 ) -> list[Issue]:
     if translation is None:
         return []
@@ -162,15 +163,15 @@ def run_qc(
         issues.append(Issue(ENCODING, f"The game's text encoding cannot store: {' '.join(lost)}", "error"))
 
     if BOX_OVERFLOW not in ignored:
-        wrapped = wrap_lines(translation, env.chars_per_line)
-        if len(wrapped) > env.lines_per_box:
-            issues.append(
-                Issue(
-                    BOX_OVERFLOW,
-                    f"Wraps to {len(wrapped)} lines, the box holds {env.lines_per_box}",
-                    "warning",
-                )
+        width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
+        wrapped = wrap_lines(translation, width)
+        if len(wrapped) > rows:
+            message = (
+                f"Wraps to {len(wrapped)} lines, the box holds {rows}"
+                if (width, rows) == (env.chars_per_line, env.lines_per_box)
+                else f"Wraps to {len(wrapped)} rows of {width} characters, the box holds {rows} at font size {font_size}"
             )
+            issues.append(Issue(BOX_OVERFLOW, message, "warning"))
 
     if env.glossary and GLOSSARY_CONSISTENCY not in ignored:
         source_plain = glossary_source(source_raw, config)
@@ -261,7 +262,7 @@ def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None
     if env is None:
         session = object_session(line)
         env = qc_env(session) if session is not None else QcEnv()
-    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type)
+    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
     line.qc_status = qc_status(issues)
     line.qc_issues = [asdict(i) for i in issues]  # reassigned, so MutableList tracks it
     if line.status == "accepted" and line.qc_issues:

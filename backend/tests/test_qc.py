@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from app.db.models import GlossaryEntry, GlossaryForm, Line, Project
@@ -132,6 +134,20 @@ def test_box_overflow():
         Issue("BOX_OVERFLOW", "Wraps to 3 lines, the box holds 2", "warning")
     ]
     assert run_qc("「あ」", "aaaa bbbb cccc", SAMPLE_CONFIG, [], env=env) == []
+
+
+SIXTEEN = " ".join(["aaaa"] * 16)  # 79 characters
+SIZED = replace(SAMPLE_CONFIG, bgi_default_font_size=36)
+
+
+def test_box_overflow_uses_the_lines_box_at_its_font_size():
+    env = QcEnv(chars_per_line=48, lines_per_box=3)
+    assert run_qc("「あ」", SIXTEEN, SIZED, [], env=env, font_size=45) == [
+        Issue("BOX_OVERFLOW", "Wraps to 3 rows of 38 characters, the box holds 2 at font size 45", "warning")
+    ]
+    assert run_qc("「あ」", SIXTEEN, SIZED, [], env=env, font_size=None) == []
+    assert run_qc("「あ」", SIXTEEN, SIZED, [], env=env, font_size=36) == []
+    assert run_qc("「あ」", SIXTEEN, SAMPLE_CONFIG, [], env=env, font_size=45) == []  # no default set
 
 
 def test_box_overflow_counts_wrapped_lines_of_words_not_characters():

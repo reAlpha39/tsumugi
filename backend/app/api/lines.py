@@ -27,7 +27,7 @@ from app.translation.autofix import apply_fix, build_autofix_request
 from app.translation.escalate import BLOCKED_KIND
 from app.translation.pipeline import build_request, runner_for, save_translation
 from app.translation.runners import RunnerError
-from app.wrap import wrap_lines
+from app.wrap import box_for, wrap_lines
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -59,10 +59,11 @@ def _views(line: Line, config: ParserConfig, engine: str) -> tuple[str, str | No
     return masked.view, translation
 
 
-def _preview(translation: str | None, project: Project) -> dict:
+def _preview(translation: str | None, project: Project, config: ParserConfig, font_size: int | None) -> dict:
+    """The game window for a line: wrapped to the box the line is drawn in (its own at a larger font size)."""
+    cpl, lpb = box_for(project.chars_per_line, project.lines_per_box, config.bgi_default_font_size, font_size)
     text = _TAG.sub(r"\1", translation or "")
-    lines = [line.replace("[[", "[") for line in wrap_lines(text, project.chars_per_line)]
-    cpl, lpb = project.chars_per_line, project.lines_per_box
+    lines = [line.replace("[[", "[") for line in wrap_lines(text, cpl)]
     return {"lines": lines, "fits": len(lines) <= lpb, "chars_per_line": cpl, "lines_per_box": lpb}
 
 
@@ -144,7 +145,7 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
             "flags": line.flags,
             "note": notes.get(line.id),
             "reasons": [r["label"] for r in _reasons(line, failures)] if with_reasons else [],
-            "preview": _preview(line.translation, project),
+            "preview": _preview(line.translation, project, config, line.font_size),
         })
     return out
 
@@ -317,10 +318,11 @@ def preview_line(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(pro
     with ctx.Session() as db:
         project = _project(db, ctx)
         line = _line(db, line_id)
-        masked = _masked(line, parser_config(project), project.engine)
+        config = parser_config(project)
+        masked = _masked(line, config, project.engine)
         if masked is None:
             raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
-        return _preview(unmask(body.translation, masked), project)
+        return _preview(unmask(body.translation, masked), project, config, line.font_size)
 
 
 def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: str | None = None,

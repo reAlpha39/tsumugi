@@ -46,7 +46,7 @@ def preview(db: Session) -> RecheckReport:
     candidates_by_group: dict[str, list[dict]] = defaultdict(list)
 
     for line in lines:
-        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type)
+        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
         if line.status == "accepted" and issues:
             would_send_back += 1
             labels = [qc_label(asdict(iss)) for iss in issues]
