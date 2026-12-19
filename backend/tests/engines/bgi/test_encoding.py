@@ -8,7 +8,7 @@ import pytest
 
 from app.engines.base import ExportMessage
 from app.engines.bgi.adapter import wrap_bgi
-from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
+from app.engines.bgi.encoding import UnencodableText, exportable, unencodable, unstorable, with_lookalikes
 from tests.engines.bgi.test_export import bgi_vntextpatch, bgi_workdir, entries, export, hash_of
 
 
@@ -116,5 +116,35 @@ def test_an_em_dash_becomes_the_cp932_dash_in_body_and_speaker():
 
 
 def test_text_without_a_lookalike_is_left_alone():
-    messages = {"scene_a.bgi": [ExportMessage(1, "h", None, "Wait – now. “Fine…”")]}
+    messages = {"scene_a.bgi": [ExportMessage(1, "h", None, "Wait… now. “Fine…”")]}
     assert with_lookalikes(messages) == messages
+
+
+def test_accented_letters_become_plain_in_body_and_speaker():
+    out = with_lookalikes({"a.bgi": [ExportMessage(1, "h", "Ren\u00e9e", "Caf\u00e9, 1\u02e2\u1d57, \u00d1")]})
+    assert (out["a.bgi"][0].speaker, out["a.bgi"][0].body) == ("Renee", "Cafe, 1st, N")
+
+
+def test_no_break_space_and_en_dash_are_swapped():
+    out = with_lookalikes({"a.bgi": [ExportMessage(1, "h", None, "a\u00a0b \u2013 c")]})
+    assert out["a.bgi"][0].body == "a b - c"
+
+
+@pytest.mark.parametrize("ch", ["\u00e6", "\u00df", "\u00f8", "\u00bd", "\U0001f44b"])
+def test_letters_with_no_plain_form_still_fail(ch):
+    assert unstorable(ch) == [ch]
+
+
+def test_unstorable_skips_swapped_letters():
+    assert unstorable("Caf\u00e9 \u2113") == []
+
+
+def test_japanese_text_is_unchanged():
+    assert exportable("\u304c\u300c\u3071\u300d\u2015") == "\u304c\u300c\u3071\u300d\u2015"
+
+
+@pytest.mark.parametrize("ch", [chr(c) for c in range(0xA0, 0x250)] + ["\u02e2", "\u2113", "\u211d"])
+def test_qc_and_build_agree_on_every_character(ch):
+    text = f"a{ch}b"
+    built = with_lookalikes({"a.bgi": [ExportMessage(1, "h", None, text)]})
+    assert (not unstorable(text)) == (not unencodable(built))

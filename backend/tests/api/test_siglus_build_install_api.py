@@ -113,7 +113,7 @@ def test_a_build_with_nothing_translated_is_409(client, project, extract):
 
 def test_a_build_with_unencodable_text_is_422_and_names_the_line(client, project, extract):
     extract(project)
-    translate(project, "Caf\u00e9")
+    translate(project, "Caf\u00f8")
     r = client.post(f"{project.url}/patch/build")
     assert r.status_code == 422 and r.json()["detail"] != "nothing_to_export"
     assert "a.ss:0" in r.json()["detail"]  # the shared cp932 check, not a silent `?` in the game
