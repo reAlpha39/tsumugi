@@ -4,6 +4,7 @@ import logging
 import shutil
 import subprocess
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
 from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
+from app.engines.bgi.fonts import drawn_sizes, script_fonts
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import macro_problems
@@ -25,7 +27,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
 from app.queries import progress
-from app.wrap import wrap_for_export
+from app.wrap import box_for, wrap_for_export
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 logger = logging.getLogger(__name__)
@@ -70,6 +72,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
+    default_size = config.bgi_default_font_size if project.engine == "bgi" else None
+    texts: dict[str, dict[int, str]] = defaultdict(dict)  # BGI with a default size: each file's wrapped messages' text
     for line, rel in rows:
         try:
             if macro_problems(line.source_raw, line.translation, config, engine=project.engine, line_type=line.line_type):
@@ -95,13 +99,37 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
                 if plain
                 else wrap_for_export(text, project.chars_per_line)
             )
+            if default_size is not None:
+                texts[rel][line.ordinal] = text
         elif kind in ("attr", "eval_choice"):
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
             body = line.translation
         speaker = names.get(line.character_id) or None  # a blank English name is not one yet
         out[rel].append(ExportMessage(line.ordinal, line.source_hash, speaker, body))
+    for rel, file_texts in texts.items():
+        out[rel] = _at_drawn_size(out[rel], file_texts, workdir, rel, project, default_size)
     return dict(out)
+
+
+def _at_drawn_size(messages: list[ExportMessage], texts: dict[int, str], workdir: Path, rel: str,
+                   project: Project, default: int) -> list[ExportMessage]:
+    """The file's messages wrapped at the box of the size each is drawn at, with that size and, when the build lowers
+    its `_Font` call, the call's own size. A script the walk cannot read or match to its sidecar keeps the project box."""
+    fonts = script_fonts(workdir, rel)
+    if fonts is None:
+        return messages
+    cpl, lpb = project.chars_per_line, project.lines_per_box
+    drawn = drawn_sizes(fonts, texts, cpl, lpb, default)
+    resized = []
+    for message in messages:
+        if message.ordinal not in texts or message.ordinal not in drawn:
+            resized.append(message)
+            continue
+        size, font_from = drawn[message.ordinal]
+        body = wrap_bgi(texts[message.ordinal], box_for(cpl, lpb, default, size)[0])
+        resized.append(replace(message, body=body, font_size=size, font_from=font_from))
+    return resized
 
 
 def _region_kinds(workdir: Path, rel: str, config: ParserConfig) -> dict[int, str]:
@@ -199,6 +227,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
         messages = with_lookalikes(messages)
         validate_encoding(messages)
+    font_lowered = sum(m.font_from is not None for msgs in messages.values() for m in msgs)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts, names=names)
     try:
@@ -215,7 +244,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
             raise ValueError("build the patch again: macro policy changed")
         write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
                            masking_context=masking_context, built_at=started,
-                           errors_left_out=errors_left_out)
+                           errors_left_out=errors_left_out, font_lowered=font_lowered)
         project.patch_built_at = started
         db.commit()
     return patch
