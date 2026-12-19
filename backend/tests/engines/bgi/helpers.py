@@ -1,6 +1,7 @@
 """Shared by the BGI extraction tests: the fixture scripts, and a game folder the fake GARbro can list."""
 
 import json
+import struct
 from pathlib import Path
 
 from app.engines.bgi.adapter import BGI_MAGIC
@@ -29,3 +30,30 @@ def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]
         plan[name] = {"entries": {e: d if isinstance(d, dict) else list(d) for e, d in entries.items()}}
     tools.plan.write_text(json.dumps(plan))
     return game
+
+
+def bgi_script(*ops: tuple) -> bytes:
+    """A version 1 script from `(opcode,)` / `(opcode, operand)` ops, then `0x001B` and the string pool.
+
+    A str operand (cp932) goes into the pool and its address is written; an int operand is written as is.
+    """
+    code, pool, fixups = bytearray(), bytearray(), []
+    for op in ops:
+        code += struct.pack("<i", op[0])
+        if len(op) == 1:
+            continue
+        if isinstance(op[1], str):
+            fixups.append((len(code), len(pool)))
+            pool += op[1].encode("cp932") + b"\0"
+            code += b"\0\0\0\0"
+        else:
+            code += struct.pack("<i", op[1])
+    code += struct.pack("<i", 0x001B)
+    for at, address in fixups:
+        struct.pack_into("<i", code, at, len(code) + address)
+    return b"BurikoCompiledScriptVer1.00\0" + struct.pack("<ii", 8, 0) + bytes(code) + bytes(pool)
+
+
+def font_call(n: int) -> tuple:
+    """The seven ops of a recognised `_Font(n)` call."""
+    return ((0x0000, n), (0x0000, 0), (0x0000, 0), (0x0000, 1), (0x0021,), (0x0003, "_Font"), (0x001C,))
