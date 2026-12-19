@@ -41,3 +41,13 @@ def test_a_font_size_change_alone_rechecks_nothing_when_the_default_is_unset(db,
     ((lines, _cause),) = _translated_then_resized(db, monkeypatch, default_size=None)
 
     assert lines == []
+
+
+def test_an_import_completes_when_the_stored_config_holds_a_key_parser_config_does_not_know(db):
+    project = db.query(Project).one()
+    project.parser_config = {"chars_per_line": 50, "advhd_reader": "cp932-2"}
+    db.flush()
+
+    summary = _import(db, SimpleNamespace(engine_name=lambda: "advhd"), 45)
+
+    assert summary is not None

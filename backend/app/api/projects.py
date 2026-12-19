@@ -553,7 +553,8 @@ def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineA
     """Flushes, never commits. Translated lines whose source text or font size changed get QC re-run."""
     translated = translated_lines(db)
     # A changed font size changes the box a line is checked against only when the game's default size is set.
-    sized = parser_config(project).bgi_default_font_size is not None
+    # Only BGI reads it, and from the raw dict: a stored config with a key ParserConfig does not know must not fail the import.
+    sized = adapter.engine_name() == "bgi" and (project.parser_config or {}).get("bgi_default_font_size") is not None
 
     def state(line: Line) -> tuple:
         return (line.source_raw, line.font_size if sized else None)
