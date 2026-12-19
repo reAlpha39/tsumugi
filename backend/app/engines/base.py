@@ -14,6 +14,7 @@ class ExtractedMessage:
     speaker_raw: str | None
     source_raw: str
     source_hash: str
+    font_size: int | None = None  # the literal size the game draws the message at, when the engine can tell
 
 
 @dataclass(frozen=True)

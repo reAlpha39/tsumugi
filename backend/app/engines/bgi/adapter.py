@@ -5,7 +5,7 @@ import os  # the install code moved to `loose_install`, and BGI's install tests 
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from app.core.config import Settings
@@ -22,6 +22,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.bgi.fonts import read_fonts
 from app.engines.bgi.markup import from_plain, to_plain
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
@@ -134,7 +135,9 @@ class BgiAdapter(EngineAdapter):
             data = script.read_bytes()
             target = _stage_bytes(stage, script.name, data)
             target.with_name(target.name + ".json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            files.append(ExtractedFile(script.name, hashlib.sha256(data).hexdigest(), _messages(entries)))
+            fonts = read_fonts(data, len(entries), script.stem)
+            sizes = fonts.sizes if fonts else (None,) * len(entries)
+            files.append(ExtractedFile(script.name, hashlib.sha256(data).hexdigest(), _messages(entries, sizes)))
         return files
 
     def export_scripts(
@@ -285,7 +288,7 @@ def _read_entries(path: Path) -> list[dict] | None:
     return entries
 
 
-def _messages(entries: list[dict]) -> list[ExtractedMessage]:
+def _messages(entries: list[dict], sizes: Sequence[int | None]) -> list[ExtractedMessage]:
     """One message per JSON entry, `ordinal` being its index.
 
     `source_raw` is the masked view (`app.engines.bgi.markup`): the `FF 01` cue becomes a `[[Tn]]` placeholder because
@@ -294,10 +297,12 @@ def _messages(entries: list[dict]) -> list[ExtractedMessage]:
     would turn a real `[` into `[[` that no export could undo.
     """
     messages = []
-    for i, entry in enumerate(entries):
+    for i, (entry, size) in enumerate(zip(entries, sizes)):
         name, message = entry.get("name"), entry["message"]
         view, _ = to_plain(message)
         messages.append(
-            ExtractedMessage(i, "dialogue" if name else "narration", name, view, scn.entry_hash(name, message))
+            ExtractedMessage(
+                i, "dialogue" if name else "narration", name, view, scn.entry_hash(name, message), size
+            )
         )
     return messages

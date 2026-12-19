@@ -550,14 +550,19 @@ def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None
 
 
 def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineAdapter) -> ImportSummary:
-    """Flushes, never commits. Translated lines whose source text changed get QC re-run, so qc_status stays current."""
+    """Flushes, never commits. Translated lines whose source text or font size changed get QC re-run."""
     translated = translated_lines(db)
-    old_source = {line.id: line.source_raw for line in translated}
+    old_source = {line.id: (line.source_raw, line.font_size) for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
     # The row must name the engine the import actually read, or build and install pick the wrong adapter.
     project.engine = adapter.engine_name()
-    changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
+    # A changed font size changes the box a line is checked against, as a changed source does.
+    changed = [
+        line
+        for line in translated
+        if line.status != ORPHANED and (line.source_raw, line.font_size) != old_source[line.id]
+    ]
     recheck_lines(db, changed, "re-import")
     return summary
