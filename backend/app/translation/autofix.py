@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, replace
 import json
 from typing import Literal
 
+from sqlalchemy import bindparam
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
@@ -26,10 +27,31 @@ from app.wrap import visible_len
 BEFORE_LINES = 2
 
 
-def select_autofix_lines(db: Session, scope: dict) -> tuple[list[Line], int]:
+def kept_state(line: Line) -> dict:
+    """What an Auto-fix keep is tied to: the line's text and its QC issue ids."""
+    return {"text": line.translation, "issues": sorted(map(list, issue_ids(line.qc_issues or []).elements()))}
+
+
+def _tried(db: Session, lines: list[Line]) -> set[int]:
+    """Ids of the lines Auto-fix already kept with the same text and QC issues they hold now."""
+    if not lines:
+        return set()
+    rows = db.query(AiResponse.line_id, AiResponse.kept_state).filter(
+        AiResponse.stage == "autofix",
+        AiResponse.kept_state.isnot(None),
+        AiResponse.line_id.in_(bindparam("tried_ids", [l.id for l in lines], expanding=True, literal_execute=True)),
+    )
+    states: dict[int, list[dict]] = {}
+    for line_id, state in rows:
+        states.setdefault(line_id, []).append(state)
+    return {l.id for l in lines if kept_state(l) in states.get(l.id, [])}
+
+
+def select_autofix_lines(db: Session, scope: dict, *, retry_tried: bool = False) -> tuple[list[Line], int]:
     """Lines with status == "drafted", a translation, qc_status != "clean", inside scope["file_ids"] when given,
-    whose source parses; ordered by file then ordinal; the second value counts lines skipped because the source
-    no longer parses."""
+    whose source parses and (unless retry_tried) that Auto-fix has not already kept with the same text and QC
+    issues; ordered by file then ordinal; the second value counts lines skipped because the source no longer
+    parses."""
     query = db.query(Line).filter(
         Line.status == "drafted",
         Line.translation.isnot(None),
@@ -41,7 +63,11 @@ def select_autofix_lines(db: Session, scope: dict) -> tuple[list[Line], int]:
     project = db.query(Project).one()
     config = parser_config(project)
     lines = [line for line in candidates if _parses(line, config)]
-    return lines, len(candidates) - len(lines)
+    skipped = len(candidates) - len(lines)
+    if not retry_tried:
+        tried = _tried(db, lines)
+        lines = [line for line in lines if line.id not in tried]
+    return lines, skipped
 
 
 def _issue_id(issue: dict) -> tuple[str, str, str]:
@@ -277,6 +303,7 @@ def apply_fix(
                 action="flagged",
                 note=note,
                 revision_id=None,
+                kept_state=kept_state(line),
             )
         )
         return FixOutcome(

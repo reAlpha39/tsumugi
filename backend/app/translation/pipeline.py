@@ -1793,6 +1793,7 @@ def _start(
         paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
         if stage == "autofix":
             lines, skipped = select_autofix_lines(db, job.scope)
+            tried = len(select_autofix_lines(db, job.scope, retry_tried=True)[0]) - len(lines)
             if not lines:
                 job.summary = {**job.summary, "autofix": {"selected": 0}}  # the strip leaves this stage out
                 db.commit()
@@ -1811,6 +1812,8 @@ def _start(
             lines_word = "1 line" if n == 1 else f"{n} lines"
             chunks_word = chunks_phrase(k, chunk_size)
             queued_msg = f"Auto-fix: {lines_word} with QC issues, {chunks_word}"
+            if tried:
+                queued_msg += f"; left out {tried} already kept with the same text and issues"
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
                 db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix"
             )

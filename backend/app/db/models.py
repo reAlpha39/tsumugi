@@ -313,6 +313,8 @@ class AiResponse(Base):
     note: Mapped[str | None] = mapped_column(Text, default=None)
     revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    # Auto-fix "kept the old text": the line's text and QC issue ids then, so the next run skips it while unchanged.
+    kept_state: Mapped[dict | None] = mapped_column(JSON, default=None)
 
 
 class AssistantMessage(Base):

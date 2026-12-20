@@ -292,3 +292,31 @@ def test_a_draft_chunk_failure_still_ends_done_with_errors_when_the_stage_is_cle
         assert job.summary["autofix"] == {"selected": 1, "fixed": 1, "clean": 1, "kept": 0}
         assert [entry["line_ids"] for entry in job.log] == [[lines[1].id]]  # only the draft chunk failed
         assert job.status == "done_with_errors"
+
+
+def test_a_line_autofix_already_kept_unchanged_is_left_out_and_logged(ctx_with_lines, make_job_ctx):
+    from app.translation.autofix import kept_state
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Clean text"
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    _flag_lines(ctx, [lines[1].id, lines[2].id])
+    with ctx.Session() as db:
+        kept = db.get(Line, lines[1].id)
+        db.add(AiResponse(line_id=kept.id, stage="autofix", author="r", action="flagged", note="Kept the old text.",
+                          kept_state=kept_state(kept)))
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    autofix_runner = FakeRunner()
+    run_pipeline(ctx, job_id, FakeRunner(), autofix_runner=autofix_runner)
+
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).summary["autofix"]["selected"] == 1
+        assert db.get(Line, lines[1].id).translation == "word " * 60
+        messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id)]
+        assert any("left out 1 already kept with the same text and issues" in m for m in messages)

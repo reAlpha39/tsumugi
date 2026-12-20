@@ -676,3 +676,51 @@ def test_acceptance_judges_a_sized_line_against_its_own_box(ctx_with_lines):
         outcome = apply_fix(db, line, Reply(text=sixteen, note=""), author="fake_runner", job_id=None, config=config)
         assert outcome.action == "kept"
         assert line.translation == LONG * 4
+
+
+def _kept_once(db, line_id):
+    line = db.get(Line, line_id)
+    line.status, line.translation = "drafted", "Line with punctuation …"
+    apply_qc(line, SAMPLE_CONFIG, env=qc_env(db))
+    db.commit()
+    outcome = apply_fix(
+        db, line, Reply(text="Line with punctuation …", note="Same"), author="fake_runner", job_id=None, config=SAMPLE_CONFIG
+    )
+    assert outcome.action == "kept"
+    db.commit()
+    return line
+
+
+def test_select_skips_a_line_autofix_kept_with_the_same_text_and_issues(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = _kept_once(db, lines[6].id)
+        assert line.qc_status != "clean"
+
+        selected, skipped = select_autofix_lines(db, {})
+        assert line.id not in [l.id for l in selected]
+        assert skipped == 0
+        retried, _ = select_autofix_lines(db, {}, retry_tried=True)
+        assert line.id in [l.id for l in retried]
+
+
+def test_select_takes_a_kept_line_again_once_its_text_changes(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = _kept_once(db, lines[6].id)
+        line.translation = "Line with other punctuation …"
+        apply_qc(line, SAMPLE_CONFIG, env=qc_env(db))
+        assert line.qc_status != "clean"
+        db.commit()
+
+        assert line.id in [l.id for l in select_autofix_lines(db, {})[0]]
+
+
+def test_select_takes_a_kept_line_again_once_its_issues_change(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = _kept_once(db, lines[6].id)
+        line.qc_issues = [*line.qc_issues, {"rule": BOX_OVERFLOW, "key": "", "message": "Too long", "severity": "warning"}]
+        db.commit()
+
+        assert line.id in [l.id for l in select_autofix_lines(db, {})[0]]
