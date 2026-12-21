@@ -2,7 +2,7 @@
 
 Pure functions over in-memory rows. Nothing here reads or writes the database."""
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 import re
 from types import SimpleNamespace
@@ -35,6 +35,11 @@ def _name_keys(character: Character) -> set[str]:
     return {*parts, "".join(parts), *character_keys(character)}
 
 
+def name_key_map(characters: Sequence[Character]) -> dict[int, set[str]]:
+    """Each character's name keys by id, for a caller that asks about many terms (`owners_of(keys=...)`)."""
+    return {c.id: _name_keys(c) for c in characters}
+
+
 def is_group(character: Character, characters: Sequence[Character]) -> bool:
     """A speaker such as `一登・二乃・愛乃亜`: its name_jp splits on the middle dot into two or more parts and every
     part is a key or a name part of another character. `ニコラ・ケフェウス` alone is one person."""
@@ -56,14 +61,15 @@ def strip_honorifics(term: str) -> tuple[str, str]:
         stem = stem[: -len(suffix)]
 
 
-def owners(term: str, characters: Sequence[Character]) -> list[Character]:
+def owners(term: str, characters: Sequence[Character], keys: Mapping[int, set[str]] | None = None) -> list[Character]:
     """The characters (never a group speaker) whose name part, full name or alias is `term` with its honorifics
-    stripped, by id. A bare term needs MIN_NAME_PART characters; a stem with a suffix (`元さん`) matches at any length."""
+    stripped, by id. A bare term needs MIN_NAME_PART characters; a stem with a suffix (`元さん`) matches at any length.
+    `keys` is `name_key_map(characters)` when the caller already has it."""
     stem, suffixes = strip_honorifics(term)
     if not suffixes and len(stem) < MIN_NAME_PART:
         return []
     wanted = {stem, term} if len(term) >= MIN_NAME_PART else {stem}  # an alias may itself end in a suffix (保健の先生)
-    found = [c for c in characters if wanted & _name_keys(c) and not is_group(c, characters)]
+    found = [c for c in characters if wanted & (keys[c.id] if keys else _name_keys(c)) and not is_group(c, characters)]
     return sorted(found, key=lambda c: c.id)
 
 
@@ -87,14 +93,30 @@ def nickname_owners(term: str, characters: Sequence[Character]) -> list[Characte
     return found if len(found) == 1 else []
 
 
-def all_owners(term: str, characters: Sequence[Character]) -> list[Character]:
+def all_owners(term: str, characters: Sequence[Character], keys: Mapping[int, set[str]] | None = None) -> list[Character]:
     """`owners`, else the shortened-name owner."""
-    return owners(term, characters) or nickname_owners(term, characters)
+    return owners(term, characters, keys) or nickname_owners(term, characters)
 
 
-def owners_of(entry: GlossaryEntry, characters: Sequence[Character]) -> list[Character]:
+def owners_of(entry: GlossaryEntry, characters: Sequence[Character], keys: Mapping[int, set[str]] | None = None) -> list[Character]:
     linked = next((c for c in characters if c.id == entry.character_id), None) if entry.character_id else None
-    return [linked] if linked else all_owners(entry.source_term, characters)
+    return [linked] if linked else all_owners(entry.source_term, characters, keys)
+
+
+def group_holders(holder_ids: Collection[int], characters: Sequence[Character],
+                  keys: Mapping[int, set[str]]) -> tuple[tuple[int, frozenset[int]], ...]:
+    """Each group speaker (`一登・二乃`) with the ones of `holder_ids` that are one of its parts: (group id, holder ids)."""
+    if not holder_ids:
+        return ()
+    groups = []
+    for g in characters:
+        if not is_group(g, characters):
+            continue
+        parts = {p for p in _GROUP_SPLIT.split(g.name_jp) if p}
+        included = frozenset(i for i in holder_ids if parts & keys[i])
+        if included:
+            groups.append((g.id, included))
+    return tuple(groups)
 
 
 def name_kind(entry: GlossaryEntry, characters: Sequence[Character]) -> NameKind:

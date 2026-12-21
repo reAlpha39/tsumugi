@@ -135,9 +135,10 @@ def _tag():
     return func.trim(Line.speaker_raw, TAG_TRIM)
 
 
-def resolve_speakers(db: Session) -> int:
+def resolve_speakers(db: Session, *, recheck: bool = True) -> int:
     """Sets Line.character_id on every line from the characters' keys, null where none matches (spec 2.2).
-    Returns how many lines changed; a second call returns 0. Only the changed rows are written."""
+    Returns how many lines changed; a second call returns 0. Only the changed rows are written. `recheck` False leaves
+    the address terms' lines to the caller (a batch re-checks once at its end)."""
     owners = _key_owners(db)
     tag = _tag()
     changed = 0
@@ -150,9 +151,10 @@ def resolve_speakers(db: Session) -> int:
         changed += result.rowcount
     unheld = or_(Line.speaker_raw.is_(None), tag.not_in(list(owners)))
     result = db.execute(update(Line).where(Line.character_id.is_not(None), unheld).values(character_id=None))
-    from app.qc.address import recheck_address_terms  # qc imports this module
+    if recheck:
+        from app.qc.address import recheck_address_terms  # qc imports this module
 
-    recheck_address_terms(db, "Speakers")  # who speaks decides whether a held term may read "you"
+        recheck_address_terms(db, "Speakers")  # who speaks decides whether a held term may read "you"
     return changed + result.rowcount
 
 

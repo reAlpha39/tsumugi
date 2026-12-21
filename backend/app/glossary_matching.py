@@ -88,6 +88,6 @@ def _target_regex(target: str, hyphen_optional: bool = False) -> re.Pattern[str]
     if len(parts) >= 5 and parts[-3].isspace():
         pattern[-3] = f"(?:{pattern[-3]}|{_COORDINATION})"
     body = "".join(pattern)
-    if hyphen_optional and "-" in target:
+    if hyphen_optional and "-" in target and target.replace("-", "").strip():  # not an empty joined spelling
         body = f"(?:{body}|{re.escape(target.casefold().replace('-', ''))})"
     return re.compile(rf"(?<!\w){body}(?!\w)")

@@ -10,7 +10,7 @@ from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.bgi.encoding import unstorable
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
-from app.person_names import _GROUP_SPLIT, _name_keys, is_group, owners_of
+from app.person_names import group_holders, name_key_map, owners_of
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import effective_config, keep_tags, macro_problems, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -274,28 +274,12 @@ def qc_label(issue: dict) -> str:
     return next((p for p in _PREFIX_LABELS if msg.startswith(p)), msg)
 
 
-def _holder(entry: GlossaryEntry, characters: list[Character]) -> int | None:
+def _holder(entry: GlossaryEntry, characters: list[Character], keys: dict[int, set[str]]) -> int | None:
     if entry.category != "person":
         return None
-    # ponytail: owners_of runs is_group per character per term (O(T*C^2)); pass a precomputed group set into person_names if a project with many person rows gets slow
-    found = owners_of(entry, characters)
+    # ponytail: owners_of still scans every character's nickname rule per unmatched term (O(T*C)); fine for a few hundred characters
+    found = owners_of(entry, characters, keys)
     return found[0].id if len(found) == 1 else None
-
-
-def _holder_groups(terms: tuple[GlossaryTerm, ...], characters: list[Character]) -> tuple[tuple[int, frozenset[int]], ...]:
-    holder_ids = {t.holder for t in terms if t.holder is not None}
-    if not holder_ids:
-        return ()
-    keys = {c.id: _name_keys(c) for c in characters if c.id in holder_ids}
-    groups = []
-    for g in characters:
-        if not is_group(g, characters):
-            continue
-        parts = {p for p in _GROUP_SPLIT.split(g.name_jp) if p}
-        included = frozenset(i for i, k in keys.items() if parts & k)
-        if included:
-            groups.append((g.id, included))
-    return tuple(groups)
 
 
 def qc_env(db: Session) -> QcEnv:
@@ -304,13 +288,14 @@ def qc_env(db: Session) -> QcEnv:
     lpb = project.lines_per_box if project is not None else 3
     entries = [e for e in db.query(GlossaryEntry).all() if e.source_term and e.target_term]
     characters = db.query(Character).all() if any(e.category == "person" for e in entries) else []
+    keys = name_key_map(characters)  # once per call: owners_of would rebuild every character's keys for every term
     terms = tuple(
         GlossaryTerm(
             e.source_term,
             e.target_term,
             forms_of(db, e)[1:] if e.kind == KIND_FLEXIBLE else (),
             tuple(e.source_exclusions),
-            _holder(e, characters),
+            _holder(e, characters, keys),
         )
         for e in entries
     )
@@ -318,7 +303,7 @@ def qc_env(db: Session) -> QcEnv:
 
     engine = project.engine if project is not None else "kirikiri"
     return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
-                 cp932=adapter_for(engine).writes_cp932(), holder_groups=_holder_groups(terms, characters))
+                 cp932=adapter_for(engine).writes_cp932(), holder_groups=group_holders({t.holder for t in terms if t.holder is not None}, characters, keys))
 
 
 _UNSET = object()  # apply_qc's address: not given (read it from the line's scene), as against None (the rule off)

@@ -325,3 +325,11 @@ def test_a_renamed_character_leaves_its_nickname_row_alone(db):
     db.add_all([tsukiko, GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person")])
     db.flush()
     assert rename_updates(db, tsukiko, "Kubodera", "Tsukino") == []
+
+
+def test_owners_of_with_precomputed_keys_agrees_without_them():
+    from app.person_names import name_key_map
+
+    keys = name_key_map(ALL)
+    for entry in (_entry("一登"), _entry("元さん"), _entry("ニコラ"), _entry("一登・二乃", 3), _entry("誰か")):
+        assert owners_of(entry, ALL, keys) == owners_of(entry, ALL)

@@ -190,3 +190,7 @@ def test_the_joined_spelling_takes_no_plural_or_derived_form():
 def test_matching_stays_strict_by_default():
     assert not target_mentioned("tsukiko-oneesan", "Onee-san")
     assert target_mentioned("the cats", "cat", hyphen_optional=True) == target_mentioned("the cats", "cat")
+
+
+def test_a_target_of_only_hyphens_does_not_match_everything_when_hyphens_are_optional():
+    assert not target_mentioned("thanks, oneesan", "-", hyphen_optional=True)

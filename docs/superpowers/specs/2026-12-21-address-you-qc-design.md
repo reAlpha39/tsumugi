@@ -62,7 +62,7 @@ Only the glossary QC rule passes `hyphen_optional=True`. The term audit (`audit.
 - Entries of any other category, and person entries with no owner or several owners, keep today's check.
 
 `qc_env` stores that owner's id as `GlossaryTerm.holder` (None otherwise). It also stores on `QcEnv`:
-- `holders`: each holder's keys (its `name_jp`, name parts and aliases);
+- `holders`: the ids of the characters that hold a term (the keys they are matched by stay inside `person_names`);
 - `groups`: each group speaker's id mapped to the holder ids it includes.
 
 `qc_env` computes the group set once, instead of once per term inside `owners_of`: `is_group` rebuilds every other character's keys on each call, so per term it is quadratic in the number of characters.
@@ -102,11 +102,11 @@ The rule clears only the glossary warning for that term. Other terms on the line
 
 Prompt Studio, the assistant tools and the Scripts preview (`lines.py` `_preview`, which only wraps) run no QC.
 
-**Re-check triggers.** A line's result now depends on the glossary link and on its neighbours' speakers. Each of these re-checks the lines of every held term (`recheck_terms`):
+**Re-check triggers.** A line's result now depends on the glossary link and on its neighbours' speakers. Each of these re-checks the lines of every `person` term, held or not (`recheck_terms`), because a term can gain or lose its holder when another character is added, renamed or deleted:
 - **Glossary PATCH.** `api/glossary.py` skips the re-check on a change to `character_id` alone ("the link alone changes no English"). On a `person` row it no longer skips it.
 - **New character from a row.** `create_entry_character` re-checks the row's term.
 - **Character delete** (`api/characters.py`): after it unlinks rows and re-resolves speakers, it re-checks.
-- **Speaker re-resolution.** After every `resolve_speakers` call (`characters.py`, `vndb_import.py`, `translation/speakers.py`, `proposals.py`, `family_names.py`, `api/projects.py`), when the env has a holder.
+- **Speaker re-resolution.** After every `resolve_speakers` call (`characters.py`, `vndb_import.py`, `translation/speakers.py`, `proposals.py`, `family_names.py`, `api/projects.py`), when the project has a `person` row. Accept all batches its new characters and re-checks once at its end.
 
 Without these, a line cleared while a link or speaker was wrong would stay accepted after the fix, and that is the unsafe direction.
 

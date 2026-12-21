@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -143,7 +143,7 @@ def _accept_audit(db: Session, proposal: Proposal, edits: Mapping[str, Any] | No
 
 
 def _accept_character(
-    db: Session, proposal: Proposal, edits: Mapping[str, str] | None, mark_owner: bool = True
+    db: Session, proposal: Proposal, edits: Mapping[str, str] | None, mark_owner: bool = True, recheck: bool = True
 ) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     edits_map = dict(edits or {})
@@ -193,7 +193,7 @@ def _accept_character(
     except IntegrityError as exc:
         raise ProposalConflict(f'"{proposal.key}" is already held by another character') from exc
 
-    resolve_speakers(db)
+    resolve_speakers(db, recheck=recheck)
     return {"name": name, "style": style}
 
 
@@ -260,7 +260,10 @@ def _accept_context(db: Session, proposal: Proposal, edits: Mapping[str, Any] | 
     return {"text": text}
 
 
-def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None, mark_owner: bool = True) -> None:
+def accept(
+    db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None, mark_owner: bool = True, *, recheck: bool = True
+) -> None:
+    """`recheck` False leaves the address terms' lines to the caller (accept_all re-checks once at its end)."""
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
 
@@ -270,7 +273,7 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = No
     elif proposal.kind == AUDIT_KIND:
         merged = _accept_audit(db, proposal, edits)
     elif proposal.kind == "character":
-        merged = _accept_character(db, proposal, edits, mark_owner)
+        merged = _accept_character(db, proposal, edits, mark_owner, recheck)
     elif proposal.kind == "style_guide":
         merged = _accept_style_guide(db, proposal, edits)
     elif proposal.kind == CONTEXT_KIND:
@@ -371,17 +374,13 @@ def _rollback_character(db: Session, proposal: Proposal) -> None:
         return
     if c.name_en != payload.get("name"):
         raise _changed_since_accepted(f'the name of "{proposal.key}"')
-    from app.qc.rules import qc_env  # qc imports this module's neighbours
-
-    linked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == c.id)).all()
-    unlinked = {*linked, *(t.source for t in qc_env(db).glossary if t.holder == c.id)}  # by link or by name
     db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None))
     db.delete(c)
     db.flush()
-    resolve_speakers(db)  # its lines go back to null
+    resolve_speakers(db, recheck=False)  # its lines go back to null
     from app.qc.address import recheck_address_terms  # qc imports this module's neighbours
 
-    recheck_address_terms(db, "Character deleted", unlinked)  # the terms no longer held
+    recheck_address_terms(db, "Character deleted")  # and the terms it held are no longer held
 
 
 def _rollback_style_guide(db: Session, proposal: Proposal) -> None:
@@ -438,10 +437,14 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) ->
     for p in props:
         try:
             with db.begin_nested():
-                accept(db, p)
+                accept(db, p, recheck=False)  # each new character would re-check every person term's lines under the write lock
             accepted += 1
         except (ProposalConflict, ProposalInvalid):
             skipped += 1
+    if any(p.kind == "character" and p.status == "accepted" for p in props):
+        from app.qc.address import recheck_address_terms  # qc imports this module's neighbours
+
+        recheck_address_terms(db, "Speakers")
     return accepted, skipped
 
 

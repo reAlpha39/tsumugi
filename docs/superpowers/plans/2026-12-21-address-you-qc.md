@@ -335,12 +335,11 @@ Expected: PASS, apart from the known failures listed in AGENTS.md: the nine Sigl
 - Test: `backend/tests/test_qc_address.py`, `backend/tests/api/test_glossary_api.py`, `backend/tests/api/test_characters_api.py`
 
 **Interfaces:**
-- Produces: `recheck_address_terms(db: Session, cause: str, extra_terms: Iterable[str] = ()) -> None`.
-  - It calls `recheck_terms(db, {held source terms of qc_env(db)} | set(extra_terms), cause)`.
-  - It returns at once when that set is empty.
+- Produces: `recheck_address_terms(db: Session, cause: str) -> None`.
+  - It calls `recheck_terms(db, {source_term of every GlossaryEntry with category "person"}, cause)`, held or not, and returns at once when there is none. (Changed after the final review: the first version re-checked held terms plus `extra_terms`, and missed a term that lost its holder because another character was added or renamed. `resolve_speakers(db, recheck=False)` leaves it to the caller; Accept all uses that and re-checks once at its end.)
 - Where it is called:
   - **`resolve_speakers`:** at its end, with cause `"Speakers"`. It imports `recheck_address_terms` inside the function, because `qc` → `characters` would cycle. One place covers every caller.
-  - **`delete_character`:** collect the `source_term` of the rows it unlinks before the update, and pass them as `extra_terms` with cause `"Character deleted"`. Its `resolve_speakers` call has already re-checked the held terms; this covers the terms that are no longer held.
+  - **`delete_character`:** `resolve_speakers(db, recheck=False)`, then `recheck_address_terms(db, "Character deleted")` (no `extra_terms`).
   - **Glossary PATCH:** keep the skip on a link-only change only when the row's category is not `person`. A `person` row's link change runs today's `recheck_terms(db, {old, new}, …)`.
   - **`create_entry_character`:** `recheck_terms(db, {entry.source_term}, "glossary entry")` before the commit.
 

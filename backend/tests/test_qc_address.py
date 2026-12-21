@@ -1,6 +1,6 @@
 from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, Line, ScriptFile
-from app.qc.address import address_of, addresses_of, line_issues
+from app.qc.address import address_of, addresses_of, line_issues, recheck_address_terms
 from app.qc.rules import QcEnv, apply_qc, qc_env
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -152,7 +152,7 @@ def test_a_speaker_change_that_removes_the_holder_sends_the_line_back(db):
     assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
 
 
-def test_resolve_speakers_with_no_held_term_rechecks_nothing(db, monkeypatch):
+def test_resolve_speakers_with_no_person_row_rechecks_nothing(db, monkeypatch):
     _character(db, "主人公（名）")
     calls = []
     monkeypatch.setattr("app.qc.recheck.recheck_terms", lambda *args, **kwargs: calls.append(args))
@@ -162,11 +162,35 @@ def test_resolve_speakers_with_no_held_term_rechecks_nothing(db, monkeypatch):
     assert calls == []
 
 
-def test_resolve_speakers_rechecks_the_held_terms_with_its_cause(db, monkeypatch):
+def test_resolve_speakers_rechecks_every_person_term_with_its_cause(db, monkeypatch):
     _world(db)
+    db.add(GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person"))  # held by no one
     calls = []
     monkeypatch.setattr("app.qc.recheck.recheck_terms", lambda _db, terms, cause: calls.append((set(terms), cause)))
 
     resolve_speakers(db)
 
-    assert calls == [({"おにいさん"}, "Speakers")]
+    assert calls == [({"おにいさん", "月ねえ"}, "Speakers")]
+
+
+def test_accept_all_rechecks_the_address_terms_once_at_the_end(db, monkeypatch):
+    from app.db.models import Proposal
+    from app.proposals import accept_all
+
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person"))
+    hero_line, line = _scene(db, [None, None])
+    hero_line.speaker_raw, line.speaker_raw = "おにいさん", "ナナ"
+    line.source_raw, line.line_type, line.translation, line.status = "「おにいさんの部屋で」", "dialogue", '"In your room."', "accepted"
+    for key in ("おにいさん", "ナナ"):
+        payload = {"name": key, "is_new": True, "style": "Brisk.", "held": {}, "line_count": 1, "sample_line_ids": []}
+        db.add(Proposal(kind="character", key=key, payload=payload, status="pending", note=""))
+    db.flush()
+    calls = []
+    real = recheck_address_terms
+    monkeypatch.setattr("app.qc.address.recheck_address_terms", lambda *a, **k: (calls.append(a[1]), real(*a, **k))[1])
+
+    assert accept_all(db) == (2, 0)
+
+    assert calls == ["Speakers"]  # once, not once per new character
+    db.refresh(line)
+    assert line.status == "accepted" and line.qc_issues == []  # the held "you" still reads clean
