@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from app.db.models import GlossaryEntry, GlossaryForm, Line, Project
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.qc.rules import (
     GlossaryTerm,
@@ -412,3 +412,35 @@ def test_a_blank_translation_of_a_source_with_text_is_still_empty():
 def test_glossary_qc_accepts_a_target_without_its_hyphen():
     env = QcEnv(glossary=(GlossaryTerm("おねえさん", "Onee-san"),))
     assert run_qc("「月子おねえさん」", '"Tsukiko-oneesan"', SAMPLE_CONFIG, [], env=env, font_size=None) == []
+
+
+def _character(db, name_jp, aliases=()):
+    c = Character(name_jp=name_jp, name_en="", aliases=list(aliases)); db.add(c); db.flush(); return c
+
+
+def test_a_linked_person_row_has_its_character_as_holder(db):
+    hero = _character(db, "主人公（名）")
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id)); db.flush()
+    (term,) = qc_env(db).glossary
+    assert term.holder == hero.id
+
+
+def test_a_nickname_owner_is_a_holder(db):
+    tsukiko = _character(db, "久保寺 月子")
+    db.add(GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person")); db.flush()
+    assert qc_env(db).glossary[0].holder == tsukiko.id
+
+
+def test_no_holder_for_an_other_row_or_a_shared_term(db):
+    _character(db, "常坂 一登"); _character(db, "常坂 二乃")
+    db.add_all([GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="other"),
+                GlossaryEntry(source_term="常坂", target_term="Tokisaka", category="person")]); db.flush()
+    assert [t.holder for t in qc_env(db).glossary] == [None, None]
+
+
+def test_a_group_speaker_maps_to_the_holder_it_includes(db):
+    hero = _character(db, "主人公（名）"); nana = _character(db, "深山 ナナ", aliases=["ナナ"])
+    group = _character(db, "主人公（名）・ナナ")
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id)); db.flush()
+    env = qc_env(db)
+    assert dict(env.holder_groups) == {group.id: frozenset({hero.id})} and env.holders == {hero.id}

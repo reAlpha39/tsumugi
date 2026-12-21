@@ -6,10 +6,11 @@ from typing import Literal
 
 from sqlalchemy.orm import Session, object_session
 
-from app.db.models import GlossaryEntry, Line, Project
+from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.bgi.encoding import unstorable
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
+from app.person_names import _GROUP_SPLIT, _name_keys, is_group, owners_of
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import effective_config, keep_tags, macro_problems, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -48,6 +49,7 @@ class GlossaryTerm:
     target: str
     forms: tuple[str, ...] = ()
     source_exclusions: tuple[str, ...] = ()
+    holder: int | None = None  # the one character a person entry belongs to (person_names.owners_of), else None
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,11 @@ class QcEnv:
     glossary: tuple[GlossaryTerm, ...] = ()
     engine: str = "kirikiri"
     cp932: bool = False  # the engine's scripts are cp932 (EngineAdapter.writes_cp932), so a build refuses what it cannot store
+    holder_groups: tuple[tuple[int, frozenset[int]], ...] = ()  # (group speaker's character id, the holder ids it includes)
+
+    @property
+    def holders(self) -> frozenset[int]:
+        return frozenset(t.holder for t in self.glossary if t.holder is not None)
 
 
 def with_form(env: QcEnv, source: str, form: str) -> QcEnv:
@@ -237,25 +244,51 @@ def qc_label(issue: dict) -> str:
     return next((p for p in _PREFIX_LABELS if msg.startswith(p)), msg)
 
 
+def _holder(entry: GlossaryEntry, characters: list[Character]) -> int | None:
+    if entry.category != "person":
+        return None
+    # ponytail: owners_of runs is_group per character per term (O(T*C^2)); pass a precomputed group set into person_names if a project with many person rows gets slow
+    found = owners_of(entry, characters)
+    return found[0].id if len(found) == 1 else None
+
+
+def _holder_groups(terms: tuple[GlossaryTerm, ...], characters: list[Character]) -> tuple[tuple[int, frozenset[int]], ...]:
+    holder_ids = {t.holder for t in terms if t.holder is not None}
+    if not holder_ids:
+        return ()
+    keys = {c.id: _name_keys(c) for c in characters if c.id in holder_ids}
+    groups = []
+    for g in characters:
+        if not is_group(g, characters):
+            continue
+        parts = {p for p in _GROUP_SPLIT.split(g.name_jp) if p}
+        included = frozenset(i for i, k in keys.items() if parts & k)
+        if included:
+            groups.append((g.id, included))
+    return tuple(groups)
+
+
 def qc_env(db: Session) -> QcEnv:
     project = db.query(Project).one_or_none()
     cpl = project.chars_per_line if project is not None else 60
     lpb = project.lines_per_box if project is not None else 3
+    entries = [e for e in db.query(GlossaryEntry).all() if e.source_term and e.target_term]
+    characters = db.query(Character).all() if any(e.category == "person" for e in entries) else []
     terms = tuple(
         GlossaryTerm(
             e.source_term,
             e.target_term,
             forms_of(db, e)[1:] if e.kind == KIND_FLEXIBLE else (),
             tuple(e.source_exclusions),
+            _holder(e, characters),
         )
-        for e in db.query(GlossaryEntry).all()
-        if e.source_term and e.target_term
+        for e in entries
     )
     from app.patching import adapter_for  # app.patching imports QC through the engines; a top-level import cycles
 
     engine = project.engine if project is not None else "kirikiri"
     return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
-                 cp932=adapter_for(engine).writes_cp932())
+                 cp932=adapter_for(engine).writes_cp932(), holder_groups=_holder_groups(terms, characters))
 
 
 def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
