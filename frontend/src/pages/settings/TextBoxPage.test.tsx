@@ -56,7 +56,7 @@ function renderBgi(parserConfig: Record<string, unknown>, engine = 'bgi') {
 
 test('a bgi project has a Default font size field and an Artemis or Kirikiri one does not', async () => {
   const bgi = renderBgi({})
-  expect(await screen.findByLabelText('Default font size')).toBeInTheDocument()
+  expect(await screen.findByLabelText('Default font size')).toHaveAttribute('placeholder', 'Optional')
   bgi.unmount()
   const artemis = renderBgi({}, 'artemis')
   await screen.findByText(/The parser settings are Kirikiri's/)

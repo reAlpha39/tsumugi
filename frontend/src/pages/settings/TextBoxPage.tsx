@@ -78,7 +78,7 @@ function TextBoxSection({
         {hasFontSize && (
           <label className="flex flex-col gap-1">
             <span className={fieldLabel}>Default font size</span>
-            <input type="number" className={`${control} w-28`} value={fontSize} onChange={(e) => setFontSize(e.target.value)} />
+            <input type="number" className={`${control} w-28`} placeholder="Optional" value={fontSize} onChange={(e) => setFontSize(e.target.value)} />
           </label>
         )}
       </div>
