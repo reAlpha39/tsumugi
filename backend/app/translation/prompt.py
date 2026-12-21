@@ -112,12 +112,15 @@ DRAFT_SYSTEM_PRE_NARRATOR = DRAFT_SYSTEM_PRE_NOTES.replace(
     "Use the listed form whose note fits this line; never use a form that is not listed. Follow the style guide exactly.",
 )
 # Measured on one-night-after (2026-12-21): a chunk that opens in the protagonist's narration and switches to a
-# heroine's had her narration as "she" in 9 of 13 Luna drafts without this sentence, 0 of 13 with it.
+# heroine's had her narration as "she" in 9 of 13 Luna and 6 of 6 Gemini 3.8 Flash drafts without this sentence, and
+# 1 of 6 (one line) and 0 of 5 with it. Third-person control scenes in dc5 and dc5fl kept their person; a first
+# wording without the protagonist-present clause pulled them into "I" on Gemini.
 DRAFT_NARRATOR_RULE = (
-    "Narration can switch to another character's point of view partway through a chunk, often at a scene change "
-    "after the protagonist has left. When the narration follows a character's own actions and thoughts while the "
-    "protagonist is not there, that character is narrating: write those lines in that character's first person "
-    "(I, my), not as she or he."
+    "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. "
+    "After such a switch, if the protagonist is not in the scene and the narration follows one character's own "
+    "actions and thoughts, that character is narrating: write those lines in that character's first person (I, my). "
+    "While the protagonist is in the scene, or when the narration describes characters from outside (the girl, the "
+    "young man), keep the person the earlier narration uses."
 )
 DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NARRATOR.rstrip() + "\n" + DRAFT_NARRATOR_RULE
 DRAFT_USER_PRE_QUOTES = DRAFT_USER_PRE_NOTES.replace(

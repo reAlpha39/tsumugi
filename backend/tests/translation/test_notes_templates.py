@@ -526,13 +526,13 @@ def test_new_defaults_match_the_pilot_texts():
     assert prompt.FLUENCY_SYSTEM_PRE_STACK == (PILOT / "control-fluency-system.txt").read_text(encoding="utf-8")
 
 
-# The sentence measured on one-night-after (2026-12-21): Ran's narration after a mid-chunk switch read "she" in 9 of 13
-# Luna drafts without it, 0 of 13 with it.
+# The sentence measured on one-night-after, dc5 and dc5fl (2026-12-21); see docs/2026-12-21-narrator-rule-results.md.
 NARRATOR_RULE = (
-    "Narration can switch to another character's point of view partway through a chunk, often at a scene change "
-    "after the protagonist has left. When the narration follows a character's own actions and thoughts while the "
-    "protagonist is not there, that character is narrating: write those lines in that character's first person "
-    "(I, my), not as she or he."
+    "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. "
+    "After such a switch, if the protagonist is not in the scene and the narration follows one character's own "
+    "actions and thoughts, that character is narrating: write those lines in that character's first person (I, my). "
+    "While the protagonist is in the scene, or when the narration describes characters from outside (the girl, the "
+    "young man), keep the person the earlier narration uses."
 )
 
 
