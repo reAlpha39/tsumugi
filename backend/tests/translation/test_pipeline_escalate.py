@@ -50,6 +50,7 @@ def _four(ctx, lines):
 def test_one_runner_request_per_line_whatever_the_chunk_size(ctx_with_lines, make_job_ctx, chunk_size):
     ctx, lines = ctx_with_lines
     *_, runner = _four(ctx, lines)
+    _group_size(ctx, 1)  # the project's group size decides, not the caller's chunk size
     job_id = _job(make_job_ctx, ctx)
 
     kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
@@ -146,6 +147,7 @@ def test_note_less_keeps_are_saved_as_flags_and_the_stage_carries_on(ctx_with_li
     ctx, lines = ctx_with_lines
     ids = [lines[i].id for i in (1, 2, 3)]
     _flag_lines(ctx, ids)
+    _group_size(ctx, 1)  # one call per line, so three note-less keeps make three calls
     monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
     runner = FakeEscalateRunner()  # every reply is a keep with no note
     job_id = _job(make_job_ctx, ctx)
@@ -540,6 +542,7 @@ def test_agy_blocking_everything_still_halts_the_run(ctx_with_lines, make_job_ct
     ctx, lines = ctx_with_lines
     ids = [line.id for line in lines[:6]]
     _flag_lines(ctx, ids)
+    _group_size(ctx, 1)  # single lines walk the whole ladder
     runner = FakeEscalateRunner(fail=lambda req, n: "blocked")
     runner.max_concurrency = 1
     job_id = _job(make_job_ctx, ctx)
@@ -556,3 +559,223 @@ def test_agy_blocking_everything_still_halts_the_run(ctx_with_lines, make_job_ct
             {"line_ids": [], "error": "Run stopped: agy blocks every prompt: raw text"},
         ]
         assert db.query(AiResponse).filter_by(line_id=ids[5], stage="escalate").count() == 0
+
+
+# Grouped Escalate calls: up to Project.escalate_group_size lines of one file, at most ESCALATE_GROUP_SPAN apart.
+
+
+def _group_file(ctx, targets, count=50, texts=None):
+    """One file of accepted lines with the flagged ones at the ordinals in `targets`; returns their ids in order."""
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="group.ks", source_sha256="g")
+        db.add(script)
+        db.flush()
+        rows = [
+            Line(file_id=script.id, ordinal=i, line_type="narration", source_raw=f"群{i:03d}", source_hash=f"g{i}",
+                 status="accepted", translation=f"G{i:03d}")
+            for i in range(count)
+        ]
+        db.add_all(rows)
+        for i in targets:
+            rows[i].status, rows[i].flags = "drafted", [dict(OLD_FLAG)]
+            rows[i].translation = (texts or {}).get(i, f"Draft {i}.")
+        db.commit()
+        return [rows[i].id for i in targets]
+
+
+def _group_size(ctx, size):
+    with ctx.Session() as db:
+        db.query(Project).one().escalate_group_size = size
+        db.commit()
+
+
+def _keeps(ids):
+    return {lid: {"action": "keep", "note": "fine"} for lid in ids}
+
+
+class CappedEscalate(FakeEscalateRunner):
+    prompt_cap = 30_000
+
+
+class FallbackEscalate(FakeEscalateRunner):
+    author, name, model = "api:fb", "fb-escalate", "fb-escalate-model"
+
+
+def test_grouped_escalate_makes_one_call_per_group(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [1, 3, 5, 7, 9, 40])
+    runner = FakeEscalateRunner(actions=_keeps(ids))
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert sorted(req.line_ids for req in runner.requests) == sorted([tuple(ids[:5]), (ids[5],)])
+    with ctx.Session() as db:
+        for lid in ids:
+            assert db.query(AiResponse).filter_by(line_id=lid, stage="escalate").count() == 1
+        queued = db.query(JobEvent).filter_by(job_id=job_id, kind="escalate_queued").one()
+        assert queued.message == "Escalate: 6 lines, 2 chunks of up to 5 lines"
+
+
+def test_size_one_requests_match_today(ctx_with_lines, make_job_ctx):
+    from app.translation.escalate import build_escalate_request
+    from app.translation.pipeline import parser_config
+
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [1, 3, 5])
+    _group_size(ctx, 1)
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        expected = []
+        for lid in ids:
+            req = build_escalate_request(db, project, [db.get(Line, lid)], config)
+            expected.append((req.system, req.user, req.line_ids))
+    runner = FakeEscalateRunner(actions=_keeps(ids))
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert sorted((r.system, r.user, r.line_ids) for r in runner.requests) == sorted(expected)
+    with ctx.Session() as db:
+        queued = db.query(JobEvent).filter_by(job_id=job_id, kind="escalate_queued").one()
+        assert queued.message == "Escalate: 3 lines, 3 chunks"
+
+
+def test_group_size_is_read_once_per_stage(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [1, 3, 5, 7, 9, 40])
+
+    class Changing(FakeEscalateRunner):
+        def translate(self, req, on_retry=None):
+            if not self.requests:
+                _group_size(ctx, 1)
+            return super().translate(req, on_retry)
+
+    runner = Changing(actions=_keeps(ids))
+    runner.max_concurrency = 1
+    assert run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate") == "done"
+
+    assert [req.line_ids for req in runner.requests] == [tuple(ids[:5]), (ids[5],)]
+
+
+def test_over_budget_group_splits_to_singles(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    targets = [30, 31, 32, 33]
+    ids = _group_file(ctx, targets, count=40, texts={i: "y" * 5_000 for i in targets})
+    runner = CappedEscalate(actions=_keeps(ids))
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    assert runner.requests and all(len(req.line_ids) == 1 for req in runner.requests)
+    with ctx.Session() as db:
+        queued = db.query(JobEvent).filter_by(job_id=job_id, kind="escalate_queued").one()
+        assert queued.message == "Escalate: 4 lines, 1 chunk"  # one group, split before any call
+        job = db.get(Job, job_id)
+        assert job.chunks_done == job.chunks_total  # each split adds the piece it makes
+        log = job.log
+        assert all(len(entry["line_ids"]) == 1 for entry in log)
+        assert all(entry["error"] == f"Runner error: {ESCALATE_TOO_LONG}" for entry in log)
+        failed = {entry["line_ids"][0] for entry in log}
+        answered = {row.line_id for row in db.query(AiResponse).filter_by(job_id=job_id, stage="escalate")}
+        assert answered | failed == set(ids) and not answered & failed
+        assert answered  # a single line fits where its group did not
+
+
+def test_an_uncapped_runner_sends_the_group_that_a_capped_one_splits(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    targets = [30, 31, 32, 33]
+    ids = _group_file(ctx, targets, count=40, texts={i: "y" * 5_000 for i in targets})
+    runner = FakeEscalateRunner(actions=_keeps(ids))  # no prompt cap: the ceiling is ESCALATE_GROUP_MAX_CHARS
+
+    assert run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate") == "done"
+
+    assert [req.line_ids for req in runner.requests] == [tuple(ids)]
+
+
+def test_blocked_group_splits_without_ladder_steps(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [10, 11, 12, 13])
+    singles = []
+
+    def fail(req, n):
+        if len(req.line_ids) > 1:
+            return "blocked"
+        singles.append(req.line_ids)
+        return "blocked" if req.line_ids == (ids[0],) and singles.count((ids[0],)) == 1 else None
+
+    runner = FakeEscalateRunner(actions=_keeps(ids), fail=fail)
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    multi = [req for req in runner.requests if len(req.line_ids) > 1]
+    assert [req.line_ids for req in multi] == [tuple(ids), tuple(ids[:2]), tuple(ids[2:])]
+    assert all(f"[#{lid}]" in req.user for req in multi[1:] for lid in req.line_ids)  # the halves are grouped
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        retries = [e for e in events if "Retrying" in (e.message or "")]
+        assert retries and all(e.line_ids == [ids[0]] for e in retries)  # only the single line walked the ladder
+        assert f"Retrying line #{ids[0]} with {ESCALATE_STEPS[0].label}" in retries[0].message
+        for lid in ids:
+            assert db.query(AiResponse).filter_by(line_id=lid, stage="escalate").count() == 1
+        notes = [row.note or "" for row in db.query(AiResponse).filter_by(job_id=job_id, stage="escalate")]
+        assert not any("Answered with" in note for note in notes if note)
+
+
+def test_blocked_group_goes_whole_to_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [10, 11, 12, 13])
+    runner = FakeEscalateRunner(actions=_keeps(ids), fail=lambda req, n: "blocked")
+    fallback = FallbackEscalate(actions=_keeps(ids))
+
+    assert run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate", fallback=fallback) == "done"
+
+    assert [req.line_ids for req in fallback.requests] == [tuple(ids)]
+
+
+def test_group_reply_missing_a_line_retries_only_it(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [10, 11, 12])
+    runner = FakeEscalateRunner(actions=_keeps(ids), drop=[ids[1]])
+
+    run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate")
+
+    assert [req.line_ids for req in runner.requests] == [tuple(ids), (ids[1],)]
+
+
+def test_quota_on_a_group_sends_all_its_lines_to_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [10, 11, 12, 13])
+    with ctx.Session() as db:
+        db.query(Project).one().quota_action = "fallback"
+        db.commit()
+    runner = FakeEscalateRunner(actions=_keeps(ids), fail=lambda req, n: "quota")
+    fallback = FallbackEscalate(actions=_keeps(ids))
+
+    assert run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate", fallback=fallback) == "done"
+
+    assert [req.line_ids for req in fallback.requests] == [tuple(ids)]
+    with ctx.Session() as db:
+        for lid in ids:
+            assert db.query(AiResponse).filter_by(line_id=lid, stage="escalate").one().author == "api:fb"
+
+
+def test_one_refusal_leaves_the_neighbours_alone(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = _group_file(ctx, [10, 11, 12])
+    actions = {**_keeps(ids), ids[1]: {"action": "rewrite", "text": "word " * 80, "note": "longer"}}
+    runner = FakeEscalateRunner(actions=actions)
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    assert [req.line_ids for req in runner.requests] == [tuple(ids)]
+    with ctx.Session() as db:
+        refused = db.get(Line, ids[1])
+        assert refused.translation == "Draft 11." and any(f["stage"] == "escalate" for f in refused.flags)
+        for lid in (ids[0], ids[2]):
+            line = db.get(Line, lid)
+            assert line.flags == []
+            assert db.query(AiResponse).filter_by(line_id=lid, stage="escalate").one().action == "kept"

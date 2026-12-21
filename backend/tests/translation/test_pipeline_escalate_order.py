@@ -163,7 +163,7 @@ def test_escalate_sees_a_flag_the_rereview_raised_and_a_qc_issue_autofix_could_n
     )
 
     with ctx.Session() as db:
-        assert sorted(req.line_ids for req in escalate.requests) == sorted([(dirty,), (polished,)])
+        assert sorted(lid for req in escalate.requests for lid in req.line_ids) == sorted([dirty, polished])
         flagged_by_rereview = db.get(Line, polished)
         assert flagged_by_rereview.status == "accepted"  # its flag was cleared by the keep
         assert db.get(Line, dirty).status == "drafted"  # a keep cannot clear a QC issue
@@ -487,7 +487,7 @@ def test_done_with_errors_from_the_stage_carries_over(ctx_with_lines, make_job_c
 
 
 @pytest.mark.parametrize("chunk_size", [None, 30])
-def test_one_line_per_call_whatever_chunk_size_the_run_was_given(ctx_with_lines, make_job_ctx, chunk_size):
+def test_escalate_groups_by_the_project_size_whatever_chunk_size_the_run_was_given(ctx_with_lines, make_job_ctx, chunk_size):
     ctx, lines = ctx_with_lines
     _accept_from(ctx, lines, 3)
     for i in (1, 2):
@@ -497,4 +497,4 @@ def test_one_line_per_call_whatever_chunk_size_the_run_was_given(ctx_with_lines,
     kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
     run_pipeline(ctx, _job(make_job_ctx, ctx), FakeRunner(), escalate_runner=escalate, **kwargs)
 
-    assert sorted(req.line_ids for req in escalate.requests) == [(lines[1].id,), (lines[2].id,)]
+    assert [req.line_ids for req in escalate.requests] == [(lines[1].id, lines[2].id)]  # one group of two

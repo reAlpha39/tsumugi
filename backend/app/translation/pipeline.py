@@ -63,11 +63,14 @@ from app.translation.chunker import (
 )
 from app.translation.escalate import (
     AGENT_FLAG_STAGES,
-    ESCALATE_CHUNK_SIZE,
+    ESCALATE_GROUP_MAX_CHARS,
+    ESCALATE_PROMPT_BUDGET,
     ESCALATE_STEPS,
     ESCALATE_TOO_LONG,
     build_escalate_request,
+    make_escalate_chunks,
     over_budget,
+    runner_prompt_cap,
     select_escalate_lines,
 )
 from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
@@ -223,9 +226,10 @@ def _build_escalate_request(
     characters: bool,
     *,
     judge_on: bool = False,
+    capped: bool = True,
 ) -> ChunkRequest:
     return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters,
-                                  judge_on=judge_on)
+                                  judge_on=judge_on, capped=capped)
 
 
 def save_translation(
@@ -873,7 +877,9 @@ def _solve(
             handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
-        steps = run.blocked_steps if first or len(piece) == 1 else ()
+        # a group's span stays whole at every step, so a blocked group splits at once
+        steps = () if run.stage == "escalate" and len(piece) > 1 else (
+            run.blocked_steps if first or len(piece) == 1 else ())
         for attempt, step in enumerate(steps, 1):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
@@ -1543,6 +1549,13 @@ def _save(
     db.commit()
 
 
+def _escalate_limit(run: _Run, chunk: list[Line]) -> int:
+    """An Escalate request's prompt limit: the ceiling for a group on a runner with no prompt cap, else the budget."""
+    if len(chunk) > 1 and runner_prompt_cap(run.runner) is None:
+        return ESCALATE_GROUP_MAX_CHARS
+    return ESCALATE_PROMPT_BUDGET
+
+
 def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk: list[Line]) -> None:
     run = replace(run, chunk_index=index)
     config = parser_config(project)  # the current settings: they may have changed since selection
@@ -1560,7 +1573,15 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         error = reimport_message(e.reason)
         _save(db, run, job, chunk, config, [], [Failure([line.id for line in chunk], error)])
         return
-    if run.stage == "escalate" and over_budget(request):  # even the floor window does not fit: no call, next line
+    if run.stage == "escalate" and over_budget(request, _escalate_limit(run, chunk)):
+        if len(chunk) > 1:  # a group over its limit is tried again in halves, down to single lines
+            # one piece becomes two, so the progress total grows by one and still meets chunks_done at the end
+            db.execute(update(Job).where(Job.id == run.job_id).values(chunks_total=Job.chunks_total + 1))
+            db.commit()
+            for half in split(chunk):
+                _chunk(db, run, job, project, index, half)
+            return
+        # even the floor window does not fit: no call, next line
         too_long = Failure([line.id for line in chunk], f"Runner error: {ESCALATE_TOO_LONG}")
         _save(db, run, job, chunk, config, [], [too_long])
         return
@@ -1645,10 +1666,12 @@ def _prepare_pipeline_stage(
     paths: dict[int, str],
     queued_message: str,
     summary_key: str,
+    chunks: list[list[Line]] | None = None,
 ) -> tuple[list[list[Line]], int, int]:
     """Shared setup for pipeline stages that run after draft (autofix, review):
-    chunk numbering, queued event, files summary and skipped line logging."""
-    chunks = make_chunks(lines, chunk_size)
+    chunk numbering, queued event, files summary and skipped line logging. `chunks`, when given, replaces
+    make_chunks(lines, chunk_size)."""
+    chunks = chunks if chunks is not None else make_chunks(lines, chunk_size)
     previous_chunks_total = job.chunks_total or 0
     new_chunks_total = previous_chunks_total + len(chunks)
     job.chunks_total = new_chunks_total
@@ -1716,6 +1739,7 @@ def _start_queued_stage(
     lines: list[Line],
     skipped: int,
     build_request: RequestBuilder,
+    chunks: list[list[Line]] | None = None,
     **run_fields: Any,
 ) -> tuple[_Run, list[list[Line]], int]:
     """The start of review, fluency and escalate: queues the selected lines, or, with none, leaves the stage out of
@@ -1735,12 +1759,13 @@ def _start_queued_stage(
             **run_fields,
         )
         return run, [], 1
-    n, k = len(lines), len(make_chunks(lines, chunk_size))
+    n, k = len(lines), len(chunks) if chunks is not None else len(make_chunks(lines, chunk_size))
     lines_word = "1 line" if n == 1 else f"{n} lines"
     chunks_word = chunks_phrase(k, chunk_size)
     start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
     chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
-        db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key
+        db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key,
+        chunks=chunks,
     )
     run = _Run(
         job.id,
@@ -1865,19 +1890,21 @@ def _start(
             )
         elif stage == "escalate":
             lines, skipped = select_escalate_lines(db, job.scope or {}, job.options or {})
+            size = db.get(Project, ctx.slug).escalate_group_size  # read once: a change applies from the next run
             run, chunks, start_index = _start_queued_stage(
                 db,
                 job,
                 runner,
                 paths,
                 sleep,
-                ESCALATE_CHUNK_SIZE,  # one line per call, whatever size the caller passed
+                size,  # the project's group size, whatever size the caller passed
                 stage=stage,
                 summary_key="escalate",
                 label="Escalate",
                 lines=lines,
                 skipped=skipped,
-                build_request=_build_escalate_request,
+                build_request=partial(_build_escalate_request, capped=runner_prompt_cap(runner) is not None),
+                chunks=make_escalate_chunks(lines, size),
                 blocked_steps=ESCALATE_STEPS,
             )
         elif stage == "draft":
