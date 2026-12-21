@@ -63,6 +63,23 @@ class Address:
     present: frozenset[int]
 
 
+SECOND_PERSON = re.compile(r"(?<!\w)you(?:r|rs|rself|rselves)?(?!\w)")
+
+
+def _addressed(term: GlossaryTerm, address: Address | None, line_type: str, source_plain: str, vis_lower: str) -> bool:
+    """True when a held term is spoken to its holder as "you": speech by someone else, the holder nearby."""
+    return (
+        term.holder is not None
+        and address is not None
+        and line_type == "dialogue"
+        and not source_plain.lstrip().startswith(("（", "("))
+        and bool(address.speaker)
+        and term.holder not in address.speaker
+        and term.holder in address.present
+        and SECOND_PERSON.search(vis_lower) is not None
+    )
+
+
 @dataclass(frozen=True)
 class QcEnv:
     chars_per_line: int = 60
@@ -131,6 +148,7 @@ def run_qc(
     env: QcEnv = QcEnv(),
     *, line_type: str = "narration",
     font_size: int | None = None,
+    address: Address | None = None,
 ) -> list[Issue]:
     if translation is None:
         return []
@@ -205,7 +223,8 @@ def run_qc(
                                         (other.source for other in env.glossary)):
                     continue
                 forms = (term.target, *term.forms)
-                if not any(target_mentioned(vis_lower, form, hyphen_optional=True) for form in forms):
+                if not any(target_mentioned(vis_lower, form, hyphen_optional=True) for form in forms) \
+                        and not _addressed(term, address, line_type, source_plain, vis_lower):
                     expected = (
                         f"should be one of {', '.join(forms)}"
                         if term.forms
