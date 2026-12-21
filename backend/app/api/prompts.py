@@ -43,6 +43,15 @@ def _check(stage: str, body: TemplateBody) -> None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _escalate_capped(settings, project) -> bool:
+    """Capped unless the project's Escalate slot names a runner with no prompt cap; an empty or missing slot is capped."""
+    name = (project.stage_runners or {}).get("escalate")
+    try:
+        return not name or prompt_limit(settings, name) is not None
+    except LookupError:
+        return True
+
+
 def _entry(db: Session, stage: str) -> dict:
     template = active_template(db, stage)
     _, default_system, default_user = DEFAULT_TEMPLATES[stage]
@@ -84,7 +93,9 @@ def render_prompt(stage: str, body: RenderBody, request: Request, ctx: ProjectCo
         if line is None:
             raise HTTPException(status_code=404, detail="line not found")
         try:
-            result = build_studio_request(db, _project(db, ctx), stage, line, TemplateText(body.system, body.user))
+            project = _project(db, ctx)
+            result = build_studio_request(db, project, stage, line, TemplateText(body.system, body.user),
+                                          _escalate_capped(request.app.state.settings, project))
         except NeedsFluencyChange as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except NotRenderable as exc:
@@ -131,7 +142,9 @@ def create_try(stage: str, body: TryBody, request: Request, ctx: ProjectContext 
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     templates = [TemplateText(t.system, t.user) for t in body.templates]
-    return {"id": start_try(ctx, stage, ids, runner, templates)}
+    with ctx.Session() as db:
+        capped = _escalate_capped(request.app.state.settings, _project(db, ctx))
+    return {"id": start_try(ctx, stage, ids, runner, templates, capped)}
 
 
 @router.get("/{stage}/try/{try_id}")

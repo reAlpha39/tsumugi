@@ -54,7 +54,7 @@ def has_active_try(slug: str) -> bool:
 
 
 def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runner,
-              templates: list[TemplateText]) -> str:
+              templates: list[TemplateText], capped: bool = True) -> str:
     try_id = uuid4().hex
     # Import lazily to share the project lock without a module import cycle.
     from app.api.projects import _project_lock
@@ -79,7 +79,7 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
                     line = db.get(Line, cell.line_id)
                     if project is None or line is None:
                         raise NotRenderable('project or line not found')
-                    request = build_studio_request(db, project, stage, line, templates[cell.column])
+                    request = build_studio_request(db, project, stage, line, templates[cell.column], capped)
                 # Admission is atomic with Stop; admitted calls may finish after Stop.
                 with _lock:
                     if state.stop.is_set():

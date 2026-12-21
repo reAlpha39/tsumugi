@@ -14,7 +14,7 @@ def template():
     return TemplateText('system', '{{lines}}')
 
 
-@pytest.mark.parametrize('stage', STUDIO_STAGES[:-1])
+@pytest.mark.parametrize('stage', [s for s in STUDIO_STAGES[:-1] if s != 'escalate_group'])  # the grouped tab needs a group
 def test_one_line_and_no_pending_changes(stage, db, project, imported_lines, template):
     line = imported_lines[0]
     line.translation = 'Hello'
@@ -224,3 +224,39 @@ def test_judge_studio_keeps_raw_baseline_when_semantics_inactive(db, project, im
     assert request.user == json.dumps(expected, ensure_ascii=False)
     if not mapping:
         assert request.system == '(no entry in this line)|(none)'
+
+
+def _flagged_file(db, ordinals, name='g.ks'):
+    from app.db.models import Line, ScriptFile
+    script = ScriptFile(relative_path=name, source_sha256='x')
+    db.add(script)
+    db.flush()
+    lines = [Line(file_id=script.id, ordinal=i, line_type='narration', source_raw=f'行{i:03d}', source_hash=f'h{name}{i}',
+                  status='drafted', translation=f'T{i:03d}', flags=[{'stage': 'review'}] if i in ordinals else [])
+             for i in range(max(ordinals) + 10)]
+    db.add_all(lines)
+    db.flush()
+    return lines
+
+
+def test_grouped_tab_renders_the_lines_group(db, project):
+    lines = _flagged_file(db, {10, 15})
+    request = build_studio_request(db, project, 'escalate_group', lines[10], TemplateText('GROUPMARK', 'U {{span}}\n{{lines}}'))
+    assert set(request.line_ids) == {lines[10].id, lines[15].id}
+    assert request.system == 'GROUPMARK' and request.user.startswith('U ')
+    assert not db.dirty and not db.new
+
+
+def test_grouped_tab_refuses_a_line_without_a_neighbour(db, project):
+    from app.translation.studio import GROUP_NOT_RENDERABLE
+    lines = _flagged_file(db, {10, 35})
+    with pytest.raises(NotRenderable, match=GROUP_NOT_RENDERABLE):
+        build_studio_request(db, project, 'escalate_group', lines[10], TemplateText('s', '{{span}} {{lines}}'))
+
+
+def test_grouped_random_pool_picks_grouped_lines(db):
+    pair = _flagged_file(db, {10, 15}, 'a.ks')
+    alone = _flagged_file(db, {10}, 'b.ks')
+    ids = random_line_ids(db, 'escalate_group', count=20, rng=random.Random(1))
+    assert set(ids) == {pair[10].id, pair[15].id}
+    assert alone[10].id not in ids

@@ -115,7 +115,7 @@ def test_try_prompt_returns_id_at_once_and_writes_nothing(setup, monkeypatch):
 def test_try_prompt_defaults_to_the_stage_runner_and_the_saved_template(setup, monkeypatch):
     app, ctx = setup
     sent = []
-    monkeypatch.setattr('app.api.prompts.start_try', lambda ctx_, stage, ids, runner, templates: sent.append((stage, ids, runner, templates)) or 'id1')
+    monkeypatch.setattr('app.api.prompts.start_try', lambda ctx_, stage, ids, runner, templates, capped=True: sent.append((stage, ids, runner, templates)) or 'id1')
     names = patch_runner(monkeypatch)
     with ctx.Session() as db:
         db.get(Project, ctx.slug).stage_runners = {'draft': 'drafter', 'review': 'reviewer'}

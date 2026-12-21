@@ -5,7 +5,7 @@ from app.db.models import Job, Line, Project
 def test_read_save_validation(client, project_slug):
     url = f"/api/projects/{project_slug}/prompts"
     stages = client.get(url).json()["stages"]
-    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "judge", "rereview_check"}
+    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check"}
     assert all(x["is_default"] for x in stages.values())
     body = {"system": "edited", "user": "{{lines}}"}
     assert not client.put(f"{url}/review", json=body).json()["is_default"]
@@ -111,3 +111,59 @@ def test_studio_lists_and_renders_rereview_check(client, project_slug, db_for):
     refused = client.post(f"{url}/rereview_check/render", json={**body, "line_id": plain_id})
     assert refused.status_code == 422 and "Fluency-changed line" in refused.json()["detail"]
     assert client.get(f"{url}/rereview_check/random-lines").json() == {"line_ids": [changed_id]}
+
+
+def test_prompts_api_lists_escalate_group(client, project_slug):
+    from app.translation.prompt import DEFAULT_TEMPLATES
+    url = f"/api/projects/{project_slug}/prompts"
+    entry = client.get(url).json()["stages"]["escalate_group"]
+    _, system, user = DEFAULT_TEMPLATES["escalate_group"]
+    assert (entry["system"], entry["user"], entry["is_default"]) == (system, user, True)
+    assert "span" in entry["variables"]
+    saved = client.put(f"{url}/escalate_group", json={"system": "edited", "user": "{{span}} {{lines}}"})
+    assert saved.status_code == 200 and not saved.json()["is_default"]
+    assert client.get(url).json()["stages"]["escalate_group"]["system"] == "edited"
+
+
+def _grouped_pair(db_for, project_slug):
+    from app.db.models import ScriptFile
+    with db_for(project_slug) as db:
+        script = ScriptFile(relative_path="g.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        lines = [Line(file_id=script.id, ordinal=i, line_type="narration", source_raw=f"行{i:03d}", source_hash=f"g{i}",
+                      status="drafted", translation=f"T{i:03d}", flags=[{"stage": "review"}] if i in (10, 15) else [])
+                 for i in range(30)]
+        db.add_all(lines)
+        db.commit()
+        return lines[10].id, lines[15].id
+
+
+def test_render_escalate_group_uses_the_edited_template(client, project_slug, db_for):
+    first, second = _grouped_pair(db_for, project_slug)
+    body = {"line_id": first, "system": "GROUPMARK", "user": "{{span}}\n{{lines}}", "runner": None}
+    r = client.post(f"/api/projects/{project_slug}/prompts/escalate_group/render", json=body)
+    assert r.status_code == 200 and r.json()["system"] == "GROUPMARK"
+    assert f"[#{first}]" in r.json()["user"] and f"[#{second}]" in r.json()["user"]
+
+
+def test_render_escalate_group_refuses_a_lone_line(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.status, line.translation, line.flags = "drafted", "x", [{"stage": "review"}]
+        db.commit()
+        line_id = line.id
+    body = {"line_id": line_id, "system": "s", "user": "{{span}} {{lines}}", "runner": None}
+    r = client.post(f"/api/projects/{project_slug}/prompts/escalate_group/render", json=body)
+    assert (r.status_code, r.json()["detail"]) == (409, "No other Escalate line within 20 lines.")
+
+
+@pytest.mark.parametrize("runner_type, expected", [("agy", True), ("api", False), (None, True)])
+def test_escalate_group_is_capped_unless_the_escalate_runner_has_no_cap(app, runner_type, expected, project_slug):
+    from app.api.prompts import _escalate_capped
+    from app.core.config import RunnerConfig
+    app.state.settings.runners = [RunnerConfig(name="a", type="agy", model="m"),
+                                  RunnerConfig(name="b", base_url="https://example.org", model="m")]
+    slot = {None: {}, "agy": {"escalate": "a"}, "api": {"escalate": "b"}}[runner_type]
+    assert _escalate_capped(app.state.settings, Project(stage_runners=slot)) is expected
+    assert _escalate_capped(app.state.settings, Project(stage_runners={"escalate": "gone"})) is True
