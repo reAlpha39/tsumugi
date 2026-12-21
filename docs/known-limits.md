@@ -386,3 +386,12 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A お/ご form is not proposed while the bare form is settled (an entry, or a glossary or audit proposal pending, flagged, accepted or declined); only the owner's rejection of the bare form lets it be asked.
 - The term audit's samples still match a candidate by substring, so a bare 姉ちゃん audit term is shown お姉ちゃん lines too (as QC reads a lone 姉ちゃん entry).
 - The scan prompt says a fragment cut off an everyday verb or adjective phrase (責任取 from 責任取る) needs no entry. This is a prompt rule, measured only on 責任取 (the old prompt proposed no other such fragment in the field check): a runner can still propose one, and the judge or the owner settles it.
+
+## Grouped Escalate (2026-12-21)
+
+- On agy over the command line, grouped calls keep less of the earlier scene than one-line calls: in the pilot, at a 40-line span, a median of 50 lines against 101. At the 20-line span the loss is smaller. On uncapped runners a group keeps a single line's context, which the pilot did not run: about 35k to 40k characters per call instead of 28.5k, which by estimate still cuts input tokens per line by about 65%.
+- `ESCALATE_GROUP_MAX_CHARS` (60,000) was chosen, not measured.
+- The 20-line span itself was not measured; it only shortens what the pilot measured.
+- Not measured in the pilot: grouped prompts on the fallback runner; Judge calls asked about several lines; blocked, split or over-budget groups.
+- A blocked group with a fallback runner sends its clean lines to the fallback too.
+- The pilot was one game and 40 lines, and its agreement passed exactly at the bar. Setting Escalate lines per call to 1 (Settings > Pipeline) turns grouping off with no deploy.
