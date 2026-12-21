@@ -1,0 +1,96 @@
+from app.db.models import Character, GlossaryEntry, Line, ScriptFile
+from app.qc.address import address_of, addresses_of
+from app.qc.rules import QcEnv, qc_env
+
+
+def _character(db, name_jp, aliases=()):
+    c = Character(name_jp=name_jp, name_en="", aliases=list(aliases))
+    db.add(c)
+    db.flush()
+    return c
+
+
+def _scene(db, speakers, path="scene.ks"):
+    sf = ScriptFile(relative_path=path, source_sha256="x")
+    db.add(sf)
+    db.flush()
+    lines = [
+        Line(file_id=sf.id, ordinal=i, line_type="dialogue", source_raw="あ", source_hash="h",
+             character_id=c.id if c else None)
+        for i, c in enumerate(speakers, start=1)
+    ]
+    db.add_all(lines)
+    db.flush()
+    return lines
+
+
+def _world(db):
+    hero = _character(db, "主人公（名）")
+    nana = _character(db, "深山 ナナ", aliases=["ナナ"])
+    group = _character(db, "主人公（名）・ナナ")
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id))
+    db.flush()
+    return hero, nana, group, qc_env(db)
+
+
+def test_none_without_a_holder(db):
+    hero, nana, _, _ = _world(db)
+    lines = _scene(db, [nana, hero])
+    assert address_of(db, lines[0], QcEnv()) is None
+
+
+def test_present_stops_at_six_lines(db):
+    hero, nana, _, env = _world(db)
+    lines = _scene(db, [nana, *[None] * 6, hero], path="a.ks")
+    assert hero.id not in address_of(db, lines[0], env).present
+    lines2 = _scene(db, [nana, *[None] * 5, hero], path="b.ks")
+    assert hero.id in address_of(db, lines2[0], env).present
+
+
+def test_present_looks_back_too_and_excludes_the_line_itself(db):
+    hero, nana, _, env = _world(db)
+    lines = _scene(db, [hero, nana])
+    a = address_of(db, lines[1], env)
+    assert a.speaker == {nana.id} and a.present == {hero.id}
+
+
+def test_present_stays_in_its_file(db):
+    hero, nana, _, env = _world(db)
+    lines = _scene(db, [nana], path="a.ks")
+    _scene(db, [None, hero], path="b.ks")
+    assert hero.id not in address_of(db, lines[0], env).present
+
+
+def test_a_group_speaker_expands_to_the_holder(db):
+    hero, nana, group, env = _world(db)
+    lines = _scene(db, [nana, group])
+    assert hero.id in address_of(db, lines[0], env).present
+    assert address_of(db, lines[1], env).speaker >= {group.id, hero.id}
+
+
+def test_unresolved_speaker_is_nobody(db):
+    hero, _, _, env = _world(db)
+    lines = _scene(db, [None, hero])
+    assert address_of(db, lines[0], env).speaker == frozenset()
+
+
+def test_addresses_of_agrees_with_address_of(db):
+    hero, nana, group, env = _world(db)
+    lines = _scene(db, [nana, None, hero, nana, group], path="a.ks") + _scene(db, [hero, nana], path="b.ks")
+    assert addresses_of(db, lines, env) == {l.id: address_of(db, l, env) for l in lines}
+
+
+def test_addresses_of_is_empty_without_a_holder(db):
+    hero, nana, _, _ = _world(db)
+    assert addresses_of(db, _scene(db, [nana, hero]), QcEnv()) == {}
+
+
+def test_an_orphan_parked_at_a_negative_ordinal_is_not_present(db):
+    hero, nana, _, env = _world(db)
+    line, = _scene(db, [nana])
+    orphan = Line(file_id=line.file_id, ordinal=-1, line_type="dialogue", source_raw="あ", source_hash="h",
+                  character_id=hero.id)
+    db.add(orphan)
+    db.flush()
+    assert hero.id not in address_of(db, line, env).present
+    assert hero.id not in addresses_of(db, [line], env)[line.id].present

@@ -1,0 +1,49 @@
+"""Who speaks on and around a line, as character ids, for the glossary rule's "you" for a form of address."""
+
+from collections.abc import Sequence
+
+from sqlalchemy.orm import Session
+
+from app.db.models import Line
+from app.qc.rules import ADDRESS_WINDOW, Address, QcEnv
+
+
+def _expand(character_id: int | None, groups: dict[int, frozenset[int]]) -> frozenset[int]:
+    if character_id is None:
+        return frozenset()
+    return frozenset({character_id}) | groups.get(character_id, frozenset())
+
+
+def _address(ordinal: int, rows: Sequence[tuple[int, int | None]], groups: dict[int, frozenset[int]]) -> Address:
+    own = frozenset().union(*(_expand(c, groups) for o, c in rows if o == ordinal))
+    around = frozenset().union(
+        *(_expand(c, groups) for o, c in rows if 0 < abs(o - ordinal) <= ADDRESS_WINDOW)
+    )
+    return Address(speaker=own, present=around)
+
+
+def _rows(db: Session, file_id: int, low: int, high: int) -> list[tuple[int, int | None]]:
+    q = db.query(Line.ordinal, Line.character_id).filter(Line.file_id == file_id, Line.ordinal.between(max(low, 0), high))  # orphans are parked at a negative ordinal
+    return [(o, c) for o, c in q]
+
+
+def address_of(db: Session, line: Line, env: QcEnv) -> Address | None:
+    if not env.holders:
+        return None
+    rows = _rows(db, line.file_id, line.ordinal - ADDRESS_WINDOW, line.ordinal + ADDRESS_WINDOW)
+    return _address(line.ordinal, rows, dict(env.holder_groups))
+
+
+def addresses_of(db: Session, lines: Sequence[Line], env: QcEnv) -> dict[int, Address]:
+    if not env.holders:
+        return {}
+    groups = dict(env.holder_groups)
+    by_file: dict[int, list[Line]] = {}
+    for line in lines:
+        by_file.setdefault(line.file_id, []).append(line)
+    out: dict[int, Address] = {}
+    for file_id, group in by_file.items():
+        ordinals = [l.ordinal for l in group]
+        rows = _rows(db, file_id, min(ordinals) - ADDRESS_WINDOW, max(ordinals) + ADDRESS_WINDOW)
+        out.update({l.id: _address(l.ordinal, rows, groups) for l in group})
+    return out

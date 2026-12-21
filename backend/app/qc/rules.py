@@ -52,6 +52,17 @@ class GlossaryTerm:
     holder: int | None = None  # the one character a person entry belongs to (person_names.owners_of), else None
 
 
+ADDRESS_WINDOW = 6  # lines either side of a line whose speakers count as present
+
+
+@dataclass(frozen=True)
+class Address:
+    """Who speaks on a line (speaker) and on the lines around it in its file (present), as character ids."""
+
+    speaker: frozenset[int]
+    present: frozenset[int]
+
+
 @dataclass(frozen=True)
 class QcEnv:
     chars_per_line: int = 60
