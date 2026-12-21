@@ -87,7 +87,7 @@ Reference gets an Audit list (the plan decides tab or section; it follows the ex
 - actions: pick a rendering (accept as a fixed entry), keep several (accept as a flexible entry with those forms, up to `FORM_CAP`), reject (not a term);
 - automatically accepted and declined proposals are listed collapsed, with Roll back on accepted ones (as for Scan proposals: it removes the entry the audit created, if nobody edited it since). An entry the audit created flexible, with listed forms, counts as edited under `glossary_edited_since_accept` and cannot be rolled back; that is accepted.
 
-**A second run** (builder's call, settled in review): accepted and rejected audit proposals stay as they are and their terms are skipped; pending, flagged and declined ones are asked again and replaced with fresh evidence, because their lines may have been fixed since.
+**A second run** (builder's call, settled in review): accepted and rejected audit proposals stay as they are and their terms are skipped; pending, flagged and declined ones are asked again and replaced with fresh evidence, because their lines may have been fixed since. Amended 2026-12-21: a term the audit found not a term is not asked again (that verdict is about the word, not its lines); on one-night-after a rerun would have re-asked 997 such terms.
 
 The job's log line at the end says how many terms were checked, accepted automatically, settled by the Judge, declined, and left for the owner, and how many lines were sent back.
 

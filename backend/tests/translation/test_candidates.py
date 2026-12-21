@@ -39,6 +39,13 @@ def test_katakana_runs_of_three_and_forms_of_address(db):
     assert "katakana" in terms["カツカレー"] and "address" in terms["あたしちゃん様"]
 
 
+def test_a_doubled_katakana_sound_word_is_not_a_candidate(db):
+    lines = add_lines(db, [("a.ks", "ドキドキする。パンパン。ドキドキワクワクだ。カツカレーだ。", None)] * 5)
+    terms = {c.term for c in find_candidates(lines, SAMPLE_CONFIG, NO_NAMES, set())[0]}
+    assert "ドキドキ" not in terms and "パンパン" not in terms
+    assert {"ドキドキワクワク", "カツカレー"} <= terms
+
+
 def test_names_skipped_terms_choices_and_orphans_are_left_out(db):
     lines = add_lines(db, [("a.ks", "愛乃亜ちゃんと秤事と学園", None)] * 5)
     lines[0].line_type = "choice"; lines[1].status = "orphaned"   # three lines remain: below the floor

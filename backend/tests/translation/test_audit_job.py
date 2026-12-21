@@ -270,7 +270,7 @@ def audit_rows(ctx):
         return rows
 
 
-def test_a_second_run_keeps_accepted_and_rejected_and_replaces_the_rest(project_ctx):
+def test_a_second_run_keeps_accepted_rejected_and_not_a_term_and_replaces_the_rest(project_ctx):
     first = run_audit_job(project_ctx, FOUR, audit_runner(FOUR_SPELLINGS, {C: False}))
     assert {k: p.status for k, p in proposals(project_ctx, kind="audit").items()} == {
         A: "accepted", B: "pending", C: "declined", D: "pending"
@@ -278,13 +278,13 @@ def test_a_second_run_keeps_accepted_and_rejected_and_replaces_the_rest(project_
     set_audit_status(project_ctx, D, "rejected")
     runner = audit_runner(FOUR_SPELLINGS, {C: False})
     second = run_audit_job(project_ctx, FOUR, runner)
-    assert sorted(asked_terms(runner)) == sorted([B, C])
+    assert asked_terms(runner) == [B]  # "not a term" is about the word, so C is not asked again
     rows = audit_rows(project_ctx)
     assert sorted(p.key for p in rows) == sorted([A, B, C, D])
     assert {p.key: (p.status, p.job_id) for p in rows} == {
-        A: ("accepted", first.id), B: ("pending", second.id), C: ("declined", second.id), D: ("rejected", first.id)
+        A: ("accepted", first.id), B: ("pending", second.id), C: ("declined", first.id), D: ("rejected", first.id)
     }
-    assert second.summary["audit"] == {**SUMMARY, "checked": 2, "declined": 1, "waiting": 1}
+    assert second.summary["audit"] == {**SUMMARY, "checked": 1, "waiting": 1}
 
 
 @pytest.mark.parametrize("decided", ["accepted", "rejected"])
@@ -299,7 +299,7 @@ def test_an_owner_decision_during_the_run_is_not_replaced(project_ctx, decided):
     second = run_audit_job(project_ctx, FOUR, PrepareRunner(decide_then_answer))
     [b] = [p for p in audit_rows(project_ctx) if p.key == B]
     assert (b.status, b.job_id) == (decided, first.id)
-    assert second.summary["audit"]["checked"] == 2  # C's and D's answers were stored, B's dropped
+    assert second.summary["audit"]["checked"] == 1  # D's answer was stored, B's dropped (C, not a term, not asked)
 
 
 def test_an_entry_added_meanwhile_with_the_same_english_settles_and_a_different_one_waits(project_ctx):

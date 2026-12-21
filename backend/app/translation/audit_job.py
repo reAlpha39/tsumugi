@@ -47,10 +47,15 @@ AUDIT_SUMMARY_KEYS = ("checked", "accepted", "judged", "declined", "waiting", "s
 
 def audit_skip_keys(db: Session) -> set[str]:
     """Terms the audit leaves alone: a glossary proposal pending, flagged, accepted or rejected (a declined one is
-    asked again), and an audit proposal the owner accepted, rejected or rolled back."""
+    asked again), an audit proposal the owner accepted, rejected or rolled back, and one the audit found not a term
+    (that is about the word, not how its lines read, so asking again only spends calls)."""
     decided = db.query(Proposal.key).filter(
         Proposal.kind == AUDIT_KIND,
-        or_(Proposal.status.in_(("accepted", "rejected")), Proposal.payload["rolled_back"].as_boolean().is_(True)),
+        or_(
+            Proposal.status.in_(("accepted", "rejected")),
+            Proposal.payload["rolled_back"].as_boolean().is_(True),
+            Proposal.payload["decision"].as_string() == "not_term",
+        ),
     )
     return _decided_keys(db, "glossary", include_declined=True) | {key for (key,) in decided}
 
