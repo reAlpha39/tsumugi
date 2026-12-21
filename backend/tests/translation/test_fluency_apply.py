@@ -914,3 +914,21 @@ def test_a_rewrite_that_drops_a_speechs_quotes_gets_them_back(ctx_with_lines):
         assert same.action == "kept"  # only the quotes differed
         rewritten = apply_fluency(db, line, Reply("See? You'll be fine.", "Smoother", {"action": "rewrite"}), **kwargs)
         assert rewritten.action == "rewrote" and line.translation == '"See? You\'ll be fine."'
+
+
+def test_fluency_candidate_held_you_line_is_clean(ctx_with_lines):
+    from tests.fixtures import held_you_scene
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        held_you_scene(db, line, db.get(Line, lines[0].id))
+        line.status, line.translation = "drafted", '"In your room."'
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status == "clean"
+        db.commit()
+
+        outcome = _rewrite(db, line, text='"In your own room."')
+
+        assert outcome.action == "rewrote"
+        assert line.translation == '"In your own room."' and line.qc_status == "clean"

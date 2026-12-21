@@ -28,6 +28,7 @@ from app.db.models import Character, GlossaryEntry, Line
 from app.importer import ORPHANED
 from app.person_names import apply_rename_updates, rename_updates
 from app.projects import ProjectContext
+from app.qc.address import recheck_address_terms
 from app.qc.recheck import recheck_terms
 from app.translation.speaker_merge import merge_held_speakers
 
@@ -205,7 +206,8 @@ def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ct
         character = _character(db, character_id)
         db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None))
         db.delete(character)
-        resolve_speakers(db)  # its lines go back to null
+        resolve_speakers(db, recheck=False)  # its lines go back to null
+        recheck_address_terms(db, "Character deleted")  # and the terms it held are no longer held
         db.commit()
 
 

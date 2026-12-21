@@ -197,3 +197,26 @@ def test_rollback_legacy_accepted_proposal_without_kind(db):
     p.payload = {key: value for key, value in p.payload.items() if key != "kind"}
     rollback(db, p)
     assert p.status == "pending" and db.query(GlossaryEntry).count() == 0
+
+
+def test_rollback_of_a_created_character_sends_back_the_you_line_of_its_term(db):
+    from app.qc.rules import apply_qc
+    from tests.fixtures import SAMPLE_CONFIG
+
+    (hero_line,) = add_speaker_lines(db, "主人公（名）", 1)
+    (you_line,) = add_speaker_lines(db, "ナナ", 1)
+    db.add(Character(name_jp="深山 ナナ", name_en="", aliases=["ナナ"]))
+    p = character_proposal(db, "主人公（名）", is_new=True, name="Hero")
+    accept(db, p)
+    hero = db.query(Character).filter_by(name_jp="主人公（名）").one()
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id))
+    you_line.source_raw, you_line.line_type = "「おにいさんの部屋で」", "dialogue"
+    you_line.translation, you_line.status = '"In your room."', "accepted"
+    db.flush()
+    apply_qc(you_line, SAMPLE_CONFIG)
+    assert you_line.status == "accepted" and you_line.qc_status == "clean"
+
+    rollback(db, p)
+
+    assert you_line.status == "drafted"
+    assert [i["rule"] for i in you_line.qc_issues] == ["GLOSSARY_CONSISTENCY"]

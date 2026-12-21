@@ -423,3 +423,18 @@ def test_escalate_refuses_an_unbacked_new_form(ctx_with_lines):
         assert "Not applied: new form refused: no Draft note on this line backs it" in result.note
         assert line.translation == "Atashi-chan-sama is here"
         assert db.query(GlossaryForm).count() == 0
+
+
+def test_escalate_apply_held_you_line_is_clean(ctx_with_lines):
+    from tests.fixtures import held_you_scene
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        held_you_scene(db, db.get(Line, lines[0].id), db.get(Line, lines[1].id))
+        line, job = _prepare(db, lines, translation='"In his room."')
+        assert line.qc_status != "clean"
+
+        outcome = _apply(db, line, job, _reply("rewrite", '"In your room."'))
+
+        assert outcome.action == "rewrote"
+        assert line.translation == '"In your room."' and line.qc_status == "clean"

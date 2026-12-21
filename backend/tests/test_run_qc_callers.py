@@ -18,3 +18,10 @@ def test_every_run_qc_call_passes_the_lines_font_size():
     calls = [(path, call) for path in APP.rglob("*.py") for call in _calls(path.read_text(encoding="utf-8"))]
     assert calls  # the scan found the callers
     assert [f"{path.name}: {call}" for path, call in calls if "font_size=" not in call] == []
+
+
+def test_every_run_qc_call_passes_an_address():
+    """A caller that forgets address= rejects a held "you" the save path accepts (Auto-fix would loop)."""
+    calls = [(path, call) for path in APP.rglob("*.py") for call in _calls(path.read_text(encoding="utf-8"))]
+    assert calls
+    assert [f"{path.name}: {call}" for path, call in calls if "address=" not in call] == []

@@ -2,9 +2,10 @@ from dataclasses import replace
 
 import pytest
 
-from app.db.models import GlossaryEntry, GlossaryForm, Line, Project
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.qc.rules import (
+    Address,
     GlossaryTerm,
     Issue,
     QcEnv,
@@ -407,3 +408,82 @@ def test_a_blank_translation_of_a_blank_source_is_not_empty():
 def test_a_blank_translation_of_a_source_with_text_is_still_empty():
     got = run_qc("「あ」", "　", SAMPLE_CONFIG, [])
     assert [i.rule for i in got] == ["EMPTY_TRANSLATION"]
+
+
+def test_glossary_qc_accepts_a_target_without_its_hyphen():
+    env = QcEnv(glossary=(GlossaryTerm("おねえさん", "Onee-san"),))
+    assert run_qc("「月子おねえさん」", '"Tsukiko-oneesan"', SAMPLE_CONFIG, [], env=env, font_size=None) == []
+
+
+def _character(db, name_jp, aliases=()):
+    c = Character(name_jp=name_jp, name_en="", aliases=list(aliases)); db.add(c); db.flush(); return c
+
+
+def test_a_linked_person_row_has_its_character_as_holder(db):
+    hero = _character(db, "主人公（名）")
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id)); db.flush()
+    (term,) = qc_env(db).glossary
+    assert term.holder == hero.id
+
+
+def test_a_nickname_owner_is_a_holder(db):
+    tsukiko = _character(db, "久保寺 月子")
+    db.add(GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person")); db.flush()
+    assert qc_env(db).glossary[0].holder == tsukiko.id
+
+
+def test_no_holder_for_an_other_row_or_a_shared_term(db):
+    _character(db, "常坂 一登"); _character(db, "常坂 二乃")
+    db.add_all([GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="other"),
+                GlossaryEntry(source_term="常坂", target_term="Tokisaka", category="person")]); db.flush()
+    assert [t.holder for t in qc_env(db).glossary] == [None, None]
+
+
+def test_a_group_speaker_maps_to_the_holder_it_includes(db):
+    hero = _character(db, "主人公（名）"); nana = _character(db, "深山 ナナ", aliases=["ナナ"])
+    group = _character(db, "主人公（名）・ナナ")
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id)); db.flush()
+    env = qc_env(db)
+    assert dict(env.holder_groups) == {group.id: frozenset({hero.id})} and env.holders == {hero.id}
+
+
+_H = GlossaryTerm("おにいさん", "Onii-san", holder=1)
+_YOU_ENV = QcEnv(glossary=(_H,))
+_OK = Address(speaker=frozenset({2}), present=frozenset({1, 2}))
+_YOU_SRC = "「おにいさんの部屋で」"
+
+
+def _q(src=_YOU_SRC, en='"In your room."', addr=_OK, lt="dialogue", env=_YOU_ENV):
+    return run_qc(src, en, SAMPLE_CONFIG, [], env=env, line_type=lt, font_size=None, address=addr)
+
+
+def test_held_term_as_you_in_speech_is_clean():
+    assert _q() == []
+
+
+@pytest.mark.parametrize("kw", [
+    dict(addr=None),
+    dict(lt="narration"),
+    dict(src="（おにいさんの匂い）", en="(His smell.)"),
+    dict(src="（おにいさんの匂い）", en="(Your smell.)"),
+    dict(addr=Address(speaker=frozenset(), present=frozenset({1}))),
+    dict(addr=Address(speaker=frozenset({1}), present=frozenset({1}))),
+    dict(addr=Address(speaker=frozenset({2}), present=frozenset({2}))),
+    dict(en='"In his room."'),
+    dict(en='"In the young man\'s room."'),
+])
+def test_each_condition_failing_keeps_the_warning(kw):
+    assert [i.rule for i in _q(**kw)] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_you_re_counts():
+    assert _q(en='"You\'re in your room."') == []
+
+
+def test_a_term_with_no_holder_is_never_cleared():
+    assert [i.rule for i in _q(env=QcEnv(glossary=(GlossaryTerm("おにいさん", "Onii-san"),)))] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_other_terms_on_the_line_still_warn():
+    two = QcEnv(glossary=(_H, GlossaryTerm("部屋", "chamber")))
+    assert [i.key for i in _q(env=two)] == ["部屋"]

@@ -2,7 +2,9 @@ import pytest
 
 from app.characters import clear_stale_speaker_names
 from app.core.config import load_settings
-from app.db.models import Character, Line, Project, Proposal
+from app.db.models import Character, GlossaryEntry, Line, Project, Proposal
+from app.qc.rules import apply_qc
+from tests.fixtures import SAMPLE_CONFIG
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.patching import collect_exports
 from app.translation.style_scope import MIN_SPEAKER_LINES
@@ -533,3 +535,82 @@ def test_rename_preview_route_matches_function(client, project_slug):
     assert r.json() == [{"entry_id": row["id"], "source_term": "一登", "old": "Ichito", "new": "Kazuto", "owners": 1, "ticked": True}]
     assert client.get(_url(project_slug)).json()[0]["given_en"] == "Ichito"  # a preview writes nothing
     assert client.post(_url(project_slug, "/9999/rename-preview"), json={"family_en": "", "given_en": ""}).status_code == 404
+
+
+def test_deleting_the_holder_sends_a_cleared_line_back(client, project_slug, db_for):
+    from tests.fixtures import held_you_project
+
+    with db_for(project_slug) as db:
+        _, you_line, _ = held_you_project(db)
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+        line_id = you_line.id
+        db.commit()
+
+    assert client.delete(_url(project_slug, f"/{hero_id}")).status_code == 204
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_removing_the_alias_that_names_a_held_term_sends_its_line_back(client, project_slug, db_for):
+    from tests.fixtures import held_you_project
+
+    with db_for(project_slug) as db:  # the hero holds おにいさん by an alias, with no link
+        _, you_line, _ = held_you_project(db, linked=False, hero_aliases=["おにいさん"])
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+        line_id = you_line.id
+        assert you_line.status == "accepted" and you_line.qc_status == "clean"
+        db.commit()
+
+    assert client.patch(_url(project_slug, f"/{hero_id}"), json={"aliases": []}).status_code == 200
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_deleting_a_character_that_holds_a_term_by_name_sends_its_line_back(client, project_slug, db_for):
+    from tests.fixtures import held_you_project
+
+    with db_for(project_slug) as db:  # held by an alias, with no link: nothing to unlink
+        _, you_line, _ = held_you_project(db, linked=False, hero_aliases=["おにいさん"])
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+        line_id = you_line.id
+        assert you_line.status == "accepted" and you_line.qc_status == "clean"
+        db.commit()
+
+    assert client.delete(_url(project_slug, f"/{hero_id}")).status_code == 204
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_adding_a_character_that_makes_a_nickname_shared_sends_its_line_back(client, project_slug, db_for):
+    with db_for(project_slug) as db:  # 月ねえ is 久保寺 月子's by nickname, with no link
+        hero_line, you_line = db.query(Line).order_by(Line.ordinal).limit(2).all()
+        tuki = Character(name_jp="久保寺 月子", name_en="", aliases=["月子"])
+        nana = Character(name_jp="深山 ナナ", name_en="", aliases=["ナナ"])
+        db.add_all([tuki, nana])
+        db.add(GlossaryEntry(source_term="月ねえ", target_term="Tsuki-nee", category="person"))
+        db.flush()
+        hero_line.speaker_raw, hero_line.character_id = "月子", tuki.id
+        you_line.speaker_raw, you_line.character_id = "ナナ", nana.id
+        you_line.source_raw, you_line.line_type = "「月ねえの部屋で」", "dialogue"
+        you_line.translation, you_line.status = '"In your room."', "accepted"
+        db.flush()
+        apply_qc(you_line, SAMPLE_CONFIG)
+        assert you_line.status == "accepted" and you_line.qc_issues == []
+        line_id = you_line.id
+        db.commit()
+
+    assert client.post(_url(project_slug), json={"name_jp": "久保寺 月美"}).status_code == 201  # the nickname is shared now
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]

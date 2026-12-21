@@ -724,3 +724,21 @@ def test_select_takes_a_kept_line_again_once_its_issues_change(ctx_with_lines):
         db.commit()
 
         assert line.id in [l.id for l in select_autofix_lines(db, {})[0]]
+
+
+def test_autofix_accepts_a_held_you_line(ctx_with_lines):
+    from tests.fixtures import held_you_scene
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        held_you_scene(db, line, db.get(Line, lines[0].id))
+        line.status, line.translation = "drafted", '"In his room."'
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+        outcome = apply_fix(db, line, Reply(text='"In your room."', note=""), author="fixer", job_id=None, config=SAMPLE_CONFIG)
+
+        assert outcome.action == "fixed"
+        assert line.translation == '"In your room."' and line.qc_status == "clean"

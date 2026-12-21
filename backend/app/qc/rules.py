@@ -6,10 +6,11 @@ from typing import Literal
 
 from sqlalchemy.orm import Session, object_session
 
-from app.db.models import GlossaryEntry, Line, Project
+from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.bgi.encoding import unstorable
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
+from app.person_names import group_holders, name_key_map, owners_of
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import effective_config, keep_tags, macro_problems, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -48,6 +49,35 @@ class GlossaryTerm:
     target: str
     forms: tuple[str, ...] = ()
     source_exclusions: tuple[str, ...] = ()
+    holder: int | None = None  # the one character a person entry belongs to (person_names.owners_of), else None
+
+
+ADDRESS_WINDOW = 6  # lines either side of a line whose speakers count as present
+
+
+@dataclass(frozen=True)
+class Address:
+    """Who speaks on a line (speaker) and on the lines around it in its file (present), as character ids."""
+
+    speaker: frozenset[int]
+    present: frozenset[int]
+
+
+SECOND_PERSON = re.compile(r"(?<!\w)you(?:r|rs|rself|rselves)?(?!\w)")
+
+
+def _addressed(term: GlossaryTerm, address: Address | None, line_type: str, source_plain: str, vis_lower: str) -> bool:
+    """True when a held term is spoken to its holder as "you": speech by someone else, the holder nearby."""
+    return (
+        term.holder is not None
+        and address is not None
+        and line_type == "dialogue"
+        and not source_plain.lstrip().startswith(("（", "("))
+        and bool(address.speaker)
+        and term.holder not in address.speaker
+        and term.holder in address.present
+        and SECOND_PERSON.search(vis_lower) is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -57,6 +87,11 @@ class QcEnv:
     glossary: tuple[GlossaryTerm, ...] = ()
     engine: str = "kirikiri"
     cp932: bool = False  # the engine's scripts are cp932 (EngineAdapter.writes_cp932), so a build refuses what it cannot store
+    holder_groups: tuple[tuple[int, frozenset[int]], ...] = ()  # (group speaker's character id, the holder ids it includes)
+
+    @property
+    def holders(self) -> frozenset[int]:
+        return frozenset(t.holder for t in self.glossary if t.holder is not None)
 
 
 def with_form(env: QcEnv, source: str, form: str) -> QcEnv:
@@ -113,6 +148,7 @@ def run_qc(
     env: QcEnv = QcEnv(),
     *, line_type: str = "narration",
     font_size: int | None = None,
+    address: Address | None = None,
 ) -> list[Issue]:
     if translation is None:
         return []
@@ -187,7 +223,8 @@ def run_qc(
                                         (other.source for other in env.glossary)):
                     continue
                 forms = (term.target, *term.forms)
-                if not any(target_mentioned(vis_lower, form) for form in forms):
+                if not any(target_mentioned(vis_lower, form, hyphen_optional=True) for form in forms) \
+                        and not _addressed(term, address, line_type, source_plain, vis_lower):
                     expected = (
                         f"should be one of {', '.join(forms)}"
                         if term.forms
@@ -237,32 +274,51 @@ def qc_label(issue: dict) -> str:
     return next((p for p in _PREFIX_LABELS if msg.startswith(p)), msg)
 
 
+def _holder(entry: GlossaryEntry, characters: list[Character], keys: dict[int, set[str]]) -> int | None:
+    if entry.category != "person":
+        return None
+    # ponytail: owners_of still scans every character's nickname rule per unmatched term (O(T*C)); fine for a few hundred characters
+    found = owners_of(entry, characters, keys)
+    return found[0].id if len(found) == 1 else None
+
+
 def qc_env(db: Session) -> QcEnv:
     project = db.query(Project).one_or_none()
     cpl = project.chars_per_line if project is not None else 60
     lpb = project.lines_per_box if project is not None else 3
+    entries = [e for e in db.query(GlossaryEntry).all() if e.source_term and e.target_term]
+    characters = db.query(Character).all() if any(e.category == "person" for e in entries) else []
+    keys = name_key_map(characters)  # once per call: owners_of would rebuild every character's keys for every term
     terms = tuple(
         GlossaryTerm(
             e.source_term,
             e.target_term,
             forms_of(db, e)[1:] if e.kind == KIND_FLEXIBLE else (),
             tuple(e.source_exclusions),
+            _holder(e, characters, keys),
         )
-        for e in db.query(GlossaryEntry).all()
-        if e.source_term and e.target_term
+        for e in entries
     )
     from app.patching import adapter_for  # app.patching imports QC through the engines; a top-level import cycles
 
     engine = project.engine if project is not None else "kirikiri"
     return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
-                 cp932=adapter_for(engine).writes_cp932())
+                 cp932=adapter_for(engine).writes_cp932(), holder_groups=group_holders({t.holder for t in terms if t.holder is not None}, characters, keys))
 
 
-def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
+_UNSET = object()  # apply_qc's address: not given (read it from the line's scene), as against None (the rule off)
+
+
+def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None, address: Address | None | object = _UNSET) -> None:
+    session = object_session(line)
     if env is None:
-        session = object_session(line)
         env = qc_env(session) if session is not None else QcEnv()
-    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
+    if address is _UNSET:
+        from app.qc.address import address_of  # address imports this module
+
+        address = address_of(session, line, env) if session is not None else None
+    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type,
+                    font_size=line.font_size, address=address)
     line.qc_status = qc_status(issues)
     line.qc_issues = [asdict(i) for i in issues]  # reassigned, so MutableList tracks it
     if line.status == "accepted" and line.qc_issues:

@@ -69,21 +69,25 @@ def _word_pattern(word: str) -> str:
 _COORDINATION = r"\s+(?:and|or)(?:\s+[^\W\d_]+){1,2}\s+"
 
 
-def target_mentioned(text: str, target: str) -> bool:
+def target_mentioned(text: str, target: str, *, hyphen_optional: bool = False) -> bool:
     """Whole-term match of an English target, each word allowed a regular plural or a derived form; a target of
-    two or more space-separated words also matches across a coordination before its last word."""
+    two or more space-separated words also matches across a coordination before its last word. With
+    `hyphen_optional`, a hyphenated target also matches its exact hyphen-free spelling ("Onee-san", "oneesan")."""
     if not target:
         return False
-    return bool(_target_regex(target).search(text.casefold()))
+    return bool(_target_regex(target, hyphen_optional).search(text.casefold()))
 
 
 # QC checks every glossary form against every translated line; building the pattern each time took most of a
 # 30,000-line re-check (re's own cache only saves the compile, not the escaping).
 @lru_cache(maxsize=4096)
-def _target_regex(target: str) -> re.Pattern[str]:
+def _target_regex(target: str, hyphen_optional: bool = False) -> re.Pattern[str]:
     parts = re.split(r"([^\W\d_]+)", target.casefold())
     # Odd indexes are the letter runs; the rest is punctuation and spaces, kept literally.
     pattern = [_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts)]
     if len(parts) >= 5 and parts[-3].isspace():
         pattern[-3] = f"(?:{pattern[-3]}|{_COORDINATION})"
-    return re.compile(rf"(?<!\w){''.join(pattern)}(?!\w)")
+    body = "".join(pattern)
+    if hyphen_optional and "-" in target and target.replace("-", "").strip():  # not an empty joined spelling
+        body = f"(?:{body}|{re.escape(target.casefold().replace('-', ''))})"
+    return re.compile(rf"(?<!\w){body}(?!\w)")
