@@ -404,4 +404,4 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The player-named protagonist (tag 主人公（名）): the default name (正臣) is not found by name and needs a manual link.
 - Rename preview: once 正臣 is a `person` row linked to the protagonist, renaming the protagonist may offer to change 正臣's English.
 - The hyphen fix (`hyphen_optional`) works one way only: a target with a hyphen matches the unhyphenated form, not the reverse.
-- `resolve_speakers` now re-checks the held terms' lines on every call, about 1 to 2 s on a 30k-line project when a held term exists.
+- `resolve_speakers` now re-checks the held terms' lines on every call, about 1 to 2 s on a 30k-line project when a held term exists; Accept all re-runs it once per accepted character proposal.

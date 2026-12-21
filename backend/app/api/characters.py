@@ -30,6 +30,7 @@ from app.person_names import apply_rename_updates, rename_updates
 from app.projects import ProjectContext
 from app.qc.address import recheck_address_terms
 from app.qc.recheck import recheck_terms
+from app.qc.rules import qc_env
 from app.translation.speaker_merge import merge_held_speakers
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -166,6 +167,7 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
         character = _character(db, character_id)
         new = body.model_dump(exclude_unset=True)
         update_rows = new.pop("update_rows", None)
+        held_before = {t.source for t in qc_env(db).glossary if t.holder == character.id}  # may lose it in this edit
         changed = {f for f, value in new.items() if value != getattr(character, f)}
         if changed & {"name_jp", "aliases"}:
             _check_keys(
@@ -183,7 +185,7 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
         resolve_speakers(db)
         merge_held_speakers(db)
         db.flush()
-        recheck_terms(db, renamed_terms, "glossary entry")
+        recheck_terms(db, {*renamed_terms, *held_before}, "glossary entry")
         db.commit()
         return _outs(db, [character])[0]
 

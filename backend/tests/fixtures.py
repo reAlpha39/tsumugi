@@ -47,16 +47,17 @@ def held_you_scene(db, you_line, hero_line):
     return you_line.source_raw
 
 
-def held_you_project(db, *, linked=True, hero_exists=True, status="accepted"):
+def held_you_project(db, *, linked=True, hero_exists=True, status="accepted", hero_aliases=()):
     """For the API tests: on the sample project's first two lines, Nana's "In your room." (a held "you" line, QC applied)
     beside the hero's line, both with speaker tags. `linked` ties the person entry おにいさん to the hero;
-    `hero_exists` False leaves the hero without a character, so the tag matches none. Returns (entry, you_line, hero_line)."""
+    `hero_exists` False leaves the hero without a character, so the tag matches none; `hero_aliases` can name the
+    entry's Japanese, so the hero holds it by name with no link. Returns (entry, you_line, hero_line)."""
     from app.db.models import Character, GlossaryEntry, Line
     from app.qc.rules import apply_qc
 
     hero_line, you_line = db.query(Line).order_by(Line.ordinal).limit(2).all()
     nana = Character(name_jp="深山 ナナ", name_en="", aliases=["ナナ"])
-    hero = Character(name_jp="主人公（名）", name_en="", aliases=[]) if hero_exists else None
+    hero = Character(name_jp="主人公（名）", name_en="", aliases=list(hero_aliases)) if hero_exists else None
     db.add_all([nana, *([hero] if hero else [])])
     db.flush()
     entry = GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person",
