@@ -174,3 +174,19 @@ def test_qc_clears_the_glossary_warning_for_a_coordinated_phrase():
     env = QcEnv(glossary=(GlossaryTerm("体育祭", "sports festival"),))
     issues = run_qc("体育祭と文化祭", "Before a sports or culture festival.", SAMPLE_CONFIG, [], env)
     assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
+
+
+def test_a_hyphenated_target_matches_its_joined_spelling_when_asked():
+    assert target_mentioned("tsukiko-oneesan said so", "Onee-san", hyphen_optional=True)
+    assert target_mentioned("thanks, oneesan", "Onee-san", hyphen_optional=True)
+    assert target_mentioned("thanks, onee-san", "Onee-san", hyphen_optional=True)
+
+
+def test_the_joined_spelling_takes_no_plural_or_derived_form():
+    for text in ("oneessan", "oneedsan", "onee"):
+        assert not target_mentioned(text, "Onee-san", hyphen_optional=True)
+
+
+def test_matching_stays_strict_by_default():
+    assert not target_mentioned("tsukiko-oneesan", "Onee-san")
+    assert target_mentioned("the cats", "cat", hyphen_optional=True) == target_mentioned("the cats", "cat")

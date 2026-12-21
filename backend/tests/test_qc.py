@@ -407,3 +407,8 @@ def test_a_blank_translation_of_a_blank_source_is_not_empty():
 def test_a_blank_translation_of_a_source_with_text_is_still_empty():
     got = run_qc("「あ」", "　", SAMPLE_CONFIG, [])
     assert [i.rule for i in got] == ["EMPTY_TRANSLATION"]
+
+
+def test_glossary_qc_accepts_a_target_without_its_hyphen():
+    env = QcEnv(glossary=(GlossaryTerm("おねえさん", "Onee-san"),))
+    assert run_qc("「月子おねえさん」", '"Tsukiko-oneesan"', SAMPLE_CONFIG, [], env=env, font_size=None) == []

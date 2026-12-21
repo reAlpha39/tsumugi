@@ -187,7 +187,7 @@ def run_qc(
                                         (other.source for other in env.glossary)):
                     continue
                 forms = (term.target, *term.forms)
-                if not any(target_mentioned(vis_lower, form) for form in forms):
+                if not any(target_mentioned(vis_lower, form, hyphen_optional=True) for form in forms):
                     expected = (
                         f"should be one of {', '.join(forms)}"
                         if term.forms
