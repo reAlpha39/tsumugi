@@ -98,6 +98,7 @@ class ProjectPatch(BaseModel):
     check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
     quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
+    escalate_group_size: int | None = Field(default=None, ge=1, le=5)
     install_method: Literal["version_dll", "krkrpatch"] | None = None
 
 

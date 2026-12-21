@@ -269,3 +269,12 @@ def test_open_outside_the_server_leaves_jobs_and_live_processes_alone(tmp_path, 
         job = db.query(Job).one()
         assert job.status == "running" and job.log == []
     assert killed == [] and (tmp_path / "live_pids.json").is_file()
+
+
+def test_open_db_adds_escalate_group_size_as_5(tmp_path):
+    path = tmp_path / "old-escalate-group.sqlite"
+    _create_old_table(path, Project.__table__, without="escalate_group_size")
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO project (id, title, game_path) VALUES ('old', 'Old', '/g')")
+    with open_db(path)() as db:
+        assert db.get(Project, "old").escalate_group_size == 5

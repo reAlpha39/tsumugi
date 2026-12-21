@@ -726,3 +726,23 @@ def test_patch_saves_the_quota_choice_and_refuses_bad_values(client, sample_game
     assert client.patch(url, json={"quota_max_wait_min": 5}).status_code == 200
     assert client.patch(url, json={"quota_max_wait_min": 240}).status_code == 200
     assert client.get(url).json()["quota_action"] == "wait"  # a refused patch changed nothing
+
+
+def test_escalate_group_size_defaults_to_5(client, project_slug):
+    assert client.get(f"/api/projects/{project_slug}").json()["escalate_group_size"] == 5
+
+
+def test_patch_sets_escalate_group_size(client, project_slug):
+    url = f"/api/projects/{project_slug}"
+    for size in (1, 5):
+        r = client.patch(url, json={"escalate_group_size": size})
+        assert r.status_code == 200
+        assert r.json()["escalate_group_size"] == size
+        assert client.get(url).json()["escalate_group_size"] == size
+
+
+def test_patch_refuses_escalate_group_size_out_of_range(client, project_slug):
+    url = f"/api/projects/{project_slug}"
+    for bad in (0, 6):
+        assert client.patch(url, json={"escalate_group_size": bad}).status_code == 422
+    assert client.get(url).json()["escalate_group_size"] == 5  # a refused patch changed nothing
