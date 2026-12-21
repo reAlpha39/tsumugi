@@ -683,6 +683,30 @@ def test_over_budget_group_splits_to_singles(ctx_with_lines, make_job_ctx):
         assert answered  # a single line fits where its group did not
 
 
+def test_a_stop_after_the_first_half_of_a_split_group_sends_no_second_call(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    targets = [30, 31, 32, 33]
+    ids = _group_file(ctx, targets, count=40, texts={i: "y" * 4_000 for i in targets})
+    job_id = _job(make_job_ctx, ctx)
+
+    class StopsAfterFirst(CappedEscalate):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            with ctx.Session() as db:
+                db.get(Job, job_id).status = "cancelled"
+                db.commit()
+            return result
+
+    runner = StopsAfterFirst(actions=_keeps(ids))
+    runner.max_concurrency = 1
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    assert [req.line_ids for req in runner.requests] == [tuple(ids[:2])]  # the second half was never sent
+    with ctx.Session() as db:  # nor announced
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="chunk_sent").count() == 1
+
+
 def test_an_uncapped_runner_sends_the_group_that_a_capped_one_splits(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     targets = [30, 31, 32, 33]

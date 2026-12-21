@@ -94,8 +94,9 @@ def render_prompt(stage: str, body: RenderBody, request: Request, ctx: ProjectCo
             raise HTTPException(status_code=404, detail="line not found")
         try:
             project = _project(db, ctx)
-            result = build_studio_request(db, project, stage, line, TemplateText(body.system, body.user),
-                                          _escalate_capped(request.app.state.settings, project))
+            # the runner the owner picked decides the cap; with none picked, the Escalate slot does
+            capped = limit is not None if body.runner is not None else _escalate_capped(request.app.state.settings, project)
+            result = build_studio_request(db, project, stage, line, TemplateText(body.system, body.user), capped)
         except NeedsFluencyChange as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except NotRenderable as exc:
@@ -142,9 +143,7 @@ def create_try(stage: str, body: TryBody, request: Request, ctx: ProjectContext 
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     templates = [TemplateText(t.system, t.user) for t in body.templates]
-    with ctx.Session() as db:
-        capped = _escalate_capped(request.app.state.settings, _project(db, ctx))
-    return {"id": start_try(ctx, stage, ids, runner, templates, capped)}
+    return {"id": start_try(ctx, stage, ids, runner, templates)}
 
 
 @router.get("/{stage}/try/{try_id}")

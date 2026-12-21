@@ -267,6 +267,16 @@ test('runner defaults, selections, and prompt preview follow each stage', async 
   expect(screen.getByLabelText('Runner')).toHaveValue('runner')
 })
 
+test('the grouped Escalate tab defaults to the Escalate runner', async () => {
+  fixture.stageRunners = { draft: 'runner', escalate: 'other' }
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, escalate_group: entry, judge: entry, rereview_check: entry } })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  expect(await screen.findByLabelText('Runner')).toHaveValue('runner')
+  await userEvent.click(screen.getByRole('tab', { name: 'Escalate (grouped)' }))
+  expect(screen.getByLabelText('Runner')).toHaveValue('other')
+})
+
 test('editing after a try labels the older edit and saving does not promote it', async () => {
   const entry = { system: 'system', user: '', default_system: 'system', default_user: '', is_default: true, variables: [] }
   vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry, escalate_group: entry, judge: entry, rereview_check: entry } })

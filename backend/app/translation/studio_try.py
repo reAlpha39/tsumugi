@@ -11,6 +11,7 @@ from app.core.proc import kill_owned, owned_by
 from app.db.models import Line, Project
 from app.projects import ProjectContext
 from app.translation.agy_runner import NO_USABLE_ENTRY
+from app.translation.escalate import runner_prompt_cap
 from app.translation.prompt import TemplateText
 from app.translation.runners import Runner, RunnerError
 from app.translation.studio import NotRenderable, build_studio_request
@@ -54,7 +55,8 @@ def has_active_try(slug: str) -> bool:
 
 
 def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runner,
-              templates: list[TemplateText], capped: bool = True) -> str:
+              templates: list[TemplateText]) -> str:
+    capped = runner_prompt_cap(runner) is not None  # a runner with a prompt cap gets a grouped Escalate prompt that fits it
     try_id = uuid4().hex
     # Import lazily to share the project lock without a module import cycle.
     from app.api.projects import _project_lock

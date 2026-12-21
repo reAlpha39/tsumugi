@@ -254,6 +254,21 @@ def test_grouped_tab_refuses_a_line_without_a_neighbour(db, project):
         build_studio_request(db, project, 'escalate_group', lines[10], TemplateText('s', '{{span}} {{lines}}'))
 
 
+def test_grouped_tab_says_so_when_lines_per_call_is_one(db, project):
+    lines = _flagged_file(db, {10, 15})
+    project.escalate_group_size = 1
+    with pytest.raises(NotRenderable, match=r'Escalate lines per call is 1\.'):
+        build_studio_request(db, project, 'escalate_group', lines[10], TemplateText('s', '{{span}} {{lines}}'))
+
+
+def test_grouped_tab_message_names_the_span(db, project):
+    from app.translation.escalate import ESCALATE_GROUP_SPAN
+    lines = _flagged_file(db, {10, 35})
+    with pytest.raises(NotRenderable) as caught:
+        build_studio_request(db, project, 'escalate_group', lines[10], TemplateText('s', '{{span}} {{lines}}'))
+    assert str(caught.value) == f'No other Escalate line within {ESCALATE_GROUP_SPAN} lines.'
+
+
 def test_grouped_random_pool_picks_grouped_lines(db):
     pair = _flagged_file(db, {10, 15}, 'a.ks')
     alone = _flagged_file(db, {10}, 'b.ks')

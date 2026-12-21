@@ -200,3 +200,17 @@ def test_stop_before_admission_never_calls_runner(ctx_with_lines, monkeypatch):
     release.set()
     assert wait_done(id)['cells'][0]['status'] == 'cancelled'
     assert runner.requests == []
+
+
+@pytest.mark.parametrize('prompt_cap, expected', [(30_000, True), (None, False)])
+def test_the_cap_follows_the_runner_that_is_tried(ctx_with_lines, monkeypatch, prompt_cap, expected):
+    ctx, lines = ctx_with_lines
+    seen = []
+    original = studio_try.build_studio_request
+    monkeypatch.setattr(studio_try, 'build_studio_request',
+                        lambda *args: seen.append(args[-1]) or original(*args))
+    runner = RecordingRunner()
+    if prompt_cap is not None:
+        runner.prompt_cap = prompt_cap
+    wait_done(start_try(ctx, 'draft', [lines[0].id], runner, [T]))
+    assert seen == [expected]

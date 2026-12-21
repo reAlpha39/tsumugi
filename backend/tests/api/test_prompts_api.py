@@ -167,3 +167,36 @@ def test_escalate_group_is_capped_unless_the_escalate_runner_has_no_cap(app, run
     slot = {None: {}, "agy": {"escalate": "a"}, "api": {"escalate": "b"}}[runner_type]
     assert _escalate_capped(app.state.settings, Project(stage_runners=slot)) is expected
     assert _escalate_capped(app.state.settings, Project(stage_runners={"escalate": "gone"})) is True
+
+
+def _wide_pair(db_for, project_slug):
+    from app.db.models import ScriptFile
+    with db_for(project_slug) as db:
+        script = ScriptFile(relative_path="w.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        lines = [Line(file_id=script.id, ordinal=i, line_type="narration", source_raw=f"行{i:03d}" + "あ" * 194,
+                      source_hash=f"w{i}", status="drafted", translation=f"T{i:03d}" + "x" * 194,
+                      flags=[{"stage": "review"}] if i in (200, 204, 208) else []) for i in range(400)]
+        db.add_all(lines)
+        db.commit()
+        return lines[200].id
+
+
+@pytest.mark.parametrize("slot, picked, capped", [("open", "cap", True), ("cap", "open", False)])
+def test_render_escalate_group_is_capped_by_the_picked_runner_not_the_slot(
+        app, client, project_slug, db_for, slot, picked, capped):
+    from app.core.config import RunnerConfig
+    from app.translation.escalate import ESCALATE_PROMPT_BUDGET
+    from app.translation.prompt import DEFAULT_TEMPLATES
+    app.state.settings.runners = [RunnerConfig(name="cap", type="agy", model="m"),
+                                  RunnerConfig(name="open", base_url="https://example.org", model="m")]
+    line_id = _wide_pair(db_for, project_slug)
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).stage_runners = {"escalate": slot}
+        db.commit()
+    _, system, user = DEFAULT_TEMPLATES["escalate_group"]
+    body = {"line_id": line_id, "system": system, "user": user, "runner": picked}
+    r = client.post(f"/api/projects/{project_slug}/prompts/escalate_group/render", json=body)
+    assert r.status_code == 200
+    assert (r.json()["chars"] <= ESCALATE_PROMPT_BUDGET) is capped

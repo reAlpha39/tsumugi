@@ -10,7 +10,12 @@ from app.engines.kirikiri.tags import mask_for_line, mask_translation
 from app.projects import parser_config
 from app.translation.autofix import build_autofix_request
 from app.translation.earlier import earlier_text
-from app.translation.escalate import build_escalate_request, make_escalate_chunks, select_escalate_lines
+from app.translation.escalate import (
+    ESCALATE_GROUP_SPAN,
+    build_escalate_request,
+    make_escalate_chunks,
+    select_escalate_lines,
+)
 from app.translation.fluency import build_fluency_request
 from app.translation.pipeline import build_request
 from app.translation.judge import ASKING_STAGES, Ask, Option, build_judge_request
@@ -21,7 +26,8 @@ from app.translation.rereview_check import CheckCase, build_check_request
 from app.translation.runners import ChunkRequest
 
 STUDIO_STAGES = ("draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check")
-GROUP_NOT_RENDERABLE = "No other Escalate line within 20 lines."
+GROUP_NOT_RENDERABLE = f"No other Escalate line within {ESCALATE_GROUP_SPAN} lines."
+GROUP_SIZE_ONE = "Escalate lines per call is 1."
 
 
 NO_ENTRY = "(no entry in this line)"
@@ -50,6 +56,8 @@ def studio_group(db: Session, project: Project, line: Line) -> list[Line]:
 def build_group_studio_request(db: Session, project: Project, line: Line, template: TemplateText,
                                config: ParserConfig, capped: bool = True) -> ChunkRequest:
     """The grouped Escalate request for the line's group, rendered with `template` as the grouped template."""
+    if project.escalate_group_size == 1:
+        raise NotRenderable(GROUP_SIZE_ONE)
     group = studio_group(db, project, line)
     if len(group) < 2:
         raise NotRenderable(GROUP_NOT_RENDERABLE)

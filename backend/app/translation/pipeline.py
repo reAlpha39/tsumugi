@@ -1579,6 +1579,8 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
             db.execute(update(Job).where(Job.id == run.job_id).values(chunks_total=Job.chunks_total + 1))
             db.commit()
             for half in split(chunk):
+                if not _proceed(db, job, run):
+                    return
                 _chunk(db, run, job, project, index, half)
             return
         # even the floor window does not fit: no call, next line

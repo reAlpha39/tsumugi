@@ -39,7 +39,6 @@ BLOCKED_KIND = "blocked"
 # The wide window around the one line a call decides: its ceiling, and the normal budget floor (what Review sends).
 ESCALATE_BEFORE, ESCALATE_AFTER = 150, 50
 ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER = HISTORY_LINES, PREVIEW_LINES
-ESCALATE_CHUNK_SIZE = 1
 # A grouped call: at most ESCALATE_GROUP_MAX lines of one file, the first to the last at most ESCALATE_GROUP_SPAN apart.
 ESCALATE_GROUP_SPAN = 20
 ESCALATE_GROUP_MAX = 5

@@ -148,6 +148,7 @@ export function PromptsPage(): JSX.Element {
     runners[stage] ||
     data?.project.stage_runners[stage] ||
     (stage === 'autofix' ? data?.project.stage_runners.draft : '') ||
+    (stage === 'escalate_group' ? data?.project.stage_runners.escalate : '') ||
     data?.settings.runners[0]?.name ||
     ''
 

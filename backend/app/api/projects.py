@@ -44,6 +44,7 @@ from app.queries import latest_pipeline_job, pending_proposal_count, progress
 from app.reference_counts import reference_waiting
 from app.semantic_macros import masking_context_key
 from app.style_guide_history import record_version
+from app.translation.escalate import ESCALATE_GROUP_MAX
 from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
@@ -98,7 +99,7 @@ class ProjectPatch(BaseModel):
     check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
     quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
-    escalate_group_size: int | None = Field(default=None, ge=1, le=5)
+    escalate_group_size: int | None = Field(default=None, ge=1, le=ESCALATE_GROUP_MAX)
     install_method: Literal["version_dll", "krkrpatch"] | None = None
 
 

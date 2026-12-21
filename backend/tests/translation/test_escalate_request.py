@@ -13,7 +13,6 @@ from app.translation.earlier import RESTORE_BLOCK_INTRO
 from app.translation.escalate import (
     ESCALATE_AFTER,
     ESCALATE_BEFORE,
-    ESCALATE_CHUNK_SIZE,
     ESCALATE_GROUP_MAX_CHARS,
     ESCALATE_MIN_AFTER,
     ESCALATE_MIN_BEFORE,
@@ -77,7 +76,6 @@ def _cost(width):
 def test_constants():
     assert (ESCALATE_BEFORE, ESCALATE_AFTER) == (150, 50)
     assert (ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER) == (10, 3)
-    assert ESCALATE_CHUNK_SIZE == 1
     assert ESCALATE_PROMPT_BUDGET == 28_500
     assert "even with 10 lines before and 3 after" in ESCALATE_TOO_LONG
     assert "shorten the style guide or the glossary" in ESCALATE_TOO_LONG
@@ -534,3 +532,17 @@ def test_unknown_variable_in_group_template_raises(db):
 def test_agy_runner_reports_its_prompt_cap():
     assert AgyRunner.prompt_cap == MAX_PROMPT_CHARS
     assert runner_prompt_cap(FakeRunner()) is None
+
+
+def test_a_groups_items_each_carry_their_own_box_at_their_font_size(db):
+    lines = _file(db, 60)
+    project = db.query(Project).one()
+    project.chars_per_line, project.lines_per_box = 48, 3
+    config = replace(ParserConfig(), bgi_default_font_size=36)
+    lines[10].font_size = 45
+
+    request = build_escalate_request(db, project, [lines[10], lines[14], lines[18]], config)
+
+    boxes = {item["id"]: item["box"] for item in _items(request)}
+    assert boxes[str(lines[10].id)] == "38 characters per row, 2 rows"  # as test_the_box_is_the_lines_own_at_its_font_size
+    assert boxes[str(lines[14].id)] == boxes[str(lines[18].id)] == "48 characters per row, 3 rows"
