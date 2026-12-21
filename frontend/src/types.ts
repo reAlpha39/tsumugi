@@ -39,6 +39,7 @@ export interface ProjectOut {
   stage_runners: Record<string, string>
   fluency_guard_standalone_honorifics: boolean
   check_rereview_restores: boolean
+  escalate_group_size: number
   quota_action: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min: number
   needs_unencrypted_dll: boolean
@@ -71,6 +72,7 @@ export interface ProjectPatch {
   stage_runners?: Record<string, string>
   fluency_guard_standalone_honorifics?: boolean
   check_rereview_restores?: boolean
+  escalate_group_size?: number
   quota_action?: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min?: number
   style_guide?: string
@@ -865,10 +867,10 @@ export interface ProposalEdit {
 }
 
 
-export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate' | 'rereview_check' | 'judge'
-export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate', 'rereview_check', 'judge']
+export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate' | 'escalate_group' | 'rereview_check' | 'judge'
+export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate', 'escalate_group', 'rereview_check', 'judge']
 export const STAGE_LABELS: Record<PromptStage, string> = {
-  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate', rereview_check: 'Verify', judge: 'Judge',
+  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate', escalate_group: 'Escalate (grouped)', rereview_check: 'Verify', judge: 'Judge',
 }
 export interface TemplateText { system: string; user: string }
 export interface PromptStageOut extends TemplateText {

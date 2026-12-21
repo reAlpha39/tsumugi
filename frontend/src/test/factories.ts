@@ -49,6 +49,7 @@ export function project(
     stage_runners: {},
     fluency_guard_standalone_honorifics: true,
     check_rereview_restores: true,
+    escalate_group_size: 5,
     quota_action: 'ask',
     quota_max_wait_min: 60,
     needs_unencrypted_dll: false,

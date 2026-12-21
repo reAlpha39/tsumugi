@@ -16,6 +16,8 @@ interface PipelineStagesProps {
   standaloneHonorifics: boolean
   /** The project's saved "check re-review restores" switch as loaded; the saved answer takes over after a change. */
   checkRereviewRestores?: boolean
+  /** The project's saved Escalate lines per call as loaded; the saved answer takes over after a change. */
+  escalateGroupSize?: number
   quotaAction?: 'ask' | 'wait' | 'fallback'
   quotaMaxWaitMin?: number
   runners: RunnerView[]
@@ -109,7 +111,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -118,6 +120,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   }
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [restoreCheck, setRestoreCheck] = useState(checkRereviewRestores)
+  const [groupSize, setGroupSize] = useState(escalateGroupSize)
   const [busy, setBusy] = useState(false)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
   const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
@@ -162,6 +165,17 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     setBusy(true)
     try {
       setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores)
+    } catch (err) {
+      showError(detailMessage(err, 'Could not save the setting.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chooseGroupSize = async (size: number) => {
+    setBusy(true)
+    try {
+      setGroupSize((await updateProject(slug, { escalate_group_size: size })).escalate_group_size)
     } catch (err) {
       showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
@@ -321,6 +335,19 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50
               after.
               <span className="mt-1 block">Nothing re-checks its rewrite afterwards.</span>
+              <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
+                Escalate lines per call
+                <select
+                  className="rounded-control border border-rule bg-surface px-1.5 py-0.5"
+                  disabled={busy || escalate === ''}
+                  value={groupSize}
+                  onChange={(e) => void chooseGroupSize(Number(e.target.value))}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
             </>
           }
         >

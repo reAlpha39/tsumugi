@@ -925,3 +925,18 @@ test('re-review check checkbox is disabled with a hint when there is no Escalate
 })
 
 beforeEach(mountToaster)
+
+test('saves the Escalate lines per call', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), escalate_group_size: 3 })
+  render(<PipelineStages slug="s" standaloneHonorifics escalateGroupSize={5} stageRunners={{ escalate: 'local' }} runners={[local]} />)
+  const select = screen.getByLabelText('Escalate lines per call')
+  expect(select).toHaveValue('5')
+  await userEvent.selectOptions(select, '3')
+  expect(upd).toHaveBeenLastCalledWith('s', { escalate_group_size: 3 })
+  await waitFor(() => expect(select).toHaveValue('3'))
+})
+
+test('disables Escalate lines per call when Escalate is Off', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Escalate lines per call')).toBeDisabled()
+})
