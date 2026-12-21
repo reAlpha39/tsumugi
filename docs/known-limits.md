@@ -406,3 +406,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The hyphen fix (`hyphen_optional`) works one way only: a target with a hyphen matches the unhyphenated form, not the reverse.
 - `resolve_speakers` re-checks the lines of every `person` term (held or not: adding or renaming another character can make a term lose its holder), about 1 to 2 s on a 30k-line project when a person row exists. Accept all re-checks once at its end, not once per accepted character.
 - That re-check runs the full QC on every line that mentions a person term, so an accepted line that is stale for an unrelated reason (box size, encoding) can also be sent back, with cause "Speakers".
+
+## Draft narrator sentence (2026-12-21)
+- Measured on one failing scene (`one-night-after` `ran_a_01` 150-179) and eight control chunks, on `gpt-6-luna` and `vertex-gemini-3.8-flash` only. `gemini-4-hydrogen-medium` (agy), the Draft runner on most projects, is untested.
+- No control line flipped to "I" in 12 runs with the shipped wording, but third-person and heroine-narrated scenes are common (dc5 and dc5fl hold 60 to 70 heroine-narrated blocks each), so a rare flip would still cost lines. After the first Draft with it, compare `.superpowers/callback-set/counts/pov_all.py` mixed-block counts and read a few third-person flashbacks; revert or edit the Draft template per project if "I" appears where "he" or "she" belongs.
+- Only Draft carries the sentence. Lines already drafted keep their narrator; the two `one-night-after` Ran scenes still read "she".
+- The sentence names "the protagonist"; a game with no single protagonist is untested.
