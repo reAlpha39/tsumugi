@@ -30,6 +30,9 @@ BLOCKED_KIND = "blocked"
 ESCALATE_BEFORE, ESCALATE_AFTER = 150, 50
 ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER = HISTORY_LINES, PREVIEW_LINES
 ESCALATE_CHUNK_SIZE = 1
+# A grouped call: at most ESCALATE_GROUP_MAX lines of one file, the first to the last at most ESCALATE_GROUP_SPAN apart.
+ESCALATE_GROUP_SPAN = 20
+ESCALATE_GROUP_MAX = 5
 ESCALATE_PROMPT_BUDGET = MAX_PROMPT_CHARS - 1_500  # margin for command-line escaping
 ESCALATE_TOO_LONG = (
     "the escalate prompt is too long even with 10 lines before and 3 after; shorten the style guide or the glossary"
@@ -41,6 +44,19 @@ ESCALATE_STEPS: tuple[Step, ...] = (
     Step("3 lines before and 0 after", 3, True, "(Answered with 3 lines before and 0 after.)"),
     Step("no context and no characters block", 0, False, "(Answered with no context.)"),
 )
+
+
+def make_escalate_chunks(lines: list[Line], size: int, span: int = ESCALATE_GROUP_SPAN) -> list[list[Line]]:
+    """Lines in file and position order, grouped within one file: at most `size` lines, the last at most `span`
+    ordinals after the first (inclusive)."""
+    groups: list[list[Line]] = []
+    for line in sorted(lines, key=lambda line: (line.file_id, line.ordinal)):
+        group = groups[-1] if groups else None
+        if group and group[0].file_id == line.file_id and line.ordinal - group[0].ordinal <= span and len(group) < size:
+            group.append(line)
+        else:
+            groups.append([line])
+    return groups
 
 
 def select_escalate_lines(
