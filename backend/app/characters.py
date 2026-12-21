@@ -150,6 +150,9 @@ def resolve_speakers(db: Session) -> int:
         changed += result.rowcount
     unheld = or_(Line.speaker_raw.is_(None), tag.not_in(list(owners)))
     result = db.execute(update(Line).where(Line.character_id.is_not(None), unheld).values(character_id=None))
+    from app.qc.address import recheck_address_terms  # qc imports this module
+
+    recheck_address_terms(db, "Speakers")  # who speaks decides whether a held term may read "you"
     return changed + result.rowcount
 
 

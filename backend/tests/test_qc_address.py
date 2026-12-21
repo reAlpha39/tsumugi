@@ -1,3 +1,4 @@
+from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, Line, ScriptFile
 from app.qc.address import address_of, addresses_of, line_issues
 from app.qc.rules import QcEnv, apply_qc, qc_env
@@ -127,3 +128,45 @@ def test_apply_qc_computes_the_address(db):
     line, _ = _held_you_line(db, '"In your room."')
     apply_qc(line, SAMPLE_CONFIG)
     assert line.qc_status == "clean"
+
+
+def _tagged_held_you_line(db, status="accepted"):
+    """A held "you" line by Nana beside the hero's line, both with speaker tags the keys resolve, accepted and clean."""
+    hero, nana, _, env = _world(db)
+    line, hero_line = _scene(db, [nana, hero])
+    line.speaker_raw, hero_line.speaker_raw = "ナナ", "主人公（名）"
+    line.source_raw, line.line_type, line.translation, line.status = "「おにいさんの部屋で」", "dialogue", '"In your room."', status
+    apply_qc(line, SAMPLE_CONFIG)
+    assert line.qc_status == "clean" and line.status == status
+    return line, hero_line
+
+
+def test_a_speaker_change_that_removes_the_holder_sends_the_line_back(db):
+    line, hero_line = _tagged_held_you_line(db)
+    hero_line.speaker_raw = "誰か"  # no character holds this tag
+
+    resolve_speakers(db)
+    db.flush()
+
+    assert line.status == "drafted"
+    assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_resolve_speakers_with_no_held_term_rechecks_nothing(db, monkeypatch):
+    _character(db, "主人公（名）")
+    calls = []
+    monkeypatch.setattr("app.qc.recheck.recheck_terms", lambda *args, **kwargs: calls.append(args))
+
+    resolve_speakers(db)
+
+    assert calls == []
+
+
+def test_resolve_speakers_rechecks_the_held_terms_with_its_cause(db, monkeypatch):
+    _world(db)
+    calls = []
+    monkeypatch.setattr("app.qc.recheck.recheck_terms", lambda _db, terms, cause: calls.append((set(terms), cause)))
+
+    resolve_speakers(db)
+
+    assert calls == [({"おにいさん"}, "Speakers")]

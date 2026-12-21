@@ -191,7 +191,7 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
             setattr(entry, field, value)
         entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
-        if changes.keys() - {"character_id"}:  # the link alone changes no English
+        if changes.keys() - {"character_id"} or category == "person":  # the link alone changes no English, but a person row's holder decides "you"
             cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
             recheck_terms(db, {old_source_term, entry.source_term}, cause)
         db.commit()
@@ -208,6 +208,7 @@ def create_entry_character(entry_id: int, body: CharacterBody, ctx: ProjectConte
         if is_group(character, list(db.scalars(select(Character)))):
             raise HTTPException(status_code=422, detail="A group speaker cannot own a name.")  # the session closes unsaved
         entry.category, entry.character_id = "person", character.id
+        recheck_terms(db, {entry.source_term}, "glossary entry")
         db.commit()
         return {"character": character_outs(db, [character])[0], "entry": _populate(db, [entry])[0]}
 

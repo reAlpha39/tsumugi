@@ -45,3 +45,28 @@ def held_you_scene(db, you_line, hero_line):
     hero_line.character_id = hero.id
     db.flush()
     return you_line.source_raw
+
+
+def held_you_project(db, *, linked=True, hero_exists=True, status="accepted"):
+    """For the API tests: on the sample project's first two lines, Nana's "In your room." (a held "you" line, QC applied)
+    beside the hero's line, both with speaker tags. `linked` ties the person entry おにいさん to the hero;
+    `hero_exists` False leaves the hero without a character, so the tag matches none. Returns (entry, you_line, hero_line)."""
+    from app.db.models import Character, GlossaryEntry, Line
+    from app.qc.rules import apply_qc
+
+    hero_line, you_line = db.query(Line).order_by(Line.ordinal).limit(2).all()
+    nana = Character(name_jp="深山 ナナ", name_en="", aliases=["ナナ"])
+    hero = Character(name_jp="主人公（名）", name_en="", aliases=[]) if hero_exists else None
+    db.add_all([nana, *([hero] if hero else [])])
+    db.flush()
+    entry = GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person",
+                          character_id=hero.id if hero and linked else None)
+    db.add(entry)
+    you_line.speaker_raw, you_line.character_id = "ナナ", nana.id
+    hero_line.speaker_raw, hero_line.character_id = "主人公（名）", hero.id if hero else None
+    you_line.source_raw, you_line.line_type = "「おにいさんの部屋で」", "dialogue"
+    you_line.translation, you_line.status = '"In your room."', status
+    db.flush()
+    apply_qc(you_line, SAMPLE_CONFIG)
+    db.flush()
+    return entry, you_line, hero_line

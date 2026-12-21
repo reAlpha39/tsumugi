@@ -1,12 +1,12 @@
 """Who speaks on and around a line, as character ids, for the glossary rule's "you" for a form of address."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy.orm import Session
 
 from app.db.models import Line
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.qc.rules import ADDRESS_WINDOW, Address, Issue, QcEnv, run_qc
+from app.qc.rules import ADDRESS_WINDOW, Address, Issue, QcEnv, qc_env, run_qc
 
 
 def _expand(character_id: int | None, groups: dict[int, frozenset[int]]) -> frozenset[int]:
@@ -54,3 +54,13 @@ def line_issues(db: Session, line: Line, text: str | None, config: ParserConfig,
     """QC of `text` as the line's translation, the way a save of it would judge it (box, size and who speaks around)."""
     return run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type,
                   font_size=line.font_size, address=address_of(db, line, env))
+
+
+def recheck_address_terms(db: Session, cause: str, extra_terms: Iterable[str] = ()) -> None:
+    """Re-check the lines of every held term, plus `extra_terms`: who speaks, and who a term belongs to, decide whether
+    a "you" is accepted, so a speaker or link change can leave a stored line stale either way."""
+    from app.qc.recheck import recheck_terms  # recheck imports this module
+
+    terms = {t.source for t in qc_env(db).glossary if t.holder is not None} | set(extra_terms)
+    if terms:
+        recheck_terms(db, terms, cause)

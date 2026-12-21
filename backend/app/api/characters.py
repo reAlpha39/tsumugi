@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AfterValidator, BaseModel, StringConstraints, model_validator
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.projects import project_ctx
@@ -28,6 +28,7 @@ from app.db.models import Character, GlossaryEntry, Line
 from app.importer import ORPHANED
 from app.person_names import apply_rename_updates, rename_updates
 from app.projects import ProjectContext
+from app.qc.address import recheck_address_terms
 from app.qc.recheck import recheck_terms
 from app.translation.speaker_merge import merge_held_speakers
 
@@ -203,9 +204,11 @@ def rename_preview(character_id: int, body: RenameBody, ctx: ProjectContext = De
 def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with ctx.Session() as db:
         character = _character(db, character_id)
+        unlinked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == character.id)).all()
         db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None))
         db.delete(character)
-        resolve_speakers(db)  # its lines go back to null
+        resolve_speakers(db)  # its lines go back to null, and the terms still held are re-checked
+        recheck_address_terms(db, "Character deleted", unlinked)  # the terms no longer held
         db.commit()
 
 

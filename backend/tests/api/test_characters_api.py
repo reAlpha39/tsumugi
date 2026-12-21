@@ -533,3 +533,20 @@ def test_rename_preview_route_matches_function(client, project_slug):
     assert r.json() == [{"entry_id": row["id"], "source_term": "一登", "old": "Ichito", "new": "Kazuto", "owners": 1, "ticked": True}]
     assert client.get(_url(project_slug)).json()[0]["given_en"] == "Ichito"  # a preview writes nothing
     assert client.post(_url(project_slug, "/9999/rename-preview"), json={"family_en": "", "given_en": ""}).status_code == 404
+
+
+def test_deleting_the_holder_sends_a_cleared_line_back(client, project_slug, db_for):
+    from tests.fixtures import held_you_project
+
+    with db_for(project_slug) as db:
+        _, you_line, _ = held_you_project(db)
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+        line_id = you_line.id
+        db.commit()
+
+    assert client.delete(_url(project_slug, f"/{hero_id}")).status_code == 204
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]

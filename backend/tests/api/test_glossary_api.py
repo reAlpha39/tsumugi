@@ -1,6 +1,6 @@
 import pytest
 
-from app.db.models import Line, Project
+from app.db.models import Character, Line, Project
 
 
 def _url(slug, tail=""):
@@ -551,15 +551,70 @@ def test_new_character_that_would_be_a_group_writes_nothing(client, project_slug
     assert len(client.get(f"/api/projects/{project_slug}/characters").json()) == 2
 
 
-def test_linking_alone_does_not_recheck_lines(client, project_slug, db_for):
-    ichito = _character(client, project_slug, name_jp="一登", given_en="Ichito")
-    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Ichito", "category": "person"}).json()
-    with db_for(project_slug) as db:
+def _stale_clean_line(db_for, slug):
+    with db_for(slug) as db:
         line = db.query(Line).first()
         line.source_raw, line.translation, line.status, line.qc_status = "一登", "Someone.", "drafted", "clean"  # a recheck would warn
         db.commit()
-        lid = line.id
+        return line.id
+
+
+def test_linking_a_person_row_rechecks_its_lines(client, project_slug, db_for):
+    ichito = _character(client, project_slug, name_jp="一登", given_en="Ichito")
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Ichito", "category": "person"}).json()
+    lid = _stale_clean_line(db_for, project_slug)
     assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": ichito["id"]}).status_code == 200
     with db_for(project_slug) as db:
-        line = db.get(Line, lid)
-        assert (line.status, line.qc_status) == ("drafted", "clean")
+        assert db.get(Line, lid).qc_status == "warning"  # the holder decides whether "you" is accepted
+
+
+def test_a_link_change_on_a_row_that_is_not_a_person_does_not_recheck_lines(client, project_slug, db_for):
+    entry = client.post(_url(project_slug), json={"source_term": "一登", "target_term": "Ichito", "category": "other"}).json()
+    lid = _stale_clean_line(db_for, project_slug)
+    assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": None}).status_code == 200
+    with db_for(project_slug) as db:
+        assert db.get(Line, lid).qc_status == "clean"
+
+
+def _held_you(db_for, slug, **kwargs):
+    from tests.fixtures import held_you_project
+
+    with db_for(slug) as db:
+        entry, you_line, hero_line = held_you_project(db, **kwargs)
+        db.commit()
+        return entry.id, you_line.id, hero_line.id
+
+
+def test_unlinking_the_holder_sends_a_cleared_line_back(client, project_slug, db_for):
+    entry_id, line_id, _ = _held_you(db_for, project_slug)
+
+    assert client.patch(_url(project_slug, f"/{entry_id}"), json={"character_id": None}).status_code == 200
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_linking_a_person_row_clears_its_you_lines(client, project_slug, db_for):
+    entry_id, line_id, _ = _held_you(db_for, project_slug, linked=False, status="drafted")
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).qc_status == "warning"
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+
+    assert client.patch(_url(project_slug, f"/{entry_id}"), json={"character_id": hero_id}).status_code == 200
+
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).qc_status == "clean"
+
+
+def test_new_character_from_a_row_clears_its_you_lines(client, project_slug, db_for):
+    entry_id, line_id, _ = _held_you(db_for, project_slug, linked=False, hero_exists=False, status="drafted")
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).qc_status == "warning"
+
+    response = client.post(_url(project_slug, f"/{entry_id}/character"), json={"name_jp": "主人公（名）"})
+
+    assert response.status_code == 201
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).qc_status == "clean"
