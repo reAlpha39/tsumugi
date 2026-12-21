@@ -28,6 +28,9 @@ MIN_ADDRESS_PREFIX = 2
 
 _KATAKANA = re.compile(r"[ァ-ヴー]{3,}")
 _JOINED_KATAKANA = re.compile(r"(?:[ァ-ヴー]{2,}・)+[ァ-ヴー]{2,}")
+# A sound or mimetic word: a two- or three-character unit said twice (ドキドキ, ズンズン). On one-night-after the term
+# audit found all of its 78 such candidates not a term; a real name of this shape can still be added by hand.
+_DOUBLED = re.compile(r"([ァ-ヴー]{2,3})\1")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
 _HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
 _ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[おご]?[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
@@ -174,7 +177,7 @@ def find_candidates(
             continue
         if term in skip or (skip_if and skip_if(term)):
             continue
-        if _only_marks(term):
+        if _only_marks(term) or ("katakana" in kinds and _DOUBLED.fullmatch(term)):
             continue
         if is_name(term):
             continue
