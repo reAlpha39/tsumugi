@@ -94,3 +94,12 @@ def test_an_orphan_parked_at_a_negative_ordinal_is_not_present(db):
     db.flush()
     assert hero.id not in address_of(db, line, env).present
     assert hero.id not in addresses_of(db, [line], env)[line.id].present
+
+
+def test_present_stops_at_six_lines_looking_back(db):
+    hero, nana, _, env = _world(db)
+    near = _scene(db, [hero, *[None] * 5, nana], path="a.ks")   # hero 6 lines before
+    far = _scene(db, [hero, *[None] * 6, nana], path="b.ks")    # hero 7 lines before
+    assert hero.id in address_of(db, near[-1], env).present
+    assert hero.id not in address_of(db, far[-1], env).present
+    assert hero.id not in addresses_of(db, far, env)[far[-1].id].present

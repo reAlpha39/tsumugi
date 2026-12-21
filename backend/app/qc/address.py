@@ -14,17 +14,17 @@ def _expand(character_id: int | None, groups: dict[int, frozenset[int]]) -> froz
     return frozenset({character_id}) | groups.get(character_id, frozenset())
 
 
-def _address(ordinal: int, rows: Sequence[tuple[int, int | None]], groups: dict[int, frozenset[int]]) -> Address:
-    own = frozenset().union(*(_expand(c, groups) for o, c in rows if o == ordinal))
+def _address(ordinal: int, by_ordinal: dict[int, int | None], groups: dict[int, frozenset[int]]) -> Address:
+    own = _expand(by_ordinal.get(ordinal), groups)
     around = frozenset().union(
-        *(_expand(c, groups) for o, c in rows if 0 < abs(o - ordinal) <= ADDRESS_WINDOW)
+        *(_expand(by_ordinal.get(o), groups) for o in range(ordinal - ADDRESS_WINDOW, ordinal + ADDRESS_WINDOW + 1) if o != ordinal)
     )
     return Address(speaker=own, present=around)
 
 
-def _rows(db: Session, file_id: int, low: int, high: int) -> list[tuple[int, int | None]]:
+def _rows(db: Session, file_id: int, low: int, high: int) -> dict[int, int | None]:
     q = db.query(Line.ordinal, Line.character_id).filter(Line.file_id == file_id, Line.ordinal.between(max(low, 0), high))  # orphans are parked at a negative ordinal
-    return [(o, c) for o, c in q]
+    return {o: c for o, c in q}  # (file_id, ordinal) is unique
 
 
 def address_of(db: Session, line: Line, env: QcEnv) -> Address | None:
