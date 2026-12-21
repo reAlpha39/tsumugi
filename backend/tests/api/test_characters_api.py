@@ -568,3 +568,21 @@ def test_removing_the_alias_that_names_a_held_term_sends_its_line_back(client, p
         line = db.get(Line, line_id)
         assert line.status == "drafted"
         assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_deleting_a_character_that_holds_a_term_by_name_sends_its_line_back(client, project_slug, db_for):
+    from tests.fixtures import held_you_project
+
+    with db_for(project_slug) as db:  # held by an alias, with no link: nothing to unlink
+        _, you_line, _ = held_you_project(db, linked=False, hero_aliases=["おにいさん"])
+        hero_id = db.query(Character).filter(Character.name_jp == "主人公（名）").one().id
+        line_id = you_line.id
+        assert you_line.status == "accepted" and you_line.qc_status == "clean"
+        db.commit()
+
+    assert client.delete(_url(project_slug, f"/{hero_id}")).status_code == 204
+
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted"
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]

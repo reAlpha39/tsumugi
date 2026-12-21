@@ -371,7 +371,10 @@ def _rollback_character(db: Session, proposal: Proposal) -> None:
         return
     if c.name_en != payload.get("name"):
         raise _changed_since_accepted(f'the name of "{proposal.key}"')
-    unlinked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == c.id)).all()
+    from app.qc.rules import qc_env  # qc imports this module's neighbours
+
+    linked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == c.id)).all()
+    unlinked = {*linked, *(t.source for t in qc_env(db).glossary if t.holder == c.id)}  # by link or by name
     db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None))
     db.delete(c)
     db.flush()

@@ -206,7 +206,8 @@ def rename_preview(character_id: int, body: RenameBody, ctx: ProjectContext = De
 def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with ctx.Session() as db:
         character = _character(db, character_id)
-        unlinked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == character.id)).all()
+        linked = db.scalars(select(GlossaryEntry.source_term).where(GlossaryEntry.character_id == character.id)).all()
+        unlinked = {*linked, *(t.source for t in qc_env(db).glossary if t.holder == character.id)}  # by link or by name
         db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None))
         db.delete(character)
         resolve_speakers(db)  # its lines go back to null, and the terms still held are re-checked
