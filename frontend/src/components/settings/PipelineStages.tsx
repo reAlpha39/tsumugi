@@ -338,7 +338,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
                 Escalate lines per call
                 <select
-                  className="rounded-control border border-rule bg-surface px-1.5 py-0.5"
+                  className="rounded-control border border-rule bg-surface py-0.5 pl-1.5"
                   disabled={busy || escalate === ''}
                   value={groupSize}
                   onChange={(e) => void chooseGroupSize(Number(e.target.value))}
