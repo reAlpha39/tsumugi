@@ -449,7 +449,7 @@ def test_the_draft_default_ends_with_the_quote_rule():
 
 
 def test_the_pre_quotes_constant_is_todays_draft_default():
-    assert [prompt.DRAFT_SYSTEM, prompt.DRAFT_USER_PRE_QUOTES] == _frozen()["draft_pre_quotes"]
+    assert [prompt.DRAFT_SYSTEM_PRE_NARRATOR, prompt.DRAFT_USER_PRE_QUOTES] == _frozen()["draft_pre_quotes"]
 
 
 def test_open_db_upgrades_the_pre_quotes_draft_default(tmp_path):
@@ -524,3 +524,50 @@ def test_new_defaults_match_the_pilot_texts():
     assert prompt.FLUENCY_SYSTEM == (PILOT / "candidate-fluency-system.txt").read_text(encoding="utf-8")
     assert prompt.REVIEW_SYSTEM_PRE_STACK == (PILOT / "control-review-system.txt").read_text(encoding="utf-8")
     assert prompt.FLUENCY_SYSTEM_PRE_STACK == (PILOT / "control-fluency-system.txt").read_text(encoding="utf-8")
+
+
+# The sentence measured on one-night-after (2026-12-21): Ran's narration after a mid-chunk switch read "she" in 9 of 13
+# Luna drafts without it, 0 of 13 with it.
+NARRATOR_RULE = (
+    "Narration can switch to another character's point of view partway through a chunk, often at a scene change "
+    "after the protagonist has left. When the narration follows a character's own actions and thoughts while the "
+    "protagonist is not there, that character is narrating: write those lines in that character's first person "
+    "(I, my), not as she or he."
+)
+
+
+def test_the_draft_default_ends_with_the_narrator_rule():
+    system, user = _frozen()["draft_pre_narrator"]
+    assert [prompt.DRAFT_SYSTEM_PRE_NARRATOR, prompt.DRAFT_USER] == [system, user]
+    assert DEFAULT_TEMPLATES["draft"][1:] == (system.rstrip() + "\n" + NARRATOR_RULE, user)
+    check_template("draft", *DEFAULT_TEMPLATES["draft"][1:])
+
+
+def test_open_db_upgrades_the_pre_narrator_draft_default(tmp_path):
+    path = tmp_path / "pre-narrator.sqlite"
+    row_id = _draft_row(path, *_frozen()["draft_pre_narrator"])
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            row = db.get(PromptTemplate, row_id)
+            assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["draft"][1:]
+        open_db.cache_clear()
+
+
+def test_an_older_draft_default_reaches_the_narrator_rule(tmp_path):
+    path = tmp_path / "pre-quotes-to-narrator.sqlite"
+    row_id = _draft_row(path, *_frozen()["draft_pre_quotes"])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["draft"][1:]
+
+
+def test_an_edited_draft_stays_without_the_narrator_rule(tmp_path):
+    path = tmp_path / "edited-pre-narrator.sqlite"
+    system, user = _frozen()["draft_pre_narrator"]
+    row_id = _draft_row(path, system + "\nBe brief.", user)
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == (system + "\nBe brief.", user)

@@ -17,8 +17,8 @@ from app.translation.prompt import (
     DEFAULT_TEMPLATES,
     REVIEW_SYSTEM_M3A,
     REVIEW_USER_M3A,
-    DRAFT_SYSTEM, DRAFT_SYSTEM_PRE_NOTES,
-    DRAFT_USER_PRE_NOTES, DRAFT_USER_PRE_QUOTES,
+    DRAFT_SYSTEM_PRE_NARRATOR, DRAFT_SYSTEM_PRE_NOTES,
+    DRAFT_USER, DRAFT_USER_PRE_NOTES, DRAFT_USER_PRE_QUOTES,
     ESCALATE_SYSTEM_PRE_JUDGE, ESCALATE_USER_PRE_JUDGE,
     FLUENCY_SYSTEM_PRE_JUDGE, FLUENCY_USER_PRE_JUDGE, FLUENCY_SYSTEM_PRE_SOURCE, FLUENCY_USER,
     REVIEW_SYSTEM_PRE_JUDGE, REVIEW_USER_PRE_JUDGE,
@@ -94,6 +94,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _upgrade_certainty_template(maker)
     _upgrade_quote_template(maker)
     _upgrade_stack_templates(maker)
+    _upgrade_narrator_template(maker)
     if _server_process:
         _fail_interrupted_jobs(maker)
     return maker
@@ -298,7 +299,12 @@ def _upgrade_certainty_template(maker: sessionmaker[Session]) -> None:
 
 def _upgrade_quote_template(maker: sessionmaker[Session]) -> None:
     """The default draft template before the quote rule takes it; an edited one stays."""
-    _upgrade_defaults(maker, {"draft": (DRAFT_SYSTEM, DRAFT_USER_PRE_QUOTES)})
+    _upgrade_defaults(maker, {"draft": (DRAFT_SYSTEM_PRE_NARRATOR, DRAFT_USER_PRE_QUOTES)})
+
+
+def _upgrade_narrator_template(maker: sessionmaker[Session]) -> None:
+    """The default draft template before the narrator sentence takes it; an edited one stays."""
+    _upgrade_defaults(maker, {"draft": (DRAFT_SYSTEM_PRE_NARRATOR, DRAFT_USER)})
 
 
 def _upgrade_stack_templates(maker: sessionmaker[Session]) -> None:

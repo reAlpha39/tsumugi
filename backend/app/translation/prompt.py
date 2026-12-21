@@ -106,11 +106,20 @@ Upcoming lines (context only, do not translate):
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
 
-DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NOTES.replace(
+DRAFT_SYSTEM_PRE_NARRATOR = DRAFT_SYSTEM_PRE_NOTES.replace(
     "Follow the glossary and the style guide exactly.",
     "Follow fixed glossary entries exactly. The glossary may list several English forms for a flexible entry, each with a note on when it fits. "
     "Use the listed form whose note fits this line; never use a form that is not listed. Follow the style guide exactly.",
 )
+# Measured on one-night-after (2026-12-21): a chunk that opens in the protagonist's narration and switches to a
+# heroine's had her narration as "she" in 9 of 13 Luna drafts without this sentence, 0 of 13 with it.
+DRAFT_NARRATOR_RULE = (
+    "Narration can switch to another character's point of view partway through a chunk, often at a scene change "
+    "after the protagonist has left. When the narration follows a character's own actions and thoughts while the "
+    "protagonist is not there, that character is narrating: write those lines in that character's first person "
+    "(I, my), not as she or he."
+)
+DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NARRATOR.rstrip() + "\n" + DRAFT_NARRATOR_RULE
 DRAFT_USER_PRE_QUOTES = DRAFT_USER_PRE_NOTES.replace(
     'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}.',
     'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>", "term_notes": {"<entry id>": "<one short sentence>"}}. '
