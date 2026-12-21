@@ -486,3 +486,28 @@ def test_preview_reads_the_lines_box_at_its_font_size(db):
     assert report.checked == 2 and report.sent_back == 1
     assert report.samples[0]["line_id"] == sized.id
     assert "at font size 45" in report.samples[0]["message"]
+
+
+def test_preview_and_recheck_agree_with_a_save_on_a_held_you_line(db):
+    from app.qc.rules import qc_env
+    from tests.test_qc_address import _world
+
+    hero, nana, _, _ = _world(db)
+    sf = ScriptFile(relative_path="held.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    speech = "「おにいさんの部屋で」"
+    first = _make_line(db, sf.id, 1, speech, '"In your room."')
+    second = _make_line(db, sf.id, 2, speech, '"In your room."')
+    narrated = _make_line(db, sf.id, 3, speech, "In your room.")
+    first.character_id = second.character_id = nana.id
+    hero_line = _make_line(db, sf.id, 4, "あ", None, status="untranslated")
+    hero_line.character_id = hero.id
+    first.line_type = second.line_type = "dialogue"
+    narrated.line_type = "narration"
+    db.flush()
+    assert qc_env(db).holders
+
+    assert preview(db).sent_back == 1
+    recheck_lines(db, [first, second, narrated], "test")
+    assert [l.status for l in (first, second, narrated)] == ["accepted", "accepted", "drafted"]

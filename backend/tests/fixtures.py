@@ -29,3 +29,19 @@ SAMPLE_CONFIG = ParserConfig.from_dict({"speaker_tag": "name.text", "text_attrs"
 
 def ks_bytes(text: str, encoding: Literal["utf-16", "cp932"]) -> bytes:
     return encode_utf16(text) if encoding == "utf-16" else text.encode("cp932")
+
+
+def held_you_scene(db, you_line, hero_line):
+    """`you_line` is a line of speech by Nana, `hero_line` the hero's line beside it; the hero holds the person
+    entry おにいさん. Returns the line's source, which is clean when its English says "you"."""
+    from app.db.models import Character, GlossaryEntry
+
+    hero = Character(name_jp="主人公（名）", name_en="", aliases=[])
+    nana = Character(name_jp="深山 ナナ", name_en="", aliases=["ナナ"])
+    db.add_all([hero, nana])
+    db.flush()
+    db.add(GlossaryEntry(source_term="おにいさん", target_term="Onii-san", category="person", character_id=hero.id))
+    you_line.source_raw, you_line.line_type, you_line.character_id = "「おにいさんの部屋で」", "dialogue", nana.id
+    hero_line.character_id = hero.id
+    db.flush()
+    return you_line.source_raw

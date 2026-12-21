@@ -1,6 +1,7 @@
 from app.db.models import Character, GlossaryEntry, Line, ScriptFile
-from app.qc.address import address_of, addresses_of
-from app.qc.rules import QcEnv, qc_env
+from app.qc.address import address_of, addresses_of, line_issues
+from app.qc.rules import QcEnv, apply_qc, qc_env
+from tests.fixtures import SAMPLE_CONFIG
 
 
 def _character(db, name_jp, aliases=()):
@@ -103,3 +104,26 @@ def test_present_stops_at_six_lines_looking_back(db):
     assert hero.id in address_of(db, near[-1], env).present
     assert hero.id not in address_of(db, far[-1], env).present
     assert hero.id not in addresses_of(db, far, env)[far[-1].id].present
+
+
+def _held_you_line(db, translation):
+    hero, nana, _, env = _world(db)
+    line, _hero_line = _scene(db, [nana, hero])
+    line.source_raw, line.line_type, line.translation = "「おにいさんの部屋で」", "dialogue", translation
+    return line, env
+
+
+def test_line_issues_clears_a_held_you_line(db):
+    line, env = _held_you_line(db, '"In your room."')
+    assert line_issues(db, line, line.translation, SAMPLE_CONFIG, env) == []
+
+
+def test_line_issues_judges_the_given_text_not_the_stored_one(db):
+    line, env = _held_you_line(db, '"In your room."')
+    assert [i.rule for i in line_issues(db, line, '"In his room."', SAMPLE_CONFIG, env)] == ["GLOSSARY_CONSISTENCY"]
+
+
+def test_apply_qc_computes_the_address(db):
+    line, _ = _held_you_line(db, '"In your room."')
+    apply_qc(line, SAMPLE_CONFIG)
+    assert line.qc_status == "clean"

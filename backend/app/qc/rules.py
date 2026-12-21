@@ -321,11 +321,19 @@ def qc_env(db: Session) -> QcEnv:
                  cp932=adapter_for(engine).writes_cp932(), holder_groups=_holder_groups(terms, characters))
 
 
-def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
+_UNSET = object()  # apply_qc's address: not given (read it from the line's scene), as against None (the rule off)
+
+
+def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None, address: Address | None | object = _UNSET) -> None:
+    session = object_session(line)
     if env is None:
-        session = object_session(line)
         env = qc_env(session) if session is not None else QcEnv()
-    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
+    if address is _UNSET:
+        from app.qc.address import address_of  # address imports this module
+
+        address = address_of(session, line, env) if session is not None else None
+    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type,
+                    font_size=line.font_size, address=address)
     line.qc_status = qc_status(issues)
     line.qc_issues = [asdict(i) for i in issues]  # reassigned, so MutableList tracks it
     if line.status == "accepted" and line.qc_issues:

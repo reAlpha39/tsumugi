@@ -15,7 +15,8 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
-from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
+from app.qc.address import line_issues
+from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.earlier import restore_block, restores
 from app.translation.names import EMPTY, characters_block, glossary_block
@@ -211,7 +212,7 @@ def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfi
         return None
     masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
-    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db), line_type=line.line_type, font_size=line.font_size)]
+    new = [asdict(i) for i in line_issues(db, line, text, config, qc_env(db))]
     if not new or any(issue["rule"] != BOX_OVERFLOW for issue in new) or is_progress(old, new):
         return None
     if _was_restored(db, line, text):
@@ -239,7 +240,7 @@ def apply_fix(
     text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
     env = qc_env(db)
     old_issues = line.qc_issues or []
-    new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
+    new_issues_raw = line_issues(db, line, text, config, env)
     new_issues = [asdict(i) for i in new_issues_raw]
 
     before = line.translation or ""

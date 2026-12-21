@@ -13,6 +13,7 @@ from app.engines.kirikiri.tags import effective_config
 from app.importer import ORPHANED
 from app.needs_reasons import GROUP_LABELS, line_groups, reason_group
 from app.projects import parser_config
+from app.qc.address import addresses_of
 from app.qc.rules import apply_qc, glossary_source, qc_env, qc_label, run_qc
 
 SAMPLE_COUNT = 10
@@ -39,6 +40,7 @@ def preview(db: Session) -> RecheckReport:
     project = db.query(Project).one_or_none()
     config = parser_config(project) if project is not None else ParserConfig()
     env = qc_env(db)
+    addresses = addresses_of(db, lines, env)
 
     checked = len(lines)
     would_send_back = 0
@@ -46,7 +48,7 @@ def preview(db: Session) -> RecheckReport:
     candidates_by_group: dict[str, list[dict]] = defaultdict(list)
 
     for line in lines:
-        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)
+        issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size, address=addresses.get(line.id))
         if line.status == "accepted" and issues:
             would_send_back += 1
             labels = [qc_label(asdict(iss)) for iss in issues]
@@ -106,6 +108,7 @@ def recheck_lines(db: Session, lines: list[Line], cause: str) -> RecheckReport:
     project = db.query(Project).one_or_none()
     config = parser_config(project) if project is not None else ParserConfig()
     env = qc_env(db)
+    addresses = addresses_of(db, lines, env)
 
     checked = len(lines)
     sent_back = 0
@@ -113,7 +116,7 @@ def recheck_lines(db: Session, lines: list[Line], cause: str) -> RecheckReport:
 
     for line in lines:
         was_accepted = line.status == "accepted"
-        apply_qc(line, config, env)
+        apply_qc(line, config, env, address=addresses.get(line.id))
         if was_accepted and line.status == "drafted":
             sent_back += 1
             labels = [qc_label(iss) for iss in line.qc_issues]

@@ -17,7 +17,8 @@ from app.glossary_matching import source_mentioned
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import effective_config, mask_for_line, mask_translation, unmask
 from app.projects import parser_config
-from app.qc.rules import apply_qc, blank_source, glossary_source, qc_env, qc_label, run_qc, with_form
+from app.qc.address import line_issues
+from app.qc.rules import apply_qc, blank_source, glossary_source, qc_env, qc_label, with_form
 from app.queries import needs_polish_filter
 from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
@@ -380,7 +381,7 @@ def apply_fluency(
         if proposed_form:
             entry = db.get(GlossaryEntry, proposed_form.entry_id)
             env = with_form(env, entry.source_term, proposed_form.form)
-        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size)]
+        candidate_issues = [asdict(i) for i in line_issues(db, line, text, config, env)]
         candidate_counts = issue_ids(candidate_issues)
         current_counts = issue_ids(line.qc_issues or [])
         if not (candidate_counts <= current_counts):

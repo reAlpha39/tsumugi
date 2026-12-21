@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from sqlalchemy.orm import Session
 
 from app.db.models import Line
-from app.qc.rules import ADDRESS_WINDOW, Address, QcEnv
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.qc.rules import ADDRESS_WINDOW, Address, Issue, QcEnv, run_qc
 
 
 def _expand(character_id: int | None, groups: dict[int, frozenset[int]]) -> frozenset[int]:
@@ -47,3 +48,9 @@ def addresses_of(db: Session, lines: Sequence[Line], env: QcEnv) -> dict[int, Ad
         rows = _rows(db, file_id, min(ordinals) - ADDRESS_WINDOW, max(ordinals) + ADDRESS_WINDOW)
         out.update({l.id: _address(l.ordinal, rows, groups) for l in group})
     return out
+
+
+def line_issues(db: Session, line: Line, text: str | None, config: ParserConfig, env: QcEnv) -> list[Issue]:
+    """QC of `text` as the line's translation, the way a save of it would judge it (box, size and who speaks around)."""
+    return run_qc(line.source_raw, text, config, line.qc_ignored, env=env, line_type=line.line_type,
+                  font_size=line.font_size, address=address_of(db, line, env))
