@@ -1,0 +1,40 @@
+Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Box:
+{{box}}
+
+Earlier lines of the scene (context only, do not change them):
+{{history}}
+
+The scene from the first to the last line to decide (a line marked [#id] is one to decide, the rest is context only, do not change it):
+{{span}}
+
+Each line to decide is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"draft": the current English translation.
+"flags": the doubts raised so far, each with the "stage" and "author" that raised it and its "note".
+"issues": what QC found in the draft, each with a "label" and a "message".
+"box": the box size for this line.
+
+Lines to decide:
+{{lines}}
+
+Later lines of the scene (context only, do not change them):
+{{preview}}
+
+A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.
+
+Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite"|"flag", "text": "...", "note": "..."}:
+- "keep": the line is faithful and reads right; text is omitted; say in the note why the doubt does not hold.
+- "rewrite": repair a real error; provide corrected English in "text" that fits the box and keeps every [[T0]] placeholder; say in the note what was wrong.
+- "flag": the scene still cannot settle it; say in the note what is unresolved.
+The note is required on all three actions: one short sentence.{{term_rule}}

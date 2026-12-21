@@ -6,16 +6,17 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "span", "box", "term_rule", "certainty_rule"}
 # Stable display order follows the builders' values dictionaries.
-_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "box", "term_rule", "certainty_rule")
-_TRANSLATING = VARIABLES - {"recall", "scene", "evidence", "term_rule", "certainty_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only; certainty_rule is review only
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "recall", "scene", "evidence", "history", "preview", "lines", "span", "box", "term_rule", "certainty_rule")
+_TRANSLATING = VARIABLES - {"recall", "scene", "evidence", "span", "term_rule", "certainty_rule"}  # only the judge sees evidence; span is the grouped escalate scene only; term_rule is review, fluency and escalate only; certainty_rule is review only
 STAGE_VARIABLES = {
     "draft": frozenset(_TRANSLATING - {"box"}),
     "review": frozenset(_TRANSLATING - {"box"} | {"term_rule", "certainty_rule"}),
     "fluency": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
     "autofix": frozenset(_TRANSLATING),
     "escalate": frozenset(_TRANSLATING | {"term_rule"}),
+    "escalate_group": frozenset(_TRANSLATING | {"term_rule", "span"}),
     "rereview_check": frozenset({"characters", "glossary", "recall", "scene", "lines"}),
     "judge": frozenset({"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
@@ -509,6 +510,40 @@ Scene (Japanese, with the current English of the other lines; ">>" marks the lin
 
 Reply with only a JSON object mapping the line id to {"action": "keep" | "restore" | "flag", "note": "..."}. For restore and flag, the note names the material error in one sentence."""
 
+# The grouped Escalate wording the 2026-12-20 pilot measured: today's escalate template with these edits
+# (old text, new text); each old text must occur exactly once.
+_ESCALATE_GROUP_SYSTEM_EDITS = (
+    ("giving a second opinion on one line of localized dialogue, with a wide view of the scene.",
+     "giving a second opinion on several lines of localized dialogue from one scene, with a wide view of the scene. "
+     "Decide each marked line on its own."),
+    ("raised a flag or a QC issue on it.", "raised a flag or a QC issue on each of these lines."),
+)
+_ESCALATE_GROUP_USER_EDITS = (
+    ("The line to decide is a JSON object with these fields:",
+     "The scene from the first to the last line to decide (a line marked [#id] is one to decide, the rest is context "
+     "only, do not change it):\n{{span}}\n\nEach line to decide is a JSON object with these fields:"),
+    ('"issues": what QC found in the draft, each with a "label" and a "message".',
+     '"issues": what QC found in the draft, each with a "label" and a "message".\n"box": the box size for this line.'),
+    ("Line:\n{{lines}}", "Lines to decide:\n{{lines}}"),
+    ("Reply with only a JSON object mapping the line id to", "Reply with only a JSON object mapping each line id to"),
+)
+
+
+def grouped_escalate_templates(system: str, user: str) -> tuple[str, str]:
+    """The escalate template pair reworded for several lines per call; ValueError names an anchor not found once."""
+    parts = []
+    for text, edits in ((system, _ESCALATE_GROUP_SYSTEM_EDITS), (user, _ESCALATE_GROUP_USER_EDITS)):
+        for old, _ in edits:
+            if text.count(old) != 1:
+                raise ValueError(f"anchor not found exactly once: {old[:60]!r}")
+        for old, new in edits:
+            text = text.replace(old, new)
+        parts.append(text)
+    return parts[0], parts[1]
+
+
+ESCALATE_GROUP_SYSTEM, ESCALATE_GROUP_USER = grouped_escalate_templates(ESCALATE_SYSTEM, ESCALATE_USER)
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
@@ -516,6 +551,7 @@ DEFAULT_TEMPLATES = {
     "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
     "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
     "escalate": ("Default escalate", ESCALATE_SYSTEM, ESCALATE_USER),
+    "escalate_group": ("Default escalate (grouped)", ESCALATE_GROUP_SYSTEM, ESCALATE_GROUP_USER),
     "judge": ("Default judge", JUDGE_SYSTEM, JUDGE_USER),
     "rereview_check": ("Default re-review check", REREVIEW_CHECK_SYSTEM, REREVIEW_CHECK_USER),
 }

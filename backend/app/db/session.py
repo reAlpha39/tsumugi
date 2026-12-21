@@ -83,6 +83,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _add_ruby_emphasis_rule(maker)
     _seed_template(maker, "fluency")
     _seed_template(maker, "escalate")
+    _seed_template(maker, "escalate_group")
     _seed_template(maker, "judge")
     _seed_template(maker, "rereview_check")
     _upgrade_notes_templates(maker)

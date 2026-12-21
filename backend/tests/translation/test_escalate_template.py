@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from app.db import session as session_module
 from app.db.models import PromptTemplate
 from app.db.session import open_db
@@ -92,3 +94,41 @@ def test_the_seed_adds_an_active_template_when_only_an_inactive_one_exists(tmp_p
     with maker() as db:
         rows = db.query(PromptTemplate).filter_by(stage="escalate").order_by(PromptTemplate.id).all()
         assert [row.is_active for row in rows] == [False, True]
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_grouped_default_equals_the_measured_template():
+    from app.translation.prompt import ESCALATE_GROUP_SYSTEM, ESCALATE_GROUP_USER
+
+    assert ESCALATE_GROUP_SYSTEM == (FIXTURES / "esc5-system.txt").read_text(encoding="utf-8")
+    assert ESCALATE_GROUP_USER == (FIXTURES / "esc5-user.txt").read_text(encoding="utf-8")
+
+
+def test_grouped_edits_fail_on_a_missing_anchor():
+    from app.translation.prompt import ESCALATE_USER, grouped_escalate_templates
+
+    with pytest.raises(ValueError, match="anchor"):
+        grouped_escalate_templates("no anchors", ESCALATE_USER)
+
+
+def test_span_is_a_grouped_variable_only():
+    from app.translation.prompt import STAGE_VARIABLES, TemplateError, check_template
+
+    assert "span" in STAGE_VARIABLES["escalate_group"]
+    assert "span" not in STAGE_VARIABLES["escalate"]
+    with pytest.raises(TemplateError, match="unknown variable for escalate: span"):
+        check_template("escalate", "s", "{{span}} {{lines}}")
+    check_template("escalate_group", "s", "{{span}} {{lines}}")
+
+
+def test_open_db_seeds_the_grouped_template(tmp_path: Path):
+    open_db.cache_clear()
+    path = tmp_path / "grouped.db"
+    open_db(path)
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        rows = db.query(PromptTemplate).filter_by(stage="escalate_group").all()
+        assert len(rows) == 1 and rows[0].is_active is True
+        assert (rows[0].name, rows[0].system_prompt, rows[0].user_prompt_template) == DEFAULT_TEMPLATES["escalate_group"]
