@@ -1,5 +1,6 @@
 from dataclasses import replace
 import json
+from pathlib import Path
 import re
 
 import pytest
@@ -13,6 +14,7 @@ from app.translation.escalate import (
     ESCALATE_AFTER,
     ESCALATE_BEFORE,
     ESCALATE_CHUNK_SIZE,
+    ESCALATE_GROUP_MAX_CHARS,
     ESCALATE_MIN_AFTER,
     ESCALATE_MIN_BEFORE,
     ESCALATE_PROMPT_BUDGET,
@@ -20,9 +22,13 @@ from app.translation.escalate import (
     ESCALATE_TOO_LONG,
     build_escalate_request,
     over_budget,
+    runner_prompt_cap,
     window_caps,
 )
+from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.ladder import Step
+from app.translation.prompt import TemplateText
+from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 from tests.translation.test_rejected_autofix import CANDIDATE, restored_line
 
@@ -381,3 +387,150 @@ def test_the_box_is_the_lines_own_at_its_font_size(db, imported_lines):
     line.font_size = None
     request = build_escalate_request(db, project, [line], replace(SAMPLE_CONFIG, bgi_default_font_size=36))
     assert "48 characters per row, 3 rows" in request.user
+
+
+# --- grouped requests ---
+
+GOLDEN = Path(__file__).parent / "fixtures" / "escalate-one-line-golden.json"
+GROUP = (10, 14, 18)
+
+
+def _golden_target(db):
+    """The fixture tests/translation/fixtures/escalate-one-line-golden.json was recorded from, at 781e0e4f."""
+    target = _file(db, 260)[TARGET]
+    target.flags = [{"stage": "review", "author": "agy", "note": "who is he?"}]
+    target.qc_issues = [{"rule": "BOX_OVERFLOW", "severity": "warning", "message": "Too long for box"}]
+    return target
+
+
+def _group(db, lines, ordinals=GROUP, **kwargs):
+    return build_escalate_request(db, db.query(Project).one(), [lines[i] for i in ordinals], ParserConfig(), **kwargs)
+
+
+def _items(request):
+    return json.loads(re.search(r"^\[\{.*\}\]$", request.user, re.M).group(0))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"capped": True}, {"capped": False}, {"group_template": TemplateText("G {{style_guide}}", "G {{lines}} {{span}}")}],
+)
+def test_one_line_piece_is_byte_identical(db, kwargs):
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+
+    request = _build(db, _golden_target(db), **kwargs)
+
+    assert {
+        "system": request.system,
+        "user": request.user,
+        "line_ids": list(request.line_ids),
+        "window": list(request.window),
+        "response_schema": request.response_schema,
+    } == golden
+
+
+def test_group_renders_span_marks_and_boxes(db):
+    lines = _file(db, 60)
+    project = db.query(Project).one()
+    project.chars_per_line, project.lines_per_box = 46, 3
+
+    request = _group(db, lines)
+
+    ids = tuple(lines[i].id for i in GROUP)
+    assert request.line_ids == ids
+    for line_id in ids:
+        assert request.user.count(f"[#{line_id}]") == 1
+    for i in range(11, 18):
+        if i not in GROUP:
+            assert f"[#{lines[i].id}]" not in request.user
+            assert f"行{i:03d}" in request.user  # context inside the span
+    items = _items(request)
+    assert [item["id"] for item in items] == [str(line_id) for line_id in ids]
+    assert all(item["box"] == "46 characters per row, 3 rows" for item in items)
+    assert set(json.loads(request.response_schema)["properties"]) == {str(line_id) for line_id in ids}
+
+
+def test_group_carries_each_targets_restore_block(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first = restored_line(db, lines[1].id)
+        db.query(GlossaryEntry).delete()  # restored_line adds the same entry again
+        second = restored_line(db, lines[3].id)
+        request = build_escalate_request(db, db.query(Project).one(), [first, second], SAMPLE_CONFIG)
+        entries = json.loads(request.user[request.user.index(RESTORE_BLOCK_INTRO) + len(RESTORE_BLOCK_INTRO):].splitlines()[0])
+        assert [entry["id"] for entry in entries] == [str(first.id), str(second.id)]
+
+
+def test_group_span_skips_lines_that_no_longer_parse(db):
+    lines = _file(db, 60)
+    lines[12].source_raw = "[unclosed"
+
+    request = _group(db, lines)
+
+    assert "unclosed" not in request.user and "T012" not in request.user
+    assert "行011" in request.user and "行013" in request.user
+
+
+def test_capped_group_fits_the_budget(db):
+    lines = _file(db, 120, width=300)
+
+    request = _group(db, lines, (60, 64, 68))
+
+    assert request.prompt_chars <= ESCALATE_PROMPT_BUDGET
+    assert request.window[0] == ESCALATE_MIN_BEFORE and ESCALATE_MIN_AFTER <= request.window[1] < 50
+    ordinals = _context_ordinals(request)
+    assert [n for n in ordinals if n < 60] == list(range(50, 60))  # the nearest before the first
+    assert [n for n in ordinals if n > 68] == list(range(69, 69 + request.window[1]))  # the nearest after the last
+
+
+def test_uncapped_group_keeps_a_single_lines_context(db):
+    lines = _file(db, 400, width=194)
+    one_line = _build(db, lines[TARGET])
+    assert one_line.window[1] == 50 and ESCALATE_MIN_BEFORE < one_line.window[0] < 150  # the one line is trimmed
+
+    request = _group(db, lines, (TARGET, TARGET + 4, TARGET + 8), capped=False)
+
+    assert request.window == one_line.window
+    assert ESCALATE_PROMPT_BUDGET < request.prompt_chars <= ESCALATE_GROUP_MAX_CHARS
+    assert _group(db, lines, (TARGET, TARGET + 4, TARGET + 8)).window[0] < one_line.window[0]  # capped keeps less
+
+
+def test_uncapped_group_room_counts_the_single_lines_characters_block(db):
+    lines = _file(db, 400, width=194)
+    lines[TARGET - 30].speaker_raw = "セイバー"
+    db.add(Character(name_jp="セイバー", name_en="Saber", notes="n" * 3_000))
+    db.flush()
+    resolve_speakers(db)
+
+    request = _group(db, lines, (TARGET, TARGET + 4), capped=False)
+
+    assert request.window == _build(db, lines[TARGET]).window
+
+
+def test_edited_single_template_governs_only_one_line_pieces(db):
+    lines = _file(db, 60)
+    db.query(PromptTemplate).filter_by(stage="escalate").update(
+        {"system_prompt": "SINGLE {{style_guide}}", "user_prompt_template": "SINGLE {{lines}}"}
+    )
+
+    assert _build(db, lines[10]).system == "SINGLE "
+    grouped = _group(db, lines)
+    assert "SINGLE" not in grouped.system + grouped.user
+    assert "Lines to decide:" in grouped.user
+
+
+def test_group_template_override_reaches_grouped_pieces(db):
+    lines = _file(db, 60)
+    request = _group(db, lines, group_template=TemplateText("GROUPMARK {{style_guide}}", "U {{span}}\n{{lines}}"))
+    assert request.system == "GROUPMARK " and request.user.startswith("U ")
+
+
+def test_unknown_variable_in_group_template_raises(db):
+    lines = _file(db, 60)
+    with pytest.raises(KeyError):
+        _group(db, lines, group_template=TemplateText("S", "{{nope}}"))
+
+
+def test_agy_runner_reports_its_prompt_cap():
+    assert AgyRunner.prompt_cap == MAX_PROMPT_CHARS
+    assert runner_prompt_cap(FakeRunner()) is None

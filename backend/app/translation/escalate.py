@@ -14,7 +14,17 @@ from app.wrap import box_for
 from app.qc.rules import qc_label
 from app.queries import line_id_in, needs_escalation_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS
-from app.translation.chunker import HISTORY_LINES, PREVIEW_LINES, ContextLine, _parses, build_context, format_context
+from app.importer import ORPHANED
+from app.translation.chunker import (
+    HISTORY_LINES,
+    PREVIEW_LINES,
+    ChunkContext,
+    ContextLine,
+    _parses,
+    build_context,
+    context_line,
+    format_context,
+)
 from app.translation.earlier import restore_block
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
@@ -34,6 +44,8 @@ ESCALATE_CHUNK_SIZE = 1
 ESCALATE_GROUP_SPAN = 20
 ESCALATE_GROUP_MAX = 5
 ESCALATE_PROMPT_BUDGET = MAX_PROMPT_CHARS - 1_500  # margin for command-line escaping
+# The ceiling for a grouped call on a runner with no prompt cap, where a group keeps a single line's context.
+ESCALATE_GROUP_MAX_CHARS = 60_000
 ESCALATE_TOO_LONG = (
     "the escalate prompt is too long even with 10 lines before and 3 after; shorten the style guide or the glossary"
 )
@@ -104,8 +116,13 @@ def _cost(line: ContextLine) -> int:
     return len(format_context([line], with_translation=True)) + 1  # the line and the newline that joins it
 
 
-def over_budget(request: ChunkRequest) -> bool:
-    return request.prompt_chars > ESCALATE_PROMPT_BUDGET
+def over_budget(request: ChunkRequest, limit: int = ESCALATE_PROMPT_BUDGET) -> bool:
+    return request.prompt_chars > limit
+
+
+def runner_prompt_cap(runner) -> int | None:
+    """The most prompt characters the runner can send (agy on the command line), or None when it has no cap."""
+    return getattr(runner, "prompt_cap", None)
 
 
 def build_escalate_request(
@@ -117,56 +134,133 @@ def build_escalate_request(
     history_lines: int | None = None,
     characters: bool = True,
     template: TemplateText | None = None,
+    group_template: TemplateText | None = None,
     judge_on: bool = False,
+    capped: bool = True,
 ) -> ChunkRequest:
     """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
     The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
     the farthest lines after, never under 10 and 3 or the requested window if smaller) until the prompt fits
     ESCALATE_PROMPT_BUDGET. The restore block (from earlier.restore_block) is part of the prompt that budget measures,
     so context is trimmed to make room for it. It never raises
-    when the floor is still over budget: the caller checks over_budget()."""
-    template = template or active_template(db, "escalate")
+    when the floor is still over budget: the caller checks over_budget().
+
+    A chunk of two or more lines of one file is one grouped request (_build_group_request); group_template and
+    capped apply to it only."""
+    if len(chunk) > 1:
+        return _build_group_request(
+            db, project, chunk, config, history_lines=history_lines, characters=characters, template=template,
+            group_template=group_template, judge_on=judge_on, capped=capped,
+        )
+    render_request, context = _one_line(
+        db, project, chunk[0], config, history_lines=history_lines, characters=characters,
+        template=template or active_template(db, "escalate"), judge_on=judge_on,
+    )
+    room = ESCALATE_PROMPT_BUDGET - render_request([], []).prompt_chars
+    return typed(render_request(*_trim(context.history, context.preview, room)), _reply_item(judge_on))
+
+
+def _one_line(db, project, target, config, *, history_lines, characters, template, judge_on):
+    """(render_request(history, preview), context) for the one-line request of target."""
     before_cap, after_cap = window_caps(history_lines)
-    context = build_context(db, chunk, config, engine=project.engine, history_lines=before_cap, preview_lines=after_cap)
-    target = chunk[0]
+    context = build_context(db, [target], config, engine=project.engine, history_lines=before_cap, preview_lines=after_cap)
     (target_line,) = context.lines
     term_notes = notes_for_lines(db, [target_line.id]).get(target_line.id, [])
-
     base = {
+        **_shared_values(db, project, context, characters=characters, judge_on=judge_on),
+        "box": _box(project, config, target.font_size),
+        "lines": json.dumps([_item(target, target_line, term_notes)], ensure_ascii=False),
+    }
+    restored = restore_block(db, [target], config, engine=project.engine)
+    return _renderer(template, base, restored, config, (target.id,)), context
+
+
+def _build_group_request(db, project, chunk, config, *, history_lines, characters, template, group_template, judge_on,
+                         capped) -> ChunkRequest:
+    """One view of the scene for the group: history before the first line, a span block from the first line to the
+    last with each line to decide marked [#id], preview after the last. `lines` lists every target with its own box.
+    History and preview are trimmed from the far ends as for one line. Capped (agy on the command line), the whole
+    prompt is fitted under ESCALATE_PROMPT_BUDGET; uncapped, history and preview get the room the group's first line
+    would get alone, and the span, the extra items and restore blocks come on top."""
+    before_cap, after_cap = window_caps(history_lines)
+    first, last = chunk[0], chunk[-1]
+    context = build_context(db, chunk, config, engine=project.engine, history_lines=before_cap, preview_lines=after_cap)
+    ids = {line.id for line in chunk}
+    span_rows = (
+        db.query(Line)
+        .filter(Line.file_id == first.file_id, Line.status != ORPHANED, Line.ordinal.between(first.ordinal, last.ordinal))
+        .order_by(Line.ordinal)
+        .all()
+    )
+    span = [context_line(line, config, engine=project.engine) for line in span_rows if line.id in ids or _parses(line, config)]
+    span_text = "\n".join(
+        (f"[#{line.id}] " if line.id in ids else "") + format_context([line], with_translation=True) for line in span
+    )
+    view = ChunkContext(
+        history=context.history + [line for line in span if line.id not in ids], lines=context.lines, preview=context.preview
+    )
+    notes = notes_for_lines(db, list(ids))
+    by_id = {line.id: line for line in chunk}
+    items = [
+        {**_item(by_id[ctx.id], ctx, notes.get(ctx.id, [])), "box": _box(project, config, by_id[ctx.id].font_size)}
+        for ctx in context.lines
+    ]
+    base = {
+        **_shared_values(db, project, view, characters=characters, judge_on=judge_on),
+        "box": _box(project, config, None),
+        "lines": json.dumps(items, ensure_ascii=False),
+        "span": span_text,
+    }
+    restored = restore_block(db, chunk, config, engine=project.engine)
+    render_request = _renderer(
+        group_template or active_template(db, "escalate_group"), base, restored, config, tuple(line.id for line in chunk)
+    )
+    if capped:
+        fixed = render_request([], [])
+    else:
+        single, _ = _one_line(
+            db, project, first, config, history_lines=history_lines, characters=characters,
+            template=template or active_template(db, "escalate"), judge_on=judge_on,
+        )
+        fixed = single([], [])
+    room = ESCALATE_PROMPT_BUDGET - fixed.prompt_chars
+    return typed(render_request(*_trim(context.history, context.preview, room)), _reply_item(judge_on))
+
+
+def _shared_values(db, project, context, *, characters, judge_on) -> dict:
+    return {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "style_guide": project.style_guide or "",
         "characters": characters_block(db, context) if characters else EMPTY,
         "glossary": glossary_block(db, context, show_ids=judge_on),
-        "box": "{} characters per row, {} rows".format(
-            *box_for(project.chars_per_line, project.lines_per_box, config.bgi_default_font_size, target.font_size)
-        ),
         "term_rule": term_rule_text("escalate", judge_on),
-        "lines": json.dumps(
-            [
-                {
-                    "id": str(target_line.id),
-                    "speaker": target_line.speaker,
-                    "text": target_line.source,
-                    "draft": target_line.translation or "",
-                    **({"term_notes": [{"entry": entry_id, "note": note} for entry_id, note in term_notes]} if term_notes else {}),
-                    "flags": [
-                        {"stage": flag.get("stage"), "author": flag.get("author"), "note": flag.get("note")}
-                        for flag in target.flags or []
-                        if flag.get("kind") != BLOCKED_KIND
-                    ],
-                    "issues": [
-                        {"label": qc_label(issue), "message": issue.get("message", "")}
-                        for issue in target.qc_issues or []
-                    ],
-                }
-            ],
-            ensure_ascii=False,
-        ),
     }
 
-    restored = restore_block(db, [target], config, engine=project.engine)
 
+def _box(project, config, font_size) -> str:
+    return "{} characters per row, {} rows".format(
+        *box_for(project.chars_per_line, project.lines_per_box, config.bgi_default_font_size, font_size)
+    )
+
+
+def _item(line: Line, masked: ContextLine, term_notes) -> dict:
+    return {
+        "id": str(masked.id),
+        "speaker": masked.speaker,
+        "text": masked.source,
+        "draft": masked.translation or "",
+        **({"term_notes": [{"entry": entry_id, "note": note} for entry_id, note in term_notes]} if term_notes else {}),
+        "flags": [
+            {"stage": flag.get("stage"), "author": flag.get("author"), "note": flag.get("note")}
+            for flag in line.flags or []
+            if flag.get("kind") != BLOCKED_KIND
+        ],
+        "issues": [{"label": qc_label(issue), "message": issue.get("message", "")} for issue in line.qc_issues or []],
+    }
+
+
+def _renderer(template: TemplateText, base: dict, restored: str, config: ParserConfig, line_ids: tuple[int, ...]):
     def render_request(history: list[ContextLine], preview: list[ContextLine]) -> ChunkRequest:
         values = {
             **base,
@@ -176,14 +270,18 @@ def build_escalate_request(
         return ChunkRequest(
             system=with_semantic_rules(render(template.system, values), config),
             user=render(template.user, values) + restored,
-            line_ids=(target.id,),
+            line_ids=line_ids,
             review=True,
             note_optional=True,
             window=(len(history), len(preview)),
         )
 
-    room = ESCALATE_PROMPT_BUDGET - render_request([], []).prompt_chars
-    history, preview = context.history, context.preview
+    return render_request
+
+
+def _trim(history: list[ContextLine], preview: list[ContextLine], room: int) -> tuple[list[ContextLine], list[ContextLine]]:
+    """Drops the farthest lines before, then the farthest after, until history and preview fit room; never under
+    ESCALATE_MIN_BEFORE and ESCALATE_MIN_AFTER (or what there is)."""
     total = sum(_cost(line) for line in [*history, *preview])
     keep_before, keep_after = min(len(history), ESCALATE_MIN_BEFORE), min(len(preview), ESCALATE_MIN_AFTER)
     while total > room and len(history) > keep_before:
@@ -192,4 +290,8 @@ def build_escalate_request(
     while total > room and len(preview) > keep_after:
         total -= _cost(preview[-1])
         preview = preview[:-1]
-    return typed(render_request(history, preview), review_item(restore=False, judge_on=judge_on, new_form=not judge_on))
+    return history, preview
+
+
+def _reply_item(judge_on: bool) -> dict:
+    return review_item(restore=False, judge_on=judge_on, new_form=not judge_on)

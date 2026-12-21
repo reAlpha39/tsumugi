@@ -111,6 +111,8 @@ def _write_agent(folder: Path) -> None:
 
 
 class AgyRunner:
+    prompt_cap = MAX_PROMPT_CHARS  # the prompt is one command-line argument
+
     def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic,
                  *, custom_agent: bool = False, guard: bool = False):
         self._config = config
