@@ -395,3 +395,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Not measured in the pilot: grouped prompts on the fallback runner; Judge calls asked about several lines; blocked, split or over-budget groups.
 - A blocked group with a fallback runner sends its clean lines to the fallback too.
 - The pilot was one game and 40 lines, and its agreement passed exactly at the bar. Setting Escalate lines per call to 1 (Settings > Pipeline) turns grouping off with no deploy.
+
+## Address terms as "you" (2026-12-21)
+
+- A held term is cleared by a "you" anywhere in the line, not by the term itself rendered as "you"; a line whose "you" is someone else's, with the term dropped or mistranslated, is cleared while the holder is nearby (word alignment not built).
+- Being nearby is not being addressed: a speaker talking about the holder to a third person, holder present, is cleared if the English wrongly says "you" (none in the 80 lines read).
+- The 6-line window (`ADDRESS_WINDOW`) is a guess measured on one game; a holder silent for more than 6 lines keeps the warning (the safe side).
+- The player-named protagonist (tag 主人公（名）): the default name (正臣) is not found by name and needs a manual link.
+- Rename preview: once 正臣 is a `person` row linked to the protagonist, renaming the protagonist may offer to change 正臣's English.
+- The hyphen fix (`hyphen_optional`) works one way only: a target with a hyphen matches the unhyphenated form, not the reverse.
+- `resolve_speakers` now re-checks the held terms' lines on every call, about 1 to 2 s on a 30k-line project when a held term exists.

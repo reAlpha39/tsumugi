@@ -70,7 +70,7 @@ Only the glossary QC rule passes `hyphen_optional=True`. The term audit (`audit.
 **The rule.** When the glossary check would raise a warning for a term with a holder, it raises none if all of these hold:
 1. **Speech.** `line.line_type == "dialogue"` and the visible source does not start with `（` or `(`. A thought line is narration in English: #407 「（おにいさんの匂い…）」 is correctly "his smell".
 2. **Someone else speaking.** The line has a `character_id`, and it is neither the holder nor a group speaker that includes the holder. A dialogue line whose tag never resolved keeps the warning.
-3. **The holder is in the conversation.** Among the lines of the same file within `ADDRESS_WINDOW = 6` positions before or after, at least one is spoken by the holder or by a group speaker that includes the holder. Orphans sit at ordinal −id (`importer.py`), so they never fall in the window.
+3. **The holder is in the conversation.** Among the lines of the same file within `ADDRESS_WINDOW = 6` positions before or after, at least one is spoken by the holder or by a group speaker that includes the holder. The importer parks orphans at ordinal −id (`importer.py`), which a live line near the start of a file could otherwise reach, so the window's low end is clamped to ordinal 0.
 4. **Second person in the English.** The visible translation contains `you`, `your`, `yours`, `yourself` or `yourselves` as a whole word, case-insensitive. `you're` counts, because the apostrophe ends the word.
 
 A group speaker includes the holder when `person_names.is_group` holds for it and one of its `・` parts is a key of the holder. A line with no `character_id` counts as nobody.

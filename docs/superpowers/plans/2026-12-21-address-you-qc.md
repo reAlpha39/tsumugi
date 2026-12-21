@@ -165,7 +165,7 @@ Expected: PASS.
 - Expansion: a character id `c` expands to `{c} | groups.get(c, frozenset())`. A None `character_id` expands to nothing.
   - `speaker`: the line's own expansion.
   - `present`: the union over the other lines with `file_id == line.file_id` and `0 < |ordinal - line.ordinal| <= ADDRESS_WINDOW`.
-  - Orphans sit at a negative ordinal, so a window around a live line never reaches them.
+  - The importer parks orphans at a negative ordinal (−id), which a live line near the start of a file could otherwise reach, so the window's low end is clamped to ordinal 0.
 
 - [ ] **Step 1: Write the failing tests.** A helper `_scene(db, speakers: list[Character | None]) -> list[Line]` makes one `ScriptFile` and one `dialogue` line per item at ordinals 1, 2, …
 
