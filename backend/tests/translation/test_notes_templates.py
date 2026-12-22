@@ -411,14 +411,14 @@ def test_pre_restore_note_review_upgrade_preserves_edits(tmp_path, edited):
 
 def test_restore_note_changes_only_the_restore_line():
     old = prompt.REVIEW_USER_PRE_RESTORE_NOTE.splitlines()
-    new = DEFAULT_TEMPLATES["review"][2].splitlines()
+    new = prompt.REVIEW_USER_PRE_MATERIAL.splitlines()
     changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
     assert len(changed) == 1 and changed[0][0].startswith('- "restore"') and changed[0][1].startswith('- "restore"')
 
 
 def test_open_db_upgrades_the_old_review_default_to_the_certainty_rule(tmp_path):
     path = tmp_path / "pre-certainty.sqlite"
-    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_CERTAINTY, prompt.REVIEW_USER)])
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_CERTAINTY, prompt.REVIEW_USER_PRE_MATERIAL)])
     open_db.cache_clear()
     for _ in range(2):  # the second open changes nothing
         with open_db(path)() as db:
@@ -489,7 +489,7 @@ def _active(db, stage):
 
 def test_open_db_upgrades_the_pre_stack_review_and_fluency_defaults(tmp_path):
     path = tmp_path / "pre-stack.sqlite"
-    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_STACK, prompt.REVIEW_USER),
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM_PRE_STACK, prompt.REVIEW_USER_PRE_MATERIAL),
                                 ("fluency", prompt.FLUENCY_SYSTEM_PRE_STACK, prompt.FLUENCY_USER)])
     open_db.cache_clear()
     for _ in range(2):  # the second open changes nothing
@@ -511,7 +511,7 @@ def test_open_db_keeps_an_edited_fluency_template(tmp_path):
 def test_default_review_has_no_certainty_rule_and_keeps_the_rereview_rules():
     assert "{{certainty_rule}}" not in prompt.REVIEW_SYSTEM
     assert "{{certainty_rule}}" in prompt.REVIEW_SYSTEM_PRE_STACK
-    old, new = prompt.REVIEW_SYSTEM_PRE_STACK.splitlines(), prompt.REVIEW_SYSTEM.splitlines()
+    old, new = prompt.REVIEW_SYSTEM_PRE_STACK.splitlines(), prompt.REVIEW_SYSTEM_PRE_MATERIAL.splitlines()
     changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
     assert len(changed) == 1 and changed[0][1].startswith("For a line without earlier English:")
     check_template("review", prompt.REVIEW_SYSTEM, prompt.REVIEW_USER)
@@ -520,10 +520,45 @@ def test_default_review_has_no_certainty_rule_and_keeps_the_rereview_rules():
 
 @pytest.mark.skipif(not PILOT.exists(), reason="pilot texts are git-ignored")
 def test_new_defaults_match_the_pilot_texts():
-    assert prompt.REVIEW_SYSTEM == (PILOT / "candidate-review-system.txt").read_text(encoding="utf-8")
+    assert prompt.REVIEW_SYSTEM_PRE_MATERIAL == (PILOT / "candidate-review-system.txt").read_text(encoding="utf-8")
     assert prompt.FLUENCY_SYSTEM == (PILOT / "candidate-fluency-system.txt").read_text(encoding="utf-8")
     assert prompt.REVIEW_SYSTEM_PRE_STACK == (PILOT / "control-review-system.txt").read_text(encoding="utf-8")
     assert prompt.FLUENCY_SYSTEM_PRE_STACK == (PILOT / "control-fluency-system.txt").read_text(encoding="utf-8")
+
+
+# The two texts measured on 2026-12-22; see docs/2026-12-22-material-restore-results.md.
+MATERIAL_RULE = (
+    "When changed_by does not name auto-fix, the current English is a deliberate rewrite for natural English. Restore only "
+    "for a material error against the Japanese: a fact, a name, who does what to whom, who or what is meant, a yes or no, a "
+    "condition, the scope of a statement or a number changed, was dropped or was invented. A dropped or softened hedge, lost "
+    "filler, a different tone or strength of wording, and restructuring are not reasons to restore. Check each of those facts "
+    "in the Japanese before you answer keep."
+)
+MATERIAL_KEEP = (
+    '- "keep": the translation is accurate; for a line with "earlier", it has no material error against the Japanese, however '
+    "it is worded; text is omitted; note is optional."
+)
+
+
+def test_the_material_rule_changes_only_the_two_measured_lines():
+    def changed(old, new):
+        return [b for a, b in zip(old.splitlines(), new.splitlines(), strict=True) if a != b]
+
+    assert changed(prompt.REVIEW_SYSTEM_PRE_MATERIAL, prompt.REVIEW_SYSTEM) == [MATERIAL_RULE]
+    assert changed(prompt.REVIEW_USER_PRE_MATERIAL, prompt.REVIEW_USER) == [MATERIAL_KEEP]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_open_db_gives_the_material_rule_to_an_untouched_review_default_only(tmp_path, edited):
+    path = tmp_path / "pre-material.sqlite"
+    old = (prompt.REVIEW_SYSTEM_PRE_MATERIAL + ("\nBe brief." if edited else ""), prompt.REVIEW_USER_PRE_MATERIAL)
+    _stage_rows(open_db(path), [("review", *old)])
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            row = _active(db, "review")
+            assert (row.system_prompt, row.user_prompt_template) == (old if edited else DEFAULT_TEMPLATES["review"][1:])
+        open_db.cache_clear()
 
 
 # The sentence measured on one-night-after, dc5 and dc5fl (2026-12-21); see docs/2026-12-21-narrator-rule-results.md.
