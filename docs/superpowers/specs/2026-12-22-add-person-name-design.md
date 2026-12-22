@@ -1,42 +1,47 @@
-# Add a name from the Characters tab
+# Add and edit a name in a popup on the Characters tab
 
-Date: 2026-12-22. Owner's request after the kinship work: person rows (names, address forms, nicknames) are edited and deleted on the Characters tab, but a new one can only be added on the Glossary tab (Add term, Category `person`), after which it leaves the Glossary list and lands under its character only if its Japanese matches the character's keys; otherwise it waits under people without a character until Belongs to links it. That is two tabs and up to three steps, and nothing on the character says a row can be added there.
+Date: 2026-12-22. Reviewed by opus the same day; its findings are folded in.
+
+Owner's request after the kinship work. A character's person rows (names, address forms, nicknames) are edited and deleted on the Characters tab, but a new one can only be added on the Glossary tab (Add term, Category `person`). It then leaves the Glossary list and lands under a character only if its Japanese matches that character by name or shortened name; otherwise it waits under People without a character until Belongs to links it. That is two tabs and up to three steps, and nothing on the character says a row can be added there.
 
 ## What happens today
 
-- `CharacterNames` (`components/reference/CharacterNames.tsx`) shows a character's rows in Names, Address and Nicknames groups, each with Edit, Delete and Belongs to. It renders nothing when the character has no rows.
-- `POST /glossary` already takes `category: "person"` with `character_id` (`api/glossary.py` `_owner`: the character must exist and must not be a group speaker; only a person row may have one), checks the term is unique (409) and re-checks QC on lines holding the term.
-- `EntryEdit` is the Glossary tab's term form (Japanese, English, Category, Kind, Note, Excluded phrases) and takes `entry: null` for a new term.
+- `CharacterNames` shows a character's rows in Names, Address and Nicknames groups, each with Edit (inline, `EntryEdit`), Delete and Belongs to. It renders nothing when the character has no rows.
+- `POST /glossary` takes `category: "person"` with an optional `character_id`, refuses a duplicate term (409) and a group speaker (422), and re-checks QC on lines holding the term. `PATCH` without `character_id` keeps the link; `null` removes it.
+- A row with no link is owned by every character its Japanese matches, so 常坂 is shared by the whole family. A link makes the linked character the only owner.
 
 ## Change (frontend only)
 
-1. **One popup for add and edit.** A new `PersonNameDialog` (`components/reference/PersonNameDialog.tsx`) is built like the runner popup (`components/settings/runners/RunnerDialog.tsx`): a dimmed backdrop, a `Card` with `role="dialog"`, `aria-modal` and a labelled heading, a header with a Close (Lucide `X`) button, the fields, and a footer with Cancel and the primary button. Focus stays inside while it is open and returns to the button that opened it; Escape, Close, Cancel or a click on the backdrop closes it, asking "Discard changes?" (Keep editing | Discard) when a field differs from what it opened with. At 720 px and below it fills the screen.
-2. **Fields.** Japanese, English, Kind, Note and Excluded phrases, the Glossary form's fields without Category (the row is always `person`). The fields grid moves out of `EntryEdit` into a shared `EntryFields` (with `draftOf` and `exclusionsOf`), which `EntryEdit` keeps using with its Category select and the popup uses without it. Editing a flexible entry also shows its forms (`GlossaryForms`), as `EntryEdit` does.
-3. **Add.** The character detail's names section shows an **Add name** button (the row buttons' style) under its groups, also when the character has no rows yet, so the section then holds only the button. It is not shown for a group speaker (`isGroup`), which the server refuses as an owner. It opens the popup headed "New name for <character name_jp>" with empty fields and Kind fixed; the primary button reads **Add name** and calls `createGlossaryEntry(slug, { ...fields, category: "person", character_id: character.id })`.
-4. **Edit.** A row's **Edit** opens the same popup headed "Edit <source_term>", filled from the row; the primary button reads **Save** and calls `updateGlossaryEntry(slug, entry.id, { ...fields, category: "person" })`. The inline row editor in `CharacterNames` is removed. Belongs to and Delete stay on the row.
-5. **Saving.** While a save runs, the buttons are disabled. A failure shows the existing error toast (a duplicate term reads the server's 409 detail) and the popup stays open with what was typed. On success the popup closes and the tab re-reads; a new row shows in Names, Address or Nicknames by its `name_kind`, as rows do today (月ねえ under Nicknames, 月子さん under Address, 月子 under Names).
-6. **Leave guard.** While the popup holds changes it reports dirty through `onDirtyChange`, as the inline editor did, so the tab's leave guard still asks.
+1. **Shared popup shell.** The popup mechanics of `RunnerDialog` move to `components/common/FormDialog.tsx`: backdrop, `Card` with `role="dialog"` and `aria-modal`, heading (id from `useId`), Close, footer with Cancel and the save button, the "Discard changes?" question, focus on open and back to the opener, the Tab trap, Escape (left alone during IME composition and under the leave prompt), and dirty reporting. `RunnerDialog` moves onto it with its Remove question unchanged, and its tests pass unedited.
+2. **One popup for add and edit.** `PersonNameDialog` uses the shell. Escape, Close, Cancel or the backdrop closes it, asking "Discard changes?" when it is dirty. At 720 px and below it fills the screen.
+3. **Fields.** The Glossary form's fields (Japanese, English, Category, Kind, Note, Excluded phrases) move from `EntryEdit` into a shared `EntryFields`. Add leaves Category out: the row is a `person`. Edit keeps it, because it is the only in-place way to stop a wrongly tagged row being a person. Kind defaults to `fixed` and can be changed. The save button is disabled until Japanese and English are non-blank.
+4. **Add.** An **Add name** button sits under the character's groups, also when there are none. It is not shown for a group speaker. Heading "New name for <name_jp>", save button **Add name**.
+5. **Edit.** A row's **Edit** opens the popup filled from the row. Heading "Edit <source_term>", save button **Save**. The inline editor in `CharacterNames` goes away. Belongs to and Delete stay on the row.
+6. **Linking only when needed.** Add creates the row without `character_id`, so a surname stays shared with the family. If the reply is a `person` row whose `owner_ids` lacks this character, a second call links it (`{ character_id }`). Edit does the same, so 一登 changed to いっくん stays with 一登. If the second call fails, the row is already saved: the popup closes and a toast says "Saved, but the name could not be linked to <name_jp>."; the row waits under People without a character.
+7. **Saving.** Buttons are disabled while a save runs. A refused save shows the error toast and the popup stays open with what was typed. On success it closes and the tab re-reads; the row shows in the group its `name_kind` says.
+8. **Forms of a flexible row.** Edit shows `GlossaryForms` when the saved row is flexible. Its buttons save at once, as on the Glossary tab, and Discard does not undo them. Unsaved text in it counts as dirty, and Save is disabled until it is saved or cleared. After a change from fixed to flexible, the forms show once the row is saved and opened again.
+9. **Re-reads.** While the popup is open the tab keeps the row it shows, so a new waiting row or a settled proposal during a run does not swap the character and close the popup. A re-read never resets the draft, and a row deleted meanwhile leaves the popup open (Save then shows the server's message).
+10. **Leave guard.** The popup reports dirty through `onDirtyChange`, as the inline editor did.
 
-The person row of a character-less person (`PersonDetail`, the full detail pane) keeps its inline `EntryEdit`. No server change, no new API.
+A person with no character (`PersonDetail`) keeps its inline `EntryEdit`. No server change, no new API.
 
 ## Accepted
 
-- The row's group is decided by the server's `name_kind`, not chosen in the form. A term the owner means as a nickname but that reads as an address (a name part plus an honorific) shows under Address.
-- A Japanese term that is already in the glossary is refused with the server's message; the owner edits the existing row instead (Glossary tab or the character that holds it).
-- Adding a family or given name here does not change the character's own `family_en` or `given_en`; a mismatch shows the existing Mismatch pill and "Update the character too".
+- The group is decided by the server's `name_kind` over every character: a name part plus an honorific shows under Address, whatever the owner meant.
+- A term already in the glossary is refused with the server's message; the existing row is edited instead.
+- Adding a name that belongs to another character (二乃 on 一登) moves it: the row is linked to the character it was added on.
+- An edit to a shared row changes it for every owner. The row carries the Shared pill; the popup does not repeat it.
+- Adding a name does not change the character's own English. Mismatch shows only when the character has English for that part, and "Update the character too" only for a family or given part.
+- Close stays enabled while a glossary form saves.
+- When a save moves the row to another group, keyboard focus is lost after the re-read.
 
 ## Tests
 
-- `PersonNameDialog.test.tsx`:
-  - add mode: heading names the character, no Category field, Add name calls `createGlossaryEntry` with `category: "person"` and the character's id, then closes and calls `onChanged`;
-  - edit mode: fields filled from the entry, Save calls `updateGlossaryEntry` with `category: "person"`;
-  - a refused save keeps the popup open with the typed text;
-  - Escape, Close and the backdrop close at once with no changes, and ask "Discard changes?" with changes (Keep editing keeps the text, Discard closes);
-  - a flexible entry in edit mode shows its forms.
-- `CharacterNames.test.tsx`: a character with no rows shows Add name and no groups; a group speaker shows no Add name; Add name and a row's Edit open the popup; no inline editor is rendered.
-- `EntryEdit.test.tsx`: the Glossary form is unchanged after the `EntryFields` move (Category still listed and saved).
-- e2e layout: the popup in add mode on the Characters tab fits at 390, 896 and 1440 px in both themes, full screen at 390 (add to the existing Characters case).
+- `FormDialog.test.tsx`: focus on open and back, the Tab trap, Escape clean, dirty and during IME composition, backdrop, busy. `RunnerDialog.test.tsx` passes unedited.
+- `PersonNameDialog.test.tsx`: exact create and update bodies (no `character_id`), the link call only when needed, its failure, a refused save, blank fields, Category in edit only, unsaved form text.
+- `CharacterNames`, `CharacterDetail` and `CharactersTab` tests: the button, the popup from both openers, dirty reaching the tab, and the popup surviving a re-read that brings a new waiting row.
+- e2e layout: add, and edit of a flexible row, at 390, 896 and 1440 px in both themes.
 
 ## Field check
 
-After deploy, on `toriko`: open 雪奈 on the Characters tab; Add name 雪ねえ is refused (the entry exists; Belongs to links it instead); Add name ゆきねえ → Yuki-nee saves and shows under Nicknames; its Edit opens the popup filled; Delete removes it. Light and Dark at 896 and 1440 px and on a phone.
+After deploy, on `toriko`, on 雪奈: Add name ゆきねえ → Yuki-nee saves and shows under Nicknames (under Address if some character has the key ゆき); its Edit opens filled; Delete removes it. Add name for the existing 雪ねえ is refused with the popup still open. On `dc5`, add a surname two characters hold and see it Shared on both, then delete it. Light and Dark at 896 and 1440 px and on a phone.
