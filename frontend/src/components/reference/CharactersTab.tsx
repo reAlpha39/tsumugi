@@ -97,6 +97,8 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     setDetailDirty(dirty)
     onDirtyChange(dirty)
   }
+  // The name popup is open: hold the row, so a re-read cannot swap the detail (and the typed text) from under it.
+  const [namesOpen, setNamesOpen] = useState(false)
   // `id` is the character being edited; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
@@ -117,7 +119,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const linkedRow = rows ? findCharacterRow(rows, url.item, sources?.entries) : null
   // With no characters the empty state opens, not the first waiting row.
   const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
-  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
+  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading || namesOpen)
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' || shownRow?.kind === 'familyName' || shownRow?.kind === 'identity' ? shownRow.proposal.id : undefined })
 
   // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
@@ -359,6 +361,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               entries={sources.entries}
               characters={sources.characters}
               onNamesChanged={rereadTab}
+              onNamesDialogChange={setNamesOpen}
             />
           ) : showEmpty ? (
             <CharactersEmpty

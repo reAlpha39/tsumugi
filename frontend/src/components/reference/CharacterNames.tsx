@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react'
+import { useEffect, useState, type JSX } from 'react'
 import { createCharacterForEntry, deleteGlossaryEntry, removeGlossaryForm, updateCharacter, updateGlossaryEntry } from '../../services/api'
 import type { CharacterOut, GlossaryOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -9,6 +9,7 @@ import { ConfirmDelete } from './ConfirmDelete'
 import { EntryDetail } from './EntryDetail'
 import { EntryEdit } from './EntryEdit'
 import { JaName } from './JaName'
+import { PersonNameDialog } from './PersonNameDialog'
 import { isGroup, namesOf } from './personRows'
 import { RefPill } from './RefPill'
 import { showError } from '../common/toast'
@@ -18,6 +19,7 @@ export type Run = <T>(call: () => Promise<T>, then?: (result: T) => void) => Pro
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
 const NEW = 'new'
+const GROUP = 'grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 max-[720px]:grid-cols-1'
 
 /** A local `Run` with its own busy flag and error, for writes the tab's `act` does not cover. */
 function useRun(onChanged: () => void): { run: Run; busy: boolean } {
@@ -96,13 +98,11 @@ interface NameRowProps {
   entry: GlossaryOut
   characters: CharacterOut[]
   busy: boolean
-  /** Another row is being edited: its draft would be dropped. */
-  editLocked: boolean
   run: Run
   onEdit: () => void
 }
 
-function NameRow({ slug, character, entry, characters, busy, editLocked, run, onEdit }: NameRowProps): JSX.Element {
+function NameRow({ slug, character, entry, characters, busy, run, onEdit }: NameRowProps): JSX.Element {
   const part = entry.name_part === 'family' || entry.name_part === 'given' ? entry.name_part : null
   const updateCharacterToo = () =>
     run(() => updateCharacter(slug, character.id, part === 'family' ? { family_en: entry.target_term } : { given_en: entry.target_term }))
@@ -114,7 +114,7 @@ function NameRow({ slug, character, entry, characters, busy, editLocked, run, on
       {entry.mismatch && part && <button type="button" disabled={busy} onClick={() => void updateCharacterToo()} className={BTN}>Update the character too</button>}
       <span className="ml-auto flex flex-wrap items-center gap-2">
         <BelongsTo slug={slug} entry={entry} characters={characters} busy={busy} run={run} />
-        <button type="button" disabled={busy || editLocked} onClick={onEdit} className={BTN}>Edit</button>
+        <button type="button" disabled={busy} onClick={onEdit} className={BTN}>Edit</button>
         <ConfirmDelete key={entry.id} disabled={busy} onConfirm={() => void run(() => deleteGlossaryEntry(slug, entry.id))} />
       </span>
     </li>
@@ -129,40 +129,52 @@ export interface CharacterNamesProps {
   /** A write landed: the tab re-reads. */
   onChanged: () => void
   onDirtyChange?: (dirty: boolean) => void
+  /** The add or edit popup opened or closed: the tab holds its row while open. */
+  onDialogChange?: (open: boolean) => void
 }
 
-/** A character's person rows under Names, Address and Nicknames, each edited in place. */
-export function CharacterNames({ slug, character, entries, characters, onChanged, onDirtyChange = () => {} }: CharacterNamesProps): JSX.Element | null {
+/** A character's person rows under Names, Address and Nicknames; a popup adds or edits one. */
+export function CharacterNames({ slug, character, entries, characters, onChanged, onDirtyChange, onDialogChange }: CharacterNamesProps): JSX.Element | null {
   const { run, busy } = useRun(onChanged)
-  const [editing, setEditing] = useState<number | null>(null)
+  const [dialog, setDialog] = useState<{ entry: GlossaryOut | null } | null>(null)
+  const dialogOpen = dialog !== null
+  useEffect(() => {
+    onDialogChange?.(dialogOpen)
+    return () => onDialogChange?.(false)
+  }, [dialogOpen, onDialogChange])
   const { names, address, nicknames } = namesOf(character.id, entries)
   const groups = ([['Names', names], ['Address', address], ['Nicknames', nicknames]] as const).filter(([, rows]) => rows.length > 0)
-  if (groups.length === 0) return null
-  const editEntry = entries.find((e) => e.id === editing)
-  const save = (id: number) => (body: Parameters<typeof updateGlossaryEntry>[2]) =>
-    run(() => updateGlossaryEntry(slug, id, body), () => {
-      onDirtyChange(false)
-      setEditing(null)
-    })
+  const canAdd = !isGroup(character, characters)
+  if (groups.length === 0 && !canAdd && !dialog) return null
   return (
     <section className="mt-7">
       {groups.map(([label, rows]) => (
-        <div key={label} role="group" aria-label={label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 border-t border-rule py-1 first:border-t-0 max-[720px]:grid-cols-1">
+        <div key={label} role="group" aria-label={label} className={`${GROUP} border-t border-rule py-1 first:border-t-0`}>
           <h3 className="pt-2.5 text-meta text-muted">{label}</h3>
           <ul className="min-w-0">
-            {rows.map((entry) => entry.id === editing && editEntry ? (
-              <li key={entry.id} className="border-t border-rule py-3 first:border-t-0">
-                <EntryEdit
-                  slug={slug} entry={editEntry} busy={busy} onSave={save(entry.id)}
-                  onCancel={() => { onDirtyChange(false); setEditing(null) }} onFormsChanged={onChanged} onDirtyChange={onDirtyChange}
-                />
-              </li>
-            ) : (
-              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} editLocked={editing !== null} run={run} onEdit={() => setEditing(entry.id)} />
+            {rows.map((entry) => (
+              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} run={run} onEdit={() => setDialog({ entry })} />
             ))}
           </ul>
         </div>
       ))}
+      {canAdd && (
+        <div className={`${GROUP} py-1`}>
+          <span />
+          <button type="button" disabled={busy} onClick={() => setDialog({ entry: null })} className={`${BTN} justify-self-start`}>Add name</button>
+        </div>
+      )}
+      {dialog && (
+        <PersonNameDialog
+          slug={slug}
+          character={character}
+          entry={entries.find((e) => e.id === dialog.entry?.id) ?? dialog.entry}
+          onSaved={() => { setDialog(null); onChanged() }}
+          onClose={() => setDialog(null)}
+          onFormsChanged={onChanged}
+          onDirtyChange={onDirtyChange}
+        />
+      )}
     </section>
   )
 }

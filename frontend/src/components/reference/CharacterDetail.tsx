@@ -23,6 +23,7 @@ export interface CharacterDetailProps {
   entries: GlossaryOut[] // the glossary, for the character's name rows
   characters: CharacterOut[] // every character, for Belongs to
   onNamesChanged: () => void // a name row was written: the tab re-reads
+  onNamesDialogChange?: (open: boolean) => void
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -92,7 +93,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
-          <CharacterNames key={`names-${c.id}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} />
+          <CharacterNames key={`names-${c.id}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>

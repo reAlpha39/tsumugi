@@ -740,7 +740,8 @@ test('Add character is disabled while a name row edit is dirty', async () => {
   await userEvent.click(within(names).getByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
   expect(add).toBeDisabled()
-  await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(add).toBeEnabled()
 })
 
@@ -753,6 +754,18 @@ test('Add character is disabled while a person-row edit is dirty', async () => {
   await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
   expect(add).toBeDisabled()
+})
+
+test('the name popup and its text survive a re-read that brings a waiting row', async () => {
+  mockApi([ichito], [], [], 'v1')
+  renderWith('/p/s/reference?tab=characters')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add name' }))
+  const japanese = () => within(screen.getByRole('dialog', { name: 'New name for 常坂 一登' })).getByLabelText('Japanese')
+  await userEvent.type(japanese(), 'いっくん')
+  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => proposalsOut(kind === 'character' ? [characterProposal({ id: 7, key: '莉亜' }, { style: 'Warmer.' })] : []))
+  await userEvent.click(screen.getByRole('button', { name: 'reload' }))
+  expect(await screen.findByText('Waiting for you 1')).toBeInTheDocument()
+  expect(japanese()).toHaveValue('いっくん')
 })
 
 test('?item=n7 shows the family name detail, and Accept sends the family name then selects the character', async () => {
