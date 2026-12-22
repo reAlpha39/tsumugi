@@ -24,35 +24,48 @@ Hiragana address candidates of 5 or more lines whose head is the end of the word
 
 ## Change
 
-In `candidates.py`, `_collect_terms`:
+"Hiragana" below means `[ぁ-ゖー]` (small kana, っ and ー included), the class `_ADDRESS` already uses.
 
-1. While it collects `_ADDRESS` variants, it also records, per variant, the lines where the variant **starts a word**: the variant is at the start of the line, or the character before it is not hiragana (`[ぁ-ゖー]`).
-2. After `_unshadowed`, an address variant `v` is dropped when it splits into a head `h` (one or more characters) and a tail `w` such that:
+In `candidates.py`, `_collect_terms` applies the rule itself, before it returns, so every caller of `find_candidates` gets it:
+
+1. While it collects `_ADDRESS` variants, it also keeps, per variant, the set of line ids where the variant **starts a word**: the variant is at the start of the line, or the character before it is not hiragana. A line counts once per variant, even if it holds the variant both at a word start and inside a run. A variant cut from the middle of a match is always preceded by hiragana, so only the whole match (the longest prefix, i = 0) can start a word.
+2. After `_unshadowed`, an address term `v` is dropped when it splits into a head `h` (one or more characters) and a tail `w` such that:
    - the last character of `h` and the first character of `w` are both hiragana;
-   - the last character of `h` is not お or ご (おじいちゃん is not じいちゃん with a head お; お/ご forms stay whole, as on 2026-12-17);
-   - `w` is itself an address variant;
+   - the last character of `h` is not お or ご;
+   - `w` is in the address terms left by `_unshadowed` (a `_KINSHIP_ADDRESS` match never qualifies: it starts with kanji or katakana);
    - `w` starts a word in at least `max(MIN_LINES, len(lines of v))` lines.
 
-Only the address kind changes. Kanji and katakana candidates, `_KINSHIP_ADDRESS` matches (their prefix is kanji or katakana), `is_name`, `skip`, `settled`, `min_lines_for` and `CAP` are unchanged. Proposals already made for these terms (all declined on `one-night-after`) stay as they are.
+   Every decision is taken against the set `_unshadowed` returned, once; a term dropped by the rule still serves as `w` for a longer one (のはおじさん against はおじさん).
 
-The second condition was added after the first measure: without it, お兄さん (anemoi, dc5fl), お父さん, お母さん, お姉ちゃん, お義母さん, お嬢ちゃん and おじいちゃん were dropped against 兄さん, 父さん and the rest.
+Only the address kind changes. Kanji and katakana candidates, `is_name`, `skip`, `settled`, `min_lines_for` and `CAP` are unchanged. Proposals already made for these terms (all declined on `one-night-after`) stay as they are.
+
+Callers that see the change:
+
+- `prepare.py` (the Reference run): the intended one.
+- `context_evidence.py` (the Context line's facts): its top terms lose the same noise.
+- `audit.py` `audit_candidates` (the term audit): it passes translated lines only, so word starts are counted over those, and on a half-translated project the rule drops less. Its cap is `None`, so it gains no places, only fewer noise terms.
+- `family_detect` only mirrors `_collect_terms`'s line skips; no change.
+
+The measure above is this exact rule (tails looked up in the address terms after `_unshadowed`, one pass). A first version without the first two conditions also dropped お兄さん, お父さん, お母さん, お姉ちゃん, お義母さん and お嬢ちゃん (the first condition keeps them: their tail starts with kanji) and おじいちゃん (the second keeps it: its head is お).
 
 ## Accepted
 
-- **A hiragana name that ends in a frequent term.** On rearo, しのぶくん (6 lines) is dropped against のぶくん (617 lines starting a word). If しのぶ is a character the name filter drops the term anyway; an unknown hiragana name of this shape is lost until it is added by hand or as a character.
+- **Overlapping hiragana names.** On rearo, しのぶくん (6 lines) is dropped against のぶくん (617 lines starting a word); かのんちゃん against のんちゃん, まゆみさん against ゆみさん or ゆりかさん against りかさん would go the same way when the shorter name is the more frequent. When the longer name is a character the name filter drops the term anyway; otherwise it is lost until added by hand or as a character. None of the 221 measured drops is such a name.
+- **A hiragana name with a hiragana kinship form, and kinship compounds.** ゆきおにいちゃん (h ゆき) and ひいおじいさん (h ひい) are dropped when おにいちゃん or おじいさん starts a word more often. Hiragana kinship nicknames are already outside the scan's aim (see "Kinship addresses and shortened names"). みおにいさん is kept only because its head ends in お. None of these is in the measured drops.
 - **"Starts a word" counts a kanji before it.** 私はおじさん counts はおじさん as starting a word, so a particle-led tail (はおじさん, 32 such lines on galpapa) can drop a longer one (のはおじさん). It only drops more particle-led terms.
 - **A term that never starts a word keeps its heads.** If a project's おじさん always follows a particle, no tail has enough word-start lines and the heads stay candidates, as today.
 - **Other hiragana address noise is not covered:** 様 read as "manner" (した様, その様, ている様: about 10 terms each on hpywkd and niizumalc), ていくん (ていく + ん), たくさん ("a lot"), びくんびくん. The runner declines them; a later rule could take them.
 
 ## Tests (`tests/translation/test_candidates.py`)
 
-- 5 lines 「おにいさん、待って」 and 5 lines 「でもおにいさん、待って」: おにいさん is a candidate, でもおにいさん and もおにいさん are not.
+- 10 lines 「おにいさん、待って」, 3 lines 「でもおにいさん、待って」 and 3 lines 「ってもおにいさん、待って」: おにいさん is a candidate; もおにいさん (6 lines, not shadowed because its lines come from two heads) is not.
+- 10 lines 「おにいさん」 and 5 lines 「はおにいさん」: はおにいさん is not a candidate (boundary: 10 word starts against max(5, 5)).
 - 10 lines 「じいちゃん」 and 5 lines 「おじいちゃん」: おじいちゃん stays (no cut after お).
-- 10 lines 「兄さん」 and 5 lines 「お兄さん」: お兄さん stays (unchanged お + kanji).
-- 20 lines 「みなさん」 and 5 lines 「ゆきなさん」: ゆきなさん stays (its tail きなさん never starts a word).
+- 10 lines 「兄さん」 and 5 lines 「お兄さん」: お兄さん stays (a kanji tail is never cut).
+- 10 lines 「おじさん」 and 5 lines 「あーおじさん」: あーおじさん is not a candidate (ー is hiragana for the rule).
 - 6 lines 「のぶくん」 and 10 lines 「はのぶくん」: はのぶくん stays (its tail starts a word in fewer lines than it has).
 - Existing tests unchanged.
 
 ## Field check
 
-After deploy, a Rescan of `one-night-after` (Reference and Judge on `codex-gpt-6.2-sol`) proposes no term ending in おにいさん other than おにいさん itself, and its job summary's `candidates` is lower than job 37's 359.
+After deploy, a Rescan of `one-night-after` (Reference and Judge on `codex-gpt-6.2-sol`): none of the 18 terms in the table (もおにいさん, とおにいさん, ... でおにいさん) is a candidate, and the job summary's `candidates` is lower than job 37's 359.
