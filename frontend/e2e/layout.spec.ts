@@ -768,7 +768,7 @@ test.describe('layout sweep', () => {
       person(103, '一登くん', 'Kazuto-kun', { owner_ids: [1], character_id: 1, name_kind: 'address' }),
       person(104, 'かずっち', 'Kazu-chan', { owner_ids: [1], character_id: 1, name_kind: 'nickname', kind: 'flexible', forms: ['Kazzy', 'Kazu', 'Little Kazuto'].map((text, i) => ({
         id: 500 + i, text, when_note: 'Used by childhood friends when nobody else is listening, mostly while teasing him. '.repeat(3),
-        status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null, created_at: '2026-12-05T00:00:00Z',
+        status: i === 1 ? 'pending' : 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null, created_at: '2026-12-05T00:00:00Z',
       })) }),
       person(105, LONG_NAME, 'Sagisawa' + 'Arisa'.repeat(8), { owner_ids: [2], character_id: 2, name_part: 'full' }),
       person(106, 'ユキ先輩', 'Yuki-senpai', { name_kind: 'nickname' }),

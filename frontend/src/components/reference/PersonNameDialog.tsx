@@ -56,8 +56,11 @@ export function PersonNameDialog({ slug, character, entry, onSaved, onClose, onF
       onDirtyChange={onDirtyChange}
       initialFocus={firstRef}
     >
-      <EntryFields draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} showCategory={opened !== null} firstRef={firstRef} />
-      {entry?.kind === 'flexible' && <GlossaryForms slug={slug} entry={entry} onChanged={onFormsChanged} onDirtyChange={setFormsDirty} />}
+      {/* Text typed while a save runs would be lost: the popup closes on success. */}
+      <fieldset disabled={busy} className="contents">
+        <EntryFields draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} showCategory={opened !== null} firstRef={firstRef} />
+        {entry?.kind === 'flexible' && <GlossaryForms slug={slug} entry={entry} onChanged={onFormsChanged} onDirtyChange={setFormsDirty} />}
+      </fieldset>
     </FormDialog>
   )
 }

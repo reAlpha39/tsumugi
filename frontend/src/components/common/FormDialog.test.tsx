@@ -107,6 +107,14 @@ test('Escape during IME composition does nothing', async () => {
   expect(screen.queryByText('Discard changes?')).toBeNull()
 })
 
+test('Escape that Safari sends to cancel a kana conversion (keyCode 229) does nothing', async () => {
+  const { user, onClose } = await show()
+  await user.type(screen.getByLabelText('Japanese'), 'x')
+  fireEvent.keyDown(window, { key: 'Escape', keyCode: 229 })
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.queryByText('Discard changes?')).toBeNull()
+})
+
 test('busy disables Close, Cancel and save, and Escape does nothing', async () => {
   const { user, onClose } = await show({ busy: true })
   for (const name of ['Close', 'Cancel', 'Save']) expect(button(name)).toBeDisabled()

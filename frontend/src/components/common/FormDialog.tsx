@@ -90,7 +90,8 @@ export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, onSa
   useEffect(() => {
     function key(e: KeyboardEvent) {
       // The leave-page prompt owns Escape and Tab while it shows; Escape during IME composition belongs to the IME.
-      if (e.isComposing || document.querySelector('[role="alertdialog"]')) return
+      // Safari can send the Escape that cancels a kana conversion with isComposing false and keyCode 229.
+      if (e.isComposing || e.keyCode === 229 || document.querySelector('[role="alertdialog"]')) return
       if (e.key === 'Escape') {
         e.preventDefault()
         if (busy) return

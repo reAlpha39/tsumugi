@@ -351,6 +351,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               character={character}
               style={style}
               focusStyle={shownRow?.kind === 'proposal'}
+              noItem={url.item === null}
               busy={detailBusy}
               onAcceptStyle={(text) => style && acceptStyle(style, text)}
               onRejectStyle={() => style && rejectStyle(style)}

@@ -13,6 +13,7 @@ export interface CharacterDetailProps {
   character: CharacterOut | null // null: a style proposal whose character is gone
   style: CharacterProposal | null // the style proposal this view shows, if any
   focusStyle: boolean
+  noItem: boolean // ?item= is gone (browser Back): the name popup starts over, closed
   busy: boolean
   onAcceptStyle: (style?: string) => void
   onRejectStyle: () => void
@@ -53,7 +54,7 @@ const CLEAN = { style: false, names: false }
 
 export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
   const { character: c, style } = p
-  // Edit would unmount the style edit or a name row's edit and drop its text. The tab hears one flag: either is unsaved.
+  // Edit would unmount the style edit or the name popup and drop its text. The tab hears one flag: either is unsaved.
   // The ref is the truth for the report, so a callback from an older render never clears the other part.
   const parts = useRef(CLEAN)
   const [dirty, setDirty] = useState(CLEAN)
@@ -93,7 +94,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
-          <CharacterNames key={`names-${c.id}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
+          <CharacterNames key={`names-${c.id}-${p.noItem}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>

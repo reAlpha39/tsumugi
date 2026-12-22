@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
@@ -77,6 +77,18 @@ test('a refused save keeps the popup and its text', async () => {
   expect(props.onSaved).not.toHaveBeenCalled()
   expect(japanese()).toHaveValue('常坂')
   expect(screen.getByRole('button', { name: 'Add name' })).toBeEnabled()
+})
+
+test('the fields are disabled while a save runs, and enabled with their text after a refusal', async () => {
+  let refuse: (err: unknown) => void = () => {}
+  vi.spyOn(api, 'createGlossaryEntry').mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+  setup()
+  await add('常坂', 'Tokisaka')
+  expect(japanese()).toBeDisabled()
+  await act(async () => refuse(new api.ApiError(409, { detail: 'taken' })))
+  expect(japanese()).toBeEnabled()
+  expect(japanese()).toHaveValue('常坂')
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
 })
 
 test('edit: fields are filled and Save sends the exact body', async () => {

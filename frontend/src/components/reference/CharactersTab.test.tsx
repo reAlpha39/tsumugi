@@ -766,6 +766,22 @@ test('the name popup and its text survive a re-read that brings a waiting row', 
   await userEvent.click(screen.getByRole('button', { name: 'reload' }))
   expect(await screen.findByText('Waiting for you 1')).toBeInTheDocument()
   expect(japanese()).toHaveValue('いっくん')
+  // Closing releases the hold: the detail moves to the waiting row.
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByRole('button', { name: /莉亜/ })).toHaveAttribute('aria-current', 'true')
+  expect(screen.queryByRole('button', { name: 'Add name' })).not.toBeInTheDocument()
+})
+
+test('leaving the linked item, as browser Back does, closes the name popup and drops its text', async () => {
+  mockApi([ichito], [], [], 'v1')
+  const router = renderTab('/p/s/reference?tab=characters&item=c5')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add name' }))
+  await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Japanese'), 'いっくん')
+  await act(() => router.navigate('/p/s/reference?tab=characters'))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add name' }))
+  expect(within(screen.getByRole('dialog')).getByLabelText('Japanese')).toHaveValue('')
 })
 
 test('?item=n7 shows the family name detail, and Accept sends the family name then selects the character', async () => {
