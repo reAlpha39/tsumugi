@@ -132,7 +132,7 @@
   --text-pane: 14px;
   --text-pane--line-height: 20px;
   --text-page: 22px;
-  --text-page--line-height: 28px;
+  --text-page--line-height: 32px; /* a button's height, so a page title sits level with the first row of controls beside it */
 
   --radius-control: 6px;
   --radius-card: 10px;

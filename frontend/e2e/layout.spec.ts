@@ -1731,6 +1731,138 @@ test.describe('layout sweep', () => {
       }
     }
 
+    for (const width of [360, 390]) {
+      for (const entry of PAGES) {
+        test(`${entry.name} fits a ${width}px phone`, async ({ page }) => {
+          await session(page)
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto(entry.path)
+          await page.waitForLoadState('networkidle')
+          expect(await sweep(page)).toEqual([])
+        })
+      }
+    }
+
+    for (const { path, list, detail } of [
+      { path: 'triage', list: 'Queue', detail: 'Line detail' },
+      { path: 'spot-check', list: 'Queue', detail: 'Line detail' },
+      { path: 'logs', list: 'Run list', detail: 'Run detail' },
+    ]) {
+      for (const width of [360, 390]) {
+        test(`${path} shows the list or the detail, each at full width, on a ${width}px phone`, async ({ page }) => {
+          await session(page)
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto(`/p/layout/${path}`)
+          const [rows, card] = [page.getByRole('region', { name: list, exact: true }), page.getByRole('region', { name: detail })]
+          await expect(rows).toBeVisible()
+          await expect(card).toBeHidden()
+          expect((await rows.boundingBox())!.width, 'the list spans the page').toBeGreaterThanOrEqual(width - 2 * 16 - 3)
+          await rows.getByRole('button').first().click()
+          await expect(card).toBeVisible()
+          await expect(rows).toBeHidden()
+          await page.waitForLoadState('networkidle')
+          const box = (await card.boundingBox())!
+          expect(box.width, 'the detail spans the page').toBeGreaterThanOrEqual(width - 2 * 16 - 1)
+          expect(box.y + box.height, 'the detail ends inside the screen').toBeLessThanOrEqual(844)
+          expect(await sweep(page)).toEqual([])
+          await page.getByRole('button', { name: 'Back to list' }).click()
+          await expect(rows).toBeVisible()
+          await expect(card).toBeHidden()
+        })
+      }
+    }
+
+    test('the assistant fills the screen under the top bar, its message box at the bottom', async ({ page }) => {
+      await session(page)
+      await page.goto('/p/layout/triage')
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.getByRole('dialog', { name: 'Project navigation' }).getByRole('button', { name: 'Assistant' }).click()
+      const panel = page.getByRole('dialog', { name: 'Assistant' })
+      await expect(panel).toBeVisible()
+      expect(await panel.boundingBox()).toEqual({ x: 0, y: 48, width: 390, height: 796 })
+      const send = (await panel.getByRole('button', { name: 'Send' }).boundingBox())!
+      expect(send.y + send.height, 'Send sits at the bottom').toBeGreaterThan(810)
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.getByRole('dialog', { name: 'Project navigation' }).getByRole('link', { name: 'Logs' }).click()
+      await expect(page).toHaveURL(/\/logs$/)
+      await expect(panel, 'going to a page uncovers it').toBeHidden()
+    })
+
+    for (const width of [390, 740, 1440]) {
+      test(`the Reference title lines up with the top of its buttons at ${width}px`, async ({ page }) => {
+        await session(page)
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto('/p/layout/reference')
+        const header = page.locator('header', { has: page.getByRole('heading', { name: 'Reference', level: 1 }) })
+        // Narrow the header so the buttons take two rows beside the title.
+        if (width === 740) await header.evaluate((el) => { el.style.width = '400px' })
+        const title = (await header.getByRole('heading').boundingBox())!
+        const [first, last] = [(await header.getByRole('button').first().boundingBox())!, (await header.getByRole('button').last().boundingBox())!]
+        if (width < 1440) expect(last.y, 'the buttons wrap').toBeGreaterThan(first.y + 20)
+        if (width === 390) expect(title.y + title.height).toBeLessThanOrEqual(first.y)
+        else expect(Math.abs(title.y + title.height / 2 - (first.y + first.height / 2)), 'title on the first button row').toBeLessThanOrEqual(1)
+      })
+    }
+
+    for (const { path, title, control } of [
+      { path: '/', title: 'Projects', control: 'New project' },
+      { path: '/p/layout/pipeline', title: 'Pipeline', control: 'Run pipeline' },
+      { path: '/p/layout/triage', title: 'Triage', control: 'Re-check QC' },
+      { path: '/p/layout/spot-check', title: 'Spot-check', control: 'Next sample' },
+      { path: '/p/layout/lines', title: 'Scripts', control: 'Search' },
+    ]) {
+      test(`the ${title} title sits level with the control beside it, and on top on a phone`, async ({ page }) => {
+        await session(page)
+        for (const width of [390, 896, 1440]) {
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto(path)
+          const heading = page.getByRole('heading', { name: title, exact: true })
+          const beside = control === 'Search' ? page.getByRole('searchbox').or(page.getByPlaceholder(/^Search all scenes/)).first() : page.getByRole(path === '/' ? 'link' : 'button', { name: control, exact: true })
+          await expect(beside).toBeVisible()
+          const [a, b] = [(await heading.boundingBox())!, (await beside.boundingBox())!]
+          if (b.y >= a.y + a.height) expect(width, 'controls drop under the title only on a phone').toBe(390)
+          else expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)), `level at ${width}px`).toBeLessThanOrEqual(1)
+        }
+      })
+    }
+
+    for (const theme of ['light', 'dark']) {
+      for (const width of [360, 390]) {
+        test(`Usage opens from the drawer and fits a ${width}px phone in ${theme}`, async ({ page }) => {
+          await session(page)
+          await page.setViewportSize({ width, height: 844 })
+          const resets_at = new Date(Date.now() + 12 * 60 * 60_000).toISOString()
+          const limits = ['Weekly Limit Remaining', 'Five Hour Limit Remaining'].map((name) => ({ name, remaining_percent: 100, resets_at }))
+          const usage = (names: string[]) => ({ groups: names.map((name) => ({ name, limits })), checked_at: new Date().toISOString(), stale: false, error: null })
+          await page.route('**/api/settings/agy-usage*', (route) => route.fulfill({ json: usage(['Gemini Models', 'Claude and GPT models', 'Gemini 4 Argon']) }))
+          await page.route('**/api/settings/codex-usage*', (route) => route.fulfill({ json: usage(['Codex']) }))
+          await page.goto('/p/layout/triage')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await page.getByRole('button', { name: 'Open navigation' }).click()
+          const drawer = page.getByRole('dialog', { name: 'Project navigation' })
+          const control = drawer.getByRole('button', { name: 'Usage', exact: true })
+          expect((await control.boundingBox())!.height, 'as tall as the other rows').toBe(40)
+          await control.click()
+          const panel = page.getByRole('dialog', { name: 'Usage' })
+          await expect(panel.getByRole('cell', { name: '100%' })).toHaveCount(8)
+          const box = (await panel.boundingBox())!
+          expect([box.x, box.width]).toEqual([8, width - 16])
+          expect(box.y).toBeGreaterThanOrEqual(8)
+          expect(box.y + box.height).toBeLessThanOrEqual(844)
+          expect(await sweep(page)).toEqual([])
+          await panel.getByRole('button', { name: 'Close usage' }).click()
+          await expect(panel).toBeHidden()
+          await expect(drawer).toBeVisible()
+        })
+      }
+    }
+
+    test('a selected Reference tab past the edge is scrolled into view', async ({ page }) => {
+      await session(page)
+      await page.goto('/p/layout/reference?tab=audit')
+      await expect(page.getByRole('tab', { name: /Audit/ })).toBeInViewport({ ratio: 0.99 })
+    })
+
     test('a phone in landscape still shows rows in the lines card', async ({ page }) => {
       await page.setViewportSize({ width: 844, height: 390 })
       await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { Chip } from '../components/common/FilterChips'
+import { ListDetail } from '../components/common/ListDetail'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
@@ -43,6 +44,7 @@ function without(queue: Queue | null, lineId: number): Queue | null {
 export function NeedsYouPage({ slug }: { slug: string }) {
   const refreshRail = useShellRefresh()
   const [queue, setQueue] = useState<Queue | null>(null)
+  const [reading, setReading] = useState(false) // on a phone: the picked line shows, not the queue
   const [failed, setFailed] = useState(false)
   const [reads, setReads] = useState(0)
   const [accepted, setAccepted] = useState<number | null>(null)
@@ -179,7 +181,11 @@ export function NeedsYouPage({ slug }: { slug: string }) {
 
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
   if (!queue) return null
-  const select = (id: number) => setQueue((prev) => prev && { ...prev, selected: id })
+  const select = (id: number) => {
+    setQueue((prev) => prev && { ...prev, selected: id })
+    setReading(true)
+  }
+  const open = reading && queue.selected !== null
 
   const chips: Chip[] = [
     { key: 'all', label: 'All', count: counts?.total ?? queue.total },
@@ -194,8 +200,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const recheck = <QcRecheck key={slug} slug={slug} runActive={runActive} onApplied={handleRecheckApplied} />
 
   return (
-    <div className={empty ? 'p-6 text-body' : 'flex h-full min-h-0 flex-col gap-3.5 p-5'}>
-      <div className={empty ? 'flex flex-col gap-2' : 'flex flex-wrap items-start gap-x-4 gap-y-2'}>
+    <div className={empty ? 'p-6 text-body' : 'flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4'}>
+      <div className={empty ? 'flex flex-col gap-2' : `flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
         <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
         {empty ? (
           <p className="text-body">
@@ -211,8 +217,10 @@ export function NeedsYouPage({ slug }: { slug: string }) {
           Go to Pipeline
         </Link>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5">
-          <NeedsList
+        <ListDetail
+          open={open}
+          onBack={() => setReading(false)}
+          list={<NeedsList
             items={queue.items}
             total={queue.total}
             selectedId={queue.selected}
@@ -221,8 +229,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
             filter={picked}
             onFilter={setPicked}
             chipsNote={chipsNote}
-          />
-          {queue.selected !== null ? (
+          />}
+          detail={queue.selected !== null ? (
             <NeedsDetail
               slug={slug}
               lineId={queue.selected}
@@ -232,7 +240,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
               onRetranslated={retranslated}
             />
           ) : null}
-        </div>
+        />
       )}
     </div>
   )

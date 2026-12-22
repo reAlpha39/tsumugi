@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { revealTab } from '../components/common/revealTab'
 import { useBlocker } from 'react-router'
 import { useAssistantChanges } from '../components/assistant/assistantContext'
 import { AuditTab } from '../components/reference/AuditTab'
@@ -164,13 +165,14 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>
       )}
 
-      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 overflow-x-auto border-b border-rule">
+      <div data-layout-scroll role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 overflow-x-auto border-b border-rule">
         {TABS.map(({ key, label }, index) => {
           const active = tab === key
           const waiting = state?.tabs[TAB_COUNT[key]] ?? 0
           return (
             <button
               key={key}
+              ref={active ? revealTab : undefined}
               id={tabId(key)}
               role="tab"
               type="button"

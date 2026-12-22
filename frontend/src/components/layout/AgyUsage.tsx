@@ -142,13 +142,13 @@ export function AgyUsage() {
             void read()
           }
         }}
-        className={`relative flex h-8 w-full items-center justify-center gap-2 rounded-control px-2.5 text-left text-body wide:justify-start ${open ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper'}`}>
+        className={`relative flex h-8 w-full items-center justify-center gap-2 rounded-control px-2.5 text-left text-body wide:justify-start max-[720px]:h-10 max-[720px]:justify-start max-[720px]:gap-3 max-[720px]:px-3 ${open ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper max-[720px]:text-ink'}`}>
         <ChartNoAxesColumn size={16} aria-hidden="true" />
-        <span className="sr-only wide:not-sr-only wide:flex-1">Usage</span>
-        {low && <span role="img" aria-label="Low quota" className="absolute right-1 top-0 size-1.5 rounded-full bg-ochre wide:static" />}
+        <span className="sr-only wide:not-sr-only wide:flex-1 max-[720px]:not-sr-only max-[720px]:flex-1">Usage</span>
+        {low && <span role="img" aria-label="Low quota" className="absolute right-1 top-0 size-1.5 rounded-full bg-ochre wide:static max-[720px]:static" />}
       </button>
       {open && <section ref={panel} id={id} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`}
-        className="fixed bottom-5 left-[68px] z-40 flex max-h-[calc(100dvh-40px)] w-[360px] max-w-[calc(100vw-80px)] flex-col rounded-card border border-rule bg-surface text-body text-ink wide:left-[220px] wide:max-w-[calc(100vw-232px)]">
+        className="fixed bottom-5 left-[68px] z-40 flex max-h-[calc(100dvh-40px)] w-[360px] max-w-[calc(100vw-80px)] flex-col rounded-card border border-rule bg-surface text-body text-ink wide:left-[220px] wide:max-w-[calc(100vw-232px)] max-[720px]:inset-x-2 max-[720px]:bottom-2 max-[720px]:max-h-[calc(100dvh-16px)] max-[720px]:w-auto max-[720px]:max-w-none">
         <header className="shrink-0 border-b border-rule px-3.5 pb-2.5 pt-3">
           <div className="flex items-center gap-2">
             <h2 id={`${id}-title`} className="flex-1 text-pane font-semibold">Usage</h2>

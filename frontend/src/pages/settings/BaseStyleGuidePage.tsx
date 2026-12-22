@@ -45,7 +45,7 @@ function BaseStyleGuideForm({
     <Card className="px-5 py-4">
       <textarea
         aria-label="Base style guide"
-        className={`${textarea} min-h-[12rem] h-[calc(100vh-18rem)]`}
+        className={`${textarea} min-h-[12rem] h-[calc(100dvh-18rem)]`}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />

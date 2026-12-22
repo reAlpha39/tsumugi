@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { secondaryButton } from '../components/common/buttons'
 import { Card } from '../components/common/Card'
+import { ListDetail } from '../components/common/ListDetail'
 import { filterRuns, pickRun, type KindFilter, type RunFilter } from '../components/logs/filters'
 import { RunDetail } from '../components/logs/RunDetail'
 import { RunList } from '../components/logs/RunList'
@@ -36,11 +37,12 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
 
   const visible = filterRuns(runs, filter, kind)
   const selectedId = pickRun(visible, picked)
+  const open = picked !== null && selectedId !== null // on a phone: the picked run shows, not the list
   useAssistantFocus({ job_id: selectedId ?? undefined })
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <h1 className="whitespace-nowrap text-page font-semibold">Logs</h1>
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
+      <h1 className={`whitespace-nowrap text-page font-semibold ${open ? 'max-[720px]:hidden' : ''}`}>Logs</h1>
 
       {status === 'loading' && runs.length === 0 ? null : status === 'failed' && runs.length === 0 ? (
         <div>
@@ -59,8 +61,10 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
           </Link>
         </Card>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
-          <RunList
+        <ListDetail
+          open={open}
+          onBack={() => setPicked(null)}
+          list={<RunList
             runs={runs}
             filter={filter}
             onFilter={setFilter}
@@ -69,8 +73,8 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
             selectedId={selectedId}
             onSelect={setPicked}
             note={status === 'failed' ? 'Could not refresh the list.' : undefined}
-          />
-          {selectedId !== null ? (
+          />}
+          detail={selectedId !== null ? (
             <RunDetail
               slug={slug}
               runId={selectedId}
@@ -81,7 +85,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
               No run selected.
             </Card>
           )}
-        </div>
+        />
       )}
     </div>
   )

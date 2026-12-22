@@ -3,6 +3,7 @@ import { useAssistantChanges, useAssistantFocus } from '../components/assistant/
 import { BusyButton } from '../components/common/BusyButton'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
+import { ListDetail } from '../components/common/ListDetail'
 import { isTyping } from '../components/common/isTyping'
 import type { PillTone } from '../components/common/Pill'
 import { NeedsList } from '../components/needs/NeedsList'
@@ -61,6 +62,7 @@ function nextSelection(
 export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const refreshRail = useShellRefresh()
   const [state, setState] = useState<SpotState | null>(null)
+  const [reading, setReading] = useState(false) // on a phone: the picked line shows, not the sample
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reads, setReads] = useState(0)
@@ -277,6 +279,8 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
 
   const selectedItem = sample.items.find((i) => i.line.id === state.selectedId) ?? null
 
+  const open = reading && selectedItem !== null
+
   const badge = (line: LineOut) => {
     const item = sample.items.find((i) => i.line.id === line.id)
     if (!item || !item.verdict) return null
@@ -286,8 +290,8 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <div className="flex items-start justify-between gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
+      <div className={`flex items-start justify-between gap-4 ${open ? 'max-[720px]:hidden' : ''}`}>
         <div>
           <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
           <p className="text-body text-muted">Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.</p>
@@ -308,13 +312,16 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5">
-        <NeedsList
+      <ListDetail
+        open={open}
+        onBack={() => setReading(false)}
+        list={<NeedsList
           items={filteredItems.map((item) => item.line)}
           total={filteredItems.length}
           selectedId={state.selectedId}
           onSelect={(id) => {
             setState((prev) => (prev ? { ...prev, selectedId: id } : prev))
+            setReading(true)
           }}
           chips={chips}
           filter={state.filter}
@@ -324,11 +331,11 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           footer={
             <div className="flex justify-between border-t border-rule px-4 py-2.5 text-meta text-muted">
               <span>{sample.counts.to_check} left</span>
-              <span>J / K next, previous</span>
+              <span className="max-[720px]:hidden">J / K next, previous</span>
             </div>
           }
-        />
-        {selectedItem ? (
+        />}
+        detail={selectedItem ? (
           <SpotCheckDetail
             key={selectedItem.line.id}
             slug={slug}
@@ -337,7 +344,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
             onVerdict={handleVerdict}
           />
         ) : null}
-      </div>
+      />
     </div>
   )
 }

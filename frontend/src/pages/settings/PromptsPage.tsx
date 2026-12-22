@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
+import { revealTab } from '../../components/common/revealTab'
 import { useParams } from 'react-router'
 import { PromptPane } from '../../components/prompts/PromptPane'
 import { TryCard } from '../../components/prompts/TryCard'
@@ -303,10 +304,11 @@ export function PromptsPage(): JSX.Element {
       failed={failed || loadFailed}
     >
       {data && stages && (
-        <div role="tablist" aria-label="Prompt stages" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-rule">
+        <div data-layout-scroll role="tablist" aria-label="Prompt stages" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-rule">
           {PROMPT_STAGES.map((stage) => (
             <button
               key={stage}
+              ref={stage === active ? revealTab : undefined}
               type="button"
               role="tab"
               aria-selected={stage === active}
