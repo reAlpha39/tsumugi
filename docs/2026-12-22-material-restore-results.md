@@ -17,12 +17,12 @@ The two "keep" answers undone under the new rule are both flags on #1068, where 
 - 29 distinct planted errors from two games, two repeats, written by a model. Both arms caught every one, so the test cannot rank them on safety.
 - Unlabelled lines that only today's rule undid may include real errors. Reading its notes, #828 (blood touching his mouth, against putting his mouth to the blood) looks real; #3846, #2414 and #2408 are arguable.
 - Six labelled requests with explicit words were left out, so h-scenes are untested.
-- Sol only. The rule is not the default template, because an earlier rule of the same aim lost real catches on Gemini.
+- Sol only here; other models are in `docs/2026-12-22-material-restore-models-results.md`.
 - About 68 calls used 11 points of the Codex five-hour limit and 2 of the weekly one (other use of the account not ruled out).
 
 ## Using it
 
-For a project whose Review runs on Sol, paste both texts into Prompt Studio's Review tab. An edited template no longer follows later changes of the default. Go back to the default if Review moves to another runner.
+These texts are the default Review prompt since 2026-12-22 (`feat/material-restore-default`). Before that, for a project whose Review runs on Sol: paste both texts into Prompt Studio's Review tab. An edited template no longer follows later changes of the default. Go back to the default if Review moves to another runner.
 
 ### System prompt
 
@@ -73,3 +73,18 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "restore": for a line with "earlier", restore the earlier English; omit text. The note (required) says what the current English got wrong against the Japanese, naming the current wording first, e.g. "Current English says 'mom'; the Japanese 親 means parent."
 - "flag": what you cannot settle alone; for a line with "earlier", only if the earlier English is wrong as well. A short note explaining the issue is required.
 ```
+
+## Live run on `dc5fl-test`, 2026-12-22
+
+The same 99-line file (`5fd_aik19610329b`) through Fluency (`codex-gpt-6-luna-high`) and re-review (`codex-gpt-6.2-sol`), Verify on `vertex-deepseek-4.1-flash`. Job 46 used the default Review prompt, job 47 the material-only one. The second run started from the first run's text, so the rewrites differ. One reader (Claude), not blind. Prompt and runners were put back.
+
+| | Default rule (job 46) | Material-only rule (job 47) |
+|---|---|---|
+| Fluency rewrites | 60 | 51 |
+| Rewrites Sol disputed | 47 | 8 |
+| Verify agreed (restored) | 2 | 3 |
+| Verify tokens in / out | 103,785 / 50,055 | 19,490 / 12,364 |
+| Sol output tokens | 3,928 | 1,816 |
+| Run time | 14 min 13 s | 6 min 46 s |
+
+The three restores were right: #633 lost a sentence, #632 changed "how to doubt" to "when to doubt", #600 changed "nobody does" to "nobody can" (also caught in job 46). No material error was found among the 48 rewrites it kept; #641 reads awkwardly.
