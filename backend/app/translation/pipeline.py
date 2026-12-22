@@ -96,7 +96,7 @@ from app.translation.names import EMPTY, characters_block, glossary_block, gloss
 from app.translation.quota import Hit, QuotaGate
 from app.translation.rereview_check import CHECK_STAGE, build_check_request, check_cases, check_decision
 from app.translation.response_schemas import translation_item, typed
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
@@ -148,6 +148,7 @@ def _request(
     request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
+        stable_chars=stable_chars(template.user, values),
         line_ids=tuple(line.id for line in chunk),
     )
     return typed(request, translation_item([entry.id for entry in glossary_entries(db, context)]))

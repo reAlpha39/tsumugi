@@ -35,6 +35,7 @@ class ChunkRequest:
     note_optional: bool = False  # a flag with no note is let through to the stage's save step, not dropped
     window: tuple[int, int] | None = None  # context lines sent (before, after) when the stage sizes its own window
     restore: bool = False
+    stable_chars: int = 0  # how much of the start of `user` is the same in every chunk of the run (the style guide)
     response_schema: str | None = None  # the reply shape as JSON text; sent by an API runner with Structured output on
 
     @property

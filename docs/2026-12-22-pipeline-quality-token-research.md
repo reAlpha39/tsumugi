@@ -97,3 +97,36 @@ Codex adds its own overhead to every call. Sol costs about 14-21 times Luna per 
 - Gemini caching: https://ai.google.dev/gemini-api/docs/interactions/caching.md.txt
 - OpenAI caching: https://developers.openai.com/api/docs/guides/prompt-caching.md
 - OpenRouter caching: https://openrouter.ai/docs/features/prompt-caching.md
+
+## Addendum: outside research and a cache finding (2026-12-22)
+
+An outside search (25 sources, 25 claims checked, 2 refuted) was compared with our own records. No model call was made for the comparison and no product code was changed.
+
+### The style guide is never cached on Codex (corrects findings 5 and 6)
+
+- OpenAI, GPT-5.6 and later: an implicit cache breakpoint sits only at the **end of a message**, and lookups use earlier message endings and the end of the first block of developer messages. A shared start inside one message does not count.
+- `CodexRunner` sends system prompt, style guide and lines as one user message, so only Codex's own part can match.
+- Records agree (`.superpowers/material-restore/records.jsonl`, Sol, CLI default): 64 of 68 calls report exactly 8,704 cached tokens of 13,011-14,240. The requests of one arm share their first 9,189 or more characters, and none of that was cached. The other 4 calls were repeats of an identical prompt.
+- `codex debug prompt-input` (0.179.0, no model call) shows that `-c developer_instructions=...` lands in that first developer block, before the user message.
+- **Tested and failed, 2026-12-22:** system prompt and style guide sent as `developer_instructions`, the rest on stdin. Eight `gpt-6-luna` calls, four different Review requests per arm (`.superpowers/codex-cache/`): 6,528 cached tokens in every call of both arms, and the same keep/restore answers. Likely reason: OpenAI writes an implicit cache entry only at the end of the latest message (the user message), so the end of the developer block is looked up but never written. The Codex source (0.179.0) has no `prompt_cache_breakpoint`, and no exec setting for the cache key was found.
+- **Works, 2026-12-22:** one base session whose user message is the system prompt and style guide, then `codex exec fork` per request (`.superpowers/codex-cache/fork.py`; 5 Luna calls, the same four requests). A fork reports the whole session's tokens, so the base call is subtracted: 9,840 of about 11,220 input tokens cached in all four forks, against 6,528 of about 11,200 in one message. Uncached input falls from about 4,670 to 1,380 tokens per call (70%). Answers matched on 12 of 13 lines; #1068 went from restore to keep.
+- **Merged (`feat/codex-guide-cache`), quality check passed on Sol, 2026-12-22.** 17 Review requests, two repeats, through the new runner against the one-message records of `docs/2026-12-22-material-restore-results.md`; bars frozen first (`.superpowers/codex-cache/PROTOCOL.txt`). Planted errors caught 58 of 58 in both; other lines undone 3 of 110 against 4. In the 15 first-time forks, full-price input was 1,640 tokens per call against 4,793 for the same requests, and credits by the published rates 50% lower. Mean call 7.4 s against 6.6 s. The second repeats also hit their own earlier copies, so their cache counts are left out. Not measured: 30-line chunks, the other stages, h-scenes, and the plan quota.
+- Finding 5 counted raw input. Codex's own prompt is already cached at 5-10% of the price, so Custom agent saves much less than the 20-30% stated there.
+
+### Chunk routing does not fit this game
+
+Counted on the `one-night-after` copy, ignoring punctuation-only rewrites: Review left 134 of 1,296 thirty-line windows with no change or flag, and Fluency 26 of 3,771 ten-line windows. The longest 30% of lines hold 45% of Review's rewrites and flags. A rewrite is not proof that one was needed.
+
+### Punctuation rewrites
+
+1,240 of Review's 6,626 rewrites (19%) only straighten quotes or shorten an ellipsis; 655 more change only punctuation, spacing or case. Code can do the first group in `with_dialogue_quotes`. The saving is small, because Review still reads the lines.
+
+### What the outside search supports
+
+- Sol costs 20 times Luna per uncached input or output token (Codex pricing page).
+- Gemini 3 and 4 give no implicit cache discount under 4,096 input tokens. Gemini 4 cache writes cost 1.25x from 2027-01-12.
+- Post-editing strong drafts gives small, mixed gains (WMT25 Task 3: 2 of 6 systems beat the baseline). Automatic metrics, not Japanese to English.
+- Low reasoning effort may be enough for Draft (one paper, no Japanese).
+- Nothing verified on style-guide retrieval, chunk size, compact output, merged stages, dropped subjects or evaluation design, and no change shown to lower the meaning error rate.
+
+Sources: https://learn.chatgpt.com/docs/pricing, https://developers.openai.com/api/docs/guides/prompt-caching, https://ai.google.dev/gemini-api/docs/caching, https://aclanthology.org/2025.wmt-1.24, https://arxiv.org/abs/2502.12701, https://arxiv.org/abs/2604.22520, https://arxiv.org/abs/2510.06471

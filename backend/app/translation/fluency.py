@@ -41,7 +41,7 @@ from app.translation.names import (
     _chunk_text,
     _speakers,
 )
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars, term_rule_text
 from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
@@ -215,6 +215,7 @@ def build_fluency_request(
     request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
+        stable_chars=stable_chars(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
         window=(len(context.history), len(context.preview)),
