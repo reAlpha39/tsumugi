@@ -409,6 +409,8 @@ test.describe('layout sweep', () => {
         expect(await edits.count()).toBeGreaterThanOrEqual(3)
         const card = page.locator('table').locator('xpath=..')
         expect(await card.evaluate(el => el.scrollWidth - el.clientWidth), `card overflow ${where}`).toBeLessThanOrEqual(1)
+        // The card hides its overflow, so a scrolling pane must not squash it: that would cut rows and the pager off.
+        expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `card cut off ${where}`).toBeLessThanOrEqual(1)
         const box = await card.boundingBox()
         for (const edit of await edits.all()) {
           const b = (await edit.boundingBox())!

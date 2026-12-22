@@ -86,7 +86,7 @@ export function RunnerTable({ runners, stageRunners, flash, sort, dir, onSort, p
   const paged = pageOf(runners, page, size)
   const heading = { sort, dir, onSort }
   return (
-    <Card className="@container overflow-hidden p-0">
+    <Card className="@container shrink-0 overflow-hidden p-0">
       <div className="flex items-center gap-3 border-b border-rule p-3 @max-[720px]:px-4">
         {runners.length > 0 && (
           <select aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as RunnerSortKey)} className={`${SELECT} hidden w-full min-w-0 @min-[720px]:w-60 @max-[960px]:block`}>
