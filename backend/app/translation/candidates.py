@@ -88,6 +88,10 @@ def name_keys(characters: Iterable[Character]) -> set[str]:
     return keys
 
 
+_HIRAGANA = re.compile("[ぁ-ゖー]")
+_TRUE_HIRAGANA = re.compile("[ぁ-ゖ]")
+
+
 def _address_variants(match: re.Match[str]) -> set[str]:
     """Every tail of the match's prefix of MIN_ADDRESS_PREFIX or more characters, with its honorifics.
 
@@ -109,6 +113,30 @@ def _unshadowed(lines_by_variant: Mapping[str, list[int]]) -> dict[str, list[int
     return {variant: ids for variant, ids in lines_by_variant.items() if variant not in shadowed}
 
 
+def _without_word_heads(
+    lines_by_variant: Mapping[str, list[int]], word_starts: Mapping[str, set[int]]
+) -> dict[str, list[int]]:
+    """Drops an address term that is a frequent term with the end of the word before it as its head (でもおにいさん).
+
+    The 5-hiragana prefix takes that end along; the term goes when its tail starts a word in enough lines.
+    """
+
+    def led_by_a_word(term: str) -> bool:
+        if not _TRUE_HIRAGANA.match(term[0]):  # a katakana stem ending in ー is no word end
+            return False
+        need = max(MIN_LINES, len(lines_by_variant[term]))
+        return any(
+            _HIRAGANA.match(term[j - 1])
+            and _HIRAGANA.match(term[j])
+            and term[j - 1] not in _POLITE_PREFIXES
+            and term[j:] in lines_by_variant
+            and len(word_starts.get(term[j:], ())) >= need
+            for j in range(1, len(term))
+        )
+
+    return {term: ids for term, ids in lines_by_variant.items() if not led_by_a_word(term)}
+
+
 def _only_marks(term: str) -> bool:
     return all(ch in "ー・" for ch in term)
 
@@ -122,6 +150,7 @@ def _is_polite_address_body(text: str, run: re.Match[str]) -> bool:
 def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dict[str, list[int]]]:
     """For each kind, every term with the distinct line ids that hold it, in line order."""
     by_kind: dict[str, dict[str, list[int]]] = {kind: defaultdict(list) for kind in _KINDS}
+    word_starts: dict[str, set[int]] = defaultdict(set)
     for line in lines:
         if line.status == ORPHANED or line.line_type == "choice":
             continue
@@ -139,7 +168,10 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
         for kind, terms in in_line.items():
             for term in terms:
                 by_kind[kind][term].append(line.id)
-    by_kind["address"] = _unshadowed(by_kind["address"])
+        for m in _ADDRESS.finditer(text):
+            if m.start(1) == 0 or not _HIRAGANA.match(text[m.start(1) - 1]):
+                word_starts[m[0]].add(line.id)
+    by_kind["address"] = _without_word_heads(_unshadowed(by_kind["address"]), word_starts)
     return by_kind
 
 
