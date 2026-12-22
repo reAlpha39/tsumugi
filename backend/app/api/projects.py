@@ -98,7 +98,7 @@ class ProjectPatch(BaseModel):
     fluency_guard_standalone_honorifics: bool | None = None
     check_rereview_restores: bool | None = None
     quota_action: Literal["ask", "wait", "fallback"] | None = None
-    quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
+    quota_max_wait_min: int | None = Field(default=None, ge=5, le=360)
     escalate_group_size: int | None = Field(default=None, ge=1, le=ESCALATE_GROUP_MAX)
     install_method: Literal["version_dll", "krkrpatch"] | None = None
 

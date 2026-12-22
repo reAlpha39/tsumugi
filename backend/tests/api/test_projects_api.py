@@ -721,10 +721,10 @@ def test_patch_saves_the_quota_choice_and_refuses_bad_values(client, sample_game
     assert saved.status_code == 200
     assert (saved.json()["quota_action"], saved.json()["quota_max_wait_min"]) == ("wait", 90)
     assert client.get(url).json()["quota_action"] == "wait"
-    for bad in ({"quota_action": "never"}, {"quota_max_wait_min": 4}, {"quota_max_wait_min": 241}):
+    for bad in ({"quota_action": "never"}, {"quota_max_wait_min": 4}, {"quota_max_wait_min": 361}):
         assert client.patch(url, json=bad).status_code == 422
     assert client.patch(url, json={"quota_max_wait_min": 5}).status_code == 200
-    assert client.patch(url, json={"quota_max_wait_min": 240}).status_code == 200
+    assert client.patch(url, json={"quota_max_wait_min": 360}).status_code == 200
     assert client.get(url).json()["quota_action"] == "wait"  # a refused patch changed nothing
 
 

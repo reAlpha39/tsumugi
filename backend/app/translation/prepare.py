@@ -739,6 +739,8 @@ def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None
         "tokens_out": res.tokens_out,
         "latency_ms": res.latency_ms,
     }
+    if res.tokens_cached is not None:
+        data["tokens_cached"] = res.tokens_cached
     if res.cost is not None:
         data["cost"] = res.cost
     text = f"Reply in {res.latency_ms / 1000:.1f} s"

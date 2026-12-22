@@ -36,6 +36,16 @@ def test_event_figures_sum_the_replies_and_count_the_retries(db, make_job):
     assert event_figures(db, j.id) == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000, **UNPRICED}
 
 
+def test_cached_tokens_are_summed_and_absent_when_no_reply_reports_them(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    record(db, j.id, "draft", "reply", "m", data={"tokens_in": 100, "tokens_out": 20, "tokens_cached": 60})
+    record(db, j.id, "review", "reply", "m", data={"tokens_in": 50, "tokens_out": 10})
+
+    assert event_figures(db, j.id)["tokens_cached"] == 60
+    by_stage = stage_figures(db, j.id)
+    assert by_stage["draft"]["tokens_cached"] == 60 and "tokens_cached" not in by_stage["review"]
+
+
 def test_event_figures_of_a_run_with_no_events(db, make_job):
     j = make_job(stage="draft", options={"pipeline": True})
     other = make_job(stage="draft", options={"pipeline": True})

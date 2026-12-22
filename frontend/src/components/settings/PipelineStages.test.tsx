@@ -663,7 +663,7 @@ test('shows the quota choice beside the Fallback runner and saves a change', asy
   expect(update).toHaveBeenCalledWith('s', { quota_action: 'wait' })
 })
 
-test('saves Wait at most on blur and refuses a number outside 5 to 240', async () => {
+test('saves Wait at most on blur and refuses a number outside 5 to 360', async () => {
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(
     <PipelineStages
@@ -677,16 +677,16 @@ test('saves Wait at most on blur and refuses a number outside 5 to 240', async (
   )
   const field = screen.getByLabelText('Wait at most')
   await userEvent.clear(field)
-  await userEvent.type(field, '90')
+  await userEvent.type(field, '360')
   await userEvent.tab()
-  expect(update).toHaveBeenCalledWith('s', { quota_max_wait_min: 90 })
+  expect(update).toHaveBeenCalledWith('s', { quota_max_wait_min: 360 })
 
   update.mockClear()
   await userEvent.clear(field)
   await userEvent.type(field, '4')
   await userEvent.tab()
   expect(update).not.toHaveBeenCalled()
-  expect(screen.getByText('Enter a number from 5 to 240.')).toBeInTheDocument()
+  expect(screen.getByText('Enter a number from 5 to 360.')).toBeInTheDocument()
 })
 
 test('blurring an unchanged wait does not save', async () => {

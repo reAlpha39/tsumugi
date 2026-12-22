@@ -278,11 +278,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - Safety was tested on 40 blatant and 40 subtle planted errors, and every one was caught where neon answered. Real subtle errors outside those classes are untested.
 - Recall is lexical: the check's help from earlier lines needs shared kanji or katakana. A callback with no shared kanji or katakana gets no help.
-- agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies re-review's reply, with a `fallback` line in the log.
+- agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies the review's reply, with a `fallback` line in the log. A check with no quota and no wait allowed is not a failure: the line keeps Fluency's text and waits for the next run.
 - The material-only rule lives in the check's prompt, not in re-review's. Re-review still restores hedges, and the check decides whether that stands.
 - Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
 - A check prompt over the runner's limit (agy refuses prompts over 30,000 characters) fails once and falls back to re-review's answer.
-- Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop leaves the chunk's re-review unsaved; its lines keep Fluency's text and are re-reviewed and checked on the next run.
+- Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop saves the chunk's answers that need no check; the lines whose restore was not checked keep Fluency's text and are reviewed and checked on the next run.
+- First Review carries the check too, because a run that stopped after Fluency hands its rewrites to the next run's first Review. Before 2026-12-22 it did not, so those restores applied unchecked (7,900 lines on `one-night-after`). A resumed run can therefore make thousands of one-line check calls.
+- Auto-fix calls hold lines of several files, so their log line names a file count instead of a file. Lines with explicit words, or shown after such a line, are packed apart; the glossary and style guide of a packed call can still trip the content guard.
 
 ## Person names on Characters (part 1)
 

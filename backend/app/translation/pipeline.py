@@ -49,7 +49,14 @@ from app.qc.rules import apply_qc, blank_source, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.codex_runner import CodexRunner
-from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
+from app.translation.autofix import (
+    BEFORE_LINES,
+    apply_fix,
+    build_autofix_request,
+    make_autofix_chunks,
+    overflow_feedback,
+    select_autofix_lines,
+)
 from app.translation.chunker import (
     FLUENCY_LINES,
     chunks_phrase,
@@ -329,8 +336,8 @@ class _Run:
     judge_fallback: Runner | None = None  # asked once when a judge call fails; shares the run's fallback gate
     judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
     quota: QuotaGate | None = None  # one per pipeline run, shared by every stage's run
-    check: Runner | None = None  # the re-review check's runner (the Escalate runner); only the re-review carries it
-    check_gate: threading.Semaphore | None = None  # one per re-review run, shared by its files
+    check: Runner | None = None  # the re-review check's runner (the Escalate runner); review runs carry it
+    check_gate: threading.Semaphore | None = None  # one per review run, shared by its files
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -357,20 +364,24 @@ def _announce(
     context: ChunkContext | None = None,
 ) -> None:
     first, last, runner = chunk[0], chunk[-1], run.runner
+    files = len({line.file_id for line in chunk})
     path = run.paths[first.file_id]
+    if files > 1:  # Auto-fix packs lines of several files into one call: no single file or range describes it
+        place, where = f"{len(chunk)} lines from {files} files", {"files": files}
+    else:
+        place = f"{path}, lines {first.ordinal} to {last.ordinal}"
+        where = {"file": path, "first_ordinal": first.ordinal, "last_ordinal": last.ordinal}
     record(
         db,
         run.job_id,
         run.stage,
         "chunk_sent",
-        f"Chunk {index} of {run.chunks_total} sent: {path}, lines {first.ordinal} to {last.ordinal}, "
+        f"Chunk {index} of {run.chunks_total} sent: {place}, "
         f"{runner.name} ({runner.model})",
         data={
             "chunk_index": index,
             "chunks_total": run.chunks_total,
-            "file": path,
-            "first_ordinal": first.ordinal,
-            "last_ordinal": last.ordinal,
+            **where,
             "model": runner.model,
         },
     )
@@ -1000,6 +1011,8 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult, stage: str | Non
     if result.tokens_in is not None and result.tokens_out is not None:
         tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
     data = {"tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
+    if result.tokens_cached is not None:  # part of tokens_in; absent when the runner does not report it
+        data["tokens_cached"] = result.tokens_cached
     if result.batch:
         data["batch"] = True  # a batch has no latency per chunk, so its replies stay out of the average
     else:
@@ -1414,9 +1427,13 @@ def _apply_judge(
     return swaps
 
 
+class _CheckOutOfQuota(Exception):
+    """The check runner has no quota and the project's settings give no wait for it."""
+
+
 def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tuple[RunnerResult | None, str]:
     """One check request to the check runner, under the run's quota gate: its result, or None and why.
-    Raises `_Stopped` when Stop ended the call or its quota wait."""
+    Raises `_Stopped` when Stop ended the call or its quota wait, `_CheckOutOfQuota` when the gate gives no wait."""
     runner = run.check
     try:
         result = _with_quota(
@@ -1427,24 +1444,38 @@ def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tupl
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
             raise _Stopped() from e
+        if e.reason == "quota":
+            raise _CheckOutOfQuota() from e
         return None, str(e)
     if result is None:
-        return None, f"{runner.name} is out of quota"
+        raise _CheckOutOfQuota()
     return result, ""
 
 
-def _check_rereview(
+def _without(results: list[RunnerResult], line_ids: set[int]) -> list[RunnerResult]:
+    if not line_ids:
+        return results
+    return [replace(r, replies={lid: reply for lid, reply in r.replies.items() if lid not in line_ids}) for r in results]
+
+
+def _check_restores(
     db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], results: list[RunnerResult],
-) -> Checks:
-    """Re-review only, after its reply and before the save holds any write lock: one check call per line it wants
-    to restore or flag that only Fluency changed. A failed call is (None, None), so re-review's answer applies.
-    Raises `_Stopped` on Stop, so the chunk saves nothing, as a Stop in the stage's own call does."""
-    if run.check is None or run.stage != "review" or not run.repairs_only:
-        return {}
+    *, calls: bool = True,
+) -> tuple[list[RunnerResult], Checks]:
+    """Any review, after its reply and before the save holds any write lock: one check call per line it wants to
+    restore or flag that only Fluency changed (a resumed run's first Review has such lines too). A failed call is
+    (None, None), so the review's answer applies. A line whose check could not be asked (a Stop, no quota, or
+    `calls` False) loses its reply: it keeps Fluency's text and waits for the next run, never an unchecked restore."""
+    if run.check is None or run.stage != "review":
+        return results, {}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
-    cases = check_cases(db, chunk, replies)
+    cases = check_cases(db, chunk, replies, ignore_reviews=bool((job.options or {}).get("review_again")))
     if not cases:
-        return {}
+        return results, {}
+    asked = {case.line_id for case in cases}
+    if not calls:
+        return _without(results, asked), {}
+    reviewer = "Re-review" if run.repairs_only else "Review"
     hidden = frozenset(case.line_id for case in cases)
     template = active_template(db, CHECK_STAGE)
     by_id = {line.id: line for line in chunk}
@@ -1453,9 +1484,19 @@ def _check_rereview(
         with run.check_gate or nullcontext():
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
-                raise _Stopped()
+                return _without(results, asked), {}
             request = build_check_request(db, project, by_id[case.line_id], case, hidden, template)
-            result, error = _check_call(db, run, job, request)
+            try:
+                result, error = _check_call(db, run, job, request)
+            except _Stopped:
+                return _without(results, asked), {}
+            except _CheckOutOfQuota:
+                waiting = asked - checks.keys()
+                record(db, run.job_id, CHECK_STAGE, "info", f"{run.check.name} is out of quota: "
+                       f"{describe_lines(sorted(waiting))} not checked, left for the next run",
+                       line_ids=sorted(waiting), chunk_index=run.chunk_index)
+                db.commit()
+                return _without(results, waiting), checks
         if result is not None:
             _record_reply(db, run, result, CHECK_STAGE)
         decision, note = check_decision(result, case.line_id)
@@ -1463,13 +1504,13 @@ def _check_rereview(
         if decision is None:
             why = error or f"{run.check.name} answered no valid entry for the line"
             record(db, run.job_id, CHECK_STAGE, "fallback", f"Check failed for #{case.line_id}: {why[:200]}. "
-                   "Re-review's answer applies", line_ids=[case.line_id], data={"note": why}, chunk_index=run.chunk_index)
+                   f"{reviewer}'s answer applies", line_ids=[case.line_id], data={"note": why}, chunk_index=run.chunk_index)
         else:
-            verb = "kept Fluency's rewrite of" if decision == "keep" else "confirmed re-review on"
+            verb = "kept Fluency's rewrite of" if decision == "keep" else f"confirmed {reviewer.lower()} on"
             record(db, run.job_id, CHECK_STAGE, "settled", f"Check {verb} #{case.line_id}: {note}",
                    line_ids=[case.line_id], data={"decision": decision, "note": note}, chunk_index=run.chunk_index)
         db.commit()
-    return checks
+    return results, checks
 
 
 def _record_checks(db: Session, run: _Run, job: Job, checks: Checks) -> None:
@@ -1617,15 +1658,11 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
             retried, retry_failures = _translate(db, retry_run, job, project, piece, config, retry_request)
             results += retried
             failures += retry_failures
-    judged = (_ask_judge(db, run, job, project, chunk, config, results)
-              if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()) else None)
-    checks = None
-    if run.check is not None and all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()):
-        try:
-            checks = _check_rereview(db, run, job, project, chunk, results)
-        except _Stopped:  # unchecked restores must not apply: the lines wait for the next run, as on a Stop in the call
-            _save(db, run, job, chunk, config, [], [], None, policies, None)
-            return
+    checks: Checks = {}
+    judged = None
+    if all(policy_matches(db, lid, stamp) for lid, stamp in policies.items()):
+        results, checks = _check_restores(db, run, job, project, chunk, results)
+        judged = _ask_judge(db, run, job, project, chunk, config, _without(results, set(checks)))
     _save(db, run, job, chunk, config, results, failures, judged, policies, checks)
 
 
@@ -1835,14 +1872,15 @@ def _start(
                     _build_autofix_request,
                 )
                 return _carry_fallback(run, runner, fallback, fallback_gate), [], len(job.log)
-            n, k = len(lines), len(make_chunks(lines, chunk_size))
+            chunks = make_autofix_chunks(db, lines, chunk_size)
+            n = len(lines)
             lines_word = "1 line" if n == 1 else f"{n} lines"
-            chunks_word = chunks_phrase(k, chunk_size)
+            chunks_word = chunks_phrase(len(chunks), chunk_size)
             queued_msg = f"Auto-fix: {lines_word} with QC issues, {chunks_word}"
             if tried:
                 queued_msg += f"; left out {tried} already kept with the same text and issues"
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
-                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix"
+                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix", chunks=chunks
             )
             run = _Run(
                 job_id,
@@ -1959,7 +1997,7 @@ def _start(
             run = replace(run, judge_fallback=judge_fallback, fallback_gate=gate)
         if not run.repairs_only:  # a re-review never asks, so its prompt never invites an ask
             run = replace(run, build_request=partial(run.build_request, judge_on=True))
-    if check is not None and stage == "review" and repairs_only:
+    if check is not None and stage == "review":
         run = replace(run, check=check, check_gate=check_gate or threading.Semaphore(check.max_concurrency))
     return run, by_file, logged
 
@@ -2438,6 +2476,9 @@ def run_pipeline(
     }
     with _fails_job_on_error(ctx, job_id):
         with ctx.Session() as db:
+            # Verify borrows the Escalate runner, and only while the project allows it. First Review gets it too:
+            # after a stopped run it reads the lines that run's Fluency rewrote.
+            check_runner = escalate_runner if db.get(Project, ctx.slug).check_rereview_restores else None
             prune_old_runs(db)
             record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
             db.commit()
@@ -2469,6 +2510,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="review",
+                check=check_runner,
                 **fb,
                 **jb,
             )
@@ -2574,8 +2616,6 @@ def run_pipeline(
                 needs_rereview = True
 
         if review_runner is not None and needs_rereview:
-            with ctx.Session() as db:  # the check borrows the Escalate runner, and only while the project allows it
-                check_runner = escalate_runner if db.get(Project, ctx.slug).check_rereview_restores else None
             rereview_outcome = run_job(
                 ctx,
                 job_id,

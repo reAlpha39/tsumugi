@@ -186,6 +186,7 @@ class CodexRunner:
             replies=replies,
             tokens_in=usage.get("input_tokens"),
             tokens_out=usage.get("output_tokens"),
+            tokens_cached=usage.get("cached_input_tokens"),
             latency_ms=round((finished - started) * 1000),
             model=self.model,
             diagnostic_response=reply[:DIAGNOSTIC_MAX],

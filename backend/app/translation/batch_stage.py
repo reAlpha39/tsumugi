@@ -195,19 +195,25 @@ def _save_chunk(
     db.expire_all()  # fresh neighbour lines, parser settings and style guide, as in a worker
     config = parser_config(project)
     chunk_run = replace(run, chunk_index=b.index)
-    results, failures, judged = [answer], [], None
+    results, failures, judged, checks = [answer], [], None, {}
     calls = calls and all(policy_matches(db, lid, stamp) for lid, stamp in b.policies.items())
     if calls:
         db.commit()  # never hold a write lock over a runner call
         try:
             results, failures = pipeline._finish(db, chunk_run, job, project, config, b.lines, answer)
         except pipeline._Stopped:
-            pass  # the answer is paid for: keep it
+            calls = False  # the answer is paid for: keep it
         else:
             db.commit()
-            judged = pipeline._ask_judge(db, chunk_run, job, project, b.lines, config, results)
+    # a line edited during the wait is not saved, so it needs no check
+    lines = [line for line in db.query(Line).filter(Line.id.in_([line.id for line in b.lines])).order_by(Line.ordinal)
+             if line.translation == b.selected[line.id]]
+    results, checks = pipeline._check_restores(db, chunk_run, job, project, lines, results, calls=calls)
+    if calls:
+        judged = pipeline._ask_judge(db, chunk_run, job, project, b.lines, config,
+                                     pipeline._without(results, set(checks)))
     pipeline._save(db, chunk_run, job, b.lines, config, results, failures, judged,
-                   policies=b.policies, selected=b.selected)
+                   policies=b.policies, checks=checks, selected=b.selected)
 
 
 def _save_file(ctx: ProjectContext, run: "pipeline._Run", answers: list[tuple[BuiltChunk, RunnerResult]], calls: bool) -> None:

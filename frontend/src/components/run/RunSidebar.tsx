@@ -1,7 +1,7 @@
 import type { JobOut, Progress } from '../../types'
 import { Card } from '../common/Card'
-import { costText } from '../logs/format'
-import { compact, DASH } from './figures'
+import { costText, tokensText } from '../logs/format'
+import { DASH } from './figures'
 import { RunFiles } from './RunFiles'
 import { StageList } from './StageList'
 import { fallbackCounts } from './stages'
@@ -9,7 +9,7 @@ import { fallbackCounts } from './stages'
 function tokens(job: JobOut | null): string {
   const tin = job?.stats.tokens_in
   const tout = job?.stats.tokens_out
-  return tin == null || tout == null ? DASH : `${compact(tin)} in, ${compact(tout)} out`
+  return tin == null || tout == null ? DASH : tokensText(job!.stats)
 }
 
 type Row = [string, string | number | undefined, string?]

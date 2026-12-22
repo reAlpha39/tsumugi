@@ -195,8 +195,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
 
   const saveWaitMinutes = async () => {
     const minutes = Number(waitMinutes)
-    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 240) {
-      setWaitError('Enter a number from 5 to 240.')
+    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 360) {
+      setWaitError('Enter a number from 5 to 360.')
       return
     }
     setWaitError(null)
@@ -411,7 +411,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             <input
               type="number"
               min={5}
-              max={240}
+              max={360}
               aria-label="Wait at most"
               aria-describedby={waitError ? 'quota-wait-error' : undefined}
               className="h-8 w-20 rounded-control border border-rule bg-input px-2 text-body"

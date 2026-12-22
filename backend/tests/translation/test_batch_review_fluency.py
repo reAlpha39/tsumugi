@@ -20,6 +20,7 @@ from tests.translation.test_batch_stage import (  # noqa: F401 (two_files is a f
     _set_status,
     two_files,
 )
+from tests.translation.test_pipeline_rereview_check import FLUENCY, FakeCheckRunner, _fluent
 from tests.translation.test_pipeline_judge import (
     OPTION_TEXT,
     PICK_ADD,
@@ -305,3 +306,33 @@ def test_stop_during_the_save_saves_without_follow_up_calls(two_files, make_job_
         for i in ids:
             expected = f"Draft {i}" if i == left_out else f"Better {i}"
             assert db.get(Line, i).translation.strip('"') == expected  # a speech line gets quotes
+
+
+def _fluent_batch(ctx, make_job_ctx, monkeypatch, *, stop=False):
+    """A batch first Review that restores a line Fluency rewrote in an earlier run; returns its texts and the check."""
+    ids = _draft(ctx)
+    chunks = _chunks(ids, 2)
+    lid = chunks[1][0]
+    _fluent(ctx, lid, _job(make_job_ctx, ctx))
+    answers = [_keep(c) for c in chunks]
+    answers[1][str(lid)] = {"action": "restore", "note": "lost a nuance"}
+    client = FakeBatchClient([_done([_entry(n, a) for n, a in enumerate(answers, 1)])])
+    check = FakeCheckRunner({lid: {"action": "keep", "note": "only a hedge"}})
+    job_id = _job(make_job_ctx, ctx)
+    if stop:
+        _record_saves(monkeypatch, lambda index: _set_status(ctx, job_id, "cancelled") if index == 1 else None)
+    run_job(ctx, job_id, BatchRunner(FakeReviewRunner(), client), chunk_size=2, stage="review", check=check)
+    with ctx.Session() as db:
+        reviewed = {r.line_id for r in db.query(AiResponse).filter_by(job_id=job_id, stage="review")}
+        return lid, chunks[1][1], db.get(Line, lid).translation, reviewed, check
+
+
+def test_a_batch_review_checks_restores_of_fluency_lines(two_files, make_job_ctx, monkeypatch):
+    lid, _, text, reviewed, check = _fluent_batch(two_files, make_job_ctx, monkeypatch)
+    assert len(check.check_requests()) == 1 and text == FLUENCY and lid in reviewed
+
+
+def test_a_stop_during_the_batch_save_leaves_unchecked_restores_for_the_next_run(two_files, make_job_ctx, monkeypatch):
+    lid, other, text, reviewed, check = _fluent_batch(two_files, make_job_ctx, monkeypatch, stop=True)
+    assert check.requests == [] and text == FLUENCY
+    assert lid not in reviewed and other in reviewed  # the paid answers that need no check are kept
