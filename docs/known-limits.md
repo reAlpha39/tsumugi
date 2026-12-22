@@ -279,7 +279,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Safety was tested on 40 blatant and 40 subtle planted errors, and every one was caught where neon answered. Real subtle errors outside those classes are untested.
 - Recall is lexical: the check's help from earlier lines needs shared kanji or katakana. A callback with no shared kanji or katakana gets no help.
 - agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies the review's reply, with a `fallback` line in the log. A check with no quota and no wait allowed is not a failure: the line keeps Fluency's text and waits for the next run.
-- The material-only rule lives in the check's prompt, not in re-review's. Re-review still restores hedges, and the check decides whether that stands.
+- Since 2026-12-22 the default Review prompt holds the material-only rule too, so re-review sends far fewer restores to the check. It was measured on `codex-gpt-6.2-sol`, `vertex-gemini-3.8-flash` and `vertex-deepseek-4.1-flash`, and on `gemini-helium-medium` for 44 of 68 calls. Gemini 4 Hydrogen, GPT-6 Luna and h-scenes were not tested. A project with an edited Review prompt keeps its own text.
+- A dropped hedge or a softened line is no longer restored. DeepSeek missed one planted dropped word ("continuously") in one of two tries.
 - Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
 - A check prompt over the runner's limit (agy refuses prompts over 30,000 characters) fails once and falls back to re-review's answer.
 - Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop saves the chunk's answers that need no check; the lines whose restore was not checked keep Fluency's text and are reviewed and checked on the next run.

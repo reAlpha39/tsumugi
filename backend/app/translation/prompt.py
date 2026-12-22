@@ -271,7 +271,23 @@ _FIRST_REVIEW_STACK = (
     "for, not errors. Flag what you cannot settle alone"
 )
 assert REVIEW_SYSTEM_PRE_STACK.count(_FIRST_REVIEW_PRE_STACK) == 1
-REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_STACK.replace(_FIRST_REVIEW_PRE_STACK, _FIRST_REVIEW_STACK)
+REVIEW_SYSTEM_PRE_MATERIAL = REVIEW_SYSTEM_PRE_STACK.replace(_FIRST_REVIEW_PRE_STACK, _FIRST_REVIEW_STACK)
+
+# The owner's rule (2026-12-04) in Review itself: undo a Fluency rewrite only for a material error. Measured on four Review
+# models (docs/2026-12-22-material-restore-results.md and -models-results.md).
+_RESTORE_PRE_MATERIAL = (
+    "restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. "
+    "A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count. Keep when "
+    "the current English says the same thing as the earlier English, however it is worded."
+)
+_RESTORE_MATERIAL = (
+    "the current English is a deliberate rewrite for natural English. Restore only for a material error against the Japanese: "
+    "a fact, a name, who does what to whom, who or what is meant, a yes or no, a condition, the scope of a statement or a "
+    "number changed, was dropped or was invented. A dropped or softened hedge, lost filler, a different tone or strength of "
+    "wording, and restructuring are not reasons to restore. Check each of those facts in the Japanese before you answer keep."
+)
+assert REVIEW_SYSTEM_PRE_MATERIAL.count(_RESTORE_PRE_MATERIAL) == 1
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_MATERIAL.replace(_RESTORE_PRE_MATERIAL, _RESTORE_MATERIAL)
 
 
 def certainty_rule_text(lines: Sequence[Mapping]) -> str:
@@ -426,11 +442,16 @@ REVIEW_USER_PRE_RESTORE_NOTE = _with_term_rule(
     REVIEW_USER_PRE_JUDGE, "{{preview}}\n\nReply with only", "{{preview}}\n{{term_rule}}\nReply with only"
 )
 # A restore note shows under a current -> earlier diff, so "Changed X to Y" about the undone change read as reversed.
-REVIEW_USER = _with_term_rule(
+REVIEW_USER_PRE_MATERIAL = _with_term_rule(
     REVIEW_USER_PRE_RESTORE_NOTE,
     "restore the earlier English; omit text and provide a short note explaining why (required).",
     "restore the earlier English; omit text. The note (required) says what the current English got wrong against the "
     "Japanese, naming the current wording first, e.g. \"Current English says 'mom'; the Japanese 親 means parent.\"",
+)
+REVIEW_USER = _with_term_rule(
+    REVIEW_USER_PRE_MATERIAL,
+    "it says the same thing as the earlier English and the Japanese;",
+    "it has no material error against the Japanese, however it is worded;",
 )
 FLUENCY_SYSTEM_PRE_SOURCE = FLUENCY_SYSTEM_PRE_JUDGE
 FLUENCY_SYSTEM_PRE_STACK = """You are a bilingual editor polishing a translated Japanese visual novel. Each line comes with its Japanese source.
