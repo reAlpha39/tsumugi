@@ -10,12 +10,14 @@ Date: 2026-12-22. Owner's request after the kinship work: person rows (names, ad
 
 ## Change (frontend only)
 
-1. **Add name button.** The character detail's names section shows an **Add name** button (the section's existing small button style) under its groups, also when the character has no rows yet, so the section then holds only the button. It is not shown for a group speaker (`isGroup`), which the server refuses as an owner.
-2. **The form.** Add name opens `EntryEdit` with `entry: null` in place of the button, without the Category field: `EntryEdit` gets an optional `category` prop that fixes the draft's category and hides the select. The form is otherwise the Glossary form (Japanese, English, Kind, Note, Excluded phrases; Save and Cancel).
-3. **Save.** `createGlossaryEntry(slug, { ...body, category: "person", character_id: character.id })` through the section's `run`, so a failure shows the existing error toast (a duplicate term reads the server's 409 detail) and the form stays open with what was typed. On success the form closes and the tab re-reads; the new row shows in Names, Address or Nicknames by its `name_kind`, as rows do today (月ねえ under Nicknames, 月子さん under Address, 月子 under Names).
-4. **One draft at a time.** While a row is being edited, Add name is disabled; while the add form is open, the rows' Edit buttons are disabled (the same `editLocked` rule rows use for each other). The open form counts as unsaved for the tab's leave guard (`onDirtyChange`), as an open row edit does.
+1. **One popup for add and edit.** A new `PersonNameDialog` (`components/reference/PersonNameDialog.tsx`) is built like the runner popup (`components/settings/runners/RunnerDialog.tsx`): a dimmed backdrop, a `Card` with `role="dialog"`, `aria-modal` and a labelled heading, a header with a Close (Lucide `X`) button, the fields, and a footer with Cancel and the primary button. Focus stays inside while it is open and returns to the button that opened it; Escape, Close, Cancel or a click on the backdrop closes it, asking "Discard changes?" (Keep editing | Discard) when a field differs from what it opened with. At 720 px and below it fills the screen.
+2. **Fields.** Japanese, English, Kind, Note and Excluded phrases, the Glossary form's fields without Category (the row is always `person`). The fields grid moves out of `EntryEdit` into a shared `EntryFields` (with `draftOf` and `exclusionsOf`), which `EntryEdit` keeps using with its Category select and the popup uses without it. Editing a flexible entry also shows its forms (`GlossaryForms`), as `EntryEdit` does.
+3. **Add.** The character detail's names section shows an **Add name** button (the row buttons' style) under its groups, also when the character has no rows yet, so the section then holds only the button. It is not shown for a group speaker (`isGroup`), which the server refuses as an owner. It opens the popup headed "New name for <character name_jp>" with empty fields and Kind fixed; the primary button reads **Add name** and calls `createGlossaryEntry(slug, { ...fields, category: "person", character_id: character.id })`.
+4. **Edit.** A row's **Edit** opens the same popup headed "Edit <source_term>", filled from the row; the primary button reads **Save** and calls `updateGlossaryEntry(slug, entry.id, { ...fields, category: "person" })`. The inline row editor in `CharacterNames` is removed. Belongs to and Delete stay on the row.
+5. **Saving.** While a save runs, the buttons are disabled. A failure shows the existing error toast (a duplicate term reads the server's 409 detail) and the popup stays open with what was typed. On success the popup closes and the tab re-reads; a new row shows in Names, Address or Nicknames by its `name_kind`, as rows do today (月ねえ under Nicknames, 月子さん under Address, 月子 under Names).
+6. **Leave guard.** While the popup holds changes it reports dirty through `onDirtyChange`, as the inline editor did, so the tab's leave guard still asks.
 
-No server change, no new API.
+The person row of a character-less person (`PersonDetail`, the full detail pane) keeps its inline `EntryEdit`. No server change, no new API.
 
 ## Accepted
 
@@ -25,15 +27,16 @@ No server change, no new API.
 
 ## Tests
 
-- `CharacterNames.test.tsx`:
-  - a character with no rows shows Add name and no groups;
-  - Add name opens the form with no Category field; Save calls `createGlossaryEntry` with `category: "person"` and the character's id, then closes the form and calls `onChanged`;
-  - a refused save leaves the form open with the typed text;
-  - Add name is disabled while a row is in Edit, and row Edit buttons are disabled while the add form is open;
-  - a group speaker shows no Add name.
-- `EntryEdit.test.tsx`: with `category` set, the Category select is not rendered and the saved body carries that category.
-- e2e layout: the Characters detail with the add form open fits at 390, 896 and 1440 px in both themes (add the state to the existing Characters case).
+- `PersonNameDialog.test.tsx`:
+  - add mode: heading names the character, no Category field, Add name calls `createGlossaryEntry` with `category: "person"` and the character's id, then closes and calls `onChanged`;
+  - edit mode: fields filled from the entry, Save calls `updateGlossaryEntry` with `category: "person"`;
+  - a refused save keeps the popup open with the typed text;
+  - Escape, Close and the backdrop close at once with no changes, and ask "Discard changes?" with changes (Keep editing keeps the text, Discard closes);
+  - a flexible entry in edit mode shows its forms.
+- `CharacterNames.test.tsx`: a character with no rows shows Add name and no groups; a group speaker shows no Add name; Add name and a row's Edit open the popup; no inline editor is rendered.
+- `EntryEdit.test.tsx`: the Glossary form is unchanged after the `EntryFields` move (Category still listed and saved).
+- e2e layout: the popup in add mode on the Characters tab fits at 390, 896 and 1440 px in both themes, full screen at 390 (add to the existing Characters case).
 
 ## Field check
 
-After deploy, on `toriko`: open 雪奈 on the Characters tab; Add name 雪ねえ is refused (the entry exists; Belongs to links it instead); Add name ゆきねえ → Yuki-nee saves and shows under Nicknames; Delete removes it. Light and Dark at 896 and 1440 px and on a phone.
+After deploy, on `toriko`: open 雪奈 on the Characters tab; Add name 雪ねえ is refused (the entry exists; Belongs to links it instead); Add name ゆきねえ → Yuki-nee saves and shows under Nicknames; its Edit opens the popup filled; Delete removes it. Light and Dark at 896 and 1440 px and on a phone.
