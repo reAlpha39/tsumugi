@@ -131,6 +131,38 @@ def test_a_one_character_kanji_prefix_is_kept_whole(db):
     assert [c.term for c in found] == ["兄さん"]
 
 
+def _terms_of(db, texts):
+    lines = add_lines(db, [("a.ks", text, None) for text, n in texts for _ in range(n)])
+    return {c.term for c in find_candidates(lines, SAMPLE_CONFIG, NO_NAMES, set(), cap=None)[0]}
+
+
+def test_a_particle_head_on_a_frequent_address_is_no_candidate(db):
+    terms = _terms_of(db, [("「おにいさん、待って」", 10), ("「でもおにいさん、待って」", 3), ("「ってもおにいさん、待って」", 3)])
+    assert "おにいさん" in terms
+    assert "もおにいさん" not in terms
+
+
+def test_the_head_is_dropped_at_the_boundary(db):
+    terms = _terms_of(db, [("「おにいさん」", 10), ("「はおにいさん」", 5)])
+    assert "はおにいさん" not in terms
+
+
+def test_no_cut_right_after_o(db):
+    assert "おじいちゃん" in _terms_of(db, [("「じいちゃん」", 10), ("「おじいちゃん」", 5)])
+
+
+def test_a_kanji_tail_is_never_cut(db):
+    assert "お兄さん" in _terms_of(db, [("「兄さん」", 10), ("「お兄さん」", 5)])
+
+
+def test_a_long_vowel_mark_counts_as_hiragana(db):
+    assert "あーおじさん" not in _terms_of(db, [("「おじさん」", 10), ("「あーおじさん」", 5)])
+
+
+def test_a_tail_that_starts_fewer_words_keeps_the_head(db):
+    assert "はのぶくん" in _terms_of(db, [("「のぶくん」", 6), ("「はのぶくん」", 10)])
+
+
 def test_a_translation_with_a_line_break_is_flattened_before_it_is_cut(db):
     translation = "First half of the line\n   - not a sample row\r\n" + "x" * 100
     lines = add_lines(db, [("a.ks", "秤事だ", translation)] * 5)

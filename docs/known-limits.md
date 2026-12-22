@@ -315,6 +315,16 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - An existing alias ending in a kana kinship suffix (an owner-added つきねえ) now reads as an address, not a name, because `strip_honorifics` strips the suffix; the Characters tab lists it under Address. Renames are unchanged (its stem is not a name part).
 - 創君 on dc5, dc5fl and dc5fl-test stays `other` until moved by hand.
 
+## Address candidates led by the word before (2026-12-22)
+
+- The scan drops an address term when it is a more frequent address term with the end of the word before it as its head (でもおにいさん, もおにいさん against おにいさん). A tail counts when it starts a word (line start, or not after a hiragana) in at least as many lines as the longer term holds, and in at least 5.
+- Overlapping hiragana names can be lost: しのぶくん (6 lines) is dropped against のぶくん (617 lines starting a word), and かのんちゃん, まゆみさん or ゆりかさん would go the same way when the shorter name is the more frequent. When the longer name is a character the name filter drops the term anyway; otherwise add it by hand or as a character. None of the 221 measured drops was such a name.
+- A hiragana name with a hiragana kinship form, and kinship compounds, go the same way: ゆきおにいちゃん and ひいおじいさん are dropped when おにいちゃん or おじいさん starts a word more often. Hiragana kinship nicknames are already outside the scan's aim (see "Kinship addresses and shortened names"). みおにいさん stays only because its head ends in お.
+- "Starts a word" counts a kanji before it: 私はおじさん counts はおじさん as starting a word, so a particle-led tail (はおじさん) can drop a longer one (のはおじさん). It only drops more particle-led terms.
+- A term that never starts a word keeps its heads: if a project's おじさん always follows a particle, no tail has enough word-start lines and the heads stay candidates, as before.
+- The term audit counts word starts over translated lines only, so on a half-translated project the rule drops less.
+- Other hiragana address noise is not covered: 様 read as "manner" (した様, その様, ている様), ていくん, たくさん and びくんびくん. The runner declines them.
+
 ## One person under two names (2026-12-11)
 
 - An accepted identity proposal leaves the Characters list; Roll back is API-only (`POST /api/projects/{slug}/proposals/{id}/rollback`). In the UI, edit the two characters' notes instead.
