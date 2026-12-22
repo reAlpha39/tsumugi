@@ -555,3 +555,20 @@ test('on a phone the accepted-lines boxes stack', () => {
 })
 
 beforeEach(mountToaster)
+
+test.each(['cancelled', 'failed'] as const)('a %s run offers Resume beside Run pipeline', async (status) => {
+  const onResume = vi.fn()
+  render(
+    <RunHeader job={job({ status, finished_at: '2026-10-22T00:01:00Z' })} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={onResume} onStop={vi.fn()} />,
+  )
+  expect(screen.getByRole('button', { name: 'Run pipeline' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  expect(onResume).toHaveBeenCalled()
+})
+
+test.each(['done', 'done_with_errors'] as const)('a %s run offers no Resume', (status) => {
+  render(
+    <RunHeader job={job({ status, finished_at: '2026-10-22T00:01:00Z' })} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+})

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
+  continueJob,
   getJobLog,
   getLatestJob,
   openJobStream,
@@ -136,6 +137,18 @@ export function useRunStream(slug: string): RunStream {
     [slug, job],
   )
 
+  // Resume on a run that ended: the same run is live again, so its stream opens again after its history.
+  const reopen = useCallback(async () => {
+    if (!job) return
+    const updated = await continueJob(slug, job.id)
+    started.current = true // the first load's history, if still downloading, must not land on top of this one
+    setJob(updated)
+    const history = await fullLog(slug, job.id)
+    setEvents(history)
+    setHistoryLoaded(true)
+    follow(job.id, history.at(-1)?.id ?? 0)
+  }, [slug, job, follow])
+
   return {
     job,
     events,
@@ -144,7 +157,7 @@ export function useRunStream(slug: string): RunStream {
     failed,
     start,
     pause: () => control(pauseJob),
-    resume: () => control(resumeJob),
+    resume: () => (job?.finished_at ? reopen() : control(resumeJob)),
     stop: () => control(stopJob),
   }
 }

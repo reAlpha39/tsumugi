@@ -19,7 +19,7 @@ from functools import partial
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
@@ -1683,13 +1683,58 @@ def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
             raise
 
 
-def _stage_files(db: Session, job: Job, key: str, lines: list[Line], paths: dict[int, str]) -> dict:
+class _Continued(NamedTuple):
+    """What a continued run already did in the stage it stopped in."""
+
+    start: int  # the last AiResponse id before the stage first started
+    answered: dict[int, int]  # line id -> file id
+
+
+def _continued(db: Session, job: Job, key: str) -> _Continued | None:
+    """Set only for the stage a stopped or failed run continues from (`summary["continue_from"]`)."""
+    start = job.summary.get("stage_starts", {}).get(key)
+    if job.summary.get("continue_from") != key or start is None:
+        return None
+    stage = "review" if key == "rereview" else key
+    rows = (
+        db.query(Line.id, Line.file_id)
+        .join(AiResponse, AiResponse.line_id == Line.id)
+        .filter(AiResponse.job_id == job.id, AiResponse.stage == stage, AiResponse.id > start)
+    )
+    return _Continued(start, {line_id: file_id for line_id, file_id in rows})
+
+
+def _failed_in(entry: dict, stage: str) -> bool:
+    """Whether the job log entry is a failure of the stage. Only Review and Fluency name themselves in theirs."""
+    named = next((s for s, prefix in STAGE_FAILURE_PREFIXES.items() if entry["error"].startswith(f"{prefix}:")), None)
+    return entry["error"].startswith("Re-import needed") or named == (stage if stage in STAGE_FAILURE_PREFIXES else None)
+
+
+def _left_to_do(job: Job, stage: str, lines: list[Line], continued: _Continued | None) -> list[Line]:
+    """The lines a continued stage still has to answer, all of them for a fresh one. Their earlier failures in this
+    stage leave the job's log: they are tried again, so only a new failure counts."""
+    if continued is None:
+        return lines
+    left = [line for line in lines if line.id not in continued.answered]
+    retried = {line.id for line in left}
+    log = [
+        {**entry, "line_ids": [i for i in entry["line_ids"] if i not in retried]} if _failed_in(entry, stage) else entry
+        for entry in job.log
+    ]
+    job.log = [entry for entry in log if entry["line_ids"]]
+    return left
+
+
+def _stage_files(
+    db: Session, job: Job, key: str, lines: list[Line], paths: dict[int, str], continued: _Continued | None = None
+) -> dict:
     """The stage's lines per file, and the last answer before it, so the Pipeline page's Files list counts each
     file's progress through the stage that is running (the stages run one after another). `stage_starts` keeps
     every stage's start, so the strip can tell Re-review's answers (saved as `review`) from first Review's."""
-    after = db.query(func.max(AiResponse.id)).scalar() or 0
+    after = continued.start if continued else db.query(func.max(AiResponse.id)).scalar() or 0
+    answered = continued.answered.values() if continued else ()
     return {
-        "stage_files": dict(Counter(paths[line.file_id] for line in lines)),
+        "stage_files": dict(Counter(paths[file_id] for file_id in (*answered, *(line.file_id for line in lines)))),
         "stage_after": after,
         "stage_starts": {**job.summary.get("stage_starts", {}), key: after},
     }
@@ -1706,6 +1751,7 @@ def _prepare_pipeline_stage(
     queued_message: str,
     summary_key: str,
     chunks: list[list[Line]] | None = None,
+    continued: _Continued | None = None,
 ) -> tuple[list[list[Line]], int, int]:
     """Shared setup for pipeline stages that run after draft (autofix, review):
     chunk numbering, queued event, files summary and skipped line logging. `chunks`, when given, replaces
@@ -1721,16 +1767,17 @@ def _prepare_pipeline_stage(
             select(AiResponse.line_id).where(AiResponse.job_id == job.id)
         ).all()
     )
-    new_lines = [line for line in lines if line.id not in already_counted]
+    # a continued stage's lines were counted when it first started
+    new_lines = [] if continued else [line for line in lines if line.id not in already_counted]
     files_summary = dict(job.summary.get("files", {}))
     for path, count in Counter(paths[line.file_id] for line in new_lines).items():
         files_summary[path] = files_summary.get(path, 0) + count
     job.summary = {
         **job.summary,
         "files": files_summary,
-        summary_key: {"selected": len(lines)},
+        summary_key: {"selected": len(lines) + (len(continued.answered) if continued else 0)},
         "stage": summary_key,
-        **_stage_files(db, job, summary_key, lines, paths),
+        **_stage_files(db, job, summary_key, lines, paths, continued),
     }
 
     if skipped:
@@ -1779,12 +1826,14 @@ def _start_queued_stage(
     skipped: int,
     build_request: RequestBuilder,
     chunks: list[list[Line]] | None = None,
+    continued: _Continued | None = None,
     **run_fields: Any,
 ) -> tuple[_Run, list[list[Line]], int]:
     """The start of review, fluency and escalate: queues the selected lines, or, with none, leaves the stage out of
     the strip. The chunks come back empty then, and the run is built the same way."""
     if not lines:
-        job.summary = {**job.summary, summary_key: {"selected": 0}}  # the strip leaves this stage out
+        # with 0 selected the strip leaves this stage out; a continued one may have answered every line already
+        job.summary = {**job.summary, summary_key: {"selected": len(continued.answered) if continued else 0}}
         db.commit()
         run = _Run(
             job.id,
@@ -1795,16 +1844,17 @@ def _start_queued_stage(
             _PauseLog(job.id, stage),
             sleep,
             build_request,
+            start_ai_id=continued.start if continued else 0,
             **run_fields,
         )
         return run, [], 1
     n, k = len(lines), len(chunks) if chunks is not None else len(make_chunks(lines, chunk_size))
     lines_word = "1 line" if n == 1 else f"{n} lines"
     chunks_word = chunks_phrase(k, chunk_size)
-    start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
+    start_ai_id = continued.start if continued else db.query(func.max(AiResponse.id)).scalar() or 0
     chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
         db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key,
-        chunks=chunks,
+        chunks=chunks, continued=continued,
     )
     run = _Run(
         job.id,
@@ -1858,8 +1908,11 @@ def _start(
         if stage == "autofix":
             lines, skipped = select_autofix_lines(db, job.scope)
             tried = len(select_autofix_lines(db, job.scope, retry_tried=True)[0]) - len(lines)
+            continued = _continued(db, job, "autofix")
+            lines = _left_to_do(job, stage, lines, continued)
             if not lines:
-                job.summary = {**job.summary, "autofix": {"selected": 0}}  # the strip leaves this stage out
+                # with 0 selected the strip leaves this stage out
+                job.summary = {**job.summary, "autofix": {"selected": len(continued.answered) if continued else 0}}
                 db.commit()
                 run = _Run(
                     job_id,
@@ -1880,7 +1933,8 @@ def _start(
             if tried:
                 queued_msg += f"; left out {tried} already kept with the same text and issues"
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
-                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix", chunks=chunks
+                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix", chunks=chunks,
+                continued=continued,
             )
             run = _Run(
                 job_id,
@@ -1896,6 +1950,8 @@ def _start(
             lines, skipped = select_review_lines(
                 db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
             )
+            continued = _continued(db, job, "rereview" if repairs_only else "review")
+            lines = _left_to_do(job, stage, lines, continued)
             run, chunks, start_index = _start_queued_stage(
                 db,
                 job,
@@ -1910,9 +1966,12 @@ def _start(
                 skipped=skipped,
                 build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
                 repairs_only=repairs_only,
+                continued=continued,
             )
         elif stage == "fluency":
             lines, skipped = select_fluency_lines(db, job.scope or {}, job.options or {})
+            continued = _continued(db, job, "fluency")
+            lines = _left_to_do(job, stage, lines, continued)
             run, chunks, start_index = _start_queued_stage(
                 db,
                 job,
@@ -1926,10 +1985,13 @@ def _start(
                 lines=lines,
                 skipped=skipped,
                 build_request=_build_fluency_request,
+                continued=continued,
                 standalone_honorifics=bool(db.get(Project, ctx.slug).fluency_guard_standalone_honorifics),
             )
         elif stage == "escalate":
             lines, skipped = select_escalate_lines(db, job.scope or {}, job.options or {})
+            continued = _continued(db, job, "escalate")
+            lines = _left_to_do(job, stage, lines, continued)
             size = db.get(Project, ctx.slug).escalate_group_size  # read once: a change applies from the next run
             run, chunks, start_index = _start_queued_stage(
                 db,
@@ -1945,6 +2007,7 @@ def _start(
                 skipped=skipped,
                 build_request=partial(_build_escalate_request, capped=runner_prompt_cap(runner) is not None),
                 chunks=make_escalate_chunks(lines, size),
+                continued=continued,
                 blocked_steps=ESCALATE_STEPS,
             )
         elif stage == "draft":
@@ -1954,14 +2017,18 @@ def _start(
                 db, job, [line for line in lines if blank_source(line.source_raw) and line.translation != line.source_raw]
             )
             lines = [line for line in lines if not blank_source(line.source_raw)]
+            continued = _continued(db, job, "draft")
+            lines = _left_to_do(job, stage, lines, continued)
             chunks = make_chunks(lines, chunk_size)
-            job.chunks_total = len(chunks)
+            start_index = (job.chunks_total or 0) + 1
+            job.chunks_total = (job.chunks_total or 0) + len(chunks)
+            stage_files = _stage_files(db, job, "draft", lines, paths, continued)
             job.summary = {
                 **job.summary,
-                "files": dict(Counter(paths[line.file_id] for line in lines)),
-                "draft": {"selected": len(lines)},
+                "files": stage_files["stage_files"],
+                "draft": {"selected": sum(stage_files["stage_files"].values())},
                 "stage": "draft",
-                **_stage_files(db, job, "draft", lines, paths),
+                **stage_files,
             }
             if skipped:
                 job.summary = {**job.summary, "skipped": skipped}
@@ -1977,13 +2044,12 @@ def _start(
                 job_id,
                 job.stage,
                 runner,
-                len(chunks),
+                job.chunks_total,
                 paths,
                 _PauseLog(job_id, job.stage),
                 sleep,
                 _build_draft_request,
             )
-            start_index = 1
         else:
             raise ValueError(f"unknown stage: {stage}")
         logged = len(job.log)
@@ -2134,13 +2200,14 @@ def _run(
             record(db, job_id, run.stage, "failed", message, data=data)
             db.commit()
             return "failed"
-        if stage == "review" and by_file:
-            summary_key = "rereview" if run.repairs_only else "review"
+        summary_key = "rereview" if run.repairs_only else stage
+        worked = bool((job.summary.get(summary_key) or {}).get("selected"))  # a continued stage may have none left
+        if stage == "review" and worked:
             label = "Re-review" if run.repairs_only else "Review"
             _record_stage_summary(db, job, run, "review", summary_key, label)
-        elif stage == "fluency" and by_file:
+        elif stage == "fluency" and worked:
             _record_stage_summary(db, job, run, "fluency", "fluency", "Fluency")
-        elif stage == "escalate" and by_file:
+        elif stage == "escalate" and worked:
             _record_stage_summary(db, job, run, "escalate", "escalate", "Escalate")
         return "done_with_errors" if len(job.log) > logged else "done"
 
@@ -2264,7 +2331,8 @@ def _finish_pipeline(
         require_reviewed=require_reviewed,
         require_polished=require_polished,
     )
-    summary_updates: dict[str, Any] = {"accepted": accepted}
+    # a run that halted in Auto-fix or Escalate accepted lines before it was continued
+    summary_updates: dict[str, Any] = {"accepted": accepted + job.summary.get("accepted", 0)}
     unreviewed = 0
     if require_reviewed:
         unreviewed_query = db.query(func.count(Line.id)).filter(
@@ -2451,6 +2519,24 @@ def _run_escalate(
         return False, "done_with_errors" if stage_outcome == "done_with_errors" else outcome
 
 
+PIPELINE_ORDER = ("draft", "review", "fluency", "autofix", "rereview", "escalate")
+
+
+def _repaired(db: Session, job_id: int) -> bool:
+    """Whether Auto-fix or Fluency changed a line in this run, before or after it was continued."""
+    return db.query(
+        db.query(AiResponse.id)
+        .filter(
+            AiResponse.job_id == job_id,
+            or_(
+                and_(AiResponse.stage == "autofix", AiResponse.action == "fixed"),
+                and_(AiResponse.stage == "fluency", AiResponse.action == "rewrote"),
+            ),
+        )
+        .exists()
+    ).scalar()
+
+
 def run_pipeline(
     ctx: ProjectContext,
     job_id: int,
@@ -2465,6 +2551,8 @@ def run_pipeline(
     chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
+    """Runs the stages in order. A job with `summary["continue_from"]` (a stopped or failed run, see the continue
+    route) starts at that stage and leaves out the lines the stage already answered."""
     fb = {
         "fallback": fallback_runner,
         "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
@@ -2480,10 +2568,20 @@ def run_pipeline(
             # after a stopped run it reads the lines that run's Fluency rewrote.
             check_runner = escalate_runner if db.get(Project, ctx.slug).check_rereview_restores else None
             prune_old_runs(db)
-            record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
+            job = db.get(Job, job_id)
+            continue_from = job.summary.get("continue_from")
+            record(db, job_id, job.stage, "info", "Run resumed" if continue_from else "Run started")
             db.commit()
-        _name_speakers(ctx, job_id, runner)
-        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, **fb)
+        first = PIPELINE_ORDER.index(continue_from) if continue_from else 0
+
+        def due(stage: str) -> bool:
+            return PIPELINE_ORDER.index(stage) >= first
+
+        if first == 0:  # naming asks only for tags still unnamed, so a Stop during it loses none
+            _name_speakers(ctx, job_id, runner)
+        outcome: Outcome = "done"
+        if due("draft"):
+            outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, **fb)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
             if outcome == "cancelled" or job.status == "cancelled":
@@ -2501,7 +2599,7 @@ def run_pipeline(
                 _finish_job(db, job, "failed")
                 return
 
-        if review_runner is not None:
+        if review_runner is not None and due("review"):
             stage_outcome = run_job(
                 ctx,
                 job_id,
@@ -2518,7 +2616,7 @@ def run_pipeline(
             if stopped:
                 return
 
-        if fluency_runner is not None:
+        if fluency_runner is not None and due("fluency"):
             stage_outcome = run_job(
                 ctx,
                 job_id,
@@ -2536,9 +2634,9 @@ def run_pipeline(
 
         with ctx.Session() as db:
             job = db.get(Job, job_id)
-            autofix_lines, _ = select_autofix_lines(db, job.scope)
+            autofix_lines = select_autofix_lines(db, job.scope)[0] if due("autofix") else []
 
-        if autofix_lines:
+        if autofix_lines or continue_from == "autofix":
             stage_runner = autofix_runner or runner
             stage_outcome = run_job(
                 ctx,
@@ -2557,7 +2655,7 @@ def run_pipeline(
                     _finish_job(db, job, "cancelled")
                     return
 
-                selected = len(autofix_lines)
+                selected = job.summary["autofix"]["selected"]
                 fixed = (
                     db.query(func.count(AiResponse.id))
                     .filter(AiResponse.job_id == job_id, AiResponse.stage == "autofix", AiResponse.action == "fixed")
@@ -2607,13 +2705,8 @@ def run_pipeline(
                     outcome = "done_with_errors"
                 db.commit()
 
-        needs_rereview = False
         with ctx.Session() as db:
-            job = db.get(Job, job_id)
-            fixed = (job.summary.get("autofix") or {}).get("fixed", 0)
-            rewrote = (job.summary.get("fluency") or {}).get("rewrote", 0)
-            if fixed > 0 or rewrote > 0:
-                needs_rereview = True
+            needs_rereview = due("rereview") and _repaired(db, job_id)
 
         if review_runner is not None and needs_rereview:
             rereview_outcome = run_job(
@@ -2655,6 +2748,8 @@ def run_pipeline(
                 record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
                 _finish_job(db, job, "cancelled")
                 return
+            if outcome == "done" and job.log:  # failures from before the run was continued, not tried again
+                outcome = "done_with_errors"
             _finish_pipeline(
                 db,
                 job,
