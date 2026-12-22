@@ -167,3 +167,18 @@ test('useRunStream: a start while the history downloads is not overwritten by th
   expect(open).toHaveBeenCalledTimes(1)
   expect(open).toHaveBeenCalledWith('s', 10, 0, expect.anything())
 })
+
+test('useRunStream: resume reopens a stopped run and follows it after its history', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1 }), ev({ id: 2 })])
+  const open = vi.spyOn(api, 'openJobStream').mockReturnValue(vi.fn())
+  const reopen = vi.spyOn(api, 'continueJob').mockResolvedValue(job({ id: 9, status: 'queued', finished_at: null }))
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.historyLoaded).toBe(true))
+  expect(open).not.toHaveBeenCalled()
+  await act(() => result.current.resume())
+  expect(reopen).toHaveBeenCalledWith('s', 9)
+  expect(result.current.job?.status).toBe('queued')
+  expect(result.current.events.map((e) => e.id)).toEqual([1, 2])
+  expect(open).toHaveBeenCalledWith('s', 9, 2, expect.anything())
+})

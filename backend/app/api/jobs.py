@@ -26,7 +26,7 @@ from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
-from app.translation.runners import is_openrouter
+from app.translation.runners import Runner, is_openrouter
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -201,6 +201,45 @@ def _refuse_keyless(settings, project, *, pipeline: bool) -> None:
             raise HTTPException(status_code=409, detail=f'{label} runner "{name}" has no API key.')
 
 
+def _runners(settings, project, *, pipeline: bool) -> dict[str, Runner | None]:
+    """The project's runner per stage slot (None when the slot is off), or a 409 naming the one that cannot be used."""
+    slots = project.stage_runners or {}
+    runners: dict[str, Runner | None] = {}
+    for stage in PIPELINE_SLOTS if pipeline else ("draft",):
+        if stage not in ("draft", "autofix") and not slots.get(stage):  # Auto-fix falls back to the draft runner
+            runners[stage] = None
+            continue
+        try:
+            runners[stage] = runner_for(settings, project, stage)
+        except AgyPathError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        except LookupError:
+            raise HTTPException(status_code=409, detail=f"no {stage} runner") from None
+    _refuse_keyless(settings, project, pipeline=pipeline)
+    return runners
+
+
+def _pipeline_options(runners: dict[str, Runner | None]) -> dict[str, bool]:
+    optional = ("review", "fluency", "escalate", "fallback", "judge")
+    return {"pipeline": True, **{stage: runners[stage] is not None for stage in optional}}
+
+
+def _runner_records(runners: dict[str, Runner | None], *, pipeline: bool) -> dict[str, dict[str, str]]:
+    named = {**runners, "names": runners["draft"]} if pipeline else runners
+    return {stage: runner_record(r) for stage, r in named.items() if r is not None}
+
+
+def _launch(ctx: ProjectContext, job_id: int, runners: dict[str, Runner | None]) -> None:
+    others = {f"{stage}_runner": runners[stage] for stage in PIPELINE_SLOTS if stage != "draft"}
+    threading.Thread(target=run_pipeline, args=(ctx, job_id, runners["draft"]), kwargs=others, daemon=True).start()
+
+
+def _refuse_if_live(db: Session) -> None:
+    live = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None)))
+    if db.query(Job.id).filter(live).first():
+        raise HTTPException(status_code=409, detail="a run is already active")
+
+
 def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool) -> dict:
     # Held while checking and inserting, so neither an import nor a second start lands in between.
     lock = _import_lock(ctx.dir)
@@ -209,90 +248,14 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
     try:
         with ctx.Session() as db:
             project = _project(db, ctx)
-            live = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None)))
-            if db.query(Job.id).filter(live).first():
-                raise HTTPException(status_code=409, detail="a run is already active")
-            try:
-                runner = runner_for(request.app.state.settings, project, "draft")
-            except AgyPathError as e:
-                raise HTTPException(status_code=409, detail=str(e)) from None
-            except LookupError:
-                raise HTTPException(status_code=409, detail="no draft runner") from None
-            autofix_runner = None
-            review_runner = None
-            fluency_runner = None
-            escalate_runner = None
-            fallback_runner = None
-            judge_runner = None
-            if pipeline:
-                try:
-                    autofix_runner = runner_for(request.app.state.settings, project, "autofix")
-                except AgyPathError as e:
-                    raise HTTPException(status_code=409, detail=str(e)) from None
-                except LookupError:
-                    raise HTTPException(status_code=409, detail="no autofix runner") from None
-                if (project.stage_runners or {}).get("review"):
-                    try:
-                        review_runner = runner_for(request.app.state.settings, project, "review")
-                    except AgyPathError as e:
-                        raise HTTPException(status_code=409, detail=str(e)) from None
-                    except LookupError:
-                        raise HTTPException(status_code=409, detail="no review runner") from None
-                if (project.stage_runners or {}).get("fluency"):
-                    try:
-                        fluency_runner = runner_for(request.app.state.settings, project, "fluency")
-                    except AgyPathError as e:
-                        raise HTTPException(status_code=409, detail=str(e)) from None
-                    except LookupError:
-                        raise HTTPException(status_code=409, detail="no fluency runner") from None
-                if (project.stage_runners or {}).get("escalate"):
-                    try:
-                        escalate_runner = runner_for(request.app.state.settings, project, "escalate")
-                    except AgyPathError as e:
-                        raise HTTPException(status_code=409, detail=str(e)) from None
-                    except LookupError:
-                        raise HTTPException(status_code=409, detail="no escalate runner") from None
-                if (project.stage_runners or {}).get("fallback"):
-                    try:
-                        fallback_runner = runner_for(request.app.state.settings, project, "fallback")
-                    except AgyPathError as e:
-                        raise HTTPException(status_code=409, detail=str(e)) from None
-                    except LookupError:
-                        raise HTTPException(status_code=409, detail="no fallback runner") from None
-                if (project.stage_runners or {}).get("judge"):
-                    try:
-                        judge_runner = runner_for(request.app.state.settings, project, "judge")
-                    except AgyPathError as e:
-                        raise HTTPException(status_code=409, detail=str(e)) from None
-                    except LookupError:
-                        raise HTTPException(status_code=409, detail="no judge runner") from None
-            _refuse_keyless(request.app.state.settings, project, pipeline=pipeline)
-            options = body.options.model_dump() | (
-                {
-                    "pipeline": True,
-                    "review": review_runner is not None,
-                    "fluency": fluency_runner is not None,
-                    "escalate": escalate_runner is not None,
-                    "fallback": fallback_runner is not None,
-                    "judge": judge_runner is not None,
-                }
-                if pipeline
-                else {}
-            )
-            runners = {
-                "draft": runner,
-                "autofix": autofix_runner,
-                "review": review_runner,
-                "fluency": fluency_runner,
-                "escalate": escalate_runner,
-                "fallback": fallback_runner,
-                "judge": judge_runner,
-                **({"names": runner} if pipeline else {}),
-            }
+            _refuse_if_live(db)
+            runners = _runners(request.app.state.settings, project, pipeline=pipeline)
+            runner = runners["draft"]
+            options = body.options.model_dump() | (_pipeline_options(runners) if pipeline else {})
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},
-                summary={"runners": {stage: runner_record(r) for stage, r in runners.items() if r is not None}},
+                summary={"runners": _runner_records(runners, pipeline=pipeline)},
                 scope=body.scope.model_dump(exclude_none=True),
                 options=options,
                 log=[],
@@ -302,19 +265,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
     finally:
         lock.release()
     if pipeline:
-        threading.Thread(
-            target=run_pipeline,
-            args=(ctx, job.id, runner),
-            kwargs={
-                "autofix_runner": autofix_runner,
-                "review_runner": review_runner,
-                "fluency_runner": fluency_runner,
-                "escalate_runner": escalate_runner,
-                "fallback_runner": fallback_runner,
-                "judge_runner": judge_runner,
-            },
-            daemon=True,
-        ).start()
+        _launch(ctx, job.id, runners)
     else:
         threading.Thread(target=run_job, args=(ctx, job.id, runner), daemon=True).start()
     return {"id": job.id}
@@ -406,6 +357,45 @@ def pause(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/jobs/{job_id}/resume")
 def resume(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return _transition(ctx, job_id, "resume")
+
+
+@router.post("/jobs/{job_id}/continue")
+def continue_run(job_id: int, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """Reopens the latest pipeline run after a Stop, a failure or a server restart, at the stage it had reached. The
+    run keeps its id, scope and options; the runners are the project's current ones, so a failed one can be replaced."""
+    lock = _import_lock(ctx.dir)  # as in _start: neither an import nor a second start lands in between
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail=BUSY)
+    try:
+        with ctx.Session() as db:
+            project = _project(db, ctx)
+            job = _job(db, job_id)
+            _refuse_if_live(db)
+            if job.status not in ("cancelled", "failed"):
+                raise HTTPException(status_code=409, detail=f"cannot continue a job that is {job.status}")
+            latest_job = latest_pipeline_job(db)
+            if latest_job is None or latest_job.id != job_id:
+                raise HTTPException(status_code=409, detail="only the latest pipeline run can continue")
+            runners = _runners(request.app.state.settings, project, pipeline=True)
+            # figures and the leftover counts are taken again at the end; a batch the run was waiting for is gone
+            ended = ("figures", "unreviewed", "unpolished", "batch", "continue_from")
+            summary = {k: v for k, v in job.summary.items() if k not in ended}
+            if (reached := summary.get("stage")) is not None:  # None: it ended before Draft started
+                summary["continue_from"] = reached
+            job.summary = {**summary, "runners": _runner_records(runners, pipeline=True)}
+            job.options = {**job.options, **_pipeline_options(runners)}
+            job.runner = {"name": runners["draft"].name, "model": runners["draft"].model}
+            job.log = [entry for entry in job.log if entry["line_ids"]]  # why the run ended no longer holds
+            job.chunks_total = job.chunks_done
+            job.quota, job.quota_choice = None, None
+            job.status, job.finished_at = "queued", None
+            procs.drop_owner((ctx.slug, job_id))  # a Stop's cancel mark must not reach the new calls
+            db.commit()
+            out = job_out(db, job)
+    finally:
+        lock.release()
+    _launch(ctx, job_id, runners)
+    return out
 
 
 @router.post("/jobs/{job_id}/stop")

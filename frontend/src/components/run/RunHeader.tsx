@@ -114,10 +114,12 @@ export function RunHeader({
     </button>
   )
   let buttons: ReactNode = null
+  const canResume = !live && (job?.status === 'cancelled' || job?.status === 'failed')
   if (!live) {
     buttons = (
       <>
-        {button(primaryButton, Play, 'Run pipeline', () =>
+        {canResume && button(primaryButton, Play, 'Resume', onResume)}
+        {button(canResume ? secondaryButton : primaryButton, Play, 'Run pipeline', () =>
           onStart({
             review_accepted: reviewReady && reviewAccepted,
             fluency_accepted: fluencyReady && fluencyAccepted,

@@ -171,6 +171,8 @@ export const getLatestJob = (slug: string) => request<JobOut>('GET', `${base(slu
 export const getJob = (slug: string, id: number) => request<JobOut>('GET', `${base(slug)}/jobs/${id}`)
 export const pauseJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/pause`)
 export const resumeJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/resume`)
+/** Reopens the latest run after a Stop or a failure, at the stage it had reached. */
+export const continueJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/continue`)
 export const stopJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/stop`)
 export const answerQuota = (slug: string, jobId: number, choice: 'wait' | 'fallback') =>
   request<JobOut>('POST', `${base(slug)}/jobs/${jobId}/quota`, { choice })
