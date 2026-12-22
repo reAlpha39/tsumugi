@@ -1,5 +1,9 @@
 # Pipeline quality and token use: research (2026-12-22)
 
+**Status, 2026-12-22, branch `feat/verify-and-packing`.** Built: Verify in every Review, by batch too (item 1); quota wait up to 360 minutes (3); Auto-fix packing (4, first half); cached input tokens for Codex and API runners (5; agy reports none). Screened: the material-only rule passes on Sol, see `docs/2026-12-22-material-restore-results.md` (2). Not done: the 314 DeepSeek rewrites (3), re-review neighbours and packing (4, second half) and the repair of the 7,721 restored lines (6).
+
+Packing measured on past Auto-fix jobs of `one-night-after`, at 30 lines per call: 489 calls become 161, and lines in calls the content guard would hold fall from 2,076 to 896 of 4,681. Fix quality at 30 lines per call against today's 6 to 10 was not tested.
+
 Read-only research. No model call, no product change. Main data: a copy of `one-night-after` from 2026-12-21 07:30 (37,159 lines; Draft and Fluency on Luna, Review, Verify and Escalate on Sol, all Codex). It predates grouped Escalate, the Auto-fix skip and the address-"you" rule.
 
 Reply events survive only from job 26 on (`prune_old_runs`), so Draft, Fluency and the main Review have no recorded token totals. Figures marked "est." are rendered from the real request builders (4 ASCII characters or 1 other character per token).
