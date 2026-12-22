@@ -96,19 +96,6 @@ test('no tag for a missing runner', () => {
   expect(screen.queryByText('AGY')).toBeNull()
 })
 
-test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
-  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
-  const onChanged = vi.fn()
-  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} onChanged={onChanged} />)
-  await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
-  expect(onChanged).toHaveBeenCalledWith({ draft: 'local' })
-
-  onChanged.mockClear()
-  upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
-  await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
-  expect(onChanged).not.toHaveBeenCalled()
-})
-
 test('the automatic acceptance sentence is no longer inside the component', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.queryByText(/Lines that come through clean/)).not.toBeInTheDocument()

@@ -130,20 +130,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
   }, undefined)
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-pane font-semibold">Runners</h3>
-        <span className="text-meta text-muted">{runners.length}</span>
-        <button
-          ref={addRef}
-          type="button"
-          className={`${secondaryButton} ml-auto`}
-          onClick={(e) => { e.currentTarget.focus(); setPopup({ name: null }) }}
-        >
-          Add runner
-        </button>
-      </div>
-
+    <>
       <RunnerTable
         runners={sorted}
         stageRunners={stageRunners}
@@ -156,9 +143,17 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
         onPage={setPage}
         onSize={(next) => { setSize(next); setPage(1) }}
         onEdit={(name, opener) => { opener.focus(); setPopup({ name }) }}
+        actions={
+          <button
+            ref={addRef}
+            type="button"
+            className={secondaryButton}
+            onClick={(e) => { e.currentTarget.focus(); setPopup({ name: null }) }}
+          >
+            Add runner
+          </button>
+        }
       />
-
-      <p className="text-muted">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</p>
 
       {popup && (
         <RunnerDialog
@@ -172,6 +167,6 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
           onDirtyChange={onDirtyChange}
         />
       )}
-    </div>
+    </>
   )
 }

@@ -10,7 +10,7 @@ const api: RunnerView = { name: 'or', type: 'api', base_url: 'https://openrouter
 const many = (n: number): RunnerView[] => Array.from({ length: n }, (_, i) => ({ ...agy, name: `r${i}` }))
 
 function show(over: Partial<Parameters<typeof RunnerTable>[0]> = {}) {
-  const props = { runners: [agy, api], stageRunners: {}, flash: null, sort: 'saved' as const, dir: 'asc' as const, onSort: vi.fn(), page: 1, size: 10, onPage: vi.fn(), onSize: vi.fn(), onEdit: vi.fn(), ...over }
+  const props = { runners: [agy, api], stageRunners: {}, flash: null, sort: 'saved' as const, dir: 'asc' as const, onSort: vi.fn(), page: 1, size: 10, onPage: vi.fn(), onSize: vi.fn(), onEdit: vi.fn(), actions: null, ...over }
   render(<RunnerTable {...props} />)
   return props
 }

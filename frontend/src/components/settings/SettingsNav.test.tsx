@@ -18,8 +18,9 @@ test('the section select groups the configuration sections and follows the route
   expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
     'Game and raw scripts',
     'Text box and parser',
-    'Pipeline and runners',
+    'Pipeline',
     'Prompts',
+    'Runners',
     'Assistant',
     'Base style guide',
     'Host and access',

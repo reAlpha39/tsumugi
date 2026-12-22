@@ -81,27 +81,29 @@ test('the sub-navigation lists the groups and sections in order', async () => {
   expect(linkNames).toEqual([
     'Game and raw scripts',
     'Text box and parser',
-    'Pipeline and runners',
+    'Pipeline',
     'Prompts',
+    'Runners',
     'Assistant',
     'Base style guide',
     'Host and access',
   ])
 })
 
-test('the last group is App with Assistant, Base style guide and Host and access', async () => {
+test('the last group is App with Runners, Assistant, Base style guide and Host and access', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
   const groups = Array.from(nav.querySelector('.xl\\:flex')!.children)
   const last = groups[groups.length - 1] as HTMLElement
   expect(last.firstElementChild).toHaveTextContent('App')
-  expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Base style guide', 'Host and access'])
+  expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Runners', 'Assistant', 'Base style guide', 'Host and access'])
 })
 
 const SECTIONS: [id: SectionId, title: string][] = [
   ['game', 'Game and raw scripts'],
   ['text-box', 'Text box and parser'],
-  ['pipeline', 'Pipeline and runners'],
+  ['pipeline', 'Pipeline'],
+  ['runners', 'Runners'],
   ['assistant', 'Assistant'],
   ['base-style-guide', 'Base style guide'],
   ['access', 'Host and access'],
@@ -196,9 +198,9 @@ test('an unknown section goes to game too', async () => {
 
 test('clicking a sub-navigation item opens its section', async () => {
   renderSettings('game')
-  await userEvent.click(await screen.findByRole('link', { name: 'Pipeline and runners' }))
-  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Pipeline and runners' })).toHaveAttribute('aria-current', 'page')
+  await userEvent.click(await screen.findByRole('link', { name: 'Pipeline' }))
+  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Pipeline' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a section reads its data again each time it opens', async () => {
@@ -212,8 +214,8 @@ test('a section reads its data again each time it opens', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('Saved')
 
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), chars_per_line: 48 })
-  await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
-  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
+  expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline' })).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('link', { name: 'Text box and parser' }))
   expect(await screen.findByRole('heading', { level: 2, name: 'Text box and parser' })).toBeInTheDocument()
@@ -407,8 +409,8 @@ describe('unsaved edits', () => {
       originalValue: '',
       typeText: 'D:/x',
       saveButton: 'Save game',
-      leaveLink: 'Pipeline and runners',
-      targetHeading: 'Pipeline and runners',
+      leaveLink: 'Pipeline',
+      targetHeading: 'Pipeline',
       returnLink: 'Game and raw scripts',
       returnHeading: 'Game and raw scripts',
       setupSave: () => vi.spyOn(api, 'updateGame').mockResolvedValue({ ...project(), extracted_dir: 'D:/x' }),
@@ -420,8 +422,8 @@ describe('unsaved edits', () => {
       clearFirst: true,
       typeText: '48',
       saveButton: 'Save text box',
-      leaveLink: 'Pipeline and runners',
-      targetHeading: 'Pipeline and runners',
+      leaveLink: 'Pipeline',
+      targetHeading: 'Pipeline',
       returnLink: 'Text box and parser',
       returnHeading: 'Text box and parser',
       setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), chars_per_line: 48 }),
@@ -432,8 +434,8 @@ describe('unsaved edits', () => {
       originalValue: JSON.stringify({ boundary_tags: ['p'] }, null, 2),
       typeText: ' ',
       saveButton: 'Save parser',
-      leaveLink: 'Pipeline and runners',
-      targetHeading: 'Pipeline and runners',
+      leaveLink: 'Pipeline',
+      targetHeading: 'Pipeline',
       returnLink: 'Text box and parser',
       returnHeading: 'Text box and parser',
       setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] } }),
@@ -445,8 +447,8 @@ describe('unsaved edits', () => {
       clearFirst: true,
       typeText: '9000',
       saveButton: 'Save host settings',
-      leaveLink: 'Pipeline and runners',
-      targetHeading: 'Pipeline and runners',
+      leaveLink: 'Pipeline',
+      targetHeading: 'Pipeline',
       returnLink: 'Host and access',
       returnHeading: 'Host and access',
       setupSave: () => vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...settings.host, port: 9000 }),
@@ -522,7 +524,7 @@ describe('unsaved edits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Saved')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
 
@@ -533,9 +535,9 @@ describe('unsaved edits', () => {
       expect(statuses.every((s) => s.textContent === 'Saved')).toBe(true)
     })
 
-    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline' })).toBeInTheDocument()
   })
 
   test('a save the server refuses keeps the prompt', async () => {
@@ -548,7 +550,7 @@ describe('unsaved edits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
     expect(await findToast()).toHaveTextContent('bad chars')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
   })
 
@@ -612,13 +614,13 @@ describe('unsaved edits', () => {
     renderSettings('text-box', { isHost: true })
     await screen.findByLabelText('Characters per line')
 
-    await userEvent.click(screen.getByRole('link', { name: 'Pipeline and runners' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline and runners' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Pipeline' })).toBeInTheDocument()
   })
 })
 
-describe('Pipeline and runners', () => {
+describe('Pipeline', () => {
   test('the honorific box shows the project setting', async () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({
       ...project(),
@@ -629,49 +631,6 @@ describe('Pipeline and runners', () => {
     const box = await screen.findByLabelText('Protect standalone honorifics (Senpai, Sensei)')
     expect(box).not.toBeChecked()
     expect(box).toBeEnabled()
-  })
-
-  test('Used by Draft pill tracks current draft runner and moves on select or stays on failed save', async () => {
-    const other = { name: 'other', type: 'api' as const, base_url: 'http://y/v1', model: 'm2', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
-    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
-    vi.spyOn(api, 'getSettings').mockResolvedValue({
-      ...settings,
-      runners: [settings.runners[0], other],
-    })
-    const upd = vi.spyOn(api, 'updateProject').mockImplementation(async (_slug, patch) => ({
-      ...project(),
-      stage_runners: patch.stage_runners ?? {},
-    }))
-
-    renderSettings('pipeline')
-    const select = await screen.findByLabelText('Draft runner')
-    const table = within(screen.getByRole('table'))
-    const row1 = table.getByRole('button', { name: 'Edit local' }).closest('tr') as HTMLElement
-    const row2 = table.getByRole('button', { name: 'Edit other' }).closest('tr') as HTMLElement
-    expect(within(row1).getByText('Draft')).toBeInTheDocument()
-    expect(within(row2).queryByText('Draft')).not.toBeInTheDocument()
-
-    // Select other runner
-    await userEvent.selectOptions(select, 'other')
-    expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'other' } })
-    expect(within(row2).getByText('Draft')).toBeInTheDocument()
-    expect(within(row1).queryByText('Draft')).not.toBeInTheDocument()
-
-    // Fluency's pill follows the Fluency select; Draft's stays on the second row
-    expect(within(row1).queryByText('Fluency')).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'local')
-    expect(upd).toHaveBeenLastCalledWith('s', { stage_runners: { draft: 'other', fluency: 'local' } })
-    expect(within(row1).getByText('Fluency')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'other')
-    expect(within(row1).queryByText('Fluency')).not.toBeInTheDocument()
-    expect(within(row2).getByText('Fluency')).toBeInTheDocument()
-    expect(within(row2).getByText('Draft')).toBeInTheDocument()
-
-    // Failed save leaves it on other
-    upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
-    await userEvent.selectOptions(select, 'local')
-    expect(await findToast()).toHaveTextContent('nope')
-    expect(within(row2).getByText('Draft')).toBeInTheDocument()
   })
 })
 

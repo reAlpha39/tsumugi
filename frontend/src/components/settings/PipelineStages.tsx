@@ -21,7 +21,6 @@ interface PipelineStagesProps {
   quotaAction?: 'ask' | 'wait' | 'fallback'
   quotaMaxWaitMin?: number
   runners: RunnerView[]
-  onChanged?: (stageRunners: Record<string, string>) => void
 }
 
 interface StageRunnerSelectProps {
@@ -111,7 +110,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -142,7 +141,6 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     try {
       const updated = (await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {}
       setCurrent(updated)
-      onChanged?.(updated)
     } catch (err) {
       showError(detailMessage(err, 'Could not save the runner.'))
     } finally {

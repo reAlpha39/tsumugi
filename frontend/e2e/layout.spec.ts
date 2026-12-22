@@ -388,7 +388,7 @@ test.describe('layout sweep', () => {
       for (const width of [390, 896, 1440]) {
         const where = `at ${width}px in ${theme}`
         await page.setViewportSize({ width, height: 800 })
-        await page.goto('/p/layout/settings/pipeline')
+        await page.goto('/p/layout/settings/runners')
         await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
         const edits = page.getByRole('button', { name: /^Edit / })
         await expect(edits.first()).toBeVisible()

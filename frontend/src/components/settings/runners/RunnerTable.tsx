@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { Reasoning, RunnerView } from '../../../types'
 import { Card } from '../../common/Card'
 import { Pager } from '../../common/Pager'
@@ -77,20 +77,25 @@ interface RunnerTableProps {
   onPage: (page: number) => void
   onSize: (size: number) => void
   onEdit: (name: string, opener: HTMLElement) => void
+  /** At the right of the card's top row. */
+  actions: ReactNode
 }
 
 /** The runners, one page at a time. Read-only: Edit hands the runner to the popup. */
-export function RunnerTable({ runners, stageRunners, flash, sort, dir, onSort, page, size, onPage, onSize, onEdit }: RunnerTableProps): JSX.Element {
-  if (runners.length === 0) return <p className="text-muted">No runners yet.</p>
+export function RunnerTable({ runners, stageRunners, flash, sort, dir, onSort, page, size, onPage, onSize, onEdit, actions }: RunnerTableProps): JSX.Element {
   const paged = pageOf(runners, page, size)
   const heading = { sort, dir, onSort }
   return (
     <Card className="@container overflow-hidden p-0">
-      <div className="hidden border-b border-rule px-4 py-3 @max-[960px]:block">
-        <select aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as RunnerSortKey)} className={`${SELECT} w-full min-w-0 @min-[720px]:w-60`}>
-          {RUNNER_SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
+      <div className="flex items-center gap-3 border-b border-rule p-3 @max-[720px]:px-4">
+        {runners.length > 0 && (
+          <select aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as RunnerSortKey)} className={`${SELECT} hidden w-full min-w-0 @min-[720px]:w-60 @max-[960px]:block`}>
+            {RUNNER_SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        )}
+        <div className="ml-auto shrink-0">{actions}</div>
       </div>
+      {runners.length === 0 ? <p className="p-3 text-muted @max-[720px]:px-4">No runners yet.</p> : <>
       <table className="w-full border-collapse text-left @max-[720px]:block">
         <thead className="@max-[720px]:hidden">
           <tr>
@@ -111,6 +116,7 @@ export function RunnerTable({ runners, stageRunners, flash, sort, dir, onSort, p
         </tbody>
       </table>
       <Pager paged={paged} count={runners.length} size={size} onPage={onPage} onSize={onSize} />
+      </>}
     </Card>
   )
 }
