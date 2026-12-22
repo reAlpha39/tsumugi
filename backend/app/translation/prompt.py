@@ -72,6 +72,15 @@ def render(template: str, values: dict[str, str]) -> str:
     return _VARIABLE.sub(lambda m: values[m.group(1)], template)
 
 
+def stable_chars(template: str, values: dict[str, str]) -> int:
+    """How many characters of the rendered user template come before the first variable that changes between chunks,
+    when that part holds the style guide; else 0."""
+    head, guide, _ = template.partition("{{style_guide}}")
+    if not guide or set(_VARIABLE.findall(head)) - {"source_lang", "target_lang"}:
+        return 0
+    return len(render(head + guide, values))
+
+
 # The ruby line as the defaults said it before emphasis dots were explained; kept to upgrade unchanged defaults.
 RUBY_RULE_BEFORE_EMPHASIS = "Text in 《》 is a ruby reading hint; never output it."
 RUBY_RULE = (

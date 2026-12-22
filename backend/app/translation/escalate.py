@@ -28,7 +28,7 @@ from app.translation.chunker import (
 from app.translation.earlier import restore_block
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars, term_rule_text
 from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest
 
@@ -269,6 +269,7 @@ def _renderer(template: TemplateText, base: dict, restored: str, config: ParserC
         return ChunkRequest(
             system=with_semantic_rules(render(template.system, values), config),
             user=render(template.user, values) + restored,
+            stable_chars=stable_chars(template.user, values),
             line_ids=line_ids,
             review=True,
             note_optional=True,

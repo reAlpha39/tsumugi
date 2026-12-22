@@ -427,3 +427,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - No control line flipped to "I" in 12 runs with the shipped wording, but third-person and heroine-narrated scenes are common (dc5 and dc5fl hold 60 to 70 heroine-narrated blocks each), so a rare flip would still cost lines. After the first Draft with it, compare `.superpowers/callback-set/counts/pov_all.py` mixed-block counts and read a few third-person flashbacks; revert or edit the Draft template per project if "I" appears where "he" or "she" belongs.
 - Only Draft carries the sentence. Lines already drafted keep their narrator; the two `one-night-after` Ran scenes still read "she".
 - The sentence names "the protagonist"; a game with no single protagonist is untested.
+
+## Codex calls forked from a base session
+
+- A Codex call whose rules and style guide were sent once before is forked from a saved Codex session that holds them, so they are read from the cache. The first call with a given text goes out whole, and so does any call made while the base session opens. A guide under 4,000 characters, or a template that puts anything that changes before `{{style_guide}}`, is always sent whole.
+- When a base session cannot be opened or a fork fails, calls go out whole for about 25 minutes, with one line in the server log. A Codex CLI without `exec fork` therefore costs one failed attempt per rules and guide text in that time.
+- The base session is a file in Codex's own session folder on the server's machine, holding the prompt rules and the style guide. It is deleted when idle for 25 minutes (at the next Codex call) or when the server exits. A crash or a closed console window leaves the file behind.
+- The call that opens a base carries the base's tokens in the run's totals. How the plan quota weighs cached tokens is not documented.
