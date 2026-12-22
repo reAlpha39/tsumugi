@@ -268,7 +268,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - A batch Review or Fluency request carries the earlier English and the term and character blocks as they were when it was submitted. Lines saved while it waits are not reflected.
 - A run can wait up to three times, when Draft, Review and Fluency all hold batch cards. The re-review, Auto-fix and Escalate between and after them make normal calls. B1 measured a 7-minute median wait; OpenRouter expires a batch after up to 24 hours.
-- A server restart during any wait fails the job. The batch is billed and its answers are lost; the next run sends those lines again. With three waits this is more likely. Resuming stays a later part.
+- A server restart during any wait fails the job. The batch is billed and its answers are lost; the next run sends those lines again. With three waits this is more likely. Resume (below) continues the run, but it does not pick the lost batch up again.
 - A batch card must name a model id, not an OpenRouter preset, because `/batches` refuses presets. A slot that uses a preset needs a second card with the model id and the reasoning level written out.
 - Every project's Review and Fluency slots now hold `gemini-4-hydrogen-medium`, an agy runner with no batch mode. Review and Fluency save nothing by batch until an OpenRouter batch card is put in those slots.
 - The batch provider is OpenRouter's choice (the cheapest that serves the model in batch), so a batch Review or Fluency may run on a different provider than the same card's normal calls.
@@ -434,3 +434,12 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - When a base session cannot be opened or a fork fails, calls go out whole for about 25 minutes, with one line in the server log. A Codex CLI without `exec fork` therefore costs one failed attempt per rules and guide text in that time.
 - The base session is a file in Codex's own session folder on the server's machine, holding the prompt rules and the style guide. It is deleted when idle for 25 minutes (at the next Codex call) or when the server exits. A crash or a closed console window leaves the file behind.
 - The call that opens a base carries the base's tokens in the run's totals. How the plan quota weighs cached tokens is not documented.
+
+## Resume a stopped or failed run
+
+- Only the latest pipeline run can be resumed; starting a new run leaves the stopped one behind.
+- The run continues at the stage it had reached. Lines that failed in an earlier stage are not tried again; a new run picks them up.
+- It uses the project's current runners. A stage turned on after the run had passed it does not run.
+- A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
+- The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
+- The assistant can resume a paused run, not a stopped or failed one.
