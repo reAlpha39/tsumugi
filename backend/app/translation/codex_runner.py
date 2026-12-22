@@ -3,6 +3,7 @@ pipeline sees the same Runner. The prompt goes in on stdin, so there is no comma
 an empty temporary folder with its own tools, the machine's config and its rules files off."""
 
 import json
+import logging
 import math
 import subprocess
 import tempfile
@@ -17,6 +18,7 @@ from app.core import proc
 from app.core.codex import NO_CODEX
 from app.core.config import RunnerConfig
 from app.translation.agy_runner import KILL_GRACE_S, REFUSAL, _error, _stop
+from app.translation.codex_sessions import SESSIONS, Base, BaseSessions
 from app.translation.explicit import guard_error, is_explicit
 from app.translation.runners import (
     DIAGNOSTIC_MAX,
@@ -28,6 +30,8 @@ from app.translation.runners import (
     RunnerResult,
     parse_reply,
 )
+
+logger = logging.getLogger(__name__)
 
 REPLY_FILE = "reply.txt"
 INSTRUCTIONS_FILE = "instructions.md"  # relative: Codex reads it from its working folder, so no path needs quoting
@@ -43,6 +47,9 @@ DISABLED_FEATURES = (
 # Left out of the prompt: the environment context (cwd, shell, date) and the sandbox text; a one-line call fell from
 # 4,341 to 4,135 input tokens with these and hooks off (codex-cli 0.178.0, 2026-12-18).
 TRIM_CONTEXT = ("include_environment_context=false", "include_permissions_instructions=false")
+# A base session is opened only for a shared start this long; a shorter one saves too little to pay for the extra call.
+MIN_SHARED_CHARS = 4000
+BASE_ENDING = "\n\nThe rest of the request comes in the next message. Reply now with only: OK"
 EFFORT = {"off": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}  # "default" sends none
 
 
@@ -68,6 +75,15 @@ def _usage(stdout: str) -> dict:
     return usage
 
 
+def _session_id(stdout: str) -> str | None:
+    return next((e.get("thread_id") for e in _events(stdout) if e.get("type") == "thread.started"), None)
+
+
+def _less(usage: dict, base: dict) -> dict:
+    """A fork's own tokens: Codex reports the whole session's, the base call's included."""
+    return {k: max(0, v - (base.get(k) or 0)) if isinstance(v, int) else v for k, v in usage.items()}
+
+
 def _turn_error(stdout: str) -> str | None:
     """Codex's own reason for a failed turn (the last `turn.failed` or `error` event), which stderr does not carry."""
     reason = None
@@ -83,10 +99,11 @@ def _turn_error(stdout: str) -> str | None:
 class CodexRunner:
     def __init__(self, config: RunnerConfig, codex_path: str | None, clock: Callable[[], float] = time.monotonic,
                  *, custom_agent: bool = False, guard: bool = False,
-                 usage: Callable[[str], list[UsageGroup]] = read_codex_usage):
+                 usage: Callable[[str], list[UsageGroup]] = read_codex_usage, sessions: BaseSessions = SESSIONS):
         self._config = config
         self._usage = usage  # Codex's plan usage (no model call): where a quota hit learns its reset time
         self._codex_path = codex_path
+        self._sessions = sessions
         self._clock = clock
         self._custom_agent = custom_agent  # False: Codex's own system prompt, no instructions file
         self._guard = guard  # True: a prompt holding explicit text never reaches Codex
@@ -96,21 +113,25 @@ class CodexRunner:
         self.max_concurrency = config.max_concurrency
         self.chunk_size = config.chunk_size
 
-    def command(self, reply_path: str) -> list[str]:
-        """One argument per value, no shell and no quoted value: the prompt itself goes to stdin (`-`)."""
+    def command(self, reply_path: str, *, fork: str | None = None, keep: bool = False) -> list[str]:
+        """One argument per value, no shell and no quoted value: the prompt itself goes to stdin (`-`). `keep` saves
+        the session so later calls can `fork` it; `exec fork` has no `-s`, so its sandbox is set as config."""
         effort = EFFORT.get(self._config.reasoning)
         return [
-            self._codex_path, "exec", "--json", "-s", "read-only", "--ephemeral", "--ignore-user-config",
+            self._codex_path, "exec", *(["fork"] if fork else []), "--json",
+            *(["-c", "sandbox_mode=read-only"] if fork else ["-s", "read-only"]),
+            *([] if keep else ["--ephemeral"]), "--ignore-user-config",
             "--ignore-rules", "--skip-git-repo-check", "-o", reply_path, "-m", self.model,
             *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
             "-c", "web_search=disabled", "-c", "approval_policy=never",
             *(["-c", f"model_instructions_file={INSTRUCTIONS_FILE}"] if self._custom_agent else []),
             *[arg for key in TRIM_CONTEXT for arg in ("-c", key)],
             *[arg for feature in DISABLED_FEATURES for arg in ("--disable", feature)],
+            *([fork] if fork else []),
             "-",
         ]
 
-    def _run(self, prompt: str) -> tuple[str, str, int, str | None]:
+    def _run(self, prompt: str, *, fork: str | None = None, keep: bool = False) -> tuple[str, str, int, str | None]:
         """Runs Codex in an empty folder; returns stdout, stderr, exit code and the reply file's text (None if absent).
         The process is tracked until it ends, and a timeout or any error kills its whole tree."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
@@ -119,7 +140,7 @@ class CodexRunner:
                 (Path(tmp) / INSTRUCTIONS_FILE).write_text(CODEX_INSTRUCTIONS, encoding="utf-8")
             try:
                 p = subprocess.Popen(
-                    self.command(str(reply_path)), cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    self.command(str(reply_path), fork=fork, keep=keep), cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **proc.NEW_GROUP,
                 )
             except OSError as e:
@@ -153,6 +174,37 @@ class CodexRunner:
                   if l.remaining_percent == 0 and l.resets_at and l.resets_at > now]
         return math.ceil((max(resets) - now).total_seconds()) if resets else None
 
+    def _open_base(self, prompt: str) -> Base:
+        stdout, stderr, code, _ = self._run(prompt, keep=True)
+        session, usage = _session_id(stdout), _usage(stdout)
+        if code != 0 or not session or not usage:
+            raise _error("codex could not open a base session", _turn_error(stdout) or stderr or stdout, prompt)
+        return Base(self._codex_path or "", session, usage)
+
+    def _ask(self, req: ChunkRequest, prompt: str) -> tuple[str, str, int, str | None, dict]:
+        """One call: forked from a base session holding the shared start of the prompt when there is one, else (and
+        when the fork fails) the whole prompt in one message."""
+        if req.stable_chars >= MIN_SHARED_CHARS:
+            shared = f"{req.system}\n\n{req.user[:req.stable_chars]}{BASE_ENDING}"
+            key = (self._codex_path, self.model, self._config.reasoning, self._custom_agent, shared)
+            try:
+                base, opened = self._sessions.lease(key, lambda: self._open_base(shared), self._clock())
+            except RunnerError as e:
+                if proc.is_cancelled():
+                    raise
+                logger.warning("codex calls go out whole: %s", e)
+                base = None
+            if base is not None:
+                stdout, stderr, code, reply = self._run(req.user[req.stable_chars:].lstrip(), fork=base.session)
+                if code == 0 or proc.is_cancelled() or QUOTA_TEXT in f"{stderr}\n{stdout}".lower():
+                    usage = _usage(stdout)
+                    # the call that opened the base carries its tokens, so run totals stay whole
+                    return stdout, stderr, code, reply, usage if opened else _less(usage, base.usage)
+                logger.warning("%s", _error("codex fork failed, calls go out whole", _turn_error(stdout) or stderr or stdout, prompt))
+                self._sessions.close(key, self._clock())
+        stdout, stderr, code, reply = self._run(prompt)
+        return stdout, stderr, code, reply, _usage(stdout)
+
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         prompt = f"{req.system}\n\n{req.user}"
         if self._guard and is_explicit(prompt):
@@ -160,7 +212,7 @@ class CodexRunner:
         if self._codex_path is None:
             raise RunnerError(NO_CODEX)
         started = self._clock()
-        stdout, stderr, code, reply = self._run(prompt)
+        stdout, stderr, code, reply, usage = self._ask(req, prompt)
         finished = self._clock()
         reason: Reason = "timeout" if (finished - started) >= self._config.timeout_s else "failed"
         if QUOTA_TEXT in f"{stderr}\n{stdout}".lower():
@@ -181,7 +233,6 @@ class CodexRunner:
             if REFUSAL.match(reply.strip()):
                 raise _error("codex refused the request", reply, prompt, reason="blocked")
             raise _error(NO_USABLE_ENTRY, reply, prompt, reason="failed", diagnostic_reason=diagnostic_reason)
-        usage = _usage(stdout)
         return RunnerResult(
             replies=replies,
             tokens_in=usage.get("input_tokens"),

@@ -20,7 +20,7 @@ from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
 from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, certainty_rule_text, render, term_rule_text
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, certainty_rule_text, render, stable_chars, term_rule_text
 from app.translation.response_schemas import review_item, typed
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
@@ -124,6 +124,7 @@ def build_review_request(
     request = ChunkRequest(
         system=with_semantic_rules(render(template.system, values), config),
         user=render(template.user, values),
+        stable_chars=stable_chars(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
         restore=True,
