@@ -16,7 +16,7 @@ beforeEach(() => {
 function show(over: Partial<Parameters<typeof CharacterDetail>[0]> = {}) {
   const props = {
     slug: 's', character: character({ id: 4, name_jp: '莉亜', name_en: 'Ria Asakura', family_en: 'Asakura', given_en: 'Ria', aliases: ['店長'], gender: 'female', lines: 1020, vndb_char_id: 'c4521', personality_prompt: 'Calm.', notes: 'Owner.' }),
-    style: null, focusStyle: false, noItem: false, busy: false,
+    style: null, focusStyle: false, itemDrops: 0, busy: false,
     onAcceptStyle: vi.fn(), onRejectStyle: vi.fn(), onRestoreStyle: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onDirtyChange: vi.fn(),
     entries: [], characters: [], onNamesChanged: vi.fn(), ...over,
   }

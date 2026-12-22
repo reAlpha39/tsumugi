@@ -821,3 +821,16 @@ test('Reject and Restore go through the proposal routes', async () => {
 })
 
 beforeEach(mountToaster)
+
+test.each(['', '&item=p7'])('the name popup and its text survive a late accept that moves to the character (from "%s")', async (item) => {
+  mockApi([ichito], [characterProposal({ id: 7, key: '常坂 一登' }, { style: 'Warmer.' })], [], 'v1')
+  let resolve: (value: Awaited<ReturnType<typeof api.acceptProposal>>) => void = () => {}
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(new Promise((r) => { resolve = r }))
+  const router = renderTab(`/p/s/reference?tab=characters${item}`)
+  await userEvent.click(await screen.findByRole('button', { name: /^Accept/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add name' }))
+  await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Japanese'), 'いっくん')
+  await act(async () => resolve({ ...characterProposal({ id: 7, key: '常坂 一登' }), status: 'accepted' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c5'), { timeout: 3000 })
+  expect(within(screen.getByRole('dialog')).getByLabelText('Japanese')).toHaveValue('いっくん')
+})

@@ -13,7 +13,7 @@ export interface CharacterDetailProps {
   character: CharacterOut | null // null: a style proposal whose character is gone
   style: CharacterProposal | null // the style proposal this view shows, if any
   focusStyle: boolean
-  noItem: boolean // ?item= is gone (browser Back): the name popup starts over, closed
+  itemDrops: number // bumped when ?item= goes away (browser Back): the name popup starts over, closed
   busy: boolean
   onAcceptStyle: (style?: string) => void
   onRejectStyle: () => void
@@ -94,7 +94,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
-          <CharacterNames key={`names-${c.id}-${p.noItem}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
+          <CharacterNames key={`names-${c.id}-${p.itemDrops}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>

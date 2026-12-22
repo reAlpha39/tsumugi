@@ -104,6 +104,13 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   if (edit && edit.item !== url.item) setEdit(null)
   const [compose, setCompose] = useState<Compose | null>(null)
   if (compose && compose.item !== url.item) setCompose(null)
+  // Counts the times ?item= went away (browser Back): the name popup then starts over. Gaining one (a late accept) keeps it.
+  const [seenItem, setSeenItem] = useState(url.item)
+  const [itemDrops, setItemDrops] = useState(0)
+  if (seenItem !== url.item) {
+    setSeenItem(url.item)
+    if (url.item === null) setItemDrops(itemDrops + 1)
+  }
   const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
@@ -351,7 +358,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               character={character}
               style={style}
               focusStyle={shownRow?.kind === 'proposal'}
-              noItem={url.item === null}
+              itemDrops={itemDrops}
               busy={detailBusy}
               onAcceptStyle={(text) => style && acceptStyle(style, text)}
               onRejectStyle={() => style && rejectStyle(style)}
