@@ -107,7 +107,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
       <ul className="space-y-2">
         <li className="flex flex-wrap items-center gap-2">
           <span className="min-w-24 font-medium">{entry.target_term}</span>
-          <label className="min-w-0 flex-1 text-meta text-muted">When to use {entry.target_term}
+          <label className="min-w-0 flex-1 text-meta text-muted max-[720px]:basis-full">When to use {entry.target_term}
             <textarea rows={3} className={textarea} aria-label={`When to use ${entry.target_term}`} value={entry.notes} readOnly />
           </label>
         </li>
@@ -116,7 +116,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
           <li key={form.id} className="flex flex-wrap items-end gap-2">
             <span className="min-w-24 font-medium">{form.text}</span>
             {form.status === 'pending' && <span className="rounded-full border border-rule px-2 py-0.5 text-meta text-muted">Pending</span>}
-            <label className="min-w-0 flex-1 text-meta text-muted">When to use {form.text}
+            <label className="min-w-0 flex-1 text-meta text-muted max-[720px]:basis-full">When to use {form.text}
               <textarea rows={3} className={textarea} aria-label={`When to use ${form.text}`} disabled={busy === form.id} value={values[form.id] ?? form.when_note} onChange={(event) => setValues((prev) => ({ ...prev, [form.id]: event.target.value }))} />
             </label>
             {form.status === 'pending' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => keep(form as PendingForm)}>Keep {form.text}</BusyButton>}

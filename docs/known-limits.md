@@ -291,6 +291,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Matching ignores ruby, so a name written with a ruby hint inside it does not match its row.
 - A flexible person row renamed through the character form's list of rows to update keeps its listed glossary forms at the old English; only the main English is updated.
 - On the Glossary tab, a pending new form or judge flag of a person entry stays on Glossary, and after Keep it opens an entry the Glossary list does not show.
+- A name added on one character's page that names a different character is linked to the character it was added on.
+- In the add and edit popup, the buttons for a flexible name's forms (Add form, Save note, Keep, Remove) save at once; Discard does not undo them.
+- When a save moves a row to another group (Names, Address, Nicknames), keyboard focus is lost.
 - Part 2a (family name from a full name):
   - Only `name_jp` keys count when looking for a given-name-only character, not aliases, and a given key under 2 characters is never proposed.
   - Roll back is refused on a family name proposal; edit the character instead.

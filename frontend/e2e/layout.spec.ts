@@ -782,7 +782,10 @@ test.describe('layout sweep', () => {
       person(101, '一登', 'Ichito', { owner_ids: [1], character_id: 1, name_part: 'given', mismatch: true }),
       person(102, '常坂', 'Tokisaka', { owner_ids: [1, 5], name_part: 'family' }),
       person(103, '一登くん', 'Kazuto-kun', { owner_ids: [1], character_id: 1, name_kind: 'address' }),
-      person(104, 'かずっち', 'Kazu-chan', { owner_ids: [1], character_id: 1, name_kind: 'nickname' }),
+      person(104, 'かずっち', 'Kazu-chan', { owner_ids: [1], character_id: 1, name_kind: 'nickname', kind: 'flexible', forms: ['Kazzy', 'Kazu', 'Little Kazuto'].map((text, i) => ({
+        id: 500 + i, text, when_note: 'Used by childhood friends when nobody else is listening, mostly while teasing him. '.repeat(3),
+        status: i === 1 ? 'pending' : 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null, created_at: '2026-12-05T00:00:00Z',
+      })) }),
       person(105, LONG_NAME, 'Sagisawa' + 'Arisa'.repeat(8), { owner_ids: [2], character_id: 2, name_part: 'full' }),
       person(106, 'ユキ先輩', 'Yuki-senpai', { name_kind: 'nickname' }),
     ]
@@ -851,6 +854,46 @@ test.describe('layout sweep', () => {
     const fields = labels.map((text) => [...card.querySelectorAll('label')].find((l) => l.firstChild?.textContent?.trim() === text)!.querySelector('input, select')!)
     fields.push(card.querySelector('input[aria-label="Add a speaker tag"]')!)
     return new Set(fields.map((f) => Math.round(f.getBoundingClientRect().left))).size
+  })
+
+  test('Reference Characters name popup fits', async ({ page }) => {
+    await mockCharactersTab(page)
+    await page.route('**/api/projects/layout/glossary/104/notes', route => route.fulfill({ json: [] }))
+    for (const theme of ['light', 'dark']) {
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/p/layout/reference?tab=characters&item=c1')
+        await setTheme(page, theme)
+        const detail = page.getByRole('region', { name: 'Characters detail' })
+        const check = async (opener: PwLocator, saveName: string, what: string) => {
+          const where = `${what} at ${width}px in ${theme}`
+          await opener.click()
+          const dialog = page.getByRole('dialog')
+          await expect(dialog).toBeVisible()
+          if (what === 'edit popup') await expect(dialog.getByLabel('When to use Little Kazuto')).toBeVisible()
+          const box = (await dialog.boundingBox())!
+          const gaps = [box.x, box.y, width - box.x - box.width, 800 - box.y - box.height]
+          for (const [i, side] of ['left', 'top', 'right', 'bottom'].entries()) {
+            expect(gaps[i], `dialog ${side}, ${where}`).toBeGreaterThanOrEqual(-1)
+            if (width === 390) expect(gaps[i], `dialog fills the phone at the ${side}, ${where}`).toBeLessThanOrEqual(1)
+          }
+          expect(await pageOverflow(page), `page overflow, ${where}`).toBeLessThanOrEqual(2)
+          const body = dialog.locator('div.overflow-auto')
+          expect(await body.evaluate(el => el.scrollWidth - el.clientWidth), `dialog body overflow, ${where}`).toBeLessThanOrEqual(2)
+          // A when-note squeezed beside its form's name and buttons overflows nothing, so check its width.
+          for (const note of await dialog.getByRole('textbox', { name: /^When to use/ }).all()) {
+            expect((await note.boundingBox())!.width, `when-note width, ${where}`).toBeGreaterThanOrEqual(200)
+          }
+          // The footer check below means something only while the body is taller than its room.
+          if (what === 'edit popup') expect(await body.evaluate(el => el.scrollHeight - el.clientHeight), `dialog body scrolls, ${where}`).toBeGreaterThan(0)
+          await expect(dialog.getByRole('button', { name: saveName, exact: true }), `save button, ${where}`).toBeInViewport({ ratio: 1 })
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+        }
+        await check(detail.getByRole('button', { name: 'Add name' }), 'Add name', 'add popup')
+        await check(detail.getByRole('listitem').filter({ hasText: 'かずっち' }).getByRole('button', { name: 'Edit', exact: true }), 'Save', 'edit popup')
+      }
+    }
   })
 
   test('Reference Characters list and detail fit in both themes at 896 and 1440', async ({ page }) => {

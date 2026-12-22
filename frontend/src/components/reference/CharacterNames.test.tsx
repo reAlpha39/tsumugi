@@ -24,10 +24,11 @@ const entries = [
   person(6, '二乃', 'Nino', { owner_ids: [2], name_part: 'given' }),
 ]
 
-function setup(rows: GlossaryOut[] = entries, list: CharacterOut[] = characters) {
+function setup(rows: GlossaryOut[] = entries, list: CharacterOut[] = characters, shown: CharacterOut = ichito) {
   const onChanged = vi.fn()
-  render(<CharacterNames slug="s" character={ichito} entries={rows} characters={list} onChanged={onChanged} />)
-  return { onChanged }
+  const view = (next: GlossaryOut[]) => <CharacterNames slug="s" character={shown} entries={next} characters={list} onChanged={onChanged} />
+  const { container, rerender } = render(view(rows))
+  return { onChanged, container, reread: (next: GlossaryOut[]) => rerender(view(next)) }
 }
 const rowOf = (source: string) => screen.getByText(source).closest('li') as HTMLElement
 
@@ -47,12 +48,34 @@ test('CharacterNames shows Names, Address and Nicknames with shared and mismatch
   expect(screen.queryByText('二乃')).not.toBeInTheDocument()
 })
 
-test('an empty group is left out, and no rows render nothing', () => {
-  const { unmount } = render(<CharacterNames slug="s" character={ichito} entries={[entries[0]]} characters={characters} onChanged={() => {}} />)
+test('an empty group is left out', () => {
+  setup([entries[0]])
   expect(screen.queryByRole('group', { name: 'Address' })).not.toBeInTheDocument()
-  unmount()
-  const { container } = render(<CharacterNames slug="s" character={ichito} entries={[]} characters={characters} onChanged={() => {}} />)
+})
+
+test('a character with no rows shows only Add name', () => {
+  setup([])
+  expect(screen.getByRole('button', { name: 'Add name' })).toBeInTheDocument()
+  expect(screen.queryByRole('group')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a group speaker shows no Add name', () => {
+  const { container } = setup([], characters, group)
   expect(container).toBeEmptyDOMElement()
+})
+
+test('Add name opens the popup, and saving re-reads', async () => {
+  const create = vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue(person(9, '常坂', 'Tokisaka'))
+  const { onChanged } = setup([])
+  await userEvent.click(screen.getByRole('button', { name: 'Add name' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'New name for 常坂 一登' }))
+  await userEvent.type(dialog.getByLabelText('Japanese'), '常坂')
+  await userEvent.type(dialog.getByLabelText('English'), 'Tokisaka')
+  await userEvent.click(dialog.getByRole('button', { name: 'Add name' }))
+  expect(create).toHaveBeenCalledWith('s', expect.objectContaining({ source_term: '常坂', category: 'person' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(onChanged).toHaveBeenCalledTimes(1)
 })
 
 test('Belongs to moves a nickname to another character', async () => {
@@ -80,15 +103,6 @@ test('a shared row starts on — and can be linked', async () => {
   expect(select).toHaveValue('')
   await userEvent.selectOptions(select, '1')
   expect(update).toHaveBeenCalledWith('s', 3, { character_id: 1 })
-})
-
-test('Edit on another row is disabled while one row is being edited', async () => {
-  setup()
-  await userEvent.click(within(rowOf('一登くん')).getByRole('button', { name: 'Edit' }))
-  await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
-  for (const source of ['一登', '常坂', 'いっくん']) expect(within(rowOf(source)).getByRole('button', { name: 'Edit' })).toBeDisabled()
-  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-  expect(within(rowOf('一登')).getByRole('button', { name: 'Edit' })).toBeEnabled()
 })
 
 test('New character… creates and links in one call', async () => {
@@ -128,17 +142,29 @@ test('a group speaker is not offered under Belongs to', () => {
   expect(options).toEqual(['—', '常坂 一登 (Tokisaka Ichito)', '常坂 二乃 (Tokisaka Nino)', '愛乃亜 (Anoa)', 'New character…'])
 })
 
-test('Edit opens the glossary editor in place and saves the row', async () => {
+test('Edit opens the popup filled, and saving re-reads', async () => {
   const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(entries[2])
   const { onChanged } = setup()
   await userEvent.click(within(rowOf('一登くん')).getByRole('button', { name: 'Edit' }))
-  const english = screen.getByRole('textbox', { name: 'English' })
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit 一登くん' }))
+  const english = dialog.getByLabelText('English')
+  expect(english).toHaveValue('Ichito-kun')
+  expect(screen.queryByRole('button', { name: 'Save entry' })).not.toBeInTheDocument()
   await userEvent.clear(english)
   await userEvent.type(english, 'Icchi-kun')
-  await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
   expect(update).toHaveBeenCalledWith('s', 4, expect.objectContaining({ target_term: 'Icchi-kun', category: 'person' }))
   expect(onChanged).toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: 'Save entry' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('the popup stays open when its row leaves the glossary', async () => {
+  const { reread } = setup()
+  await userEvent.click(within(rowOf('一登くん')).getByRole('button', { name: 'Edit' }))
+  const english = () => within(screen.getByRole('dialog', { name: 'Edit 一登くん' })).getByLabelText('English')
+  await userEvent.type(english(), '!')
+  reread([])
+  expect(english()).toHaveValue('Ichito-kun!')
 })
 
 test('Delete asks once, then deletes the row', async () => {

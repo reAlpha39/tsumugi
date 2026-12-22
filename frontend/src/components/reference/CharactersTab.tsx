@@ -97,11 +97,20 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     setDetailDirty(dirty)
     onDirtyChange(dirty)
   }
+  // The name popup is open: hold the row, so a re-read cannot swap the detail (and the typed text) from under it.
+  const [namesOpen, setNamesOpen] = useState(false)
   // `id` is the character being edited; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
   const [compose, setCompose] = useState<Compose | null>(null)
   if (compose && compose.item !== url.item) setCompose(null)
+  // Counts the times ?item= went away (browser Back): the name popup then starts over. Gaining one (a late accept) keeps it.
+  const [seenItem, setSeenItem] = useState(url.item)
+  const [itemDrops, setItemDrops] = useState(0)
+  if (seenItem !== url.item) {
+    setSeenItem(url.item)
+    if (url.item === null) setItemDrops(itemDrops + 1)
+  }
   const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
@@ -117,7 +126,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const linkedRow = rows ? findCharacterRow(rows, url.item, sources?.entries) : null
   // With no characters the empty state opens, not the first waiting row.
   const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
-  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading)
+  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading || namesOpen)
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' || shownRow?.kind === 'familyName' || shownRow?.kind === 'identity' ? shownRow.proposal.id : undefined })
 
   // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
@@ -349,6 +358,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               character={character}
               style={style}
               focusStyle={shownRow?.kind === 'proposal'}
+              itemDrops={itemDrops}
               busy={detailBusy}
               onAcceptStyle={(text) => style && acceptStyle(style, text)}
               onRejectStyle={() => style && rejectStyle(style)}
@@ -359,6 +369,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               entries={sources.entries}
               characters={sources.characters}
               onNamesChanged={rereadTab}
+              onNamesDialogChange={setNamesOpen}
             />
           ) : showEmpty ? (
             <CharactersEmpty

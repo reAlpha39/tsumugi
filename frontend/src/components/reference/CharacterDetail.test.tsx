@@ -16,7 +16,7 @@ beforeEach(() => {
 function show(over: Partial<Parameters<typeof CharacterDetail>[0]> = {}) {
   const props = {
     slug: 's', character: character({ id: 4, name_jp: '莉亜', name_en: 'Ria Asakura', family_en: 'Asakura', given_en: 'Ria', aliases: ['店長'], gender: 'female', lines: 1020, vndb_char_id: 'c4521', personality_prompt: 'Calm.', notes: 'Owner.' }),
-    style: null, focusStyle: false, busy: false,
+    style: null, focusStyle: false, itemDrops: 0, busy: false,
     onAcceptStyle: vi.fn(), onRejectStyle: vi.fn(), onRestoreStyle: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onDirtyChange: vi.fn(),
     entries: [], characters: [], onNamesChanged: vi.fn(), ...over,
   }
@@ -132,7 +132,8 @@ test('Edit is disabled while a name row edit is dirty, and the tab hears it', as
   await openNameEdit()
   expect(edit).toBeDisabled()
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
-  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(edit).toBeEnabled()
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(false)
 })
@@ -142,8 +143,8 @@ test('cancelling a name edit keeps the tab dirty while a style edit is dirty', a
   await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'Speaking style' }), '!')
   await openNameEdit()
-  const names = screen.getByRole('group', { name: 'Names' })
-  await userEvent.click(within(names).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(props.onDirtyChange).toHaveBeenLastCalledWith(true)
   expect(screen.getAllByRole('button', { name: 'Edit', exact: true })[0]).toBeDisabled()
 })

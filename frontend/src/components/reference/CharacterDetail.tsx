@@ -13,6 +13,7 @@ export interface CharacterDetailProps {
   character: CharacterOut | null // null: a style proposal whose character is gone
   style: CharacterProposal | null // the style proposal this view shows, if any
   focusStyle: boolean
+  itemDrops: number // bumped when ?item= goes away (browser Back): the name popup starts over, closed
   busy: boolean
   onAcceptStyle: (style?: string) => void
   onRejectStyle: () => void
@@ -23,6 +24,7 @@ export interface CharacterDetailProps {
   entries: GlossaryOut[] // the glossary, for the character's name rows
   characters: CharacterOut[] // every character, for Belongs to
   onNamesChanged: () => void // a name row was written: the tab re-reads
+  onNamesDialogChange?: (open: boolean) => void
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -52,7 +54,7 @@ const CLEAN = { style: false, names: false }
 
 export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
   const { character: c, style } = p
-  // Edit would unmount the style edit or a name row's edit and drop its text. The tab hears one flag: either is unsaved.
+  // Edit would unmount the style edit or the name popup and drop its text. The tab hears one flag: either is unsaved.
   // The ref is the truth for the report, so a callback from an older render never clears the other part.
   const parts = useRef(CLEAN)
   const [dirty, setDirty] = useState(CLEAN)
@@ -92,7 +94,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       {c ? (
         <>
           <Facts c={c} />
-          <CharacterNames key={`names-${c.id}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} />
+          <CharacterNames key={`names-${c.id}-${p.itemDrops}`} slug={p.slug} character={c} entries={p.entries} characters={p.characters} onChanged={p.onNamesChanged} onDirtyChange={report('names')} onDialogChange={p.onNamesDialogChange} />
           <section className="mt-7">
             <h3 className={H3}>Speaking style</h3>
             <p className={`text-body ${WRAP}`}>{c.personality_prompt || <None />}</p>

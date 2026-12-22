@@ -740,7 +740,8 @@ test('Add character is disabled while a name row edit is dirty', async () => {
   await userEvent.click(within(names).getByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
   expect(add).toBeDisabled()
-  await userEvent.click(within(screen.getByRole('group', { name: 'Names' })).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(add).toBeEnabled()
 })
 
@@ -753,6 +754,34 @@ test('Add character is disabled while a person-row edit is dirty', async () => {
   await userEvent.click(within(detail).getByRole('button', { name: 'Edit' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'English' }), '!')
   expect(add).toBeDisabled()
+})
+
+test('the name popup and its text survive a re-read that brings a waiting row', async () => {
+  mockApi([ichito], [], [], 'v1')
+  renderWith('/p/s/reference?tab=characters')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add name' }))
+  const japanese = () => within(screen.getByRole('dialog', { name: 'New name for 常坂 一登' })).getByLabelText('Japanese')
+  await userEvent.type(japanese(), 'いっくん')
+  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => proposalsOut(kind === 'character' ? [characterProposal({ id: 7, key: '莉亜' }, { style: 'Warmer.' })] : []))
+  await userEvent.click(screen.getByRole('button', { name: 'reload' }))
+  expect(await screen.findByText('Waiting for you 1')).toBeInTheDocument()
+  expect(japanese()).toHaveValue('いっくん')
+  // Closing releases the hold: the detail moves to the waiting row.
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByRole('button', { name: /莉亜/ })).toHaveAttribute('aria-current', 'true')
+  expect(screen.queryByRole('button', { name: 'Add name' })).not.toBeInTheDocument()
+})
+
+test('leaving the linked item, as browser Back does, closes the name popup and drops its text', async () => {
+  mockApi([ichito], [], [], 'v1')
+  const router = renderTab('/p/s/reference?tab=characters&item=c5')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add name' }))
+  await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Japanese'), 'いっくん')
+  await act(() => router.navigate('/p/s/reference?tab=characters'))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add name' }))
+  expect(within(screen.getByRole('dialog')).getByLabelText('Japanese')).toHaveValue('')
 })
 
 test('?item=n7 shows the family name detail, and Accept sends the family name then selects the character', async () => {
@@ -792,3 +821,16 @@ test('Reject and Restore go through the proposal routes', async () => {
 })
 
 beforeEach(mountToaster)
+
+test.each(['', '&item=p7'])('the name popup and its text survive a late accept that moves to the character (from "%s")', async (item) => {
+  mockApi([ichito], [characterProposal({ id: 7, key: '常坂 一登' }, { style: 'Warmer.' })], [], 'v1')
+  let resolve: (value: Awaited<ReturnType<typeof api.acceptProposal>>) => void = () => {}
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(new Promise((r) => { resolve = r }))
+  const router = renderTab(`/p/s/reference?tab=characters${item}`)
+  await userEvent.click(await screen.findByRole('button', { name: /^Accept/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add name' }))
+  await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Japanese'), 'いっくん')
+  await act(async () => resolve({ ...characterProposal({ id: 7, key: '常坂 一登' }), status: 'accepted' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c5'), { timeout: 3000 })
+  expect(within(screen.getByRole('dialog')).getByLabelText('Japanese')).toHaveValue('いっくん')
+})

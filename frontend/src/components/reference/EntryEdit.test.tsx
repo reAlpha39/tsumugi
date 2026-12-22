@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { entry } from './entryFixtures'
-import { EntryEdit, exclusionsOf, type EntryEditProps } from './EntryEdit'
+import { EntryEdit, type EntryEditProps } from './EntryEdit'
+import { exclusionsOf } from './entryDraft'
 
 function setup(over: Partial<EntryEditProps> = {}) {
   const props: EntryEditProps = {
