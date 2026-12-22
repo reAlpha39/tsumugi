@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
+from app.translation.quota import QuotaGate
 from app.qc.rules import apply_qc
 from app.translation.pipeline import run_job, run_pipeline
 from app.translation.rereview_check import CHECK_STAGE
@@ -221,7 +222,7 @@ def test_no_check_without_an_escalate_runner(ctx_with_lines, make_job_ctx):
         assert db.get(Line, one).translation == "EN2"  # the draft: re-review restored it unchecked
 
 
-def test_first_review_never_checks(ctx_with_lines, make_job_ctx):
+def test_first_review_leaves_lines_fluency_never_changed_unchecked(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     with ctx.Session() as db:
@@ -318,3 +319,72 @@ def test_stop_killing_the_check_call_is_no_failed_check(ctx_with_lines, make_job
 
     assert len(check.requests) == 1
     _assert_untouched_and_unrecorded(ctx, job_id, [first, second])
+
+
+def _next_run(ctx, lines, make_job_ctx):
+    """A line Fluency rewrote in a run that stopped, and the next run's job, whose first Review selects it."""
+    _, lid = _setup(ctx, lines, make_job_ctx)
+    return make_job_ctx(ctx, stage="draft", options={"pipeline": True}), lid
+
+
+def test_first_review_of_the_next_run_checks_fluency_lines(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, lid = _next_run(ctx, lines, make_job_ctx)
+    check = FakeCheckRunner({lid: {"action": "keep", "note": "only a hedge"}})
+    review = FakeReviewRunner({lid: {"action": "restore", "note": "lost a nuance"}})
+
+    run_job(ctx, job_id, review, stage="review", check=check)
+
+    assert len(check.check_requests()) == 1
+    with ctx.Session() as db:
+        assert db.get(Line, lid).translation == FLUENCY
+        assert db.get(Job, job_id).summary["rereview_check"] == {"asked": 1, "kept_fluency": 1}
+
+
+def test_a_resumed_pipeline_gives_first_review_the_check(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, lid = _next_run(ctx, lines, make_job_ctx)
+    check = FakeCheckRunner({lid: {"action": "keep", "note": "n"}})
+    review = FakeReviewRunner({lid: {"action": "restore", "note": "n"}})
+
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=review, escalate_runner=check)
+
+    assert len(check.check_requests()) == 1
+    with ctx.Session() as db:
+        assert db.get(Line, lid).translation == FLUENCY
+
+
+def test_no_quota_for_the_check_leaves_the_line_for_the_next_run(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, lid = _next_run(ctx, lines, make_job_ctx)
+    check = FakeCheckRunner(raises=RunnerError("out of quota", reason="quota"))
+    review = FakeReviewRunner({lid: {"action": "restore", "note": "n"}})
+
+    for gate in (None, QuotaGate("fallback", 60, datetime.now)):
+        run_job(ctx, job_id, review, stage="review", check=check, quota=gate, finish=False)
+        _assert_untouched_and_unrecorded(ctx, job_id, [lid])
+    with ctx.Session() as db:
+        assert db.query(AiResponse).filter_by(line_id=lid, stage="review").count() == 0  # still waits for a review
+        [event, *_] = db.query(JobEvent).filter_by(job_id=job_id, stage=CHECK_STAGE, kind="info").all()
+        assert "left for the next run" in event.message and event.line_ids == [lid]
+
+
+def test_stop_keeps_the_answers_that_need_no_check(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id, lid = _next_run(ctx, lines, make_job_ctx)
+    other = lines[2].id
+    with ctx.Session() as db:
+        db.get(Line, other).status = "drafted"
+        db.commit()
+
+    class StopsDuringReview(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            _cancel(ctx, job_id)
+            return result
+
+    review = StopsDuringReview({lid: {"action": "restore", "note": "n"}, other: {"action": "keep"}})
+    run_job(ctx, job_id, review, stage="review", check=FakeCheckRunner())
+
+    _assert_untouched_and_unrecorded(ctx, job_id, [lid])
+    assert len(_ai(ctx, other, "review", "kept")) == 1

@@ -111,6 +111,13 @@ def test_reply_file_and_usage_are_read(codex):
     assert (result.tokens_in, result.tokens_out, result.model) == (9713, 16, MODEL)
 
 
+def test_cached_input_is_read_and_unknown_when_absent(codex):
+    assert runner().translate(REQ).tokens_cached is None
+    usage = {"input_tokens": 9713, "cached_input_tokens": 3072, "output_tokens": 16}
+    codex.script = {"stdout": json.dumps({"type": "turn.completed", "usage": usage}) + "\n"}
+    assert runner().translate(REQ).tokens_cached == 3072
+
+
 def test_missing_reply_file_is_failed(codex):
     codex.script = {"reply": None, "stderr": f"echo {PROMPT}"}
     with pytest.raises(RunnerError) as info:

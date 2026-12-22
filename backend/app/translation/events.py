@@ -88,6 +88,11 @@ def attach_and_record_name_parts(db: Session, job_id: int, stage: str) -> None:
         job.summary = {**job.summary, "name_part_aliases": len(attached)}
 
 
+def _cached(tokens: int | None) -> dict[str, int]:
+    """The cached part of the input tokens, left out when no reply reported one: unknown is not zero."""
+    return {} if tokens is None else {"tokens_cached": tokens}
+
+
 def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:
     reply, batch_done = JobEvent.kind == "reply", JobEvent.kind == "batch_done"
     cost = JobEvent.data["cost"].as_float()
@@ -98,6 +103,7 @@ def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | No
             func.count().filter(JobEvent.kind == "retry"),
             func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),
             func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
+            func.sum(JobEvent.data["tokens_cached"].as_integer()).filter(reply),
             func.avg(JobEvent.data["latency_ms"].as_integer()).filter(reply),
             func.sum(cost).filter(reply),
             func.sum(cost).filter(counted_done),
@@ -107,7 +113,7 @@ def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | No
         )
         .where(JobEvent.job_id == job_id)
     )
-    retries, tokens_in, tokens_out, latency, reply_cost, done_cost, batch_reply_cost, batch_events, unpriced = (
+    retries, tokens_in, tokens_out, tokens_cached, latency, reply_cost, done_cost, batch_reply_cost, batch_events, unpriced = (
         db.execute(query).one()
     )
     costs = [c for c in (reply_cost, done_cost) if c is not None]
@@ -116,6 +122,7 @@ def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | No
         "retries": retries,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
+        **_cached(tokens_cached),
         "avg_latency_ms": None if latency is None else round(latency),
         "cost": sum(costs) if costs else None,
         "batch_cost": (sum(batch_costs) if batch_costs else 0.0) if batch_events else None,
@@ -140,14 +147,15 @@ def stage_figures(db: Session, job_id: int) -> dict[str, dict]:
             func.count().filter(reply),
             func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),
             func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
+            func.sum(JobEvent.data["tokens_cached"].as_integer()).filter(reply),
             func.sum(cost).filter(reply | counted_done),
         )
         .where(JobEvent.job_id == job_id, reply | counted_done)
         .group_by(stage)
     )
     return {
-        key: {"calls": calls, "tokens_in": tokens_in, "tokens_out": tokens_out, "cost": total}
-        for key, calls, tokens_in, tokens_out, total in db.execute(query)
+        key: {"calls": calls, "tokens_in": tokens_in, "tokens_out": tokens_out, "cost": total, **_cached(tokens_cached)}
+        for key, calls, tokens_in, tokens_out, tokens_cached, total in db.execute(query)
     }
 
 

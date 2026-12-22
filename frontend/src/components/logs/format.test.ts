@@ -140,6 +140,7 @@ describe('format', () => {
   describe('tokensText', () => {
     it('formats compact tokens or n/a when either is null', () => {
       expect(tokensText({ tokens_in: 1_200_000, tokens_out: 88_000 })).toBe('1.2M in, 88k out')
+      expect(tokensText({ tokens_in: 1_200_000, tokens_out: 88_000, tokens_cached: 700_000 })).toBe('1.2M in (700k cached), 88k out')
       expect(tokensText({ tokens_in: null, tokens_out: 88_000 })).toBe('n/a')
       expect(tokensText({ tokens_in: 1_200_000, tokens_out: null })).toBe('n/a')
       expect(tokensText({ tokens_in: null, tokens_out: null })).toBe('n/a')

@@ -273,6 +273,7 @@ export interface JobStats {
   retries: number
   tokens_in: number | null
   tokens_out: number | null
+  tokens_cached?: number | null // part of tokens_in; absent or null when no runner reports it
   avg_latency_ms: number | null
   // Absent in older payloads and pruned runs.
   cost?: number | null

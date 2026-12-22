@@ -67,6 +67,7 @@ class RunnerResult:
     latency_ms: int | None
     model: str
     cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
+    tokens_cached: int | None = None  # the part of tokens_in read from the provider's prompt cache; None: not reported
     batch: bool = False  # answered by an OpenRouter batch: no latency of its own
     fallback: Literal["blocked", "failed", "quota"] | None = None  # set by the pipeline when the fallback runner answered
     diagnostic_response: str | None = None
@@ -285,6 +286,8 @@ def result_from_completion(
         diagnostic_reason = None
     usage = data.get("usage") if isinstance(data, dict) else None
     usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("prompt_tokens_details")
+    cached = details.get("cached_tokens") if isinstance(details, dict) else None
     return RunnerResult(
         replies=replies,
         tokens_in=usage.get("prompt_tokens"),
@@ -292,6 +295,7 @@ def result_from_completion(
         latency_ms=latency_ms,
         model=model,
         cost=_valid_cost(usage.get("cost")) if openrouter else None,
+        tokens_cached=cached if isinstance(cached, int) else None,
         diagnostic_response=redact(content if isinstance(content, str) else "", api_key, DIAGNOSTIC_MAX),
         diagnostic_reason=diagnostic_reason,
     )

@@ -103,14 +103,16 @@ class CheckCase:
     rewrite: str
 
 
-def check_cases(db: Session, chunk: list[Line], replies: dict[int, Reply]) -> list[CheckCase]:
-    """The lines whose re-review answer was restore, flag or rewrite and whose only earlier change is Fluency's."""
+def check_cases(
+    db: Session, chunk: list[Line], replies: dict[int, Reply], *, ignore_reviews: bool = False
+) -> list[CheckCase]:
+    """The lines whose review answer was restore, flag or rewrite and whose only earlier change is Fluency's."""
     cases = []
     for line in chunk:
         reply = replies.get(line.id)
         if reply is None or reply.extra.get("action") not in _CHECKED_ACTIONS:
             continue
-        earlier = earlier_text(db, line)
+        earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
         if earlier is not None and earlier.changed_by == "Fluency":
             cases.append(CheckCase(line.id, earlier.text, line.translation or ""))
     return cases

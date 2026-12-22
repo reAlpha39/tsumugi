@@ -86,10 +86,10 @@ export function runPill(run: Pick<RunListItem, 'status' | 'finished_at' | 'faile
 export const replyText = (ms: number | null): string =>
   ms === null ? 'n/a' : `${+(ms / 1000).toFixed(1)} s`
 
-export const tokensText = (stats: Pick<JobStats, 'tokens_in' | 'tokens_out'>): string =>
+export const tokensText = (stats: Pick<JobStats, 'tokens_in' | 'tokens_out' | 'tokens_cached'>): string =>
   stats.tokens_in === null || stats.tokens_out === null
     ? 'n/a'
-    : `${compact(stats.tokens_in)} in, ${compact(stats.tokens_out)} out`
+    : `${compact(stats.tokens_in)} in${stats.tokens_cached == null ? '' : ` (${compact(stats.tokens_cached)} cached)`}, ${compact(stats.tokens_out)} out`
 
 function usd(n: number): string {
   if (n >= 0.01) return `$${n.toFixed(2)}`

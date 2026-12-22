@@ -19,6 +19,7 @@ from app.qc.address import line_issues
 from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.earlier import restore_block, restores
+from app.translation.explicit import is_explicit
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.response_schemas import translation_item, typed
@@ -69,6 +70,27 @@ def select_autofix_lines(db: Session, scope: dict, *, retry_tried: bool = False)
         tried = _tried(db, lines)
         lines = [line for line in lines if line.id not in tried]
     return lines, skipped
+
+
+def make_autofix_chunks(db: Session, lines: list[Line], size: int) -> list[list[Line]]:
+    """Calls packed across files, in file and line order: each line carries its own context, so a call needs no
+    single scene. Lines the content guard would hold (their own text or the lines shown before them) are packed
+    apart, so they do not take clean lines to the fallback with them."""
+    before: dict[int, list[bool]] = {}
+    explicit: set[int] = set()
+    rows = (
+        db.query(Line.id, Line.file_id, Line.source_raw, Line.translation)
+        .filter(Line.file_id.in_({line.file_id for line in lines}), Line.status != ORPHANED)
+        .order_by(Line.file_id, Line.ordinal)
+    )
+    for line_id, file_id, source, translation in rows:
+        seen = before.setdefault(file_id, [])
+        seen.append(is_explicit(f"{source} {translation or ''}"))
+        if any(seen[-(BEFORE_LINES + 1):]):
+            explicit.add(line_id)
+    ordered = sorted(lines, key=lambda line: (line.file_id, line.ordinal))
+    groups = [line for line in ordered if line.id not in explicit], [line for line in ordered if line.id in explicit]
+    return [group[i : i + size] for group in groups for i in range(0, len(group), size)]
 
 
 def _issue_id(issue: dict) -> tuple[str, str, str]:
