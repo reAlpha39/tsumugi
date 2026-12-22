@@ -30,7 +30,7 @@ In `candidates.py`, `_collect_terms` applies the rule itself, before it returns,
 
 1. While it collects `_ADDRESS` variants, it also keeps, per variant, the set of line ids where the variant **starts a word**: the variant is at the start of the line, or the character before it is not hiragana. A line counts once per variant, even if it holds the variant both at a word start and inside a run. A variant cut from the middle of a match is always preceded by hiragana, so only the whole match (the longest prefix, i = 0) can start a word.
 2. After `_unshadowed`, an address term `v` is dropped when it splits into a head `h` (one or more characters) and a tail `w` such that:
-   - the last character of `h` and the first character of `w` are both hiragana;
+   - the first character of `v` is a true hiragana letter (`[ぁ-ゖ]`, ー excluded: a katakana stem such as リー ends in ー, and リーにいさん is no cut term), and the last character of `h` and the first character of `w` are both hiragana;
    - the last character of `h` is not お or ご;
    - `w` is in the address terms left by `_unshadowed` (a `_KINSHIP_ADDRESS` match never qualifies: it starts with kanji or katakana);
    - `w` starts a word in at least `max(MIN_LINES, len(lines of v))` lines.

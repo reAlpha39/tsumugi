@@ -159,6 +159,10 @@ def test_a_long_vowel_mark_counts_as_hiragana(db):
     assert "あーおじさん" not in _terms_of(db, [("「おじさん」", 10), ("「あーおじさん」", 5)])
 
 
+def test_a_katakana_stem_ending_in_a_long_vowel_mark_is_never_cut(db):
+    assert "リーにいさん" in _terms_of(db, [("「にいさん」", 10), ("「リーにいさん」", 5)])
+
+
 def test_a_tail_that_starts_fewer_words_keeps_the_head(db):
     assert "はのぶくん" in _terms_of(db, [("「のぶくん」", 6), ("「はのぶくん」", 10)])
 

@@ -89,6 +89,7 @@ def name_keys(characters: Iterable[Character]) -> set[str]:
 
 
 _HIRAGANA = re.compile("[ぁ-ゖー]")
+_TRUE_HIRAGANA = re.compile("[ぁ-ゖ]")
 
 
 def _address_variants(match: re.Match[str]) -> set[str]:
@@ -121,6 +122,8 @@ def _without_word_heads(
     """
 
     def led_by_a_word(term: str) -> bool:
+        if not _TRUE_HIRAGANA.match(term[0]):  # a katakana stem ending in ー is no word end
+            return False
         need = max(MIN_LINES, len(lines_by_variant[term]))
         return any(
             _HIRAGANA.match(term[j - 1])
