@@ -1,5 +1,4 @@
 import { useEffect, useState, type JSX } from 'react'
-import { Card } from '../../components/common/Card'
 import { AssistantSettingsForm } from '../../components/settings/AssistantSettingsForm'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
@@ -32,14 +31,12 @@ export function AssistantPage(): JSX.Element {
       failed={failed}
     >
       {data && (
-        <Card className="px-5 py-4">
-          <AssistantSettingsForm
-            value={data.value}
-            runners={data.runners}
-            onSaved={(value) => setData({ ...data, value })}
-            onDirtyChange={setDirty}
-          />
-        </Card>
+        <AssistantSettingsForm
+          value={data.value}
+          runners={data.runners}
+          onSaved={(value) => setData({ ...data, value })}
+          onDirtyChange={setDirty}
+        />
       )}
     </SectionPage>
   )

@@ -18,15 +18,13 @@ export function AccessPage(): JSX.Element {
       title="Host and access"
       failed={failed}
     >
-      {data && (
+      {data && (isHost ? (
+        <HostAccess host={data.settings.host} onDirtyChange={setDirty} />
+      ) : (
         <Card className="px-5 py-4">
-          {isHost ? (
-            <HostAccess host={data.settings.host} onDirtyChange={setDirty} />
-          ) : (
-            <p className="text-muted">Host settings and the access token can be changed only on the machine that runs the server.</p>
-          )}
+          <p className="text-muted">Host settings and the access token can be changed only on the machine that runs the server.</p>
         </Card>
-      )}
+      ))}
     </SectionPage>
   )
 }

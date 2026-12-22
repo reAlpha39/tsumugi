@@ -173,3 +173,12 @@ test('the Codex path saves as codex_path, and an empty field sends null', async 
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
   expect(put).toHaveBeenCalledWith({ ...hostBody, codex_path: 'C:/codex/codex.exe' })
 })
+
+test('host settings, LAN access and the access token are three titled cards', () => {
+  render(<HostAccess host={host} />)
+  const cards = screen.getAllByRole('region')
+  expect(cards.map((card) => card.querySelector('h3')?.textContent)).toEqual(['Host', 'LAN access', 'Access token'])
+  expect(cards[0]).toContainElement(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(cards[1]).toContainElement(screen.getByLabelText('Allow host actions from the LAN'))
+  expect(cards[2]).toContainElement(screen.getByRole('button', { name: 'Regenerate token' }))
+})

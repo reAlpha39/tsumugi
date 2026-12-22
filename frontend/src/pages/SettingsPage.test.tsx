@@ -242,6 +242,7 @@ test('the host sees host and access, a LAN client sees why not', async () => {
   renderSettings('access', { isHost: false })
   expect(await screen.findByText(/access token can be changed only on the machine that runs the server/i)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Regenerate token' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
 })
 
 test('path inputs show their end after loading and blur while remaining editable', async () => {

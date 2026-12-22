@@ -5,6 +5,7 @@ import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
+import { PartCard } from './PartCard'
 import { useBaseline, useReportDirty } from './useDirty'
 import { showError } from '../common/toast'
 
@@ -119,62 +120,66 @@ export function HostAccess({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="@container">
-        <div className="grid max-w-xl grid-cols-1 @min-[560px]:grid-cols-2 gap-3">
-          <Field label="Bind host">
-            <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
-          </Field>
-          <Field label="Port">
-            <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
-          </Field>
-          <div className="@min-[560px]:col-span-2">
-            <Field label="Workspace root">
-              <input className={input} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
-            </Field>
+    <>
+      <PartCard title="Host">
+        <div className="flex flex-col gap-4">
+          <div className="@container">
+            <div className="grid max-w-xl grid-cols-1 @min-[560px]:grid-cols-2 gap-3">
+              <Field label="Bind host">
+                <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
+              </Field>
+              <Field label="Port">
+                <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
+              </Field>
+              <div className="@min-[560px]:col-span-2">
+                <Field label="Workspace root">
+                  <input className={input} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+                </Field>
+              </div>
+              <div className="@min-[560px]:col-span-2">
+                <Field label="Locale Emulator">
+                  <input className={input} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
+                </Field>
+              </div>
+              <div className="@min-[560px]:col-span-2">
+                <Field label="agy path">
+                  <input className={input} value={agy} onChange={(e) => setAgy(e.target.value)} />
+                </Field>
+                <p className="text-meta text-muted">Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.</p>
+              </div>
+              <div className="@min-[560px]:col-span-2">
+                <Field label="Codex path">
+                  <input className={input} value={codex} onChange={(e) => setCodex(e.target.value)} />
+                </Field>
+                <p className="text-meta text-muted">Full path to codex.exe, or codex if it is on PATH. Codex runners and the usage panel use it.</p>
+              </div>
+              <div className="@min-[560px]:col-span-2">
+                <Field label="Extra tools folder">
+                  <input className={input} value={toolsDir} onChange={(e) => setToolsDir(e.target.value)} />
+                </Field>
+              </div>
+            </div>
           </div>
-          <div className="@min-[560px]:col-span-2">
-            <Field label="Locale Emulator">
-              <input className={input} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
-            </Field>
+          <div className="flex items-center gap-3">
+            <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
+              Save host settings
+            </BusyButton>
+            {saved ? (
+              <span role="status" className="text-muted">
+                Saved. Takes effect after restart.
+              </span>
+            ) : (
+              <span className="text-muted">Takes effect after restart.</span>
+            )}
           </div>
-          <div className="@min-[560px]:col-span-2">
-            <Field label="agy path">
-              <input className={input} value={agy} onChange={(e) => setAgy(e.target.value)} />
-            </Field>
-            <p className="text-meta text-muted">Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.</p>
-          </div>
-          <div className="@min-[560px]:col-span-2">
-            <Field label="Codex path">
-              <input className={input} value={codex} onChange={(e) => setCodex(e.target.value)} />
-            </Field>
-            <p className="text-meta text-muted">Full path to codex.exe, or codex if it is on PATH. Codex runners and the usage panel use it.</p>
-          </div>
-          <div className="@min-[560px]:col-span-2">
-            <Field label="Extra tools folder">
-              <input className={input} value={toolsDir} onChange={(e) => setToolsDir(e.target.value)} />
-            </Field>
-          </div>
+          {saveError && (
+            <p role="alert" className="text-crimson">
+              {saveError}
+            </p>
+          )}
         </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
-          Save host settings
-        </BusyButton>
-        {saved ? (
-          <span role="status" className="text-muted">
-            Saved. Takes effect after restart.
-          </span>
-        ) : (
-          <span className="text-muted">Takes effect after restart.</span>
-        )}
-      </div>
-      {saveError && (
-        <p role="alert" className="text-crimson">
-          {saveError}
-        </p>
-      )}
-      <div className="border-t border-rule pt-4">
+      </PartCard>
+      <PartCard title="LAN access">
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -189,10 +194,9 @@ export function HostAccess({
           Anyone with the access token can then create projects, set the game exe, install files into the game folder
           and start an agent that may download tools, from another device.
         </p>
-      </div>
-      <div className="border-t border-rule pt-4">
-        <h4 className="text-body font-semibold">Access token</h4>
-        <p className="mt-1 text-muted">
+      </PartCard>
+      <PartCard title="Access token">
+        <p className="text-muted">
           Regenerating the token ends every session, including this one. You will need the new link to get back in.
         </p>
         <BusyButton className={`${secondaryButton} mt-2`} disabled={busy} onClick={() => regenerate()}>
@@ -206,7 +210,7 @@ export function HostAccess({
             <p className="mt-1">Every session has ended, including this one. Open the new link.</p>
           </div>
         )}
-      </div>
-    </div>
+      </PartCard>
+    </>
   )
 }

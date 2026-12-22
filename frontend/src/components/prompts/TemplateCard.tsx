@@ -39,15 +39,15 @@ export function TemplateCard({
       <div
         role="group"
         aria-label="Prompt part"
-        className="mb-3 inline-flex overflow-hidden rounded-control border border-rule"
+        className="mb-3 inline-flex rounded-control border border-rule bg-paper p-0.5 text-meta"
       >
         {(['system', 'user'] as const).map((value) => (
           <button
             key={value}
             type="button"
             aria-pressed={part === value}
-            className={`px-3 py-1 text-meta ${
-              part === value ? 'bg-indigo-tint font-semibold text-indigo' : 'text-muted hover:text-ink'
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              part === value ? 'bg-surface font-medium text-ink' : 'text-muted hover:text-ink'
             }`}
             onClick={() => onPart(value)}
           >

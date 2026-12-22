@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Reasoning, RunnerView } from '../../../types'
 import { Pill } from '../../common/Pill'
-import { fieldLabel, input } from '../fieldStyles'
+import { fieldLabel, input, invalidControl } from '../fieldStyles'
 import { RunnerKeyField } from '../RunnerKeyField'
 import { isOpenRouter, type DraftField, type RunnerDraft } from './runnerForm'
 
@@ -9,7 +9,7 @@ const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls 
 const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const BATCH_LABEL = 'Batch: about half price, answers in minutes to hours. Draft, Review and Fluency; other stages make normal calls.'
 const LINES_TITLE = 'How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed.'
-const BAD_INPUT = input.replace('border-rule', 'border-crimson')
+const BAD_INPUT = `${invalidControl} w-full`
 
 type Errors = Partial<Record<DraftField, string>>
 

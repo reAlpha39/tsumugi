@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { secondaryButton } from '../../common/buttons'
 import { PARSER_GROUPS, PARSER_KEYS, offeredOn } from './parserKeys'
 
 export function AddSettingMenu({ config, engine, onAdd }: { config: Record<string, unknown>; engine: string; onAdd: (key: string) => void }) {
@@ -27,7 +28,7 @@ export function AddSettingMenu({ config, engine, onAdd }: { config: Record<strin
   }, [open])
   const add = (key: string) => { setOpen(false); onAdd(key) }
   return <div ref={root} className="relative">
-    <button ref={button} type="button" className="rounded-control border border-rule bg-surface px-3 py-1.5" aria-expanded={open} onClick={() => { setActive(0); setOpen(!open) }}>+ Add setting</button>
+    <button ref={button} type="button" className={secondaryButton} aria-expanded={open} onClick={() => { setActive(0); setOpen(!open) }}>+ Add setting</button>
     {open && <div ref={menu} role="menu" aria-label="Add a parser setting" className="absolute right-0 z-20 mt-1 max-h-[70vh] w-80 overflow-auto rounded-card border border-rule bg-surface p-2 shadow-lg" onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false); button.current?.focus() }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const next = (active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % Math.max(1, options.length); setActive(next); root.current?.querySelectorAll<HTMLElement>('[role=menuitem]')[next]?.focus() }
@@ -35,8 +36,8 @@ export function AddSettingMenu({ config, engine, onAdd }: { config: Record<strin
       {groups.map((group) => {
         const keys = options.filter((spec) => spec.group === group.id)
         return <div key={group.id} className="mb-2">
-          <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted"><span>{group.label}</span><span className="rounded-full border border-rule px-2">{group.when === 'reimport' ? 'After a re-import' : 'On the next Build'}</span></div>
-          {keys.length ? keys.map((spec) => <button key={spec.key} role="menuitem" type="button" tabIndex={-1} className={`block w-full rounded-control px-2 py-1.5 text-left ${options[active]?.key === spec.key ? 'bg-paper' : ''}`} onFocus={() => setActive(options.indexOf(spec))} onMouseEnter={() => setActive(options.indexOf(spec))} onClick={() => add(spec.key)}><span className="block">{spec.label}</span><span className="block text-xs text-muted">{spec.help} Default: {spec.defaultWords}</span></button>) : <p className="px-2 py-1 text-xs text-muted">All are added.</p>}
+          <div className="flex items-center justify-between px-2 py-1 text-meta font-medium text-muted"><span>{group.label}</span><span className="rounded-full border border-rule px-2">{group.when === 'reimport' ? 'After a re-import' : 'On the next Build'}</span></div>
+          {keys.length ? keys.map((spec) => <button key={spec.key} role="menuitem" type="button" tabIndex={-1} className={`block w-full rounded-control px-2 py-1.5 text-left ${options[active]?.key === spec.key ? 'bg-paper' : ''}`} onFocus={() => setActive(options.indexOf(spec))} onMouseEnter={() => setActive(options.indexOf(spec))} onClick={() => add(spec.key)}><span className="block">{spec.label}</span><span className="block text-meta text-muted">{spec.help} Default: {spec.defaultWords}</span></button>) : <p className="px-2 py-1 text-meta text-muted">All are added.</p>}
         </div>
       })}
     </div>}

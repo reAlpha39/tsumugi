@@ -48,10 +48,10 @@ test('the pressed part looks pressed and the other does not', () => {
   const user = screen.getByRole('button', { name: 'User' })
   const system = screen.getByRole('button', { name: 'System' })
   expect(user).toHaveAttribute('aria-pressed', 'true')
-  expect(user).toHaveClass('bg-indigo-tint', 'text-indigo', 'font-semibold')
+  expect(user).toHaveClass('bg-surface', 'text-ink', 'font-medium')
   expect(system).toHaveAttribute('aria-pressed', 'false')
-  expect(system).not.toHaveClass('bg-indigo-tint')
-  expect(system).not.toHaveClass('font-semibold')
+  expect(system).not.toHaveClass('bg-surface')
+  expect(system).not.toHaveClass('font-medium')
 })
 
 test('the unsaved pill is ochre, the variable chips are indigo', () => {

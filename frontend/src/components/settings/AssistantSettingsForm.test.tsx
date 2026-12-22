@@ -230,3 +230,11 @@ test('a codex runner is not offered', () => {
   render(<AssistantSettingsForm value={{ ...value, runner: null }} runners={[...runners, { ...agy, name: 'cx', type: 'codex' }]} onSaved={() => {}} />)
   expect(within(runnerSelect()).queryByRole('option', { name: 'cx' })).toBeNull()
 })
+
+test('the saved settings and the chats are two titled cards', () => {
+  renderForm()
+  const cards = screen.getAllByRole('region')
+  expect(cards.map((card) => card.querySelector('h3')?.textContent)).toEqual(['Runner and rights', 'Chats'])
+  expect(cards[0]).toContainElement(screen.getByRole('button', { name: 'Save' }))
+  expect(cards[1]).toContainElement(screen.getByRole('button', { name: "Clear every project's chat" }))
+})

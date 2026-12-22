@@ -46,8 +46,8 @@ test('is a card with a primary Run button, secondary buttons and the shared cont
   expect(screen.getByRole('heading', { name: 'Try it' })).toHaveClass('text-pane')
   expect(screen.getByRole('button', { name: 'Run' })).toHaveClass('bg-indigo-solid')
   expect(screen.getByRole('button', { name: 'Random lines' })).not.toHaveClass('bg-indigo-solid')
-  expect(screen.getByLabelText('Lines to try')).toHaveClass('h-[34px]', 'bg-input')
-  expect(screen.getByLabelText('Runner')).toHaveClass('h-[34px]', 'bg-input')
+  expect(screen.getByLabelText('Lines to try')).toHaveClass('h-8', 'bg-input')
+  expect(screen.getByLabelText('Runner')).toHaveClass('h-8', 'bg-input')
   expect(screen.getByRole('alert')).toHaveClass('text-crimson')
 })
 

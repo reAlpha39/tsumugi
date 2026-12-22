@@ -8,6 +8,7 @@ import { runnerTypeOf, TAGGED_SELECT } from '../common/runnerType'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
+import { PartCard } from './PartCard'
 import { useBaseline, useReportDirty } from './useDirty'
 import { showError } from '../common/toast'
 
@@ -51,9 +52,8 @@ function ChatsBlock() {
   }
 
   return (
-    <div className="border-t border-rule pt-4">
-      <h4 className="text-body font-semibold">Chats</h4>
-      <p className="mt-1 text-muted">Chats are stored per project on the server.</p>
+    <PartCard title="Chats">
+      <p className="text-muted">Chats are stored per project on the server.</p>
       <div className="mt-2 flex items-center gap-2">
         {asking ? (
           <>
@@ -67,7 +67,7 @@ function ChatsBlock() {
         )}
         {result && <span role="status" className="text-muted">{result}</span>}
       </div>
-    </div>
+    </PartCard>
   )
 }
 
@@ -132,92 +132,96 @@ export function AssistantSettingsForm({
   const type = runnerTypeOf(runners, runner)
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid max-w-xl grid-cols-1 gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={selectId} className={fieldLabel}>Assistant runner</label>
-          <div className="relative">
-            <select
-              id={selectId}
-              className={type ? `${input} ${TAGGED_SELECT}` : input}
-              aria-describedby={type ? tagId : undefined}
-              value={runner ?? ''}
-              onChange={(e) => setRunner(e.target.value || null)}
-            >
-              <option value="">Off</option>
-              <RunnerOptions runners={choices} />
-              {!known && <option value={runner ?? ''} disabled>{runner}</option>}
-            </select>
-            {type && <RunnerTypeTag id={tagId} type={type} />}
-          </div>
-        </div>
-        {runners.some((r) => r.name === runner && r.type === 'agy') && (
-          <p className="mt-1 text-meta text-muted">With an agy runner: agy runs with its own tools off (no shell, no files). The check fails if agy tries to use one.</p>
-        )}
-        {runner && runner === badRunner && (
-          <p role="alert" className="text-crimson">The runner {runner} cannot be used. Pick another.</p>
-        )}
-        <fieldset className="flex flex-col gap-1">
-          <legend className={fieldLabel}>New chats start in</legend>
-          <div className="flex gap-4">
-            {([['approval', 'Approval'], ['yolo', 'Yolo']] as const).map(([id, label]) => (
-              <label key={id} className="flex items-center gap-2">
-                <input type="radio" name="assistant-mode" className="accent-indigo-solid" checked={mode === id} onChange={() => setMode(id)} />
-                {label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <label className="flex max-w-40 flex-col gap-1">
-          <span className={fieldLabel}>Tool calls per message</span>
-          <input className={input} inputMode="numeric" value={maxCalls} onChange={(e) => setMaxCalls(e.target.value)} />
-        </label>
-      </div>
-      <div>
-        <h4 className="text-body font-semibold">What it can do</h4>
-        <table className="mt-2 w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-rule text-meta text-muted">
-              <th className="py-1.5 pr-3 font-normal">What</th>
-              <th className="px-3 py-1.5 font-normal">In Approval</th>
-              <th className="py-1.5 pl-3 font-normal">In Yolo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ROWS.map((row) => (
-              <tr key={row.label} className="border-b border-rule align-top">
-                <td className="py-2 pr-3">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="accent-indigo-solid"
-                      checked={row.key ? groups[row.key] : true}
-                      disabled={row.key === null}
-                      onChange={(e) => row.key && setGroups({ ...groups, [row.key]: e.target.checked })}
-                    />
-                    {row.label}
+    <>
+      <PartCard title="Runner and rights">
+        <div className="flex flex-col gap-4">
+          <div className="grid max-w-xl grid-cols-1 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor={selectId} className={fieldLabel}>Assistant runner</label>
+              <div className="relative">
+                <select
+                  id={selectId}
+                  className={type ? `${input} ${TAGGED_SELECT}` : input}
+                  aria-describedby={type ? tagId : undefined}
+                  value={runner ?? ''}
+                  onChange={(e) => setRunner(e.target.value || null)}
+                >
+                  <option value="">Off</option>
+                  <RunnerOptions runners={choices} />
+                  {!known && <option value={runner ?? ''} disabled>{runner}</option>}
+                </select>
+                {type && <RunnerTypeTag id={tagId} type={type} />}
+              </div>
+            </div>
+            {runners.some((r) => r.name === runner && r.type === 'agy') && (
+              <p className="mt-1 text-meta text-muted">With an agy runner: agy runs with its own tools off (no shell, no files). The check fails if agy tries to use one.</p>
+            )}
+            {runner && runner === badRunner && (
+              <p role="alert" className="text-crimson">The runner {runner} cannot be used. Pick another.</p>
+            )}
+            <fieldset className="flex flex-col gap-1">
+              <legend className={fieldLabel}>New chats start in</legend>
+              <div className="flex gap-4">
+                {([['approval', 'Approval'], ['yolo', 'Yolo']] as const).map(([id, label]) => (
+                  <label key={id} className="flex items-center gap-2">
+                    <input type="radio" name="assistant-mode" className="accent-indigo-solid" checked={mode === id} onChange={() => setMode(id)} />
+                    {label}
                   </label>
-                  <p className="ml-6 text-muted">{row.what}</p>
-                </td>
-                <td className="px-3 py-2">{row.approval}</td>
-                <td className="py-2 pl-3">{row.yolo}</td>
-              </tr>
-            ))}
-            <tr>
-              <td className="py-2 pr-3" colSpan={3}>
-                <span className="font-medium">Never</span>
-                <p className="text-muted">{NEVER}</p>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div className="flex items-center gap-3">
-        <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>Save</BusyButton>
-        {saved && !dirty && <span role="status" className="text-muted">Saved</span>}
-      </div>
-      {error && <p role="alert" className="text-crimson">{error}</p>}
+                ))}
+              </div>
+            </fieldset>
+            <label className="flex max-w-40 flex-col gap-1">
+              <span className={fieldLabel}>Tool calls per message</span>
+              <input className={input} inputMode="numeric" value={maxCalls} onChange={(e) => setMaxCalls(e.target.value)} />
+            </label>
+          </div>
+          <div>
+            <h4 className="text-body font-semibold">What it can do</h4>
+            <table className="mt-2 w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-rule text-meta text-muted">
+                  <th className="py-1.5 pr-3 font-normal">What</th>
+                  <th className="px-3 py-1.5 font-normal">In Approval</th>
+                  <th className="py-1.5 pl-3 font-normal">In Yolo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ROWS.map((row) => (
+                  <tr key={row.label} className="border-b border-rule align-top">
+                    <td className="py-2 pr-3">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="accent-indigo-solid"
+                          checked={row.key ? groups[row.key] : true}
+                          disabled={row.key === null}
+                          onChange={(e) => row.key && setGroups({ ...groups, [row.key]: e.target.checked })}
+                        />
+                        {row.label}
+                      </label>
+                      <p className="ml-6 text-muted">{row.what}</p>
+                    </td>
+                    <td className="px-3 py-2">{row.approval}</td>
+                    <td className="py-2 pl-3">{row.yolo}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="py-2 pr-3" colSpan={3}>
+                    <span className="font-medium">Never</span>
+                    <p className="text-muted">{NEVER}</p>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center gap-3">
+            <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>Save</BusyButton>
+            {saved && !dirty && <span role="status" className="text-muted">Saved</span>}
+          </div>
+          {error && <p role="alert" className="text-crimson">{error}</p>}
+        </div>
+      </PartCard>
       <ChatsBlock />
-    </div>
+    </>
   )
 }

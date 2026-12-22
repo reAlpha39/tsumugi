@@ -94,8 +94,11 @@ describe('ParserBlocks', () => {
   test('shows a problem below its block', () => {
     renderBlocks({ problems: { speaker_tag: 'Fill in or remove the empty value.' } })
     expect(within(screen.getByTestId('parser-block-speaker_tag')).getByText('Fill in or remove the empty value.')).toBeTruthy()
-    expect(screen.getByRole('textbox', { name: 'Tag' }).className).toContain('border-crimson')
-    expect(screen.getByRole('textbox', { name: 'Attribute' }).className).toContain('border-crimson')
+    for (const name of ['Tag', 'Attribute']) {
+      const field = screen.getByRole('textbox', { name })
+      expect(field).toHaveClass('h-8', 'border-crimson')
+      expect(field).not.toHaveClass('border-rule') // it comes later in the built CSS and would win
+    }
   })
 
   test('shows the tag class summary and opens JSON editing', async () => {
