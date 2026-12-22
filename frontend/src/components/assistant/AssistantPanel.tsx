@@ -23,7 +23,7 @@ function contextText({ page, line_id, job_id, file_id, proposal_id }: ReturnType
 /**
  * The assistant chat, floating at the bottom right over the page (it takes no layout space, so the page keeps its width).
  * It is a dialog but not a modal: the page stays usable, there is no focus trap, and Esc closes it only when focus is
- * inside (the pages keep their own Esc).
+ * inside (the pages keep their own Esc). On a phone it fills the screen under the top bar instead.
  */
 export function AssistantPanel({ slug }: { slug: string }) {
   const { chat, messages, loadError, busy, open, setOpen, context, send, answer, stop, clear, setMode } = useAssistant()
@@ -66,7 +66,11 @@ export function AssistantPanel({ slug }: { slug: string }) {
       onKeyDown={(event) => {
         if (event.key === 'Escape') setOpen(false)
       }}
-      className="fixed bottom-4 right-4 z-40 flex h-[520px] max-h-[calc(100vh-2rem)] w-[380px] max-w-[calc(100vw-2rem)] flex-col rounded-card border border-rule bg-surface"
+      onClick={(event) => {
+        // On a phone the panel covers the page a link in the chat opens.
+        if ((event.target as Element).closest('a') && window.matchMedia?.('(max-width: 720px)').matches) setOpen(false)
+      }}
+      className="fixed bottom-4 right-4 z-40 flex h-[520px] max-h-[calc(100vh-2rem)] w-[380px] max-w-[calc(100vw-2rem)] flex-col rounded-card border border-rule bg-surface max-[720px]:inset-x-0 max-[720px]:top-12 max-[720px]:bottom-0 max-[720px]:h-auto max-[720px]:max-h-none max-[720px]:w-auto max-[720px]:max-w-none max-[720px]:rounded-none max-[720px]:border-0"
     >
       <div className="flex items-center gap-2 border-b border-rule px-4 py-3">
         <h2 className="flex-1 text-pane font-semibold">Assistant</h2>

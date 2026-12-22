@@ -1,6 +1,7 @@
 import { FolderOpen, Menu, MessageSquare, Settings, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
+import { AgyUsage } from './AgyUsage'
 import { ThemeSwitch } from './ThemeSwitch'
 
 export interface NavItem {
@@ -29,6 +30,11 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
     if (open && !dialog.current?.open) dialog.current?.showModal()
   }, [open])
   const close = () => dialog.current?.close() // the dialog's close event clears `open`
+  // The assistant covers the whole page on a phone, so going to a page closes it too.
+  const leave = () => {
+    if (assistant?.open) assistant.toggle()
+    close()
+  }
 
   return (
     <>
@@ -51,7 +57,7 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
           <p className="truncate px-4 py-4 text-pane font-semibold">{title}</p>
           <nav aria-label="Project pages" className="flex flex-col gap-0.5 px-2">
             {items.map(({ to, label, icon: Icon, count }) => (
-              <NavLink key={to} to={to} onClick={close} className={rowClass}>
+              <NavLink key={to} to={to} onClick={leave} className={rowClass}>
                 <Icon size={16} aria-hidden="true" />
                 <span className="flex-1">{label}</span>
                 {count && count > 0 ? (
@@ -67,11 +73,12 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
             )}
           </nav>
           <div className="mt-auto flex flex-col gap-0.5 border-t border-rule px-2 py-2">
-            <NavLink to={`/p/${slug}/settings`} onClick={close} className={rowClass}>
+            <AgyUsage />
+            <NavLink to={`/p/${slug}/settings`} onClick={leave} className={rowClass}>
               <Settings size={16} aria-hidden="true" />
               <span>Settings</span>
             </NavLink>
-            <NavLink to="/" end onClick={close} className={rowClass}>
+            <NavLink to="/" end onClick={leave} className={rowClass}>
               <FolderOpen size={16} aria-hidden="true" />
               <span>All projects</span>
             </NavLink>

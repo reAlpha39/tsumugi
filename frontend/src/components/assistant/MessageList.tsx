@@ -25,7 +25,7 @@ export function MessageList({ slug, messages, renderCard, partial = null, workin
   const paired = cardTools(messages)
   const newestLimit = messages.findLast((m) => m.role === 'assistant' && m.kind === 'limit')?.id
   return (
-    <ScrollRegion label="Assistant chat" className="flex flex-col gap-3 p-4" innerRef={region} aria-live="polite">
+    <ScrollRegion label="Assistant chat" className="flex flex-1 flex-col gap-3 p-4" innerRef={region} aria-live="polite">
       {messages.map((row, i) => {
         if (row.role === 'card') return <div key={row.id}>{renderCard(row)}</div>
         if (row.role === 'tool' && row.tool_call_id && paired.has(row.tool_call_id)) return null

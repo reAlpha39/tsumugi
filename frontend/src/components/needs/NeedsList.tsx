@@ -110,7 +110,7 @@ export function NeedsList({
       ) : (
         <div className="flex justify-between border-t border-rule px-4 py-2.5 text-meta text-muted">
           <span>{total} waiting</span>
-          <span>J / K next, previous</span>
+          <span className="max-[720px]:hidden">J / K next, previous</span>
         </div>
       )}
     </Card>

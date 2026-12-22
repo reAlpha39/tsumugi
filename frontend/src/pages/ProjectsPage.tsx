@@ -54,7 +54,7 @@ export function ProjectsPage() {
     <>
       <AppHeader actions={projects && projects.length > 0 ? <WaitingMenu projects={waiting} /> : undefined} />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 p-4 min-[720px]:p-6">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-start justify-between gap-4">
           <h1 className="text-page font-semibold">Projects</h1>
           <Link to="/new" className={primaryButton}>New project</Link>
         </div>

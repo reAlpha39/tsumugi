@@ -274,7 +274,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
 
   return (
     <div ref={root} data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
-      <header className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
+      <header className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
         <h2 className="min-w-0 text-page font-semibold">Scripts</h2>
         <ProjectSearch
           value={url.q}
