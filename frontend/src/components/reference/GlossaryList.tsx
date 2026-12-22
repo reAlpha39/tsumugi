@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { secondaryButton } from '../common/buttons'
 import type { Chip } from '../common/FilterChips'
 import { rowPill, rowSubline, type GlossaryFilter, type GlossaryRow, type GlossaryRows } from './glossaryRows'
 import { RefList, type RefListRow } from './RefList'
@@ -71,7 +72,7 @@ export function GlossaryList({
       arrivedIds={arrivedIds}
       onSelect={onSelect}
       action={
-        <button type="button" onClick={onAddTerm} disabled={addDisabled} className="shrink-0 rounded-control border border-rule px-2.5 py-1.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
+        <button type="button" onClick={onAddTerm} disabled={addDisabled} className={`${secondaryButton} shrink-0`}>
           Add term
         </button>
       }

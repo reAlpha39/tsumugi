@@ -79,7 +79,7 @@ export function RunPage({ slug }: { slug: string }) {
 
   const failed = run.events.filter((e) => e.kind === 'failed').length
 
-  if (run.failed) return <p className="p-6 text-crimson">Could not load the run.</p>
+  if (run.failed) return <p className="p-5 text-crimson max-[720px]:p-4">Could not load the run.</p>
   if (!run.loaded) return null
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:gap-3 max-[720px]:p-4">

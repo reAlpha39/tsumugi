@@ -31,6 +31,7 @@ test('saves the edited text and says so', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save base style guide' }))
   expect(put).toHaveBeenCalledWith('Mine.')
   expect(await screen.findByRole('status')).toHaveTextContent('Saved')
+  expect(screen.getByRole('status')).toHaveClass('text-muted')
 })
 
 test('Restore default sends null and shows the default text again', async () => {

@@ -231,13 +231,13 @@ function PatchScreen({ slug }: { slug: string }) {
       )
     }, (err) => detailMessage(err, 'The install failed.'))
 
-  if (loadFailed) return <p className="p-6 text-body text-crimson">Could not load the patch readiness.</p>
+  if (loadFailed) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the patch readiness.</p>
   if (!readiness) return null
   const gate = (allowed: boolean) => ({ disabled: !allowed || busy, title: allowed ? undefined : HOST_ONLY })
   const actionProps = gate(hostActions)
   const launchProps = gate(isHost)
   return (
-    <div className="flex min-h-full flex-col gap-3 bg-paper p-5">
+    <div className="flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4">
       <h2 className="whitespace-nowrap text-page font-semibold">Patch</h2>
       <WhatShips readiness={readiness} slug={slug} />
       <Card as="section" aria-labelledby="build-install" className="px-5 py-4">

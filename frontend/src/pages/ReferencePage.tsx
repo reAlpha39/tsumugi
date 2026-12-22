@@ -137,7 +137,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const tabProps = { slug, reloadKey, onChanged, onDirtyChange }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
       <ReferenceHeader
         slug={slug}
         state={state}

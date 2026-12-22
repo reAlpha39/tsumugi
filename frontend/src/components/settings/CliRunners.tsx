@@ -54,7 +54,7 @@ export function CliRunners({ agent, guard }: { agent: Record<string, boolean>; g
         {CLIS.map((cli) => {
           const guarded = guards[cli] ?? false
           return (
-            <li key={cli} className="flex flex-wrap items-center gap-3 border-t border-rule py-2.5">
+            <li key={cli} className="flex flex-wrap items-center gap-3 border-t border-rule py-2.5 first:border-t-0">
               <span className="font-semibold">{cli}</span>
               <div className="ml-auto flex flex-wrap items-center gap-3">
                 <div role="radiogroup" aria-label={cli} className="inline-flex rounded-control border border-rule bg-paper p-0.5">

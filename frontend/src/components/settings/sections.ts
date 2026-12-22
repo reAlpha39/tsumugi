@@ -3,6 +3,7 @@ export type SectionId =
   | 'text-box'
   | 'pipeline'
   | 'prompts'
+  | 'runners'
   | 'assistant'
   | 'base-style-guide'
   | 'access'
@@ -28,13 +29,14 @@ export const SECTION_GROUPS: SectionGroup[] = [
   {
     name: 'Translation',
     items: [
-      { id: 'pipeline', label: 'Pipeline and runners' },
+      { id: 'pipeline', label: 'Pipeline' },
       { id: 'prompts', label: 'Prompts' },
     ],
   },
   {
     name: 'App',
     items: [
+      { id: 'runners', label: 'Runners' },
       { id: 'assistant', label: 'Assistant' },
       { id: 'base-style-guide', label: 'Base style guide' },
       { id: 'access', label: 'Host and access' },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { primaryButton } from '../../common/buttons'
+import { primaryButton, secondaryButton } from '../../common/buttons'
 import { detailMessage } from '../../common/errors'
 import { textarea } from '../fieldStyles'
 import { PartCard } from '../PartCard'
@@ -23,7 +23,7 @@ function regionChanges(before: Record<string, unknown>, after: Record<string, un
 }
 function DetectSpeakers({ found, onDetect, onApply }: { found: SpeakerDetection|null; onDetect: () => void; onApply: (keys: Record<string,unknown>) => void }) {
   const hasKeys = found !== null && found.applies && Object.keys(found.keys).length > 0
-  return <div className="mt-3"><div className="flex items-center gap-3"><button type="button" className="rounded-control border border-rule bg-surface px-3 py-1.5" onClick={onDetect}>Detect speakers</button>{hasKeys && <button type="button" className={primaryButton} onClick={() => onApply(found.keys)}>Apply</button>}</div>{found && <p className="mt-1 text-muted">{found.applies ? found.summary : found.reason}</p>}</div>
+  return <div className="mt-3"><div className="flex items-center gap-3"><button type="button" className={secondaryButton} onClick={onDetect}>Detect speakers</button>{hasKeys && <button type="button" className={primaryButton} onClick={() => onApply(found.keys)}>Apply</button>}</div>{found && <p className="mt-1 text-muted">{found.applies ? found.summary : found.reason}</p>}</div>
 }
 export function ParserSection({ project, onSaved, onDirtyChange }: { project: ProjectOut; onSaved: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const initial = project.parser_config

@@ -202,7 +202,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
       Could not load the characters.
-      <button type="button" onClick={retry} className="rounded-control border border-rule px-2.5 py-1 text-meta text-ink">Retry</button>
+      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
     </div>
   )
   if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>

@@ -19,7 +19,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await expect(page.getByRole('tab', { name: /^Glossary/ })).toHaveAttribute('aria-selected', 'true')
   await page.goto('/p/smoke/settings/game')
   await page.setViewportSize({ width: 1440, height: 800 })
-  await page.getByRole('link', { name: 'Pipeline and runners' }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Pipeline', exact: true }).click()
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/projects/smoke') && r.request().method() === 'PATCH' && r.ok()),
     page.getByLabel(/draft runner/i).selectOption('fake'),
@@ -35,7 +35,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await expect(page).toHaveURL(/settings\/prompts$/)
 
   await page.setViewportSize({ width: 1280, height: 720 })
-  await page.getByRole('link', { name: 'Pipeline', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Pipeline', exact: true }).click()
   await page.getByRole('button', { name: 'Run pipeline' }).click()
   await expect(page.getByRole('heading', { name: 'Live log' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'File list' })).toBeVisible()

@@ -382,19 +382,35 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('every project page puts its title in the same place', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    for (const [width, left, top] of [[1440, 208 + 20, 20], [390, 16, 48 + 16]]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const id of ['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs', 'settings/runners']) {
+        await page.goto(`/p/layout/${id}`)
+        const title = page.locator('.text-page').first()
+        await expect(title).toBeVisible()
+        const box = await title.evaluate(el => ({ left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top }))
+        expect(box, `${id} at ${width}px`).toEqual({ left, top })
+      }
+    }
+  })
+
   test('runner table and popup fit', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     for (const theme of ['light', 'dark']) {
       for (const width of [390, 896, 1440]) {
         const where = `at ${width}px in ${theme}`
         await page.setViewportSize({ width, height: 800 })
-        await page.goto('/p/layout/settings/pipeline')
+        await page.goto('/p/layout/settings/runners')
         await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
         const edits = page.getByRole('button', { name: /^Edit / })
         await expect(edits.first()).toBeVisible()
         expect(await edits.count()).toBeGreaterThanOrEqual(3)
         const card = page.locator('table').locator('xpath=..')
         expect(await card.evaluate(el => el.scrollWidth - el.clientWidth), `card overflow ${where}`).toBeLessThanOrEqual(1)
+        // The card hides its overflow, so a scrolling pane must not squash it: that would cut rows and the pager off.
+        expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `card cut off ${where}`).toBeLessThanOrEqual(1)
         const box = await card.boundingBox()
         for (const edit of await edits.all()) {
           const b = (await edit.boundingBox())!

@@ -21,7 +21,6 @@ interface PipelineStagesProps {
   quotaAction?: 'ask' | 'wait' | 'fallback'
   quotaMaxWaitMin?: number
   runners: RunnerView[]
-  onChanged?: (stageRunners: Record<string, string>) => void
 }
 
 interface StageRunnerSelectProps {
@@ -65,7 +64,7 @@ function StageRunnerSelect({
           className={[
             'h-8 w-full rounded-control border px-2 text-body disabled:opacity-50',
             type ? TAGGED_SELECT : '',
-            marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-surface',
+            marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-input',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -99,7 +98,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
   children: ReactNode
 }) {
   return (
-    <div className={`grid grid-cols-[150px_minmax(0,1fr)_216px] items-start gap-5 px-5 py-3.5 @max-[720px]:grid-cols-1 @max-[720px]:gap-2 ${topRule ? 'border-t border-rule first:border-t-0' : ''}`}>
+    <div className={`grid grid-cols-[150px_minmax(0,1fr)_216px] items-start gap-5 py-3.5 @max-[720px]:grid-cols-1 @max-[720px]:gap-2 ${topRule ? 'border-t border-rule first:border-t-0' : ''}`}>
       <div className="pt-1 font-medium">
         <span data-testid="stage-name">{name}</span>
         {sub && <span className="mt-0.5 block text-meta font-normal text-muted">{sub}</span>}
@@ -111,7 +110,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -142,7 +141,6 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     try {
       const updated = (await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {}
       setCurrent(updated)
-      onChanged?.(updated)
     } catch (err) {
       showError(detailMessage(err, 'Could not save the runner.'))
     } finally {
@@ -215,9 +213,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   }
 
   return (
-    <div className="@container">
+    <div className="@container flex flex-col gap-3.5">
       {needsReview && (
-        <div role="status" className="mb-3 flex items-start gap-2.5 rounded-card border border-need-line bg-need-bg px-4 py-2.5">
+        <div role="status" className="flex items-start gap-2.5 rounded-card border border-need-line bg-need-bg px-4 py-2.5">
           <TriangleAlert size={16} className="mt-0.5 shrink-0 text-ochre-ink" aria-hidden="true" />
           <p>
             <strong className="font-semibold">Review is off while Fluency is on.</strong>{' '}
@@ -432,38 +430,36 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
         </StageRow>
         </div>
       </PartCard>
-      <div className="mt-6">
-        <PartCard title="Reference">
-          <StageRow
-            name="Reference"
-            sub="Also names speakers"
-            topRule={false}
-            description="Reads the scripts and proposes glossary terms, characters and a style guide for you to check on the Reference page, and names the speaker tags no character matched. One careful pass, not the throughput of a whole run."
-          >
-            <StageRunnerSelect
-              label="Reference runner"
-              value={current.prepare ?? ''}
-              disabled={busy}
-              runners={runners}
-              onChange={(name) => void choose('prepare', name)}
-              defaultOption={{ value: '', label: 'Same as Draft' }}
-            />
-          </StageRow>
-          <StageRow
-            name="Context"
-            description="Writes the Context line at the top of the style guide, which tells every prompt what the game is about."
-          >
-            <StageRunnerSelect
-              label="Context runner"
-              value={current.context ?? ''}
-              disabled={busy}
-              runners={runners}
-              onChange={(name) => void choose('context', name)}
-              defaultOption={{ value: '', label: 'Same as Reference' }}
-            />
-          </StageRow>
-        </PartCard>
-      </div>
+      <PartCard title="Reference">
+        <StageRow
+          name="Reference"
+          sub="Also names speakers"
+          topRule={false}
+          description="Reads the scripts and proposes glossary terms, characters and a style guide for you to check on the Reference page, and names the speaker tags no character matched. One careful pass, not the throughput of a whole run."
+        >
+          <StageRunnerSelect
+            label="Reference runner"
+            value={current.prepare ?? ''}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('prepare', name)}
+            defaultOption={{ value: '', label: 'Same as Draft' }}
+          />
+        </StageRow>
+        <StageRow
+          name="Context"
+          description="Writes the Context line at the top of the style guide, which tells every prompt what the game is about."
+        >
+          <StageRunnerSelect
+            label="Context runner"
+            value={current.context ?? ''}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('context', name)}
+            defaultOption={{ value: '', label: 'Same as Reference' }}
+          />
+        </StageRow>
+      </PartCard>
     </div>
   )
 }

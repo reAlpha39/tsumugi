@@ -7,6 +7,7 @@ import { GamePage } from './GamePage'
 import { MovedToReference } from './MovedToReference'
 import { PromptsPage } from './PromptsPage'
 import { PipelinePage } from './PipelinePage'
+import { RunnersPage } from './RunnersPage'
 import { SettingsIndex } from './SettingsIndex'
 import { TextBoxPage } from './TextBoxPage'
 
@@ -21,6 +22,7 @@ export const settingsRoute = (
     <Route path="characters" element={<MovedToReference search="?tab=characters" />} />
     <Route path="glossary" element={<MovedToReference search="" />} />
     <Route path="speakers" element={<MovedToReference search="?tab=characters&filter=unnamed" />} />
+    <Route path="runners" element={<RunnersPage />} />
     <Route path="assistant" element={<AssistantPage />} />
     <Route path="base-style-guide" element={<BaseStyleGuidePage />} />
     <Route path="access" element={<AccessPage />} />

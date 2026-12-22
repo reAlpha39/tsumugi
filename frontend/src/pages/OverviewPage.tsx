@@ -10,12 +10,12 @@ function OverviewScreen({ slug }: { slug: string }) {
   const { data, failed } = useOverview(slug)
   if (!data && !failed) return null
   return (
-    <div className="@container flex min-h-full flex-col gap-3 bg-paper p-5">
+    <div className="@container flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4">
       <h2 className="whitespace-nowrap text-page font-semibold">Overview</h2>
       {data ? (
         <>
           <ProgressCard progress={data.progress} />
-          <div className="grid grid-cols-1 gap-3 @min-[860px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 @min-[860px]:grid-cols-2">
             <WaitingCard slug={slug} items={data.waiting} />
             <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
           </div>

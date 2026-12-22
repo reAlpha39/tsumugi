@@ -56,7 +56,7 @@ export function SaveRow({ label, state, onSave, note, disabled = false }: SaveRo
           <ButtonSpinner on={state.busy} />
           {label}
         </button>
-        {state.saved && <span role="status">{note ? `Saved. ${note}` : 'Saved'}</span>}
+        {state.saved && <span role="status" className="text-muted">{note ? `Saved. ${note}` : 'Saved'}</span>}
       </div>
       {state.error && (
         <p role="alert" className="mt-2 text-crimson">

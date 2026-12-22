@@ -56,7 +56,7 @@ function BaseStyleGuideForm({
         <button type="button" className={secondaryButton} disabled={busy || text === defaultText} onClick={() => void send(null)}>
           Restore default
         </button>
-        {saved && <span role="status">Saved</span>}
+        {saved && <span role="status" className="text-muted">Saved</span>}
       </div>
     </Card>
   )

@@ -1,5 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useRef, useState, type JSX } from 'react'
+import { secondaryButton } from '../common/buttons'
 import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
   acceptProposal, createGlossaryEntry, deleteGlossaryEntry, getAudit, getEntryFlags, getGlossary, getPendingForms, getProposals, keepGlossaryForm, rejectProposal, removeGlossaryForm, restoreProposal, rollbackProposal, updateGlossaryEntry,
@@ -132,7 +133,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
       Could not load the glossary.
-      <button type="button" onClick={retry} className="rounded-control border border-rule px-2.5 py-1 text-meta text-ink">Retry</button>
+      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
     </div>
   )
   const entryRow = shownRow && rows && sources ? entryRowOf(shownRow, rows) : null

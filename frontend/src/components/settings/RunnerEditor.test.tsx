@@ -17,7 +17,7 @@ const make = (name: string, over: Partial<RunnerView> = {}): RunnerView => ({
 /** The route answers with the configs it was sent, as the server does. */
 const echo = (configs: RunnerUpdate[]): RunnerView[] => configs.map((c) => ({ ...c, has_key: false }))
 
-/** Holds the runners the way PipelinePage does, so a save reaches the table. */
+/** Holds the runners the way RunnersPage does, so a save reaches the table. */
 function Harness({ initial, onDirtyChange, stageRunners = {} }: { initial: RunnerView[]; onDirtyChange?: (dirty: boolean) => void; stageRunners?: Record<string, string> }) {
   const [runners, setRunners] = useState(initial)
   return <RunnerEditor runners={runners} onSaved={setRunners} stageRunners={stageRunners} onDirtyChange={onDirtyChange} />
@@ -290,12 +290,19 @@ test('the popup names the stages that use the runner', async () => {
   expect(within(dialog()).getByText('Remove a? Used by Draft, Fallback.')).toBeInTheDocument()
 })
 
-test('the header counts the runners and the footer note stays', () => {
+test('Add runner sits in the table card, with no heading, count or key note of its own', () => {
   show([make('a'), make('b')])
-  expect(screen.getByRole('heading', { name: 'Runners' })).toBeInTheDocument()
-  expect(within(screen.getByRole('heading', { name: 'Runners' }).parentElement as HTMLElement).getByText('2')).toBeInTheDocument()
-  expect(screen.getByText("Changing a runner's endpoint or kind, or removing it, deletes its stored key.")).toBeInTheDocument()
+  expect(screen.getByRole('table').parentElement).toContainElement(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.queryByRole('heading', { name: 'Runners' })).toBeNull()
+  expect(screen.queryByText(/deletes its stored key/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Save runners' })).toBeNull()
+})
+
+test('with no runners the card still offers Add runner, without a Sort select', () => {
+  show([])
+  expect(screen.getByText('No runners yet.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add runner' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Sort')).toBeNull()
 })
 
 const firstEdit = () => screen.getAllByRole('button', { name: /^Edit / })[0]

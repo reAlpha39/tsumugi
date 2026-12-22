@@ -24,7 +24,7 @@ export function ReferenceHeader({ slug, state, busy, onRun, onStop, onAudit, onS
   const line = state ? runLine(state.job, state.audit_job) : null
 
   return (
-    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-b border-rule pb-4 max-[720px]:grid-cols-1 max-[720px]:gap-y-3">
+    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 max-[720px]:grid-cols-1 max-[720px]:gap-y-3">
       <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
       <div className="flex flex-wrap items-center justify-end gap-2 max-[720px]:justify-start">
         {auditing ? (
