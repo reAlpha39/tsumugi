@@ -179,7 +179,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     setProjectReads((n) => n + 1)
   }
 
-  if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
+  if (failed && !queue) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the queue.</p>
   if (!queue) return null
   const select = (id: number) => {
     setQueue((prev) => prev && { ...prev, selected: id })
@@ -200,8 +200,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const recheck = <QcRecheck key={slug} slug={slug} runActive={runActive} onApplied={handleRecheckApplied} />
 
   return (
-    <div className={empty ? 'p-6 text-body' : 'flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4'}>
-      <div className={empty ? 'flex flex-col gap-2' : `flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
+      <div className={empty ? 'flex flex-col gap-3.5' : `flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
         <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
         {empty ? (
           <p className="text-body">
@@ -210,10 +210,10 @@ export function NeedsYouPage({ slug }: { slug: string }) {
               : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
           </p>
         ) : null}
-        <div className={empty ? 'mt-2' : 'min-w-0 flex-1'}>{recheck}</div>
+        <div className={empty ? undefined : 'min-w-0 flex-1'}>{recheck}</div>
       </div>
       {empty ? (
-        <Link to={`/p/${slug}/pipeline`} className="mt-4 inline-block text-indigo underline">
+        <Link to={`/p/${slug}/pipeline`} className="self-start text-indigo underline">
           Go to Pipeline
         </Link>
       ) : (

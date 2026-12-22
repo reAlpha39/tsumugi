@@ -38,7 +38,7 @@ export function DeleteDialog({ project, onCancel, onDeleted }: { project: Projec
 
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper/70 p-4">
     <Card role="alertdialog" aria-modal="true" aria-labelledby="delete-project-heading" className="flex w-full max-w-md flex-col gap-3 p-5">
-      <h2 id="delete-project-heading" className="text-section font-semibold">Delete {project.title}?</h2>
+      <h2 id="delete-project-heading" className="text-pane font-semibold">Delete {project.title}?</h2>
       <p>This will permanently delete the project workspace, including its translations and history. The game folder and any installed patch will be left untouched.</p>
       <div className="mt-2 flex justify-end gap-2">
         <button ref={cancelRef} type="button" className={secondaryButton} disabled={busy} onClick={onCancel}>Cancel</button>

@@ -1,5 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useState, type JSX } from 'react'
+import { secondaryButton } from '../common/buttons'
 import { acceptProposal, getAudit, rejectProposal, restoreProposal, rollbackProposal } from '../../services/api'
 import type { AuditProposal, ProposalEdit } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
@@ -55,7 +56,7 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   const loadError = failed && (
     <div role="alert" className="flex items-center gap-3 text-body text-crimson">
       Could not load the audit.
-      <button type="button" onClick={retry} className="rounded-control border border-rule px-2.5 py-1 text-meta text-ink">Retry</button>
+      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
     </div>
   )
   if (!shown || !rows) return loadError || <p className="text-body text-muted">Loading…</p>

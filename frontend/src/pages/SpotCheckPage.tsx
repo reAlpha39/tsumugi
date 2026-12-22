@@ -231,28 +231,28 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   if (failed && !state) {
-    return <p className="p-6 text-body text-crimson">Could not load the spot-check.</p>
+    return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the spot-check.</p>
   }
   if (!state) return null
 
   if (!state.sample) {
     if (state.pool === 0) {
       return (
-        <div className="p-6 text-body">
+        <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
           <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
-          <p className="mt-2 text-muted">Nothing to spot-check yet.</p>
+          <p className="text-muted">Nothing to spot-check yet.</p>
         </div>
       )
     }
 
     return (
-      <div className="p-6 text-body">
+      <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
         <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
-        <p className="mt-2 text-muted">
+        <p className="text-muted">
           {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
         </p>
         <BusyButton
-          className={`mt-4 ${primaryButton}`}
+          className={`self-start ${primaryButton}`}
           onClick={() => handleStartSample()}
           disabled={busy}
         >

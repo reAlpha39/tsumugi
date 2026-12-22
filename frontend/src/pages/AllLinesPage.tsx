@@ -273,7 +273,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     : 'grid-cols-[300px_minmax(0,1fr)] max-xl:grid-cols-[240px_minmax(0,1fr)]'
 
   return (
-    <div ref={root} data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
+    <div ref={root} data-view={view} className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
       <header className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
         <h2 className="min-w-0 text-page font-semibold">Scripts</h2>
         <ProjectSearch

@@ -35,7 +35,7 @@ export function UnsavedPrompt({
         aria-labelledby="unsaved-prompt-heading"
         className="flex w-full max-w-md flex-col gap-3 p-5"
       >
-        <h3 id="unsaved-prompt-heading" className="text-section font-semibold">
+        <h3 id="unsaved-prompt-heading" className="text-pane font-semibold">
           Discard unsaved changes?
         </h3>
         <p className="text-body text-ink">Your edits on this page have not been saved.</p>

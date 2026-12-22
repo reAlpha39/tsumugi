@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { secondaryButton } from '../common/buttons'
 import type { Chip } from '../common/FilterChips'
 import {
   barWidth, characterPill, characterSubline, linesLabel, type CharacterFilter, type CharacterRow, type CharacterRows,
@@ -84,7 +85,7 @@ export function CharactersList({
         { key: 'rejected', label: 'Rejected', count: rows.rejected.length, rows: rows.rejected.map(toRow) },
       ]}
       action={
-        <button type="button" onClick={onAddCharacter} disabled={addDisabled} className="shrink-0 rounded-control border border-rule px-2.5 py-1.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
+        <button type="button" onClick={onAddCharacter} disabled={addDisabled} className={`${secondaryButton} shrink-0`}>
           Add character
         </button>
       }
