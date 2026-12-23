@@ -544,7 +544,7 @@ def test_the_material_rule_changes_only_the_two_measured_lines():
     def changed(old, new):
         return [b for a, b in zip(old.splitlines(), new.splitlines(), strict=True) if a != b]
 
-    assert changed(prompt.REVIEW_SYSTEM_PRE_MATERIAL, prompt.REVIEW_SYSTEM) == [MATERIAL_RULE]
+    assert changed(prompt.REVIEW_SYSTEM_PRE_MATERIAL, prompt.REVIEW_SYSTEM_PRE_NARRATOR) == [MATERIAL_RULE]
     assert changed(prompt.REVIEW_USER_PRE_MATERIAL, prompt.REVIEW_USER) == [MATERIAL_KEEP]
 
 
@@ -606,3 +606,36 @@ def test_an_edited_draft_stays_without_the_narrator_rule(tmp_path):
     with open_db(path)() as db:
         row = db.get(PromptTemplate, row_id)
         assert (row.system_prompt, row.user_prompt_template) == (system + "\nBe brief.", user)
+
+
+# The paragraph measured on Review with one-night-after, dc5 and dc5fl (2026-12-23); see docs/2026-12-23-review-narrator-results.md.
+REVIEW_NARRATOR_RULE = (
+    "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. After such "
+    "a switch, if the protagonist is not in the scene and the narration follows one character's own actions and thoughts, that "
+    "character is narrating: those lines belong in that character's first person (I, my), even when the lines before them say "
+    "she or he. For a line without earlier English, keep a correct I, and rewrite she or he to I when it means that narrator. "
+    "For a line with earlier English, never restore she or he over a correct I. While the protagonist is in the scene, or when "
+    "the narration describes characters from outside (the girl, the young man), keep the person the earlier narration uses."
+)
+
+
+def test_the_review_default_adds_only_the_narrator_rule_before_the_placeholder_line():
+    old, new = prompt.REVIEW_SYSTEM_PRE_NARRATOR.splitlines(), prompt.REVIEW_SYSTEM.splitlines()
+    at = new.index(REVIEW_NARRATOR_RULE)
+    assert new[:at] + new[at + 1:] == old
+    assert new[at + 1].startswith("Keep every [[T0]] placeholder")
+    assert DEFAULT_TEMPLATES["review"][1:] == (prompt.REVIEW_SYSTEM, prompt.REVIEW_USER)
+    check_template("review", *DEFAULT_TEMPLATES["review"][1:])
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_open_db_gives_the_narrator_rule_to_an_untouched_review_default_only(tmp_path, edited):
+    path = tmp_path / "pre-review-narrator.sqlite"
+    old = (prompt.REVIEW_SYSTEM_PRE_NARRATOR + ("\nBe brief." if edited else ""), prompt.REVIEW_USER)
+    _stage_rows(open_db(path), [("review", *old)])
+    open_db.cache_clear()
+    for _ in range(2):  # the second open changes nothing
+        with open_db(path)() as db:
+            row = _active(db, "review")
+            assert (row.system_prompt, row.user_prompt_template) == (old if edited else DEFAULT_TEMPLATES["review"][1:])
+        open_db.cache_clear()

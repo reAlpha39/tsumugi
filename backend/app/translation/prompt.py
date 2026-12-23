@@ -287,7 +287,20 @@ _RESTORE_MATERIAL = (
     "wording, and restructuring are not reasons to restore. Check each of those facts in the Japanese before you answer keep."
 )
 assert REVIEW_SYSTEM_PRE_MATERIAL.count(_RESTORE_PRE_MATERIAL) == 1
-REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_MATERIAL.replace(_RESTORE_PRE_MATERIAL, _RESTORE_MATERIAL)
+REVIEW_SYSTEM_PRE_NARRATOR = REVIEW_SYSTEM_PRE_MATERIAL.replace(_RESTORE_PRE_MATERIAL, _RESTORE_MATERIAL)
+# Measured on Sol (2026-12-23): without this paragraph Review turned 17 of 56 correct "I" lines of a heroine's narration
+# into "she" and repaired none of 48 wrong ones; with it, 0 and 48. Third-person scenes in dc5 and dc5fl kept their person.
+REVIEW_NARRATOR_RULE = (
+    "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. After such "
+    "a switch, if the protagonist is not in the scene and the narration follows one character's own actions and thoughts, that "
+    "character is narrating: those lines belong in that character's first person (I, my), even when the lines before them say "
+    "she or he. For a line without earlier English, keep a correct I, and rewrite she or he to I when it means that narrator. "
+    "For a line with earlier English, never restore she or he over a correct I. While the protagonist is in the scene, or when "
+    "the narration describes characters from outside (the girl, the young man), keep the person the earlier narration uses."
+)
+_PLACEHOLDER_LINE = "Keep every [[T0]] placeholder unchanged in a sensible position.\n"
+assert REVIEW_SYSTEM_PRE_NARRATOR.count(_PLACEHOLDER_LINE) == 1
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_NARRATOR.replace(_PLACEHOLDER_LINE, REVIEW_NARRATOR_RULE + "\n" + _PLACEHOLDER_LINE)
 
 
 def certainty_rule_text(lines: Sequence[Mapping]) -> str:
