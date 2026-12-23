@@ -1,9 +1,10 @@
-import { Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Check, Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ButtonSpinner } from '../common/ButtonSpinner'
+import { EllipsisMenu, MENU_ITEM } from '../common/EllipsisMenu'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
 import { batchWait } from './stages'
@@ -59,6 +60,22 @@ function useNow(live: boolean): number {
   return now
 }
 
+interface CheckItemProps {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}
+
+/** A menu item that is on or off; the menu stays open, so both can be set in one go. */
+function CheckItem({ label, checked, onChange }: CheckItemProps) {
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={checked} className={MENU_ITEM} onClick={() => onChange(!checked)}>
+      {label}
+      <Check size={14} aria-hidden="true" className={checked ? 'text-indigo' : 'invisible'} />
+    </button>
+  )
+}
+
 interface RunHeaderProps {
   job: JobOut | null
   reviewReady: boolean
@@ -82,7 +99,7 @@ export function RunHeader({
   const [reviewAccepted, setReviewAccepted] = useState(false)
   const [fluencyAccepted, setFluencyAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
-  // Each box applies to one start: it is cleared once a run is live and whenever its runner is gone.
+  // Each option applies to one start: it is cleared once a run is live and whenever its runner is gone.
   if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
   if (fluencyAccepted && (live || !fluencyReady)) setFluencyAccepted(false)
   const now = useNow(live)
@@ -125,6 +142,12 @@ export function RunHeader({
             fluency_accepted: fluencyReady && fluencyAccepted,
           }),
         )}
+        {(reviewReady || fluencyReady) && (
+          <EllipsisMenu active={reviewAccepted || fluencyAccepted} disabled={pending !== null} className="max-[720px]:h-10 max-[720px]:px-3!">
+            {reviewReady && <CheckItem label="Review accepted lines" checked={reviewAccepted} onChange={setReviewAccepted} />}
+            {fluencyReady && <CheckItem label="Polish accepted lines" checked={fluencyAccepted} onChange={setFluencyAccepted} />}
+          </EllipsisMenu>
+        )}
       </>
     )
   } else if (job.status === 'running' || job.status === 'queued')
@@ -166,34 +189,6 @@ export function RunHeader({
         )}
         <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full">{buttons}</div>
       </div>
-      {!live && (reviewReady || fluencyReady) && (
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 max-[720px]:flex-col max-[720px]:items-start">
-          {reviewReady && (
-            <label className="flex items-center gap-2 text-meta text-muted">
-              <input
-                type="checkbox"
-                className="accent-indigo-solid"
-                disabled={pending !== null}
-                checked={reviewAccepted}
-                onChange={(e) => setReviewAccepted(e.target.checked)}
-              />
-              Also review lines already accepted
-            </label>
-          )}
-          {fluencyReady && (
-            <label className="flex items-center gap-2 text-meta text-muted">
-              <input
-                type="checkbox"
-                className="accent-indigo-solid"
-                disabled={pending !== null}
-                checked={fluencyAccepted}
-                onChange={(e) => setFluencyAccepted(e.target.checked)}
-              />
-              Also polish lines already accepted
-            </label>
-          )}
-        </div>
-      )}
     </header>
   )
 }

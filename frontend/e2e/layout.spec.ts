@@ -1863,6 +1863,38 @@ test.describe('layout sweep', () => {
       })
     }
 
+    for (const theme of ['light', 'dark']) {
+      test(`the accepted-lines menu fits the Pipeline header in ${theme}`, async ({ page }) => {
+        await session(page)
+        await page.route(/\/api\/projects\/layout$/, async (route) => {
+          const response = await route.fetch()
+          const project = await response.json()
+          await route.fulfill({ response, json: { ...project, stage_runners: { ...project.stage_runners, review: 'fake', fluency: 'fake' } } })
+        })
+        // A stopped run shows Resume too, the widest the header gets.
+        await page.route('**/api/projects/layout/jobs/latest', async (route) => {
+          const response = await route.fetch()
+          await route.fulfill({ response, json: { ...(await response.json()), status: 'cancelled', started_at: '2026-12-23T01:00:00Z', finished_at: '2026-12-23T02:14:12Z' } })
+        })
+        for (const width of [360, 896, 1280, 1440]) {
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto('/p/layout/pipeline')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
+          const more = page.getByRole('button', { name: /^More/ })
+          await more.click()
+          await page.getByRole('menuitemcheckbox', { name: 'Polish accepted lines' }).click({ timeout: 5000 })
+          await expect(more).toHaveAccessibleName('More, options on')
+          const [dots, run, menu] = [(await more.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!, (await page.getByRole('menu').boundingBox())!]
+          expect([dots.y, dots.height], `level with Run pipeline at ${width}px`).toEqual([run.y, run.height])
+          expect(dots.x, 'after Run pipeline').toBeGreaterThanOrEqual(run.x + run.width)
+          expect(menu.x, 'the menu is on screen').toBeGreaterThanOrEqual(0)
+          expect(menu.x + menu.width, 'the menu is on screen').toBeLessThanOrEqual(width)
+          expect(await sweep(page)).toEqual([])
+        }
+      })
+    }
+
     for (const { path, title, control } of [
       { path: '/', title: 'Projects', control: 'New project' },
       { path: '/p/layout/pipeline', title: 'Pipeline', control: 'Run pipeline' },
