@@ -426,8 +426,16 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 ## Draft narrator sentence (2026-12-21)
 - Measured on one failing scene (`one-night-after` `ran_a_01` 150-179) and eight control chunks, on `gpt-6-luna` and `vertex-gemini-3.8-flash` only. `gemini-4-hydrogen-medium` (agy), the Draft runner on most projects, is untested.
 - No control line flipped to "I" in 12 runs with the shipped wording, but third-person and heroine-narrated scenes are common (dc5 and dc5fl hold 60 to 70 heroine-narrated blocks each), so a rare flip would still cost lines. After the first Draft with it, compare `.superpowers/callback-set/counts/pov_all.py` mixed-block counts and read a few third-person flashbacks; revert or edit the Draft template per project if "I" appears where "he" or "she" belongs.
-- Only Draft carries the sentence. Lines already drafted keep their narrator; the two `one-night-after` Ran scenes still read "she".
+- Draft and Review carry a narrator sentence (Review since 2026-12-23, next section). Lines already drafted keep their narrator; the two `one-night-after` Ran scenes still read "she".
 - The sentence names "the protagonist"; a game with no single protagonist is untested.
+
+## Review narrator paragraph (2026-12-23)
+- Measured on `codex-gpt-6.2-sol` (60 calls) and `vertex-gemini-3.8-flash` (40 calls). Neither lost a correct "I" or changed a third-person scene. Gemini repaired 34 of 48 wrong "she" lines, Sol all 48. `gemini-4-hydrogen-medium`, the Review runner on most projects, is untested, and the first wording of the Draft sentence did push Gemini 3.8 Flash into wrong "I" lines. After the first Hydrogen run with it, read every narration line whose person Review changed.
+- All failing scenes come from one game and one narrator. A game with no single protagonist, or a scene with two narrators, is untested.
+- A scene without the protagonist that follows a *named* character's thoughts in the third person must stay "she". That was tested on one scene only (`dc5_ykn19601104c`, lines 1 to 60: no change in three runs).
+- When the protagonist is present but someone else narrates, Review keeps the person used before, which may be wrong.
+- Escalate and the re-review check have no such paragraph. When a Fluency line and its earlier English both say "she" for the narrator, Review can flag it, and the check can drop that flag, so the line stays "she".
+- Lines already translated change only when Review runs on them again (`review_again`, which the UI does not offer).
 
 ## Codex calls forked from a base session
 
