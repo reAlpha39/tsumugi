@@ -144,8 +144,8 @@ export function RunHeader({
         )}
         {(reviewReady || fluencyReady) && (
           <EllipsisMenu active={reviewAccepted || fluencyAccepted} disabled={pending !== null} className="max-[720px]:h-10 max-[720px]:px-3!">
-            {reviewReady && <CheckItem label="Also review accepted lines" checked={reviewAccepted} onChange={setReviewAccepted} />}
-            {fluencyReady && <CheckItem label="Also polish accepted lines" checked={fluencyAccepted} onChange={setFluencyAccepted} />}
+            {reviewReady && <CheckItem label="Review accepted lines" checked={reviewAccepted} onChange={setReviewAccepted} />}
+            {fluencyReady && <CheckItem label="Polish accepted lines" checked={fluencyAccepted} onChange={setFluencyAccepted} />}
           </EllipsisMenu>
         )}
       </>

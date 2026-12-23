@@ -392,7 +392,7 @@ test('shows review-accepted option when project has review runner and hides it w
   )
 
   expect(
-    await findOption('Also review accepted lines'),
+    await findOption('Review accepted lines'),
   ).toBeInTheDocument()
 
   unmount()
@@ -409,12 +409,12 @@ test('shows review-accepted option when project has review runner and hides it w
   )
 
   await screen.findByRole('button', { name: 'Run pipeline' })
-  expect(option('Also review accepted lines')).toBeNull()
+  expect(option('Review accepted lines')).toBeNull()
 })
 
 
 describe('the review-accepted option and what Run pipeline sends', () => {
-  const LABEL = 'Also review accepted lines'
+  const LABEL = 'Review accepted lines'
 
   /** A project with no run yet whose first read has these runners; `runPipeline` answers run 4. */
   function noRunYet(review: string | undefined, fluency?: string) {
@@ -510,8 +510,8 @@ describe('the review-accepted option and what Run pipeline sends', () => {
 })
 
 describe('the polish-accepted option and what Run pipeline sends', () => {
-  const REVIEW = 'Also review accepted lines'
-  const POLISH = 'Also polish accepted lines'
+  const REVIEW = 'Review accepted lines'
+  const POLISH = 'Polish accepted lines'
 
   function noRunYet(review: string | undefined, fluency: string | undefined) {
     vi.spyOn(api, 'getProject').mockResolvedValue({

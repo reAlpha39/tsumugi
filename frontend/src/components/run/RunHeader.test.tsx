@@ -131,7 +131,7 @@ test('the accepted-lines options are hidden without a review runner and while a 
       onStop={vi.fn()}
     />,
   )
-  expect(option('Also review accepted lines')).toBeNull()
+  expect(option('Review accepted lines')).toBeNull()
 
   rerender(
     <RunHeader
@@ -144,7 +144,7 @@ test('the accepted-lines options are hidden without a review runner and while a 
       onStop={vi.fn()}
     />,
   )
-  expect(option('Also review accepted lines')).toBeNull()
+  expect(option('Review accepted lines')).toBeNull()
 
   rerender(
     <RunHeader
@@ -157,8 +157,8 @@ test('the accepted-lines options are hidden without a review runner and while a 
       onStop={vi.fn()}
     />,
   )
-  expect(option('Also review accepted lines')!).toBeInTheDocument()
-  expect(option('Also review accepted lines')!).not.toBeChecked()
+  expect(option('Review accepted lines')!).toBeInTheDocument()
+  expect(option('Review accepted lines')!).not.toBeChecked()
 })
 
 test('Run pipeline passes review_accepted from the menu option', async () => {
@@ -175,14 +175,14 @@ test('Run pipeline passes review_accepted from the menu option', async () => {
     />,
   )
 
-  expect(option('Also review accepted lines')).not.toBeChecked()
+  expect(option('Review accepted lines')).not.toBeChecked()
 
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(onStart).toHaveBeenCalledWith({ review_accepted: false, fluency_accepted: false })
 
   onStart.mockClear()
-  await userEvent.click(option('Also review accepted lines')!)
-  expect(option('Also review accepted lines')).toBeChecked()
+  await userEvent.click(option('Review accepted lines')!)
+  expect(option('Review accepted lines')).toBeChecked()
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(onStart).toHaveBeenCalledWith({ review_accepted: true, fluency_accepted: false })
 
@@ -298,7 +298,7 @@ test('a 409 no fallback runner explains what to do', async () => {
 })
 
 describe('the review-accepted option does not carry over', () => {
-  const LABEL = 'Also review accepted lines'
+  const LABEL = 'Review accepted lines'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
 
   test('after a run that started with it ticked, the next start sends false', async () => {
@@ -345,8 +345,8 @@ describe('the review-accepted option does not carry over', () => {
 })
 
 describe('the polish-accepted option', () => {
-  const REVIEW = 'Also review accepted lines'
-  const POLISH = 'Also polish accepted lines'
+  const REVIEW = 'Review accepted lines'
+  const POLISH = 'Polish accepted lines'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
   const header = (
     props: { job?: ReturnType<typeof job> | null; reviewReady?: boolean; fluencyReady?: boolean },
@@ -513,9 +513,9 @@ test('the accepted-lines options sit in the menu after Run pipeline, which stays
   const more = screen.getByRole('button', { name: 'More' })
   expect(screen.getByRole('button', { name: 'Run pipeline' }).nextElementSibling).toContainElement(more)
   await userEvent.click(more)
-  expect(option('Also review accepted lines')).toHaveFocus()
+  expect(option('Review accepted lines')).toHaveFocus()
   await userEvent.keyboard('{ArrowDown}')
-  expect(option('Also polish accepted lines')).toHaveFocus()
+  expect(option('Polish accepted lines')).toHaveFocus()
   await userEvent.keyboard('{Enter}')
   expect(screen.getByRole('menu')).toBeInTheDocument()
   await userEvent.keyboard('{Escape}')

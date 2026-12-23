@@ -1883,7 +1883,7 @@ test.describe('layout sweep', () => {
           await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
           const more = page.getByRole('button', { name: /^More/ })
           await more.click()
-          await page.getByRole('menuitemcheckbox', { name: 'Also polish accepted lines' }).click({ timeout: 5000 })
+          await page.getByRole('menuitemcheckbox', { name: 'Polish accepted lines' }).click({ timeout: 5000 })
           await expect(more).toHaveAccessibleName('More, options on')
           const [dots, run, menu] = [(await more.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!, (await page.getByRole('menu').boundingBox())!]
           expect([dots.y, dots.height], `level with Run pipeline at ${width}px`).toEqual([run.y, run.height])
