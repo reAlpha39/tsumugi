@@ -1864,7 +1864,7 @@ test.describe('layout sweep', () => {
     }
 
     for (const theme of ['light', 'dark']) {
-      test(`the accepted-lines choice stays in the Pipeline header in ${theme}`, async ({ page }) => {
+      test(`the accepted-lines menu fits the Pipeline header in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route(/\/api\/projects\/layout$/, async (route) => {
           const response = await route.fetch()
@@ -1881,17 +1881,15 @@ test.describe('layout sweep', () => {
           await page.goto('/p/layout/pipeline')
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
           await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
-          const choice = page.getByRole('combobox', { name: 'Accepted lines' })
-          await choice.selectOption({ label: 'Also review and polish' }, { timeout: 5000 })
-          const [select, run] = [(await choice.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!]
-          expect(select.height, 'as tall as the button').toBe(run.height)
-          if (width === 360) {
-            expect(select.width, 'spans the phone').toBeGreaterThanOrEqual(width - 2 * 16 - 1)
-            expect(select.y + select.height, 'above the buttons').toBeLessThanOrEqual(run.y)
-          } else {
-            expect(select.y, `level at ${width}px`).toBe(run.y)
-            expect(select.x + select.width, 'left of Run pipeline').toBeLessThanOrEqual(run.x)
-          }
+          const more = page.getByRole('button', { name: /^More/ })
+          await more.click()
+          await page.getByRole('menuitemcheckbox', { name: 'Also polish accepted lines' }).click({ timeout: 5000 })
+          await expect(more).toHaveAccessibleName('More, options on')
+          const [dots, run, menu] = [(await more.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!, (await page.getByRole('menu').boundingBox())!]
+          expect([dots.y, dots.height], `level with Run pipeline at ${width}px`).toEqual([run.y, run.height])
+          expect(dots.x, 'after Run pipeline').toBeGreaterThanOrEqual(run.x + run.width)
+          expect(menu.x, 'the menu is on screen').toBeGreaterThanOrEqual(0)
+          expect(menu.x + menu.width, 'the menu is on screen').toBeLessThanOrEqual(width)
           expect(await sweep(page)).toEqual([])
         }
       })

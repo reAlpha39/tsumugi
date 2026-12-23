@@ -1,10 +1,10 @@
-import { Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Check, Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ButtonSpinner } from '../common/ButtonSpinner'
-import { SELECT } from '../common/controls'
+import { EllipsisMenu, MENU_ITEM } from '../common/EllipsisMenu'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
 import { batchWait } from './stages'
@@ -60,13 +60,21 @@ function useNow(live: boolean): number {
   return now
 }
 
-/** What the next run does with lines already accepted. */
-const ACCEPTED_CHOICES = [
-  { label: 'Skip accepted lines', review: false, fluency: false },
-  { label: 'Also review accepted', review: true, fluency: false },
-  { label: 'Also polish accepted', review: false, fluency: true },
-  { label: 'Also review and polish', review: true, fluency: true },
-]
+interface CheckItemProps {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}
+
+/** A menu item that is on or off; the menu stays open, so both can be set in one go. */
+function CheckItem({ label, checked, onChange }: CheckItemProps) {
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={checked} className={MENU_ITEM} onClick={() => onChange(!checked)}>
+      {label}
+      <Check size={14} aria-hidden="true" className={checked ? 'text-indigo' : 'invisible'} />
+    </button>
+  )
+}
 
 interface RunHeaderProps {
   job: JobOut | null
@@ -91,7 +99,7 @@ export function RunHeader({
   const [reviewAccepted, setReviewAccepted] = useState(false)
   const [fluencyAccepted, setFluencyAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
-  // Each choice applies to one start: it is cleared once a run is live and whenever its runner is gone.
+  // Each option applies to one start: it is cleared once a run is live and whenever its runner is gone.
   if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
   if (fluencyAccepted && (live || !fluencyReady)) setFluencyAccepted(false)
   const now = useNow(live)
@@ -128,29 +136,17 @@ export function RunHeader({
     buttons = (
       <>
         {canResume && button(primaryButton, Play, 'Resume', onResume)}
-        {(reviewReady || fluencyReady) && (
-          // Beside Run pipeline, the only button it applies to; on a phone a row of its own above them.
-          <select
-            aria-label="Accepted lines"
-            className={`${SELECT} max-[720px]:order-first max-[720px]:h-10 max-[720px]:w-full`}
-            disabled={pending !== null}
-            value={ACCEPTED_CHOICES.findIndex((c) => c.review === reviewAccepted && c.fluency === fluencyAccepted)}
-            onChange={(e) => {
-              const choice = ACCEPTED_CHOICES[Number(e.target.value)]!
-              setReviewAccepted(choice.review)
-              setFluencyAccepted(choice.fluency)
-            }}
-          >
-            {ACCEPTED_CHOICES.map((c, i) =>
-              (c.review && !reviewReady) || (c.fluency && !fluencyReady) ? null : <option key={c.label} value={i}>{c.label}</option>,
-            )}
-          </select>
-        )}
         {button(canResume ? secondaryButton : primaryButton, Play, 'Run pipeline', () =>
           onStart({
             review_accepted: reviewReady && reviewAccepted,
             fluency_accepted: fluencyReady && fluencyAccepted,
           }),
+        )}
+        {(reviewReady || fluencyReady) && (
+          <EllipsisMenu active={reviewAccepted || fluencyAccepted} disabled={pending !== null} className="max-[720px]:h-10 max-[720px]:px-3!">
+            {reviewReady && <CheckItem label="Also review accepted lines" checked={reviewAccepted} onChange={setReviewAccepted} />}
+            {fluencyReady && <CheckItem label="Also polish accepted lines" checked={fluencyAccepted} onChange={setFluencyAccepted} />}
+          </EllipsisMenu>
         )}
       </>
     )
@@ -191,7 +187,7 @@ export function RunHeader({
             {formatElapsed(elapsed)}, started {formatClock(begun)}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full max-[720px]:flex-wrap">{buttons}</div>
+        <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full">{buttons}</div>
       </div>
     </header>
   )

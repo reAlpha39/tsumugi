@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
@@ -6,7 +6,16 @@ import { ev, job, project } from '../test/factories'
 import type { JobOut } from '../types'
 import { RunPage } from './RunPage'
 
-const SKIP = 'Skip accepted lines'
+/** An accepted-lines option in the ⋯ menu, opened if needed; null when the menu or the option is not there. */
+function option(name: string): HTMLElement | null {
+  const more = screen.queryByRole('button', { name: /^More/ })
+  if (more && !screen.queryByRole('menu')) fireEvent.click(more)
+  return screen.queryByRole('menuitemcheckbox', { name })
+}
+async function findOption(name: string): Promise<HTMLElement> {
+  await screen.findByRole('button', { name: /^More/ })
+  return option(name)!
+}
 
 /** The In triage figure on the This run card (the strip no longer shows project totals). */
 const inTriage = () => screen.getByText('In triage').nextElementSibling?.textContent
@@ -369,7 +378,7 @@ describe('live counters while a run is active', () => {
   })
 })
 
-test('offers to review accepted lines when project has review runner and does not without one', async () => {
+test('shows review-accepted option when project has review runner and hides it without one', async () => {
   vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
   vi.spyOn(api, 'getProject').mockResolvedValue({
     ...project(),
@@ -383,7 +392,7 @@ test('offers to review accepted lines when project has review runner and does no
   )
 
   expect(
-    await screen.findByRole('option', { name: 'Also review accepted' }),
+    await findOption('Also review accepted lines'),
   ).toBeInTheDocument()
 
   unmount()
@@ -400,12 +409,12 @@ test('offers to review accepted lines when project has review runner and does no
   )
 
   await screen.findByRole('button', { name: 'Run pipeline' })
-  expect(screen.queryByRole('option', { name: 'Also review accepted' })).toBeNull()
+  expect(option('Also review accepted lines')).toBeNull()
 })
 
 
-describe('the review-accepted choice and what Run pipeline sends', () => {
-  const LABEL = 'Also review accepted'
+describe('the review-accepted option and what Run pipeline sends', () => {
+  const LABEL = 'Also review accepted lines'
 
   /** A project with no run yet whose first read has these runners; `runPipeline` answers run 4. */
   function noRunYet(review: string | undefined, fluency?: string) {
@@ -433,41 +442,41 @@ describe('the review-accepted choice and what Run pipeline sends', () => {
       </MemoryRouter>,
     )
 
-  test('choosing it sends review_accepted true', async () => {
+  test('a ticked box sends review_accepted true', async () => {
     const { run } = noRunYet('local')
     renderPage()
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Accepted lines' }), LABEL)
+    await userEvent.click(await findOption(LABEL))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
   })
 
-  test('leaving it on Skip sends review_accepted false', async () => {
+  test('an unticked box sends review_accepted false', async () => {
     const { run } = noRunYet('local')
     renderPage()
-    await screen.findByRole('option', { name: LABEL })
+    await findOption(LABEL)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
-  test('without a review runner there is no choice and review_accepted is false', async () => {
+  test('without a review runner there is no box and review_accepted is false', async () => {
     const { run } = noRunYet(undefined)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
-    expect(screen.queryByRole('option', { name: LABEL })).toBeNull()
+    expect(option(LABEL)).toBeNull()
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
   test.each([
     ['an empty runner name', ''],
     ['a runner name of spaces', '   '],
-  ])('%s offers no choice', async (_name, review) => {
+  ])('%s shows no box', async (_name, review) => {
     noRunYet(review)
     renderPage()
     await screen.findByRole('button', { name: 'Run pipeline' })
-    expect(screen.queryByRole('option', { name: LABEL })).toBeNull()
+    expect(option(LABEL)).toBeNull()
   })
 
-  test('a project read without a review runner hides the choice again', async () => {
+  test('a project read without a review runner hides the box again', async () => {
     const { stream } = noRunYet('local')
     vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
     renderPage()
@@ -476,33 +485,33 @@ describe('the review-accepted choice and what Run pipeline sends', () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: {} })
     act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
     await screen.findByRole('button', { name: 'Run pipeline' })
-    await waitFor(() => expect(screen.queryByRole('option', { name: LABEL })).toBeNull())
+    await waitFor(() => expect(option(LABEL)).toBeNull())
   })
 
-  test('the choice is Skip again after the run it started has ended, and the next start sends false', async () => {
+  test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
     const { run, stream } = noRunYet('local')
     // No run at load; the read after the start finds run 4 live.
     vi.spyOn(api, 'getLatestJob')
       .mockRejectedValueOnce(new api.ApiError(404, null))
       .mockResolvedValue(job({ id: 4, status: 'running' }))
     renderPage()
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Accepted lines' }), LABEL)
+    await userEvent.click(await findOption(LABEL))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
 
     await screen.findByRole('button', { name: 'Pause' })
-    expect(screen.queryByRole('option', { name: LABEL })).toBeNull()
+    expect(option(LABEL)).toBeNull()
     act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
 
-    expect(await screen.findByRole('combobox', { name: 'Accepted lines' })).toHaveDisplayValue(SKIP)
+    expect(await findOption(LABEL)).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 })
 
-describe('the polish-accepted choice and what Run pipeline sends', () => {
-  const REVIEW = 'Also review accepted'
-  const POLISH = 'Also polish accepted'
+describe('the polish-accepted option and what Run pipeline sends', () => {
+  const REVIEW = 'Also review accepted lines'
+  const POLISH = 'Also polish accepted lines'
 
   function noRunYet(review: string | undefined, fluency: string | undefined) {
     vi.spyOn(api, 'getProject').mockResolvedValue({
@@ -529,50 +538,51 @@ describe('the polish-accepted choice and what Run pipeline sends', () => {
       </MemoryRouter>,
     )
 
-  test('choosing it sends fluency_accepted true and leaves review_accepted false', async () => {
+  test('a ticked box sends fluency_accepted true and leaves review_accepted false', async () => {
     const { run } = noRunYet('local', 'local')
     renderPage()
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Accepted lines' }), POLISH)
+    await userEvent.click(await findOption(POLISH))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
   })
 
-  test('choosing both sends both options', async () => {
+  test('both boxes ticked send both options', async () => {
     const { run } = noRunYet('local', 'local')
     renderPage()
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Accepted lines' }), 'Also review and polish')
+    await userEvent.click(await findOption(REVIEW))
+    await userEvent.click(option(POLISH)!)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: true })
   })
 
-  test('leaving it on Skip sends fluency_accepted false', async () => {
+  test('an unticked box sends fluency_accepted false', async () => {
     const { run } = noRunYet(undefined, 'local')
     renderPage()
-    await screen.findByRole('option', { name: POLISH })
+    await findOption(POLISH)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
-  test('without a fluency runner there is no choice and fluency_accepted is false', async () => {
+  test('without a fluency runner there is no box and fluency_accepted is false', async () => {
     const { run } = noRunYet('local', undefined)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
-    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
-    expect(screen.getByRole('option', { name: REVIEW })).toBeInTheDocument()
+    expect(option(POLISH)).toBeNull()
+    expect(option(REVIEW)!).toBeInTheDocument()
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
   test.each([
     ['an empty runner name', ''],
     ['a runner name of spaces', '   '],
-  ])('%s offers no choice', async (_name, fluency) => {
+  ])('%s shows no box', async (_name, fluency) => {
     noRunYet('local', fluency)
     renderPage()
     await screen.findByRole('button', { name: 'Run pipeline' })
-    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
+    expect(option(POLISH)).toBeNull()
   })
 
-  test('a project read without a fluency runner hides the choice', async () => {
+  test('a project read without a fluency runner hides the box and clears a ticked one', async () => {
     const { stream } = noRunYet('local', 'local')
     vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
     renderPage()
@@ -581,25 +591,25 @@ describe('the polish-accepted choice and what Run pipeline sends', () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { review: 'local' } })
     act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
     await screen.findByRole('button', { name: 'Run pipeline' })
-    await waitFor(() => expect(screen.queryByRole('option', { name: POLISH })).toBeNull())
-    expect(screen.getByRole('option', { name: REVIEW })).toBeInTheDocument()
+    await waitFor(() => expect(option(POLISH)).toBeNull())
+    expect(option(REVIEW)!).toBeInTheDocument()
   })
 
-  test('the choice is Skip again after the run it started has ended, and the next start sends false', async () => {
+  test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
     const { run, stream } = noRunYet(undefined, 'local')
     vi.spyOn(api, 'getLatestJob')
       .mockRejectedValueOnce(new api.ApiError(404, null))
       .mockResolvedValue(job({ id: 4, status: 'running' }))
     renderPage()
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Accepted lines' }), POLISH)
+    await userEvent.click(await findOption(POLISH))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
 
     await screen.findByRole('button', { name: 'Pause' })
-    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
+    expect(option(POLISH)).toBeNull()
     act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
 
-    expect(await screen.findByRole('combobox', { name: 'Accepted lines' })).toHaveDisplayValue(SKIP)
+    expect(await findOption(POLISH)).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
