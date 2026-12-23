@@ -1,5 +1,5 @@
 From 7718cb4d22c1422754c0a6dab9ceecce03bba169 Mon Sep 17 00:00:00 2001
-From: reAlpha39 <yunusw718@gmail.com>
+From: reAlpha39 <realpha39@users.noreply.github.com>
 Date: Wed, 4 Nov 2026 08:38:05 +0700
 Subject: [PATCH 2/4] feat: read and write AdvHD 2.x UTF-16LE script strings
 MIME-Version: 1.0

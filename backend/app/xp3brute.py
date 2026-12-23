@@ -1,4 +1,4 @@
-"""Command and summary parsing for the bundled xp3-brute extractor."""
+"""Command and summary parsing for the optional xp3-brute extractor (tools/README.md says why it is not bundled)."""
 import re
 from collections.abc import Iterable
 from pathlib import Path

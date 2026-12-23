@@ -189,8 +189,8 @@ def many_lines(db):  # 75 lines in one file
 
 
 @pytest.fixture
-def fake_tools(tmp_path, request):
-    """Dummy bundled tools, with tool_dir saved to settings.json (the adapter calls load_settings())."""
+def fake_tools(tmp_path, request, monkeypatch):
+    """Dummy bundled tools, as the folder load_settings() gives (the adapter calls it)."""
     tools = tmp_path / "tools"
     tools.mkdir()
     (tools / "Xp3Pack.exe").write_bytes(b"MZ")
@@ -199,8 +199,8 @@ def fake_tools(tmp_path, request):
     (tools / "KrkrPatch").mkdir()
     (tools / "KrkrPatch" / "KrkrPatchLoader.exe").write_bytes(b"MZ loader")
     (tools / "KrkrPatch" / "KrkrPatch.dll").write_bytes(b"MZ krkrpatch dll")
-    settings = load_settings().model_copy(update={"tool_dir": tools})
-    save_settings(settings)
+    monkeypatch.setattr("app.core.config.TOOL_DIR", tools)
+    settings = load_settings()
     if "app" in request.fixturenames:  # that app was built with the settings from before
         request.getfixturevalue("app").state.settings = settings
     return tools

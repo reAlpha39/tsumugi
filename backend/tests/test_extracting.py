@@ -860,7 +860,7 @@ def test_xp3brute_agent_instructions(ctx, settings, api):
     assert text.index("C6.") < text.index("4. If GARbro and Cxdec_Tools both fail") < text.index("## Known tools")
     stop = text.split("## When to stop early")[1].split("## Known tools")[0]
     assert "xp3-brute" in stop
-    assert "xp3-brute (bundled)" in KNOWN_TOOLS
+    assert "xp3-brute (optional)" in KNOWN_TOOLS and "If that file does not exist, skip this step" in text
     if api:
         assert f"run(program={tool}," in text.split("## API tools")[1]
 

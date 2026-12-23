@@ -1,5 +1,5 @@
 From 52784d47864a80cce1adda33ee71d6f163c3ae3e Mon Sep 17 00:00:00 2001
-From: reAlpha39 <yunusw718@gmail.com>
+From: reAlpha39 <realpha39@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 13:29:31 +0700
 Subject: [PATCH 4/4] feat: pin the AdvHD script reader and report which
  readers accept a script

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 SETTINGS_FILE = "settings.json"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+TOOL_DIR = _REPO_ROOT / "tools"
 
 
 def config_dir() -> Path:
@@ -83,7 +84,8 @@ class Settings(BaseModel):
     runners: list[RunnerConfig] = Field(default_factory=list)
     assistant: AssistantSettings = Field(default_factory=AssistantSettings)
     locale_emulator_path: str | None = None
-    tool_dir: Path = _REPO_ROOT / "tools"
+    # never saved: an update unpacks into a new folder, and a saved path would keep the old folder's tools in use
+    tool_dir: Path = Field(default_factory=lambda: TOOL_DIR, exclude=True)
     agy_path: str | None = None  # the agent CLI that Let an agent extract runs
     codex_path: str | None = None  # the Codex CLI that codex runners and the usage panel run
     user_tools_dir: str | None = None  # extra extraction tools the user offers that agent
@@ -112,7 +114,7 @@ def save_changes(**changes) -> Settings:
 def load_settings() -> Settings:
     path = config_dir() / SETTINGS_FILE
     if path.exists():
-        s = Settings.model_validate_json(path.read_text(encoding="utf-8"))
+        s = Settings.model_validate_json(path.read_text(encoding="utf-8")).model_copy(update={"tool_dir": TOOL_DIR})
     else:
         s = Settings()
     if not s.access_token or not path.exists():

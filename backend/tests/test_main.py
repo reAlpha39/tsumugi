@@ -2,11 +2,15 @@ import io
 import logging
 import os
 import socket
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
+import pytest
 from uvicorn.logging import AccessFormatter
 
 from frontend_stale import is_stale
-from main import RedactTokenFilter, lan_urls, local_url, main
+from main import RedactTokenFilter, lan_urls, local_url, main, tsumugi_answers
 
 
 def test_urls(monkeypatch):
@@ -38,6 +42,7 @@ def test_frontend_staleness(tmp_path):
 
 def test_main_prints_and_runs(monkeypatch, capsys):
     ran = {}
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: None)
     monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [])
     monkeypatch.setattr("uvicorn.run", lambda app, host, port, **kw: ran.update(host=host, port=port, **kw))
     monkeypatch.setattr("webbrowser.open", lambda url: ran.update(url=url))
@@ -48,6 +53,7 @@ def test_main_prints_and_runs(monkeypatch, capsys):
 
 def test_main_no_browser(monkeypatch):
     ran = {}
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: None)
     monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [])
     monkeypatch.setattr("uvicorn.run", lambda app, host, port, **kw: ran.update(host=host, **kw))
     monkeypatch.setattr("webbrowser.open", lambda url: ran.update(url=url))
@@ -76,3 +82,50 @@ def test_access_log_redacts_token_through_uvicorn_formatter():
         logger.removeFilter(log_filter)
     out = stream.getvalue()
     assert "abc123" not in out and "token=***&x=1" in out and out.strip() == '1.2.3.4 - "GET /?token=***&x=1 HTTP/1.1" 200 OK'
+
+
+@pytest.mark.parametrize("argv, opened", [([], 1), (["--no-browser"], 0)])
+def test_a_second_start_opens_the_running_server_and_kills_nothing(monkeypatch, argv, opened):
+    """kill_orphans ends the agents of the server in the pid file, so a second double-click must stop before it."""
+    calls = []
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: True)
+    monkeypatch.setattr("app.core.proc.kill_orphans", lambda: calls.append("kill"))
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: calls.append("run"))
+    monkeypatch.setattr("webbrowser.open", lambda url: calls.append("open"))
+    main(argv)
+    assert calls == ["open"] * opened
+
+
+def test_a_port_another_program_holds_stops_the_start(monkeypatch):
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: False)
+    monkeypatch.setattr("app.core.proc.kill_orphans", lambda: pytest.fail("killed"))
+    with pytest.raises(SystemExit, match="8765"):
+        main([])
+
+
+def _serve(body: bytes):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_tsumugi_answers_tells_our_page_from_another_and_from_nothing():
+    page = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_bytes()
+    ours, other = _serve(page), _serve(b"<title>Router</title>")
+    try:
+        assert tsumugi_answers(ours.server_port) is True
+        assert tsumugi_answers(other.server_port) is False
+    finally:
+        for server in (ours, other):
+            server.shutdown()
+            server.server_close()
+    assert tsumugi_answers(ours.server_port) is None

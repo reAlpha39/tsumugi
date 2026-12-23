@@ -57,7 +57,7 @@ KNOWN_TOOLS = """\
 | :--- | :--- | :--- |
 | Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here for archives marked "names hidden". |
 | GARbro console (bundled) | Static unpack for the many schemes GARbro knows by game, picked from the exe in the game folder; reads the archive in place | MIT. Tested on JK Trouble (old CxEncryption). Cannot recover `Hxv4` names. |
-| xp3-brute (bundled) | Unpack using the game's own decryption module | Run on a copy of the game files. |
+| xp3-brute (optional) | Unpack using the game's own decryption module | The owner may have installed it. Run on a copy of the game files. |
 | `version.dll` dump mode (KirikiriTools, bundled) | Runtime dump with real names | Only files the game opens (2.2). Proven on D.C.5. |
 | [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. Needs the game running and clicks in its dialogs, so it is out of scope here. |
 | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
@@ -135,7 +135,7 @@ If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <inp
 input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
 then try xp3-brute.
 
-4. If GARbro and Cxdec_Tools both fail, run xp3-brute on a copy. Make `{xp3brute_in}` and copy into it the game exe, every `*.dll` and `*.tpm` at the top of the game folder, the `plugin` folder's `*.dll` and `*.tpm` (keep the `plugin` folder), and one archive (`data.xp3` first). Run `"{xp3brute}" unpack "<copied archive>" "{xp3brute_out}\\<archive name>" --exe "<copied exe>" --filter-exe "{xp3brute_in}" --no-hx-name-bootstrap --no-progress`. It emulates the game's own decryption module; the last line reads `summary total=N solved=S unresolved=U`. (If an archive's segments are already unencrypted raw/zlib, `"{xp3brute}" extract-raw "<copied archive>" "{xp3brute_out}\\<archive name>"` unpacks them without emulation.) Then check the files as in step 3.
+4. If GARbro and Cxdec_Tools both fail, run xp3-brute (`{xp3brute}`) on a copy. If that file does not exist, skip this step and say so in {notes}. Make `{xp3brute_in}` and copy into it the game exe, every `*.dll` and `*.tpm` at the top of the game folder, the `plugin` folder's `*.dll` and `*.tpm` (keep the `plugin` folder), and one archive (`data.xp3` first). Run `"{xp3brute}" unpack "<copied archive>" "{xp3brute_out}\\<archive name>" --exe "<copied exe>" --filter-exe "{xp3brute_in}" --no-hx-name-bootstrap --no-progress`. It emulates the game's own decryption module; the last line reads `summary total=N solved=S unresolved=U`. (If an archive's segments are already unencrypted raw/zlib, `"{xp3brute}" extract-raw "<copied archive>" "{xp3brute_out}\\<archive name>"` unpacks them without emulation.) Then check the files as in step 3.
 
 ## When to stop early
 
@@ -168,7 +168,7 @@ rules forbid. This app's Dump by playing does that, so do not use those two tool
 <name>`); `"{garbro}" "<archive>" <entry> ...` extracts those entries; `-x` extracts everything, so avoid it (it \
 writes every image). Output goes into the current folder, so run it with the working directory in a folder under \
 your working folder. An archive it cannot open prints `<archive>: unknown format` and still exits 0.
-- `xp3brute.exe`: use `unpack` on copied game files as above.
+- `xp3brute.exe` (optional, may be missing): use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
 - `VNTextPatch\\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`: turns `.scn` files into JSON. Check that scenes \
 read; a scene that does not extract will not import.

@@ -6,14 +6,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import xp3brute
 from app.db.models import Job, Project
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+
+
+UNPACK_COMMAND = xp3brute.unpack_command  # the real one; `fake_tools` replaces it
 
 
 @pytest.fixture
 def ready(app, client, project_slug, tmp_path, monkeypatch):
     tools = tmp_path / 'tools'
-    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe', 'xp3-brute/xp3brute.exe'):
+    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'):
         (tools / name).parent.mkdir(parents=True, exist_ok=True)
         (tools / name).write_bytes(b'fake')
     app.state.settings = app.state.settings.model_copy(update={'tool_dir': tools})
@@ -55,7 +59,7 @@ def test_start_needs_a_data_archive(ready, client, sample_game):
     assert (r.status_code, r.json()['detail']) == (409, 'no data*.xp3 in the game folder')
 
 
-@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe', 'xp3-brute/xp3brute.exe'])
+@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'])
 def test_start_needs_every_bundled_tool(ready, client, app, tool):
     url, _ = ready
     (app.state.settings.tool_dir / tool).unlink()
@@ -1055,6 +1059,17 @@ def test_xp3brute_fallback_and_modules(worker, sample_game, tmp_path):
     assert [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks']
     assert '--no-hx-name-bootstrap' in json.loads(argv.read_text())
     assert before == {str(p.relative_to(sample_game)): p.read_bytes() for p in sample_game.rglob('*') if p.is_file()}
+
+
+def test_a_missing_xp3brute_ends_its_attempt_and_not_the_job_thread(worker, monkeypatch):
+    from app.extract_attempts import FINAL_FAILURE
+    _, _, run, result = worker
+    monkeypatch.setattr(xp3brute, 'unpack_command', UNPACK_COMMAND)
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert 'xp3-brute is not installed, so its step is skipped (optional: see tools/README.md)' in messages(events)
+    assert last_failed(events).message.startswith(FINAL_FAILURE)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks require privileges on Windows")

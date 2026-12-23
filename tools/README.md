@@ -39,7 +39,8 @@ The product itself never reads `local.env`; the server's own settings live in `s
 It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
 `ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them);
 and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
-The license comes from the repository's `v0.0.41` tag.
+The license comes from the repository's `v0.0.41` tag. `FreeMote.dll` and `FreeMote.Psb.dll` are CC BY-NC-SA 4.0,
+non-commercial: see `VNTextPatch/FreeMote.LICENSE.txt`.
 
 SHA-256 of the release zip (`shasum -a 256`):
 
@@ -288,7 +289,7 @@ e2388d5384706cac1be8ff8b87dcd5ead21cad72b2508539feac1a7bce1644b8  tools/VNTextPa
 ## Cxdec_Tools
 
 [Cxdec_Tools](https://github.com/1F1E33-float32/Cxdec_Tools), commit `c25804340610`, MIT license: see
-`Cxdec_Tools/LICENSE-Cxdec_Tools.txt`. This is our build, not a release asset (the project publishes none), built with
+`Cxdec_Tools/LICENSE-Cxdec_Tools.txt`. The repository was gone from GitHub on 2026-12-23. This is our build, not a release asset (the project publishes none), built with
 `cargo build --release` using `rustc 1.97.1 (8bab26f4f 2026-07-14)`, stable MSVC x86_64.
 It unpacks Wamsoft Hxv4 archives statically, taking the key from the game exe; tested on D.C.5 FL.
 
@@ -317,6 +318,10 @@ Built on Windows with Visual Studio 2022 MSBuild (`MSBuild\Current\Bin\MSBuild.e
 4. Ship `bin\Release` without `*.pdb`, `*.xml` and the localisation folders (`ja-JP`, `ko-KR`, `ru-RU`, `zh-Hans`);
    the console runs without them.
 
+`GARbro.Console.exe.config` has one addition of ours, `<loadFromRemoteSources enabled="true"/>`. Windows marks the files of a
+zip downloaded with a browser, and without that line .NET refuses to load GARbro's format DLLs from a marked file: every
+archive is then `unknown format` (seen on Windows on 2026-12-23).
+
 The other DLLs are NuGet packages restored by step 1, shipped unmodified: SharpZipLib 1.3.3 (MIT), NVorbis 0.10.4
 (MIT), NAudio 1.10.0 (Ms-PL, <https://github.com/naudio/NAudio/blob/v1.10.0/license.txt>), and System.Buffers 4.5.1,
 System.Memory 4.5.4, System.Runtime.CompilerServices.Unsafe 4.6.0 and System.ValueTuple 4.5.0 (MIT, .NET).
@@ -330,7 +335,7 @@ c14e135576679e6471b5441edeb2a1f580800e9b925e2269c6162b97d80d9798  tools/GARbro/A
 f2deef0ac329b7e53b1cd5cbdcad140a37e875046b401fb0d3bcbe9297e4ce64  tools/GARbro/GameRes.dll
 5ac8ef58fd332253733e98c06ebe74b2f7aadc6e7a2ae00d47f3c41ba5fce115  tools/GARbro/GameRes.dll.config
 d54565448ed2c2039a7393e6d6f4d0f14c954ad8553651fbd243c488338f8317  tools/GARbro/GARbro.Console.exe
-80ac57288bc8d680765237f734b918ebbfe35820044c635c6b78f65ad21e6da9  tools/GARbro/GARbro.Console.exe.config
+bf205e1dc3afeb3d6ccbe02294efe095214e1a6c006adca32995ad37f03ae391  tools/GARbro/GARbro.Console.exe.config
 c287e9b07a8251828f35914364c89a37db606b0c1d64457f9eb8fa2258f0dee3  tools/GARbro/ICSharpCode.SharpZipLib.dll
 bc4bacc3b8b28d898f1671b79f216cca439f95eb60cd32d3e3ecafbecac42780  tools/GARbro/NAudio.dll
 5ea5734bc1b921b8753aa94a21a521658f439c47ab272b794a6fd0207531c673  tools/GARbro/Net20.dll
@@ -341,12 +346,18 @@ c4c3842dddfef79afa8a3ead085429f343d52165f8c4054b0cf4b1003d51343f  tools/GARbro/S
 d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/System.ValueTuple.dll
 ```
 
-## xp3-brute
+## xp3-brute (optional, not bundled)
 
-[xp3-brute](https://github.com/xmoezzz/xp3-brute), commit `7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c`, is MIT
-licensed according to its Cargo.toml; see `xp3-brute/LICENSE-xp3-brute.txt`. Cargo.toml has no authors field;
-the notice names xmoezzz, the author of the pinned commit. The executable statically links
-[Unicorn](https://github.com/unicorn-engine/unicorn), GPL-2.0. The project's third-party notices are included.
+[xp3-brute](https://github.com/xmoezzz/xp3-brute) is the last step of Extract with bundled tools on a Kirikiri game: it
+runs the game's own decryption module in an emulator. It is not bundled because its executable links Unicorn (GPL-2.0)
+together with code under Apache-2.0 only, and those two licenses do not allow passing the result on. The author
+publishes no executable either.
+
+Most games do not need it: GARbro, Cxdec_Tools or the plain and single-byte XOR reader in `extract_attempts.py` come
+first. Without it the job logs that the step was skipped and goes on. To use it, build commit
+`7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c` on Windows with `cargo build --release` (Rust, libclang, CMake and Visual
+Studio's `vcvars64` environment) and put the result at `tools/xp3-brute/xp3brute.exe`. Git ignores that folder. A new
+release unpacks into a new folder, so copy the file over when you update.
 
 **Pinned at `7547afd`, not at master (`0bc162e`, 2026-12-05).** The next commit, `f2892d5` "Support host-backed
 initialization for legacy Kirikiri x86 TPMs" (`src/x86_filter.rs`, `src/win32_host.rs`), regresses the extraction of
@@ -361,20 +372,7 @@ PR #9 (`work/legacy-kirikiri-plugin-host`), which rewrote the emulator's initial
 between `c82cb14` and `7547afd` are name recovery for Nana, Yakimochi, MadoCrypt and HXV4 sprites, and change nothing
 on `rearo` (byte-identical) or on `dc5`'s `patch.xp3`.
 
-Built on the owner's Windows box with `cargo build --release`, using libclang and CMake from a local venv under Visual
-Studio 2022's `vcvars64` environment; that per-machine setup is not part of this repository. The executable is one
-file.
-
-SHA-256 (`shasum -a 256`):
-
-```
-7e4587225aca2c87f27b66b1f33fdb4f230981c6fee6b56206e428a9d3cc25d2  tools/xp3-brute/xp3brute.exe
-e2d76f4b40867dc3c3923c3194e8f84cc1f22c415d028f74557bc961f18ea0bc  tools/xp3-brute/LICENSE-xp3-brute.txt
-58618dae61708c6aef9d5a1b41a124a2f85fd8bfcd9654d02a05c70ed86022f9  tools/xp3-brute/THIRD_PARTY_NOTICES.md
-
-059c0d469cec9f906f9e604a79fe4228daf05062fe5a87fae0cca39fb3c5859f  tools/xp3-brute/third_party/retrowin32/NOTICE.md
-3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  tools/xp3-brute/third_party/retrowin32/LICENSE-APACHE-2.0.txt
-```
+The build tested here has SHA-256 `7e4587225aca2c87f27b66b1f33fdb4f230981c6fee6b56206e428a9d3cc25d2`.
 
 ## KrkrPatch
 

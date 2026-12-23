@@ -1,5 +1,5 @@
 From efb36e4d8044c4786a16a853caec8d63d3e70131 Mon Sep 17 00:00:00 2001
-From: reAlpha39 <yunusw718@gmail.com>
+From: reAlpha39 <realpha39@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 10:58:42 +0700
 Subject: [PATCH 3/4] fix: add AdvHD opcodes 0xAF and 0xB0 to the V3 table
 MIME-Version: 1.0

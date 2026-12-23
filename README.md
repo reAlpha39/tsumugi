@@ -10,7 +10,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 
 - **Extract:** pulls the scripts out of the game with bundled tools (or a runtime dump or an agent, for Kirikiri) and imports every line with its speaker. Re-extracting never loses translations.
 - **Reference:** a style guide, characters and glossary per project, with optional VNDB import.
-- **Translate:** a pipeline of agent stages (draft, review, fluency, QC, auto-fix, re-review, escalate), each on a runner you pick: the `agy` CLI or any OpenAI-compatible API. Clean lines are accepted automatically; the rest go to Triage.
+- **Translate:** a pipeline of agent stages (draft, review, fluency, QC, auto-fix, re-review, escalate), each on a runner you pick: the `agy` CLI, the Codex CLI or any OpenAI-compatible API. Clean lines are accepted automatically; the rest go to Triage.
 - **Patch:** wraps text to the game's message box, builds a patch, installs it with a backup, uninstalls it and launches the game.
 - **UI:** a browser UI on the LAN behind an access token, with a live run log, line editor with game-window preview, Light and Dark themes and a phone layout.
 
@@ -24,22 +24,26 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 | Artemis | `.ast` or `scenario/*.lua` in `.pfs` (pf6, pf8) | loose scripts |
 | SiglusEngine | `Scene.pck` | repacked `Scene.pck` |
 | AdvHD | `.ws2` in `.arc` | repacked `.arc` |
+| Hibiki (`CucumberEngine`) | `.ks` in `.dat` | `.dat` |
 
 ## Requirements
 
 - Windows 10 or 11 (the bundled tools and the game launcher are Windows only)
-- Python 3.12 or newer
-- Node.js and npm (the frontend is built on first start)
 - .NET Framework 4.8 (for VNTextPatch and GARbro)
-- At least one runner: `agy`, signed in, or an OpenAI-compatible API key
+- At least one runner: `agy` or the Codex CLI, signed in, or an OpenAI-compatible API key
+- Only for a source checkout: Python 3.12 or newer, Node.js and npm (a release zip has everything built in)
 
 ## Run it
 
-On Windows, double-click `start.bat` (from the desktop session, not over ssh, since it launches the game). On macOS or Linux, run `./start.sh`; everything except the Windows game tools works there.
+**From a release:** download the zip from [Releases](https://github.com/reAlpha39/tsumugi/releases), unpack it and double-click `Tsumugi.exe`. A window opens, the server starts and the browser opens Tsumugi. Keep the window open while you work; closing it stops Tsumugi. The exe is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway. If your antivirus removes the exe, `start.bat` starts the same thing.
 
-The script sets up the backend, builds the frontend and starts the server. Open one of the URLs it prints; each carries the access token. Restart the server after a `git pull`.
+**From source:** clone this repository and double-click `start.bat`. It sets up the backend, builds the frontend if it is missing or out of date, and starts the server. The first start needs an internet connection to install the packages. On macOS or Linux, run `./start.sh`; everything except the Windows game tools works there.
 
-Settings live in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE`.
+Start it from the desktop session, not over ssh, since it launches the game. The window lists the URLs for this computer and for other devices on your network. Each carries the access token, so share it only with people you trust. The server listens on the local network over plain HTTP: do not expose it to the internet.
+
+To update, stop the server, then `git pull` or unpack the new zip into a new folder, and start it again.
+
+Settings live in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE` (default `%LOCALAPPDATA%\GameTranslator\workspace`), both outside the program folder, so an update keeps them.
 
 ## Develop
 
@@ -63,14 +67,34 @@ python backend/main.py --no-browser                # start the server
 backend/    FastAPI, SQLAlchemy, SQLite: engines, import, pipeline, runners, patching
 frontend/   React, Vite, Tailwind, Lucide
 tools/      bundled Windows tools (see tools/README.md)
+packaging/  what release.sh needs to build the release zip
 docs/       design specs and plans, test results, known limits
 AGENTS.md   hand-off notes and the owner's working rules
 ```
 
-
 ## Bundled tools
 
-Tsumugi ships binaries from [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`), [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (`VNTextPatch`, with our changes for BGI and AdvHD), [Cxdec_Tools](https://github.com/1F1E33-float32/Cxdec_Tools), the [GARbro](https://github.com/morkt/GARbro) console and [xp3-brute](https://github.com/xmoezzz/xp3-brute). All are MIT licensed; `xp3brute.exe` statically links [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0). SiglusEngine support uses the `siglus-ssu` Python package. Versions, checksums, licenses and our changes are in `tools/README.md`.
+Tsumugi ships third-party binaries, each under its own license:
+
+| Tool | License |
+|---|---|
+| [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`) | MIT |
+| [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (`VNTextPatch`, with our changes for BGI and AdvHD) | MIT; it includes [FreeMote](https://github.com/UlyssesWu/FreeMote), CC BY-NC-SA 4.0 (non-commercial) |
+| Cxdec_Tools by bfloat16 | MIT |
+| [GARbro](https://github.com/morkt/GARbro) console | MIT; it includes NAudio, Ms-PL |
+| [KrkrPatch](https://github.com/crskycode/KrkrPatch) | GPL-3.0 (source included) |
+
+A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license).
+
+A few Kirikiri games can only be unpacked with [xp3-brute](https://github.com/xmoezzz/xp3-brute), which is not bundled because of its licenses. [tools/README.md](tools/README.md) says how to add it.
+
+Versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
+
+## License
+
+Tsumugi's own code is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE).
+
+The bundled tools are separate programs under the licenses listed above. FreeMote, inside VNTextPatch, is for non-commercial use only, so anyone who sells a copy of Tsumugi must leave VNTextPatch out.
 
 ## Scope
 

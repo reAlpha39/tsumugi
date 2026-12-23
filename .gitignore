@@ -10,3 +10,7 @@ node_modules
 .worktrees/
 # machine-local paths (see tools/README.md)
 local.env
+# release.sh output
+release/
+# optional and not redistributable (see tools/README.md)
+tools/xp3-brute/

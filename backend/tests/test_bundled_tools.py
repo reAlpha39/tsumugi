@@ -27,20 +27,25 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
         path = tool_dir / "GARbro" / name
         assert path.is_file(), name
         assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/GARbro/{name}" in readme, name
+    # without it .NET refuses the format DLLs of a browser-downloaded zip, and every archive is "unknown format"
+    assert '<loadFromRemoteSources enabled="true"/>' in (tool_dir / "GARbro" / "GARbro.Console.exe.config").read_text(encoding="utf-8")
     assert "MIT License" in (tool_dir / "GARbro" / "LICENSE-GARbro.txt").read_text(encoding="utf-8")
     assert "b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0" in readme and "TargetFrameworkVersion=v4.8" in readme
 
 
-def test_xp3_brute_is_bundled_with_its_license_and_provenance():
-    tool_dir = Path(__file__).resolve().parents[2] / "tools"
-    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
-    for name in ("xp3brute.exe", "LICENSE-xp3-brute.txt", "THIRD_PARTY_NOTICES.md",
-                 "third_party/retrowin32/NOTICE.md", "third_party/retrowin32/LICENSE-APACHE-2.0.txt"):
-        path = tool_dir / "xp3-brute" / name
-        assert path.is_file(), name
-        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/xp3-brute/{name}" in readme
-    assert "MIT License" in (tool_dir / "xp3-brute" / "LICENSE-xp3-brute.txt").read_text(encoding="utf-8")
-    assert "c82cb14302138125640478556723705aa720007b" in readme
+def test_xp3_brute_is_optional_and_not_in_the_repository():
+    """Its licenses conflict (GPL-2.0 Unicorn beside Apache-2.0-only crates), so nobody may commit or ship the exe."""
+    root = Path(__file__).resolve().parents[2]
+    readme = (root / "tools" / "README.md").read_text(encoding="utf-8")
+    assert "tools/xp3-brute/" in (root / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c" in readme and "not bundled" in readme
+
+
+def test_the_windows_bundle_pins_the_backend_requirements():
+    root = Path(__file__).resolve().parents[2]
+    bundled = (root / "packaging" / "requirements-windows.txt").read_text(encoding="utf-8")
+    for pin in (root / "backend" / "requirements.txt").read_text(encoding="utf-8").split():
+        assert f"{pin} --hash=sha256:" in bundled, pin
 
 
 def test_krkrpatch_is_bundled_with_its_license_source_and_provenance():

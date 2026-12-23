@@ -11,6 +11,7 @@ from pathlib import Path
 from app import cxdec_extract as cx
 from app import garbro, script_check, xp3brute
 from app.core.config import Settings
+from app.core.tools import ToolMissing
 from app.dumping import count_scripts, dump_dir
 from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
@@ -235,7 +236,10 @@ def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Pat
     for archive in archives:
         out = r.work / "out" / archive.name
         out.mkdir(parents=True, exist_ok=True)
-        command = xp3brute.unpack_command(r.settings, into / archive.name, out, into / game_exe.name, into)
+        try:
+            command = xp3brute.unpack_command(r.settings, into / archive.name, out, into / game_exe.name, into)
+        except ToolMissing:
+            return _failed(r, label, "xp3-brute is not installed, so its step is skipped (optional: see tools/README.md)")
         done = r.tool(command, label, cwd=r.work, fails=xp3brute.fails,
                       timeout_s=max(1, r.deadline - time.monotonic()))
         summary = xp3brute.parse_summary(done.lines)

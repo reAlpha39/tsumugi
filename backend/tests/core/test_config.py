@@ -1,8 +1,12 @@
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from app.core.config import (
     RunnerConfig,
+    Settings,
     config_dir,
     default_workspace,
     load_settings,
@@ -92,3 +96,14 @@ def test_settings_file_without_chunk_size_loads_30():
 def test_runner_config_refuses_boolean_chunk_size(bad):
     with pytest.raises(ValidationError):
         RunnerConfig(name="x", type="agy", model="m", chunk_size=bad)
+
+
+def test_the_tools_folder_is_this_copys_own_and_never_saved():
+    """An update unpacks into a new folder, so a saved path would keep the old folder's tools in use."""
+    own = Settings().tool_dir
+    save_settings(load_settings().model_copy(update={"tool_dir": Path("old/tools")}))
+    path = config_dir() / "settings.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert "tool_dir" not in saved
+    path.write_text(json.dumps({**saved, "tool_dir": "old/tools"}), encoding="utf-8")  # written by an earlier build
+    assert load_settings().tool_dir == own
