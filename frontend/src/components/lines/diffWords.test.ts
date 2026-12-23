@@ -57,6 +57,30 @@ describe('diffWords', () => {
     ]);
   });
 
+  it('joins neighbouring changed words across the space between them', () => {
+    expect(diffWords('I guess it is', 'so maybe it is')).toEqual([
+      { kind: 'del', text: 'I guess' },
+      { kind: 'ins', text: 'so maybe' },
+      { kind: 'same', text: ' it is' },
+    ]);
+  });
+
+  it('prefers a shared word over shared spaces', () => {
+    const before = "\"What's this? Oh, 'Heikoroshi'... Apparently it's read 'Tsuwamono-goroshi.' Since it came up";
+    const after = "\"Lemme see... 'Warrior Slayer'... Looks like it's pronounced Tsuwamono-goroshi. It came up";
+    const parts = diffWords(before, after);
+    expect(parts).toEqual([
+      { kind: 'del', text: "\"What's this? Oh, 'Heikoroshi'... Apparently" },
+      { kind: 'ins', text: "\"Lemme see... 'Warrior Slayer'... Looks like" },
+      { kind: 'same', text: " it's " },
+      { kind: 'del', text: "read 'Tsuwamono-goroshi.' Since it" },
+      { kind: 'ins', text: 'pronounced Tsuwamono-goroshi. It' },
+      { kind: 'same', text: ' came up' },
+    ]);
+    expect(join(parts, ['same', 'del'])).toBe(before);
+    expect(join(parts, ['same', 'ins'])).toBe(after);
+  });
+
   it('handles empty strings', () => {
     expect(diffWords('', '')).toEqual([]);
     expect(diffWords('something', '')).toEqual([

@@ -26,6 +26,8 @@ export function diffWords(before: string, after: string): DiffPart[] {
     return [{ kind: 'del', text: before }];
   }
 
+  // One shared word outweighs every shared space, so spaces never pull the match off a word.
+  const wordWeight = Math.min(n, m) + 1;
   const stride = m + 1;
   const dp = new Int32Array((n + 1) * stride);
 
@@ -34,7 +36,7 @@ export function diffWords(before: string, after: string): DiffPart[] {
     const nextRow = (i + 1) * stride;
     for (let j = m - 1; j >= 0; j--) {
       if (tokensA[i] === tokensB[j]) {
-        dp[row + j] = 1 + dp[nextRow + (j + 1)];
+        dp[row + j] = (tokensA[i].trim() ? wordWeight : 1) + dp[nextRow + (j + 1)];
       } else {
         const dropA = dp[nextRow + j];
         const dropB = dp[row + (j + 1)];
@@ -72,5 +74,32 @@ export function diffWords(before: string, after: string): DiffPart[] {
     }
   }
 
-  return merged;
+  // A space between two changes joins them, so a changed phrase is one highlight.
+  const parts: DiffPart[] = [];
+  let del = '';
+  let ins = '';
+  const flush = () => {
+    if (del) parts.push({ kind: 'del', text: del });
+    if (ins) parts.push({ kind: 'ins', text: ins });
+    del = '';
+    ins = '';
+  };
+  merged.forEach((part, k) => {
+    const joins = part.kind === 'same' && k > 0 && k < merged.length - 1 && !part.text.trim();
+    if (part.kind === 'same' && !joins) {
+      // A space both sides end with is not a change; leave it outside the highlight.
+      const tail = del.match(/\s+$/)?.[0] ?? '';
+      const shared = tail !== '' && ins.endsWith(tail) ? tail : '';
+      del = del.slice(0, del.length - shared.length);
+      ins = ins.slice(0, ins.length - shared.length);
+      flush();
+      parts.push({ kind: 'same', text: shared + part.text });
+      return;
+    }
+    if (part.kind !== 'ins') del += part.text;
+    if (part.kind !== 'del') ins += part.text;
+  });
+  flush();
+
+  return parts;
 }
