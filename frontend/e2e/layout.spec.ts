@@ -1864,7 +1864,7 @@ test.describe('layout sweep', () => {
     }
 
     for (const theme of ['light', 'dark']) {
-      test(`the accepted-line options stay in the Pipeline header in ${theme}`, async ({ page }) => {
+      test(`the accepted-lines choice stays in the Pipeline header in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route(/\/api\/projects\/layout$/, async (route) => {
           const response = await route.fetch()
@@ -1881,13 +1881,17 @@ test.describe('layout sweep', () => {
           await page.goto('/p/layout/pipeline')
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
           await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
-          const options = page.getByRole('group', { name: 'Include accepted lines in' })
-          await options.getByRole('checkbox', { name: 'Fluency' }).check({ timeout: 5000 })
-          const [group, run] = [(await options.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!]
-          expect(group.height, `one row at ${width}px`).toBeLessThanOrEqual(36)
-          if (width === 360) expect(group.y + group.height, 'above the buttons').toBeLessThanOrEqual(run.y)
-          if (width === 896) expect(group.y, 'under the buttons').toBeGreaterThanOrEqual(run.y + run.height)
-          if (width === 1440) expect(group.x + group.width, 'left of the buttons').toBeLessThanOrEqual(run.x)
+          const choice = page.getByRole('combobox', { name: 'Accepted lines' })
+          await choice.selectOption({ label: 'Also review and polish' }, { timeout: 5000 })
+          const [select, run] = [(await choice.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!]
+          expect(select.height, 'as tall as the button').toBe(run.height)
+          if (width === 360) {
+            expect(select.width, 'spans the phone').toBeGreaterThanOrEqual(width - 2 * 16 - 1)
+            expect(select.y + select.height, 'above the buttons').toBeLessThanOrEqual(run.y)
+          } else {
+            expect(select.y, `level at ${width}px`).toBe(run.y)
+            expect(select.x + select.width, 'left of Run pipeline').toBeLessThanOrEqual(run.x)
+          }
           expect(await sweep(page)).toEqual([])
         }
       })

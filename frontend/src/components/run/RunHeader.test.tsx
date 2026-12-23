@@ -1,11 +1,16 @@
 import { beforeEach } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import { job } from '../../test/factories'
 import type { JobOut } from '../../types'
 import { RunHeader } from './RunHeader'
 import { mountToaster } from '../../test/toast'
+
+const SKIP = 'Skip accepted lines'
+const accepted = () => screen.getByRole('combobox', { name: 'Accepted lines' })
+const choose = (label: string) =>
+  fireEvent.change(accepted(), { target: { value: screen.getByRole<HTMLOptionElement>('option', { name: label }).value } })
 
 test('header buttons follow job state', async () => {
   const handlers = { reviewReady: false, fluencyReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
@@ -112,7 +117,7 @@ test('header word is "Running" whatever stage is current; the strip names the st
   expect(screen.queryByText(/review stage/)).toBeNull()
 })
 
-test('checkbox is hidden without a review runner and while a run is live', () => {
+test('the accepted-lines choice is hidden without a review runner and while a run is live', () => {
   const { rerender } = render(
     <RunHeader
       job={null}
@@ -124,7 +129,7 @@ test('checkbox is hidden without a review runner and while a run is live', () =>
       onStop={vi.fn()}
     />,
   )
-  expect(screen.queryByRole('checkbox', { name: 'Review' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Also review accepted' })).toBeNull()
 
   rerender(
     <RunHeader
@@ -137,7 +142,7 @@ test('checkbox is hidden without a review runner and while a run is live', () =>
       onStop={vi.fn()}
     />,
   )
-  expect(screen.queryByRole('checkbox', { name: 'Review' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Also review accepted' })).toBeNull()
 
   rerender(
     <RunHeader
@@ -150,11 +155,11 @@ test('checkbox is hidden without a review runner and while a run is live', () =>
       onStop={vi.fn()}
     />,
   )
-  expect(screen.getByRole('checkbox', { name: 'Review' })).toBeInTheDocument()
-  expect(screen.getByRole('checkbox', { name: 'Review' })).not.toBeChecked()
+  expect(screen.getByRole('option', { name: 'Also review accepted' })).toBeInTheDocument()
+  expect(accepted()).toHaveDisplayValue(SKIP)
 })
 
-test('Run pipeline passes review_accepted according to checkbox state', async () => {
+test('Run pipeline passes review_accepted from the accepted-lines choice', async () => {
   const onStart = vi.fn()
   const { rerender } = render(
     <RunHeader
@@ -168,15 +173,14 @@ test('Run pipeline passes review_accepted according to checkbox state', async ()
     />,
   )
 
-  const checkbox = screen.getByRole('checkbox', { name: 'Review' })
-  expect(checkbox).not.toBeChecked()
+  expect(accepted()).toHaveDisplayValue(SKIP)
 
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(onStart).toHaveBeenCalledWith({ review_accepted: false, fluency_accepted: false })
 
   onStart.mockClear()
-  await userEvent.click(checkbox)
-  expect(checkbox).toBeChecked()
+  await userEvent.selectOptions(accepted(), 'Also review accepted')
+  expect(accepted()).toHaveDisplayValue('Also review accepted')
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(onStart).toHaveBeenCalledWith({ review_accepted: true, fluency_accepted: false })
 
@@ -291,14 +295,14 @@ test('a 409 no fallback runner explains what to do', async () => {
   ).toBeInTheDocument()
 })
 
-describe('the review-accepted checkbox does not carry over', () => {
-  const LABEL = 'Review'
+describe('the review-accepted choice does not carry over', () => {
+  const LABEL = 'Also review accepted'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
 
-  test('after a run that started with it ticked, the next start sends false', async () => {
+  test('after a run that started with it chosen, the next start sends false', async () => {
     const onStart = vi.fn()
     const { rerender } = render(<RunHeader job={null} reviewReady={true} fluencyReady={false} onStart={onStart} {...handlers} />)
-    await userEvent.click(screen.getByRole('checkbox', { name: LABEL }))
+    await userEvent.selectOptions(accepted(), LABEL)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: true, fluency_accepted: false })
 
@@ -312,35 +316,36 @@ describe('the review-accepted checkbox does not carry over', () => {
         {...handlers}
       />,
     )
-    expect(screen.getByRole('checkbox', { name: LABEL })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(SKIP)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false, fluency_accepted: false })
   })
 
-  test('a start that fails keeps the box ticked for the retry', async () => {
+  test('a start that fails keeps the choice for the retry', async () => {
     const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'a run is already active' }))
     render(<RunHeader job={null} reviewReady={true} fluencyReady={false} onStart={onStart} {...handlers} />)
-    await userEvent.click(screen.getByRole('checkbox', { name: LABEL }))
+    await userEvent.selectOptions(accepted(), LABEL)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     await screen.findByText('A run is already active.')
-    expect(screen.getByRole('checkbox', { name: LABEL })).toBeChecked()
+    expect(accepted()).toHaveDisplayValue(LABEL)
   })
 
-  test('when the review runner goes away and comes back the box is unchecked', () => {
+  test('when the review runner goes away and comes back the choice is Skip', () => {
     const { rerender } = render(<RunHeader job={null} reviewReady={true} fluencyReady={false} onStart={vi.fn()} {...handlers} />)
-    fireEvent.click(screen.getByRole('checkbox', { name: LABEL }))
-    expect(screen.getByRole('checkbox', { name: LABEL })).toBeChecked()
+    choose(LABEL)
+    expect(accepted()).toHaveDisplayValue(LABEL)
 
     rerender(<RunHeader job={null} reviewReady={false} fluencyReady={false} onStart={vi.fn()} {...handlers} />)
-    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull()
+    expect(screen.queryByRole('option', { name: LABEL })).toBeNull()
     rerender(<RunHeader job={null} reviewReady={true} fluencyReady={false} onStart={vi.fn()} {...handlers} />)
-    expect(screen.getByRole('checkbox', { name: LABEL })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(SKIP)
   })
 })
 
-describe('the polish-accepted checkbox', () => {
-  const REVIEW = 'Review'
-  const POLISH = 'Fluency'
+describe('the polish-accepted choice', () => {
+  const REVIEW = 'Also review accepted'
+  const POLISH = 'Also polish accepted'
+  const BOTH = 'Also review and polish'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
   const header = (
     props: { job?: ReturnType<typeof job> | null; reviewReady?: boolean; fluencyReady?: boolean },
@@ -355,29 +360,31 @@ describe('the polish-accepted checkbox', () => {
     />
   )
 
-  test('it shows only with a fluency runner, not while a run is live, and starts unticked', () => {
+  test('it shows only with a fluency runner, not while a run is live, and starts on Skip', () => {
     const { rerender } = render(header({ fluencyReady: false }))
-    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
+    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
 
     rerender(header({ fluencyReady: true, job: job({ status: 'running' }) }))
-    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
+    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
 
     rerender(header({ fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: POLISH })).not.toBeChecked()
+    expect(screen.getByRole('option', { name: POLISH })).toBeInTheDocument()
+    expect(accepted()).toHaveDisplayValue(SKIP)
   })
 
-  test('each box is independent of the other runner', () => {
+  test('each choice is independent of the other runner', () => {
     const { rerender } = render(header({ reviewReady: true, fluencyReady: false }))
-    expect(screen.getByRole('checkbox', { name: REVIEW })).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
+    expect(screen.getByRole('option', { name: REVIEW })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
+
+    expect(screen.queryByRole('option', { name: BOTH })).toBeNull()
 
     rerender(header({ reviewReady: false, fluencyReady: true }))
-    expect(screen.queryByRole('checkbox', { name: REVIEW })).toBeNull()
-    expect(screen.getByRole('checkbox', { name: POLISH })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: REVIEW })).toBeNull()
+    expect(screen.getByRole('option', { name: POLISH })).toBeInTheDocument()
   })
 
-  test('Run pipeline sends each option true only when its runner is ready and its box is ticked', async () => {
+  test('Run pipeline sends each option true only when its runner is ready and it is chosen', async () => {
     const onStart = vi.fn()
     const { rerender } = render(header({ reviewReady: true, fluencyReady: true }, onStart))
     const run = () => userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
@@ -385,29 +392,29 @@ describe('the polish-accepted checkbox', () => {
     await run()
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false, fluency_accepted: false })
 
-    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    await userEvent.selectOptions(accepted(), POLISH)
     await run()
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false, fluency_accepted: true })
 
-    await userEvent.click(screen.getByRole('checkbox', { name: REVIEW }))
+    await userEvent.selectOptions(accepted(), BOTH)
     await run()
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: true, fluency_accepted: true })
 
-    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    await userEvent.selectOptions(accepted(), REVIEW)
     await run()
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: true, fluency_accepted: false })
 
-    // Both ticked, then the fluency runner goes away: only the review option is still sent.
-    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    // Both chosen, then the fluency runner goes away: only the review option is still sent.
+    await userEvent.selectOptions(accepted(), BOTH)
     rerender(header({ reviewReady: true, fluencyReady: false }, onStart))
     await run()
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: true, fluency_accepted: false })
   })
 
-  test('after a run that started with it ticked, the next start sends false', async () => {
+  test('after a run that started with it chosen, the next start sends false', async () => {
     const onStart = vi.fn()
     const { rerender } = render(header({ reviewReady: true, fluencyReady: true }, onStart))
-    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    await userEvent.selectOptions(accepted(), POLISH)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false, fluency_accepted: true })
 
@@ -422,54 +429,53 @@ describe('the polish-accepted checkbox', () => {
         onStart,
       ),
     )
-    expect(screen.getByRole('checkbox', { name: POLISH })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(SKIP)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false, fluency_accepted: false })
   })
 
-  test('a start that fails keeps the box ticked for the retry', async () => {
+  test('a start that fails keeps the choice for the retry', async () => {
     const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'a run is already active' }))
     render(header({ fluencyReady: true }, onStart))
-    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    await userEvent.selectOptions(accepted(), POLISH)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     await screen.findByText('A run is already active.')
-    expect(screen.getByRole('checkbox', { name: POLISH })).toBeChecked()
+    expect(accepted()).toHaveDisplayValue(POLISH)
   })
 
-  test('when the fluency runner goes away and comes back the box is unchecked', () => {
+  test('when the fluency runner goes away and comes back the choice is Skip', () => {
     const { rerender } = render(header({ fluencyReady: true }))
-    fireEvent.click(screen.getByRole('checkbox', { name: POLISH }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).toBeChecked()
+    choose(POLISH)
+    expect(accepted()).toHaveDisplayValue(POLISH)
 
     rerender(header({ fluencyReady: false }))
-    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
+    expect(screen.queryByRole('option', { name: POLISH })).toBeNull()
     rerender(header({ fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(SKIP)
   })
 
-  test('removing one runner clears only its own box', () => {
+  test('removing one runner clears only its own half of the choice', () => {
     const { rerender } = render(header({ reviewReady: true, fluencyReady: true }))
-    fireEvent.click(screen.getByRole('checkbox', { name: REVIEW }))
-    fireEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    choose(BOTH)
 
     rerender(header({ reviewReady: true, fluencyReady: false }))
-    expect(screen.getByRole('checkbox', { name: REVIEW })).toBeChecked()
+    expect(accepted()).toHaveDisplayValue(REVIEW)
     rerender(header({ reviewReady: true, fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(REVIEW)
 
-    fireEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    choose(BOTH)
     rerender(header({ reviewReady: false, fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).toBeChecked()
+    expect(accepted()).toHaveDisplayValue(POLISH)
     rerender(header({ reviewReady: true, fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: REVIEW })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(POLISH)
   })
 
-  test('a live run clears a ticked box even when the run was started elsewhere', () => {
+  test('a live run clears the choice even when the run was started elsewhere', () => {
     const { rerender } = render(header({ reviewReady: true, fluencyReady: true }))
-    fireEvent.click(screen.getByRole('checkbox', { name: POLISH }))
+    choose(POLISH)
     rerender(header({ reviewReady: true, fluencyReady: true, job: job({ status: 'paused' }) }))
     rerender(header({ reviewReady: true, fluencyReady: true }))
-    expect(screen.getByRole('checkbox', { name: POLISH })).not.toBeChecked()
+    expect(accepted()).toHaveDisplayValue(SKIP)
   })
 })
 
@@ -502,13 +508,12 @@ test('header shows no batch pill for a missing or malformed batch summary, or a 
   expect(screen.queryByText('Waiting for batch')).toBeNull()
 })
 
-test('accepted-line options are one labelled group in the title row, before the buttons', () => {
-  render(<RunHeader job={null} reviewReady fluencyReady onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
-  const titleRow = screen.getByRole('heading', { name: 'Pipeline' }).parentElement!
-  const options = screen.getByRole('group', { name: 'Include accepted lines in' })
-  expect(options.parentElement).toBe(titleRow)
-  expect(within(options).getAllByRole('checkbox')).toHaveLength(2)
-  expect(options.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Run pipeline' }))
+test('the accepted-lines choice sits right before Run pipeline, the button it applies to', () => {
+  render(
+    <RunHeader job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })} reviewReady fluencyReady onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(accepted().previousElementSibling).toBe(screen.getByRole('button', { name: 'Resume' }))
+  expect(accepted().nextElementSibling).toBe(screen.getByRole('button', { name: 'Run pipeline' }))
 })
 
 const phoneNoop = { onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
@@ -547,9 +552,9 @@ test('on a phone the elapsed time takes its own line', () => {
   expect(screen.getByText(/^4 min 12 s, started/)).toHaveClass('max-[720px]:basis-full')
 })
 
-test('on a phone the accepted-line options sit on their own row above the buttons', () => {
+test('on a phone the accepted-lines choice takes its own row above the buttons', () => {
   render(<RunHeader job={null} reviewReady fluencyReady {...phoneNoop} />)
-  expect(screen.getByRole('group', { name: 'Include accepted lines in' })).toHaveClass('w-full', 'max-[720px]:order-none', 'max-[720px]:justify-start')
+  expect(accepted()).toHaveClass('max-[720px]:order-first', 'max-[720px]:w-full', 'max-[720px]:h-10')
 })
 
 beforeEach(mountToaster)
