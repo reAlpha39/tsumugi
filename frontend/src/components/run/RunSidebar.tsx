@@ -1,18 +1,14 @@
+import type { ReactNode } from 'react'
 import type { JobOut, Progress } from '../../types'
 import { Card } from '../common/Card'
-import { costText, tokensText } from '../logs/format'
+import { TokenFigures } from '../common/TokenFigures'
+import { costText } from '../logs/format'
 import { DASH } from './figures'
 import { RunFiles } from './RunFiles'
 import { StageList } from './StageList'
 import { fallbackCounts } from './stages'
 
-function tokens(job: JobOut | null): string {
-  const tin = job?.stats.tokens_in
-  const tout = job?.stats.tokens_out
-  return tin == null || tout == null ? DASH : tokensText(job!.stats)
-}
-
-type Row = [string, string | number | undefined, string?]
+type Row = [string, ReactNode, string?]
 
 /** One row per reason the fallback runner answered lines, only for reasons that happened. */
 function fallbackRows(job: JobOut | null): Row[] {
@@ -36,7 +32,7 @@ export function RunSidebar({ job, progress, className = '' }: { job: JobOut | nu
     ['In triage', progress?.needs_you, 'text-ochre-ink'],
     ['Retries', stats?.retries],
     ...fallbackRows(job),
-    ['Tokens', tokens(job)],
+    ['Tokens', stats && <TokenFigures key="tokens" stats={stats} empty={DASH} />],
     ['Cost', stats ? costText(stats) : undefined],
     ['Average reply', latency == null ? undefined : `${(latency / 1000).toFixed(1)} s`],
   ]

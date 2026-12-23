@@ -31,7 +31,8 @@ test('last run shows its number, status pill, duration, lines and tokens', () =>
   expect(screen.getByText('Finished')).toBeInTheDocument()
   expect(screen.getByText(/2 min 5 s/)).toBeInTheDocument()
   expect(screen.getByText('240 lines')).toBeInTheDocument()
-  expect(screen.getByText('12.5k in, 3.4k out')).toBeInTheDocument()
+  expect(screen.getByTitle('Input tokens')).toHaveTextContent('12.5k in')
+  expect(screen.getByTitle('Output tokens')).toHaveTextContent('3.4k out')
   expect(screen.getByRole('link', { name: 'Pipeline' })).toHaveAttribute('href', '/p/s/pipeline')
   expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs')
 })
@@ -41,7 +42,7 @@ test('a live run has no duration yet and a null token count reads as a dash', ()
   expect(screen.getByText('Running')).toBeInTheDocument()
   expect(screen.queryByText(/ min | s$/)).not.toBeInTheDocument()
   expect(screen.getByText('–')).toBeInTheDocument()
-  expect(screen.queryByText(/ in, /)).not.toBeInTheDocument()
+  expect(screen.queryByTitle('Input tokens')).not.toBeInTheDocument()
 })
 
 test('no run reads No runs yet and still shows Reference', () => {

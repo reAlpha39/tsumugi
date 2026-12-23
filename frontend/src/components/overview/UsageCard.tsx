@@ -1,5 +1,6 @@
 import { Card } from '../common/Card'
-import { compact, DASH, formatElapsed } from '../run/figures'
+import { TokenFigure, TokenFigures } from '../common/TokenFigures'
+import { DASH, formatElapsed } from '../run/figures'
 import type { OverviewData, UsageRow } from '../../types'
 import { costText, plural, rowCost, stagesText } from './format'
 
@@ -22,8 +23,8 @@ function UsageLine({ row }: { row: UsageRow }) {
       </div>
       <div className="flex flex-wrap gap-x-3 text-muted @min-[640px]:contents">
         <span className={FIGURE}>{row.calls === null ? DASH : plural(row.calls, 'call', 'calls')}</span>
-        <span className={FIGURE}>{`${compact(row.tokens_in)} in`}</span>
-        <span className={FIGURE}>{`${compact(row.tokens_out)} out`}</span>
+        <span className={FIGURE}><TokenFigure kind="in" n={row.tokens_in} /></span>
+        <span className={FIGURE}><TokenFigure kind="out" n={row.tokens_out} /></span>
         <span className={`${FIGURE} text-ink`}>{rowCost(row)}</span>
       </div>
     </li>
@@ -33,19 +34,16 @@ function UsageLine({ row }: { row: UsageRow }) {
 /** What the project has spent: one totals line, then a row per runner and per special source. */
 export function UsageCard({ usage }: { usage: OverviewData['usage'] }) {
   const { totals, rows } = usage
-  const line = [
-    plural(totals.runs, 'run', 'runs'),
-    formatElapsed(totals.run_seconds * 1000),
-    `${compact(totals.tokens_in)} in`,
-    `${compact(totals.tokens_out)} out`,
-    ...(rows.length > 0 ? [costText(totals.cost, totals.cost_complete)] : []),
-  ].join(', ')
   return (
     <Card as="section" aria-labelledby="overview-usage" className="px-5 py-4">
       <h3 id="overview-usage" className="text-pane font-semibold">
         Usage
       </h3>
-      <p className="mt-2 text-body">{line}</p>
+      <p className="mt-2 text-body">
+        {`${plural(totals.runs, 'run', 'runs')}, ${formatElapsed(totals.run_seconds * 1000)}, `}
+        <TokenFigures stats={totals} empty={DASH} />
+        {rows.length > 0 && `, ${costText(totals.cost, totals.cost_complete)}`}
+      </p>
       {rows.length === 0 ? (
         <p className="mt-2 text-body text-muted">No usage yet.</p>
       ) : (

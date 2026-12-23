@@ -25,6 +25,7 @@ const row = (over: Partial<UsageRow> = {}): UsageRow => ({
   ...over,
 })
 const renderCard = (rows: UsageRow[], t = totals()) => render(<UsageCard usage={{ totals: t, rows }} />)
+const totalsLine = () => screen.getByRole('heading', { name: 'Usage' }).nextElementSibling
 const rowOf = (name: string) => screen.getByTitle(name).closest('li') as HTMLElement
 
 test('rows show runner label, stages, calls, tokens and cost; the Earlier runs row shows a dash for unknown calls', () => {
@@ -36,8 +37,8 @@ test('rows show runner label, stages, calls, tokens and cost; the Earlier runs r
   const first = within(rowOf('index'))
   expect(first.getByText('Draft, Auto-fix')).toBeInTheDocument()
   expect(first.getByText('42 calls')).toBeInTheDocument()
-  expect(first.getByText('9k in')).toBeInTheDocument()
-  expect(first.getByText('2.1k out')).toBeInTheDocument()
+  expect(first.getByTitle('Input tokens')).toHaveTextContent('9k in')
+  expect(first.getByTitle('Output tokens')).toHaveTextContent('2.1k out')
   expect(first.getByText('$1.20')).toBeInTheDocument()
   const earlier = within(rowOf('Earlier runs (runner not recorded)'))
   expect(earlier.getByText('–')).toBeInTheDocument()
@@ -74,18 +75,18 @@ test('a partly priced row shows its amount', () => {
 
 test('the totals line is partial-aware and singular for one run', () => {
   const { unmount } = renderCard([row()])
-  expect(screen.getByText('3 runs, 2 min 5 s, 12.5k in, 3.4k out, $3.41')).toBeInTheDocument()
+  expect(totalsLine()).toHaveTextContent(/^3 runs, 2 min 5 s, 12\.5k in ?3\.4k out, \$3\.41$/)
   unmount()
   const again = renderCard([row()], totals({ runs: 1, cost_complete: false }))
-  expect(screen.getByText('1 run, 2 min 5 s, 12.5k in, 3.4k out, $3.41 reported')).toBeInTheDocument()
+  expect(totalsLine()).toHaveTextContent(/^1 run, 2 min 5 s, 12\.5k in ?3\.4k out, \$3\.41 reported$/)
   again.unmount()
   renderCard([row()], totals({ cost: null, cost_complete: false }))
-  expect(screen.getByText(/, not reported$/)).toBeInTheDocument()
+  expect(totalsLine()).toHaveTextContent(/, not reported$/)
 })
 
 test('no rows reads No usage yet and the totals line reads 0 runs', () => {
   renderCard([], totals({ runs: 0, run_seconds: 0, tokens_in: 0, tokens_out: 0, cost: null, cost_complete: true }))
-  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out')).toBeInTheDocument()
+  expect(totalsLine()).toHaveTextContent(/^0 runs, 0 s, 0 in ?0 out$/)
   expect(screen.getByText('No usage yet.')).toBeInTheDocument()
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
 })

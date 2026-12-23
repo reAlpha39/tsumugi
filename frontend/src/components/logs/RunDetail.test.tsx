@@ -119,7 +119,8 @@ describe('RunDetail', () => {
 
     const avgReplyDd = screen.getByText('Average reply').nextElementSibling
     expect(avgReplyDd).toHaveTextContent(/^54 s$/)
-    expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent('1.2M in, 88k out')
+    expect(screen.getByTitle('Input tokens')).toHaveTextContent('1.2M in')
+    expect(screen.getByTitle('Output tokens')).toHaveTextContent('88k out')
 
     // With no failed chunks: 0 and not crimson
     const jClean = job({
@@ -171,7 +172,8 @@ describe('RunDetail', () => {
       }),
     )
     await waitFor(() => expect(entries()).toBeInTheDocument())
-    expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent('1.2M in, 88k out')
+    expect(screen.getByTitle('Input tokens')).toHaveTextContent('1.2M in')
+    expect(screen.getByTitle('Output tokens')).toHaveTextContent('88k out')
     expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$2.05 (batch $1.84)')
   })
 

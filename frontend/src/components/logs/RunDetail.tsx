@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { Link } from 'react-router'
 import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
+import { TokenFigures } from '../common/TokenFigures'
 import { copyText } from '../common/copyText'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { EventList } from '../run/EventList'
@@ -14,7 +15,6 @@ import {
   replyText,
   startedOf,
   costText,
-  tokensText,
   type LogsView,
 } from './format'
 import { logText } from './logText'
@@ -191,7 +191,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
         </div>
         <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Tokens</dt>
-          <dd className="break-normal text-pane font-semibold">{tokensText(job.stats)}</dd>
+          <dd className="break-normal text-pane font-semibold"><TokenFigures stats={job.stats} empty="n/a" /></dd>
         </div>
         <div className="p-3">
           <dt className="text-meta text-muted">Cost</dt>

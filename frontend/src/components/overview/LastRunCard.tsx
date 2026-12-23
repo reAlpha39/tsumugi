@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
 import { Card } from '../common/Card'
 import { Pill } from '../common/Pill'
+import { TokenFigures } from '../common/TokenFigures'
 import { formatStarted, runPill } from '../logs/format'
-import { compact, DASH, formatElapsed } from '../run/figures'
+import { DASH, formatElapsed } from '../run/figures'
 import type { OverviewReference, OverviewRun } from '../../types'
 import { plural } from './format'
 
@@ -17,7 +18,6 @@ function startedText(run: OverviewRun): string {
 
 function RunSummary({ slug, run }: { slug: string; run: OverviewRun }) {
   const pill = runPill({ status: run.status, finished_at: run.finished_at, failed_chunks: 0 })
-  const tokens = run.tokens_in === null || run.tokens_out === null ? DASH : `${compact(run.tokens_in)} in, ${compact(run.tokens_out)} out`
   return (
     <div className="mt-2 flex flex-col gap-1 text-body">
       <div className="flex flex-wrap items-center gap-2">
@@ -26,7 +26,9 @@ function RunSummary({ slug, run }: { slug: string; run: OverviewRun }) {
       </div>
       <span className="text-muted">{startedText(run)}</span>
       <span>{`${run.lines} ${run.lines === 1 ? 'line' : 'lines'}`}</span>
-      <span>{tokens}</span>
+      <span>
+        <TokenFigures stats={run} empty={DASH} />
+      </span>
       <div className="flex gap-4">
         <Link to={`/p/${slug}/pipeline`} className={LINK}>
           Pipeline

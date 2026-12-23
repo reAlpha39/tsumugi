@@ -19,6 +19,15 @@ it('the Cost row sits right after Tokens', () => {
   expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$0.03 + subs')
 })
 
+it('the Tokens row shows input, cached and output figures, and a dash when they are unknown', () => {
+  const stats = { lines_processed: 1, accepted: 1, retries: 0, tokens_in: 886_400, tokens_out: 12_900, tokens_cached: 700_000, avg_latency_ms: null }
+  const { rerender } = render(<MemoryRouter><RunSidebar job={job({ stats })} progress={null} /></MemoryRouter>)
+  const cell = screen.getByText('Tokens').nextElementSibling
+  expect(cell).toHaveTextContent(/886\.4k in ?700k cached ?12\.9k out/)
+  rerender(<MemoryRouter><RunSidebar job={job()} progress={null} /></MemoryRouter>)
+  expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent(/^–$/)
+})
+
 it('shows a dash for the cost with no run or no cost', () => {
   render(<MemoryRouter><RunSidebar job={job()} progress={null} /></MemoryRouter>)
   expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('–')
