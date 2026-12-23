@@ -381,7 +381,7 @@ test('shows review-accepted checkbox when project has review runner and hides it
   )
 
   expect(
-    await screen.findByLabelText('Also review lines already accepted'),
+    await screen.findByRole('checkbox', { name: 'Review' }),
   ).toBeInTheDocument()
 
   unmount()
@@ -398,12 +398,12 @@ test('shows review-accepted checkbox when project has review runner and hides it
   )
 
   await screen.findByRole('button', { name: 'Run pipeline' })
-  expect(screen.queryByLabelText('Also review lines already accepted')).toBeNull()
+  expect(screen.queryByRole('checkbox', { name: 'Review' })).toBeNull()
 })
 
 
 describe('the review-accepted checkbox and what Run pipeline sends', () => {
-  const LABEL = 'Also review lines already accepted'
+  const LABEL = 'Review'
 
   /** A project with no run yet whose first read has these runners; `runPipeline` answers run 4. */
   function noRunYet(review: string | undefined, fluency?: string) {
@@ -434,7 +434,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
   test('a ticked box sends review_accepted true', async () => {
     const { run } = noRunYet('local')
     renderPage()
-    await userEvent.click(await screen.findByLabelText(LABEL))
+    await userEvent.click(await screen.findByRole('checkbox', { name: LABEL }))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
   })
@@ -442,7 +442,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
   test('an unticked box sends review_accepted false', async () => {
     const { run } = noRunYet('local')
     renderPage()
-    await screen.findByLabelText(LABEL)
+    await screen.findByRole('checkbox', { name: LABEL })
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
@@ -451,7 +451,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     const { run } = noRunYet(undefined)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
-    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull()
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
@@ -462,7 +462,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     noRunYet(review)
     renderPage()
     await screen.findByRole('button', { name: 'Run pipeline' })
-    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull()
   })
 
   test('a project read without a review runner hides the box again', async () => {
@@ -474,7 +474,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: {} })
     act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
     await screen.findByRole('button', { name: 'Run pipeline' })
-    await waitFor(() => expect(screen.queryByLabelText(LABEL)).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull())
   })
 
   test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
@@ -484,23 +484,23 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
       .mockRejectedValueOnce(new api.ApiError(404, null))
       .mockResolvedValue(job({ id: 4, status: 'running' }))
     renderPage()
-    await userEvent.click(await screen.findByLabelText(LABEL))
+    await userEvent.click(await screen.findByRole('checkbox', { name: LABEL }))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
 
     await screen.findByRole('button', { name: 'Pause' })
-    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull()
     act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
 
-    expect(await screen.findByLabelText(LABEL)).not.toBeChecked()
+    expect(await screen.findByRole('checkbox', { name: LABEL })).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 })
 
 describe('the polish-accepted checkbox and what Run pipeline sends', () => {
-  const REVIEW = 'Also review lines already accepted'
-  const POLISH = 'Also polish lines already accepted'
+  const REVIEW = 'Review'
+  const POLISH = 'Fluency'
 
   function noRunYet(review: string | undefined, fluency: string | undefined) {
     vi.spyOn(api, 'getProject').mockResolvedValue({
@@ -530,7 +530,7 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
   test('a ticked box sends fluency_accepted true and leaves review_accepted false', async () => {
     const { run } = noRunYet('local', 'local')
     renderPage()
-    await userEvent.click(await screen.findByLabelText(POLISH))
+    await userEvent.click(await screen.findByRole('checkbox', { name: POLISH }))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
   })
@@ -538,8 +538,8 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
   test('both boxes ticked send both options', async () => {
     const { run } = noRunYet('local', 'local')
     renderPage()
-    await userEvent.click(await screen.findByLabelText(REVIEW))
-    await userEvent.click(screen.getByLabelText(POLISH))
+    await userEvent.click(await screen.findByRole('checkbox', { name: REVIEW }))
+    await userEvent.click(screen.getByRole('checkbox', { name: POLISH }))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: true })
   })
@@ -547,7 +547,7 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
   test('an unticked box sends fluency_accepted false', async () => {
     const { run } = noRunYet(undefined, 'local')
     renderPage()
-    await screen.findByLabelText(POLISH)
+    await screen.findByRole('checkbox', { name: POLISH })
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
@@ -556,8 +556,8 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
     const { run } = noRunYet('local', undefined)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
-    expect(screen.queryByLabelText(POLISH)).toBeNull()
-    expect(screen.getByLabelText(REVIEW)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
+    expect(screen.getByRole('checkbox', { name: REVIEW })).toBeInTheDocument()
     expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
@@ -568,7 +568,7 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
     noRunYet('local', fluency)
     renderPage()
     await screen.findByRole('button', { name: 'Run pipeline' })
-    expect(screen.queryByLabelText(POLISH)).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
   })
 
   test('a project read without a fluency runner hides the box and clears a ticked one', async () => {
@@ -580,8 +580,8 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { review: 'local' } })
     act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
     await screen.findByRole('button', { name: 'Run pipeline' })
-    await waitFor(() => expect(screen.queryByLabelText(POLISH)).toBeNull())
-    expect(screen.getByLabelText(REVIEW)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull())
+    expect(screen.getByRole('checkbox', { name: REVIEW })).toBeInTheDocument()
   })
 
   test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
@@ -590,15 +590,15 @@ describe('the polish-accepted checkbox and what Run pipeline sends', () => {
       .mockRejectedValueOnce(new api.ApiError(404, null))
       .mockResolvedValue(job({ id: 4, status: 'running' }))
     renderPage()
-    await userEvent.click(await screen.findByLabelText(POLISH))
+    await userEvent.click(await screen.findByRole('checkbox', { name: POLISH }))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
 
     await screen.findByRole('button', { name: 'Pause' })
-    expect(screen.queryByLabelText(POLISH)).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: POLISH })).toBeNull()
     act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
 
-    expect(await screen.findByLabelText(POLISH)).not.toBeChecked()
+    expect(await screen.findByRole('checkbox', { name: POLISH })).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
     expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })

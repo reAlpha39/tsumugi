@@ -1863,6 +1863,36 @@ test.describe('layout sweep', () => {
       })
     }
 
+    for (const theme of ['light', 'dark']) {
+      test(`the accepted-line options stay in the Pipeline header in ${theme}`, async ({ page }) => {
+        await session(page)
+        await page.route(/\/api\/projects\/layout$/, async (route) => {
+          const response = await route.fetch()
+          const project = await response.json()
+          await route.fulfill({ response, json: { ...project, stage_runners: { ...project.stage_runners, review: 'fake', fluency: 'fake' } } })
+        })
+        // A stopped run shows Resume too, the widest the header gets.
+        await page.route('**/api/projects/layout/jobs/latest', async (route) => {
+          const response = await route.fetch()
+          await route.fulfill({ response, json: { ...(await response.json()), status: 'cancelled', started_at: '2026-12-23T01:00:00Z', finished_at: '2026-12-23T02:14:12Z' } })
+        })
+        for (const width of [360, 896, 1280, 1440]) {
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto('/p/layout/pipeline')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
+          const options = page.getByRole('group', { name: 'Include accepted lines in' })
+          await options.getByRole('checkbox', { name: 'Fluency' }).check({ timeout: 5000 })
+          const [group, run] = [(await options.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!]
+          expect(group.height, `one row at ${width}px`).toBeLessThanOrEqual(36)
+          if (width === 360) expect(group.y + group.height, 'above the buttons').toBeLessThanOrEqual(run.y)
+          if (width === 896) expect(group.y, 'under the buttons').toBeGreaterThanOrEqual(run.y + run.height)
+          if (width === 1440) expect(group.x + group.width, 'left of the buttons').toBeLessThanOrEqual(run.x)
+          expect(await sweep(page)).toEqual([])
+        }
+      })
+    }
+
     for (const { path, title, control } of [
       { path: '/', title: 'Projects', control: 'New project' },
       { path: '/p/layout/pipeline', title: 'Pipeline', control: 'Run pipeline' },
