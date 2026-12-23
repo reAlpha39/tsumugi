@@ -103,7 +103,11 @@ export const EventRow = memo(function EventRow({
       </div>
       {event.decision && <Note event={event} />}
       {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && <Detail event={event} />}
-      {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && <FailureDiagnostics data={event.data.diagnostics} slug={slug} />}
+      {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && (
+        <div className="ml-38 @max-[480px]:ml-0">
+          <FailureDiagnostics data={event.data.diagnostics} slug={slug} />
+        </div>
+      )}
       {view === 'verbose' && (event.kind === 'output' || event.kind === 'tool') && <Detail event={event} folded />}
     </li>
   )
