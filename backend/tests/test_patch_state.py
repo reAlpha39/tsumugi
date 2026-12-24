@@ -186,13 +186,14 @@ def _revise(db, line, text):
 
 
 def test_changed_lines_counts_each_live_line_once(db, project, imported_lines, tmp_path):
-    first, second, orphan = imported_lines[:3]
+    first, second, orphan, untouched = imported_lines[:4]
     _translated(db, first)
     _built(db, project, tmp_path)
     first.translation = "Hold on."
     orphan.status = "orphaned"
     for line in (first, first, second, orphan):
         _revise(db, line, "x")
+    db.add(Revision(line_id=untouched.id, stage="human", author="o", text="x", created_at=T - timedelta(seconds=1)))
     build = _facts(db, tmp_path)["build"]
     assert (build["state"], build["changed_lines"]) == ("stale", 2)
 
@@ -215,3 +216,12 @@ def test_a_missing_patch_has_no_facts(db, project, imported_lines, tmp_path):
     assert _facts(db, tmp_path)["build"] == {
         "state": "not_built", "installable": False, "built_at": None, "changed_lines": 0,
         "file": None, "errors_left_out": None, "font_lowered": None}
+
+
+def test_a_patch_built_under_other_macro_settings_is_not_installable(db, project, imported_lines, tmp_path):
+    _translated(db, imported_lines[0])
+    patch = _built(db, project, tmp_path)
+    write_build_policy(patch.parent, engine=project.engine, mapping={"[me]": "I"}, masking_context=(), built_at=T,
+                       errors_left_out=0, font_lowered=0)
+    build = _facts(db, tmp_path)["build"]
+    assert patch.exists() and (build["state"], build["installable"]) == ("stale", False)
