@@ -241,10 +241,12 @@ the README's engine table (import only until Part 2), and the limits below in `d
 **Text to script.** For each translated message:
 
 1. Drop any `《…》` and split the text into words, with each `[Tn]` still a token.
-2. In the words, write `/`, `[`, `]`, `\` and `$` by number (`\$47;`), because they have a meaning inside a group. `'` and
-   `"` stay as they are: by number they sit too close to the next letter in Amakano PE.
+2. In the words, write `/`, `[`, `]`, `\` and `$` by number (`\$47;`), because they have a meaning inside a group. `'`
+   is written `\'`, because Amakano PE reads two of them outside `"…"` as a pair of quotes and draws each one twice. `"`
+   stays as it is: escaped, it gets an extra `"` at the end of the line, and by number it sits badly against the letters.
 3. Write each word as a `[word]` group. A `$strNN` stays inside its word's group: without brackets the row breaks in the
-   middle of the player's name. A digit right after it is written by number, or it would read as part of the code. Size,
+   middle of the player's name. A digit right after it is written by number, or it would read as part of the code. A full
+   stop right after it starts a new group (`[$str20][.]`), or the game shows the code's own letters. Size,
    colour and `\n\w0;` codes stay outside and split the word into two groups. The raw codes replace their tokens last, so
    step 2 never touches them.
 4. Put the whole English in the message's first non-empty piece, and empty the others. Every piece keeps its own trailing
@@ -326,12 +328,22 @@ fixed `__key__.dat` seed. The builder is `.superpowers/cs2-probe/part2_test_patc
 | Amakano PE | A name typed in English letters | accepted and shown |
 | Amakano PE | `'` and `"` as they are, by number, and as curly quotes | as they are looks right; by number is too tight, curly is too wide |
 
-Not checked in a game: `'` as it is in a Yakusoku message (`"` showed correctly in the first test), the full-width
-`［ ］ ＄ ＼` in a choice, and either Kuroinu Gaiden or Amakano+.
+The field check on 2026-12-24 read lines built from the two real projects, and then three more rounds of test lines:
 
-Also not seen in a game: `―` inside a word group. Its second cp932 byte is the one `\` has, and Build writes every `—` as
-`―`. The games' own ruby holds such characters in brackets (`[十河/とがわ]` in Yakusoku, `[手紙/メール]` in Amakano PE), so
-it should be read as one character. If it is not, keep `―` outside the group.
+| Game | Check | Result |
+|---|---|---|
+| Both | `% ~ * & # ; @ \| + = ( ) < > ^ _ { }` and a backtick, half-width | drawn as they are |
+| Yakusoku | `―` inside a word group (`Well―no`) | one character |
+| Yakusoku | `'` as it is, and `\'` | both right |
+| Amakano PE | Two or more `'` outside `"…"`, as they are | each `'` of a pair is drawn twice; a single one is right |
+| Amakano PE | `\'`, also inside `"…"` and in small text | right |
+| Amakano PE | An odd number of `"`, as they are or as `\"` | an extra `"` at the end of the line |
+| Amakano PE | `$str20` followed by `.` in one group | shows `$str20.` |
+| Amakano PE | `[$str20][.]` and `[$str20][...]` | the name, then the stop |
+| Amakano PE | `$str20` followed by one of `, ! ? - ' " ) : ;` | the name |
+
+Not checked in a game: the full-width `［ ］ ＄ ＼` in a choice, an apostrophe or a player's name in a choice of a game that
+pairs quotes (Amakano PE has no choices), and either Kuroinu Gaiden or Amakano+.
 
 ## Tests
 

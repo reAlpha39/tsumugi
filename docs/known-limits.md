@@ -480,7 +480,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A message with commands between its pieces shows the whole English before those commands run, so a pause or a change of face in the middle of the sentence comes after the line.
 - A choice longer than about 65 letters runs off its row, and QC does not check for it.
 - A choice's letters are unevenly spaced.
-- How the game draws the half-width signs `% ~ * & # ; @ |` is not checked. They are written as they are.
+- In アマカノ PE a line with an odd number of `"` gets an extra `"` at its end, for example a speech that opens in one box and closes in the next. 12 of its 43,131 lines have such a speech. 約束の夏 does not do this.
+- An apostrophe in a choice is written as it is. A game that pairs quotes, as アマカノ PE does in messages, might draw two of them wrongly. アマカノ PE has no choices, and 約束の夏 does not pair quotes in messages.
 - If the server stops between copying the patch into the game and saving that it did, the archive stays in the game folder with no record, and Uninstall leaves it. Delete that `updateNN.int` by hand.
 - `\` shows as a yen sign.
 - Scene titles and menu text are not imported.
