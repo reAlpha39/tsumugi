@@ -27,5 +27,26 @@ def script(*lines: str) -> bytes:
 
 
 ROOT = b"basic.utf8_flag=0\r\n"
-SYSTEM = b"local DIVISION=32\r\n"
+
+
+def system_lua(code="code", ptr="ptr", put="putflag", target="target", opt="opt") -> bytes:
+    """The lines of `system.lua` that the edits look for. Not a working program."""
+    return "\r\n".join([
+        "local DIVISION=32",
+        "\tlocal logtbl={tag=stag,text=stext}",
+        "\t\tlocal fnt=font.create(opt.fp)",
+        "\t\t\tFONT_PUT_CODE(tex,fnt,v,textx,opt.y,opt)",
+        "\t\t\ttextx=textx+opt.px",
+        "\t\ttextf=font.create(opt.fp)",
+        f"\t\t\t\tFONT_PUT_CODE({target},textf,c,textx,texty,{opt})",
+        f"\t\t\t\ttextx=textx+{opt}.px",
+        "\t\t\t\tlocal kinsokunum=0",
+        f"\t\t\t\t\t\tif {put} and h=={code}[{ptr}+kinsokunum] then flag=true end",
+        f"\t\t\t\tif textx+kinsokunum*{opt}.px>={opt}.x+{opt}.w*{opt}.px then",
+        "",
+    ]).encode()
+
+
+SYSTEM = system_lua()
+OLD_SYSTEM = system_lua("textcode", "textptr", "textputflag", "texttarget", "textopt")
 UI = script('spputtext "window:text",0,%text,{font="text",wait=(7-_textspeed)*15,w=30,h=5},{font="rubytext"}')
