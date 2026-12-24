@@ -1,6 +1,6 @@
 """The CatSystem2 reader against installed games.
 
-Set `CATSYSTEM2_REAL_GAME` in `local.env` to one or more game folders, split by `;`; unset, these tests skip. The game
+Set `CATSYSTEM2_REAL_GAME` in `local.env` to one or more game folders, split by `;`; unset, the game tests skip. The game
 folder is only read: every write goes into a temporary folder.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -28,7 +29,7 @@ from app.engines.yuris.adapter import _nowrap_settings
 GAMES = [Path(p) for p in os.environ.get("CATSYSTEM2_REAL_GAME", "").split(";") if p]
 _NOT_COMPARED = ("\\@", "\\n", "\r", "\n")  # VNTextPatch and our reader treat breaks differently
 
-pytestmark = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")
+needs_game = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")
 
 
 def _bare(text: str) -> str:
@@ -37,6 +38,18 @@ def _bare(text: str) -> str:
     return text
 
 
+def _view_loses_text(source: str) -> bool:
+    """Whether the masked view differs from the source by more than its line breaks and `[` escapes."""
+    got = re.sub(r"\[\[(T[0-9]+)\]\]", r"[\1]", mask(source, ParserConfig()).view)
+    return got != source.replace("\n", "").replace("[[", "[")
+
+
+def test_the_view_check_notices_lost_text():
+    assert _view_loses_text("あ\n;い")
+    assert not _view_loses_text("あ\nい[T0]")
+
+
+@needs_game
 @pytest.mark.parametrize("game", GAMES, ids=lambda game: game.name)
 def test_every_script_imports_and_masks(tmp_path, game):
     assert isinstance(detect(load_settings(), game), CatSystem2Adapter)
@@ -46,11 +59,12 @@ def test_every_script_imports_and_masks(tmp_path, game):
     for file in result.files:
         for message in read_messages((tmp_path / "source.new" / file.relative_path).read_bytes()):
             tokens = tuple(f"[T{i}]" for i in range(len(to_plain(message.raw)[1])))
-            if mask(message.source, ParserConfig()).tags != tokens:
+            if mask(message.source, ParserConfig()).tags != tokens or _view_loses_text(message.source):
                 problems.append((file.relative_path, message.source))
     assert problems == []
 
 
+@needs_game
 @pytest.mark.skipif(sys.platform != "win32", reason="the bundled VNTextPatch runs on Windows")
 @pytest.mark.parametrize("game", GAMES, ids=lambda game: game.name)
 def test_every_script_reads_the_same_text_as_vntextpatch(tmp_path, game):
