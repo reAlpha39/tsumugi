@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import struct
 import zlib
 from pathlib import Path
 
@@ -30,3 +31,16 @@ def make_exe(passphrase: bytes = PASSPHRASE) -> bytes:
 
 def write_archive(path: Path, files: dict[str, bytes], *, passphrase: bytes = PASSPHRASE, key_seed: int = 1) -> None:
     path.write_bytes(build_archive(list(files.items()), toc_seed(passphrase), key_seed))
+
+
+def make_cst(strings: list[tuple[int, str]], *, compress: bool = True) -> bytes:
+    """A `.cst` script: one block, then an offset table and the `(type, text)` strings."""
+    area, offsets = b"", []
+    for kind, text in strings:
+        offsets.append(len(area))
+        area += bytes((1, kind)) + text.encode("cp932") + b"\0"
+    table = struct.pack(f"<{len(offsets)}I", *offsets)
+    rest = struct.pack("<3I", 1, 8, 8 + len(table)) + struct.pack("<2I", len(strings), 0) + table + area
+    body = struct.pack("<I", len(rest) - 12) + rest  # the body less its 16 header bytes
+    packed = zlib.compress(body) if compress else b""
+    return b"CatScene" + struct.pack("<II", len(packed), len(body)) + (packed or body)
