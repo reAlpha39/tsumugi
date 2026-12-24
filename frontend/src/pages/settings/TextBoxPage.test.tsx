@@ -150,6 +150,14 @@ test('a catsystem2 project has the normal size field and neither a font size fie
   expect(screen.queryByRole('button', { name: '+ Add setting' })).not.toBeInTheDocument()
 })
 
+test('an nscripter2 project has the two size fields only and no Parser card', async () => {
+  renderBgi({}, 'nscripter2')
+  expect(await screen.findAllByRole('spinbutton')).toHaveLength(2)
+  expect(screen.queryByRole('heading', { name: 'Parser' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '+ Add setting' })).not.toBeInTheDocument()
+})
+
 test.each([
   ['70', { cs2_normal_chars: 70 }],
   ['', {}],

@@ -179,9 +179,9 @@ export function TextBoxPage(): JSX.Element {
           {engine === 'siglus' && (
             <MessageFontSection project={data.project} onSaved={refreshProject} onDirtyChange={setFontDirty} />
           )}
-          {/* The parser keys are read by the Kirikiri parser; a BGI, Artemis or CatSystem2 import never looks at them.
-              CatSystem2 gets no Parser card at all. */}
-          {engine === 'catsystem2' ? null : PARSER_IS_KIRIKIRIS.has(engine) ? (
+          {/* The parser keys are read by the Kirikiri parser; a BGI, Artemis, CatSystem2 or NScripter2 import never looks
+              at them. CatSystem2 and NScripter2 get no Parser card at all. */}
+          {engine === 'catsystem2' || engine === 'nscripter2' ? null : PARSER_IS_KIRIKIRIS.has(engine) ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
                 The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools

@@ -7,20 +7,21 @@ export const IsHostContext = createContext<boolean>(false)
 /** True on the host, or on a LAN device while the host has turned on Allow host actions from the LAN. */
 export const HostActionsContext = createContext<boolean>(false)
 
-/** `Project.engine`: `kirikiri`, `bgi`, `yuris`, `artemis`, `siglus`, `advhd`, `hibiki` or `catsystem2`. Kirikiri is
- * the default, the only engine before BGI existed, so a component rendered outside the shell (a test, a page without a
- * project) keeps the copy it had. */
+/** `Project.engine`: `kirikiri`, `bgi`, `yuris`, `artemis`, `siglus`, `advhd`, `hibiki`, `catsystem2` or `nscripter2`.
+ * Kirikiri is the default, the only engine before BGI existed, so a component rendered outside the shell (a test, a
+ * page without a project) keeps the copy it had. */
 export const EngineContext = createContext<string>('kirikiri')
 
 /** True for an engine whose raw scripts come from an extraction job that needs no host actions (BGI, Yu-ris, Artemis,
- * Siglus, AdvHD, Hibiki and CatSystem2), rather than the Kirikiri dump, bundled-tool chain or agent. */
+ * Siglus, AdvHD, Hibiki, CatSystem2 and NScripter2), rather than the Kirikiri dump, bundled-tool chain or agent. */
 export function extractsByJob(engine: string): boolean {
   return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'siglus' || engine === 'advhd' || importsDirectly(engine)
 }
 
-/** True for an engine whose job reads the scripts straight from the game folder and imports them (Hibiki, CatSystem2). */
+/** True for an engine whose job reads the scripts straight from the game folder and imports them (Hibiki, CatSystem2,
+ * NScripter2). */
 export function importsDirectly(engine: string): boolean {
-  return engine === 'hibiki' || engine === 'catsystem2'
+  return engine === 'hibiki' || engine === 'catsystem2' || engine === 'nscripter2'
 }
 
 /** What ProjectShell hands its pages through the Outlet. */

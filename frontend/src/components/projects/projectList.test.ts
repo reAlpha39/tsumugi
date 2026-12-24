@@ -44,6 +44,7 @@ describe('constants', () => {
     expect(ENGINE_LABELS).toEqual({
       kirikiri: 'Kirikiri', bgi: 'BGI', yuris: 'Yu-ris', artemis: 'Artemis', siglus: 'Siglus', advhd: 'AdvHD',
       hibiki: 'Hibiki', catsystem2: 'CatSystem2',
+      nscripter2: 'NScripter2',
     })
   })
 })

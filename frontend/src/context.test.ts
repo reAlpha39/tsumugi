@@ -22,3 +22,8 @@ test('catsystem2 gets its raw scripts from a job that reads the game folder, as 
   expect(importsDirectly('hibiki')).toBe(true)
   expect(importsDirectly('bgi')).toBe(false)
 })
+
+test('nscripter2 gets its raw scripts from a job that reads the game folder too', () => {
+  expect(extractsByJob('nscripter2')).toBe(true)
+  expect(importsDirectly('nscripter2')).toBe(true)
+})

@@ -32,6 +32,7 @@ export const ENGINE_LABELS: Record<string, string> = {
   hibiki: 'Hibiki',
   advhd: 'AdvHD',
   catsystem2: 'CatSystem2',
+  nscripter2: 'NScripter2',
 }
 
 const RUNNING_STATUSES = ['running', 'queued', 'paused']
