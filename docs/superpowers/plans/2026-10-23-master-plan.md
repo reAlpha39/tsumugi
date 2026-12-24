@@ -588,7 +588,11 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 ### CatSystem2 as an eighth engine, Part 1: import (2026-12-24)
 
-**Status: merged to `main` `62ecd79c` from `feat/catsystem2-import`, pushed, deployed on Windows and field-checked 2026-12-24 on 約束の夏 and アマカノ PerfectEdition (see AGENTS.md).** Spec `specs/2026-12-24-catsystem2-engine-design.md`; plan `plans/2026-12-24-catsystem2-part1-import.md`. Built: detection, the archive key from the exe, the `.int` and `.cst` readers, the streamed import job shared with Hibiki, text box settings and the app's wording. Part 2 (build, install, uninstall through one added `updateNN.int`) has no plan yet: it follows two in-game test patches, on 約束の夏 and アマカノ PerfectEdition.
+**Status: merged to `main` `62ecd79c` from `feat/catsystem2-import`, pushed, deployed on Windows and field-checked 2026-12-24 on 約束の夏 and アマカノ PerfectEdition (see AGENTS.md).** Spec `specs/2026-12-24-catsystem2-engine-design.md`; plan `plans/2026-12-24-catsystem2-part1-import.md`. Built: detection, the archive key from the exe, the `.int` and `.cst` readers, the streamed import job shared with Hibiki, text box settings and the app's wording.
+
+### CatSystem2, Part 2: build and install (2026-12-24)
+
+**Status: merged to local `main` from `feat/catsystem2-build`, not pushed or deployed.** Spec as above; plan `plans/2026-12-24-catsystem2-part2-build.md`. Built: scripts written back, the English text rules checked in two rounds of in-game test patches, `patch.int` with every script and the archive read back, Install as one added `updateNN.int` and Uninstall. Checked on the four owned games on Windows from a temp folder (see AGENTS.md). Field check after deploy: the spec's steps 1, 2 and 4.
 
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.

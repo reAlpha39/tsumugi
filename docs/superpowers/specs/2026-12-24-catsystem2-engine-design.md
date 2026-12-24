@@ -24,7 +24,7 @@ English speaker name appeared.
 
 ## Measured on the test games
 
-"Measured" means run on the owner's files on 2026-12-24. Anything not measured is listed under "Checks in the game".
+"Measured" means run on the owner's files on 2026-12-24. What only a running game can show is under "Checked in the games".
 The working prototype is in `.superpowers/cs2-probe/` (git-ignored): `kiflib.py` reads and decrypts an archive,
 `e2.py` encrypts one, `lines.py` reads a script. It is a reference for the formulas, not code to copy in.
 
@@ -79,11 +79,11 @@ and the strings. Each string is `0x01`, a type byte, cp932 text and a NUL:
 | `\n` | row break, usually at the start of a later piece | all four |
 | `\@` | unknown; often at the end of a piece | all four |
 | `[渚沙/なぎさ]` | ruby: base, reading | Yakusoku 206, Amakano+ 59, Amakano PE 84 |
-| `[word]` | keeps a word whole when the row wraps | none; VNTextPatch writes it, and it worked in the test |
+| `[word]` | keeps a word whole when the row wraps, a `$strNN` inside it included | none; VNTextPatch writes it, and it worked in the tests |
 | `\fs` `\fss` `\fl` `\fll` `\fn` `\f35` | text size: small, smaller, large, larger, normal, a number | all four, 192 in total |
 | `\n\w0;` | a second voice in the same box: 「A」, row break, 「B」 | 14 in total |
 | `\c0xff9875ef;` | text colour | 1 |
-| `\$39;` | a character by number, here `'` | VNTextPatch writes it, and it worked in the test |
+| `\$39;` | a character by number, here `'` | VNTextPatch writes it. It shows the right character, but Amakano PE draws `'` and `"` written this way too close to the next letter |
 | `$str20`, `$str10` | a string variable; 20 and 10 are the player's given name and surname | Amakano+, Amakano PE |
 
 `\@` stays where the game has it and is never added.
@@ -98,6 +98,11 @@ and the strings. Each string is `0x01`, a type byte, cp932 text and a NUL:
 
 A choice is a run of `0x30` commands after an `fselect` command: `0 00_08_1 神宮の様子を見に行く` is the index, the
 target and the text. Spaces separate the fields. VNTextPatch writes English choices with full-width spaces.
+
+In the game (Yakusoku): a normal space cuts the choice off at the first word. Full-width spaces keep it whole and on one
+row, with uneven letter spacing. `'`, `"`, `/` and `-` show as they are. `[word]` loses its brackets, `$50` shows as
+`0x50`, a number code shows as text, and a no-break space draws a dot. A row holds 77 half-width characters, a full-width
+space counting as two, and the rest is hidden.
 
 Yakusoku also has 121 `scene <title>` commands. No other command in the four games holds Japanese text.
 
@@ -116,8 +121,8 @@ Yakusoku also has 121 `scene <title>` commands. No other command in the four gam
   characters.
 - Normal text: about 70 characters per row, two rows used.
 - Rows wrap between `[word]` groups by themselves at both sizes.
-- The box differs by game. Amakano PE has 199 messages of three rows, and Kuroinu Gaiden has rows of up to 59 Japanese
-  characters.
+- The box differs by game. Amakano PE holds three rows of about 50 characters at normal size and 58 in small text; a
+  fourth row is cut off by the buttons. Kuroinu Gaiden has rows of up to 59 Japanese characters.
 
 ## Goals
 
@@ -236,16 +241,19 @@ the README's engine table (import only until Part 2), and the limits below in `d
 **Text to script.** For each translated message:
 
 1. Drop any `《…》` and split the text into words, with each `[Tn]` still a token.
-2. In the words, write `'` as `\$39;` and `"` as `\$34;`, as VNTextPatch does. `/`, `[`, `]`, `\` and `$` have a meaning
-   inside a group, so they use the same numeric form.
-3. Write each word as a `[word]` group. A word holding `$strNN` is written without the brackets, because the games
-   themselves use it only in plain text. Size, colour and `\n\w0;` codes stay outside, and what follows one is never a
-   bare letter or digit, because `\fs` followed by `s` would read as another code. A `$strNN` word that would break that
-   rule is put in a group after all. The raw codes replace their tokens last, so step 2 never touches them.
+2. In the words, write `/`, `[`, `]`, `\` and `$` by number (`\$47;`), because they have a meaning inside a group. `'` and
+   `"` stay as they are: by number they sit too close to the next letter in Amakano PE.
+3. Write each word as a `[word]` group. A `$strNN` stays inside its word's group: without brackets the row breaks in the
+   middle of the player's name. A digit right after it is written by number, or it would read as part of the code. Size,
+   colour and `\n\w0;` codes stay outside and split the word into two groups. The raw codes replace their tokens last, so
+   step 2 never touches them.
 4. Put the whole English in the message's first non-empty piece, and empty the others. Every piece keeps its own trailing
    `\@`. No string is added or removed.
-5. If the text needs more rows than the box has at `cs2_normal_chars`, start it with `\fs`. A line with a size code of its
-   own is left alone.
+5. If the text needs more rows than the box has at `cs2_normal_chars`, or holds a word wider than that, start it with
+   `\fs`. A line with a size code of its own is left alone.
+
+A translation with nothing but spaces leaves the message's text as it is (four lines in Yakusoku hold only an ideographic
+space).
 
 Where a message has commands between its pieces, the English appears before them, so a pause or a change of face in the
 middle of the sentence happens after the whole line is shown. That is about 3% of messages in the two Amakano games.
@@ -262,8 +270,8 @@ so the text fits the box") counts these messages too.
 - A `$str` speaker is never written, whatever English `主人公` has.
 - Names are written as they are, with normal spaces and no number codes, as VNTextPatch does.
 
-**Choices** keep their index and target. Only the text changes, with no word groups, size code or number codes:
-VNTextPatch writes `'` as it is there. Spaces are written full-width unless the check below shows a normal space works.
+**Choices** keep their index and target. Only the text changes, with no word groups, size code or number codes. A space,
+`[`, `]`, `$` and `\` are written as their full-width forms; every other character stays as it is.
 
 **The archive.** `build/patch.int` holds `__key__.dat` first and then only the scripts that changed, encrypted with the
 game's key. Build then reads the file back. The names must match, and each script must differ from the original only in the
@@ -278,7 +286,10 @@ one as in Yu-ris.
   overwrites it. It is left out of the check for changed archives below.
 - If the game already has `update99.int`, Install is refused.
 - If `scene.int` or any update archive has changed name or size since the import, Install is refused with "the game's
-  archives changed; import the game again". Otherwise an old script would hide the newer one.
+  archives changed; import the game again, then build". Otherwise an old script would hide the newer one. A link to an
+  archive counts, as it does in the import.
+- The import record is part of what marks a patch out of date, so after that new import the Patch page asks for a Build,
+  even when no translated script changed.
 
 **Uninstall** deletes our archive only while its hash is still ours.
 
@@ -290,26 +301,37 @@ one as in Yu-ris.
 - `\n\w0;` starts a new row that the box check does not count (14 messages).
 - A line's `$str20` counts as no characters in the box check, so a long player name can push a full line over.
 - `\fl` and `\fll` lines hold fewer characters than the box check assumes.
+- A choice longer than about 65 letters runs off its row, and QC does not check for it.
 - The starting box values come from one game.
 
-## Checks in the game
+## Checked in the games
 
-These are the assumptions no measurement covers. None of them blocks Part 1. They are run before Part 2's text rules are
-written, with two hand-made test archives, as on 2026-12-24: one for Yakusoku and one for Amakano PE.
-Both carry the fixed `__key__.dat` seed, so they also show that the games accept it.
+Run on 2026-12-24 with four hand-made test archives, two per game, before Part 2's plan was written. Each carried our
+fixed `__key__.dat` seed. The builder is `.superpowers/cs2-probe/part2_test_patches.py` (git-ignored).
 
-| Game | Check | If it fails |
+| Game | Check | Result |
 |---|---|---|
-| Amakano PE | A message of two pieces side by side, the second starting with `\n` in the original and now empty, shows with no blank row and no extra click. This is over a third of the messages in both Amakano games | keep one space in the emptied piece |
-| Yakusoku | A message whose later pieces are emptied, with commands between them, shows once and waits for one click | keep one space in each emptied piece; else split such messages at the commands |
-| Yakusoku | `\fs[word]` works. The games write `\fs「…」`, and the first test wrote `\fs\@[word]` | write `\fs\@[word]` |
-| Yakusoku | `\$47;`, `\$91;`, `\$93;`, `\$92;` and `\$36;` show `/ [ ] \ $` | leave a word with `/` ungrouped, write `( )` for `[ ]`, and refuse the other two by naming the line |
-| Yakusoku | A choice with normal spaces and an apostrophe shows whole and leads to the right scene | keep full-width spaces; write `’` for the apostrophe |
-| Yakusoku | `りんか＠Shrine Maiden` shows only "Shrine Maiden" in the name box | leave names with `＠` in Japanese |
-| Yakusoku | English names keep their colour and voice | write `涼太＠Ryouta`, if the check above passes |
-| Amakano PE | `update05.int` wins over `UPDATE01`, shown by a script both hold | stop and ask the owner: the only other way replaces an archive the game shipped, which this design rules out |
-| Amakano PE | `"$str20-san,` with no brackets shows the player's name and the quote mark, and wraps whole. `[$str20-san]` in the same line shows whether a group works too | use whichever works; if neither, ask the owner |
-| Amakano PE | A name typed in English letters on the name screen (its limit is set to 12) is accepted and shown | consider changing the screen's default name in the patch |
+| Both | The game accepts our key seed | yes |
+| Amakano PE | A later piece that is now empty, with nothing between the pieces (two and three pieces) | shows once, one click |
+| Both | Later pieces emptied to `\@` or nothing, with commands between them | shows once, one click |
+| Yakusoku | `\fs[word]` | works |
+| Yakusoku | `\$47;`, `\$91;`, `\$93;`, `\$92;` and `\$36;` | show `/ [ ] $`, and `\` as a yen sign |
+| Yakusoku | A choice with normal spaces | cut off after the first word, so spaces are full-width |
+| Yakusoku | Each choice leads to its own scene | yes, all four |
+| Yakusoku | `りんか＠Shrine Maiden` | the name box says only "Shrine Maiden" |
+| Yakusoku | `Ryouta`, `涼太＠Ryouta` and `Rinka` as the name | shown in the same box; the voice button stays lit on voiced lines |
+| Amakano PE | `Mizuki` as the name | shown, and her voice plays |
+| Amakano PE | `update05.int` against `UPDATE01`, for a script both hold | ours is shown |
+| Amakano PE | `$str20-san,` with and without brackets | without, a row breaks inside the name; with, it stays whole |
+| Amakano PE | A name typed in English letters | accepted and shown |
+| Amakano PE | `'` and `"` as they are, by number, and as curly quotes | as they are looks right; by number is too tight, curly is too wide |
+
+Not checked in a game: `'` as it is in a Yakusoku message (`"` showed correctly in the first test), the full-width
+`［ ］ ＄ ＼` in a choice, and either Kuroinu Gaiden or Amakano+.
+
+Also not seen in a game: `―` inside a word group. Its second cp932 byte is the one `\` has, and Build writes every `—` as
+`―`. The games' own ruby holds such characters in brackets (`[十河/とがわ]` in Yakusoku, `[手紙/メール]` in Amakano PE), so
+it should be read as one character. If it is not, keep `―` outside the group.
 
 ## Tests
 
@@ -326,10 +348,12 @@ Both carry the fixed `__key__.dat` seed, so they also show that the games accept
 ## Field check
 
 1. **Yakusoku:** import; confirm 32,925 messages, 4 choices and nothing unreadable. Translate `00_01` and `00_08`,
-   Build and Install. Read both scenes, one line in small text and the choice. Re-import while installed and confirm every
+   Build and Install. Read both scenes, a line with a dash inside a word
+   (`Wait―what`), one line in small text, the choice, and a line holding `% ~ * & # ; @ |` (none of the four games uses
+   them half-width, so nothing shows yet how they are drawn). Re-import while installed and confirm every
    line is kept and none orphaned. Uninstall, and confirm the folder is as it was.
-2. **Amakano PE:** import; translate a scene that `UPDATE01` replaces, and confirm the English shows from `update05.int`.
-   Set the box for this game first.
+2. **Amakano PE:** set the box to 58 x 3 with 50 at normal size, then translate a scene that `UPDATE01` replaces, and
+   confirm the English shows from `update05.int`.
 3. **Kuroinu Gaiden:** import only, for the embedded key.
 4. Settings > Text box and the Patch page in Light and Dark at 896 and 1440 px.
 
