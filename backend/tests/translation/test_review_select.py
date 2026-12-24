@@ -68,6 +68,20 @@ def test_needs_review_filter_predicate(ctx_with_lines):
         assert matched_ids == {l1.id, l4.id, l5.id}
 
 
+def test_a_copy_written_after_the_review_answer_needs_review_again(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Copied"
+        db.add(AiResponse(line_id=line.id, stage="review", author="agy", action="kept", created_at=t0))
+        db.add(Revision(line_id=line.id, stage="tm", author="rule", text="Copied", created_at=t1))
+        db.commit()
+
+        assert db.scalar(select(Line.id).where(Line.id == line.id, needs_review_filter())) == line.id
+
+
 def test_a_review_rewrite_does_not_make_the_line_need_review_again(ctx_with_lines):
     """The rewrite's own revision (stage "review") is newer than the draft; only draft and autofix revisions count."""
     ctx, lines = ctx_with_lines

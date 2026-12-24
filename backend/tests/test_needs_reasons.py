@@ -68,6 +68,7 @@ def test_reason_groups_order_and_labels():
         "review-failed",
         "fluency-failed",
         "runner-error",
+        "not-copied",
         "tag-problem",
         "japanese-left",
         "punctuation",

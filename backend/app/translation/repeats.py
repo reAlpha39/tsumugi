@@ -1,13 +1,14 @@
 """Finds the scenes a game stores twice, and which untranslated lines are copies of another line."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, Project
+from app.db.models import AiResponse, Line, Project, Revision
 from app.importer import ORPHANED
 from app.projects import parser_config
+from app.qc.rules import apply_qc, qc_env
 from app.translation.chunker import _parses
 
 MIN_RUN = 10
@@ -25,6 +26,12 @@ class HeldLine(NamedTuple):
     file_id: int
     ordinal: int
     first_id: int
+
+
+class Copied(NamedTuple):
+    line_ids: list[int]
+    accepted: int
+    missing: list[int]  # copies whose first copy has no English
 
 
 def repeat_groups(lines: Sequence[SceneLine]) -> list[list[int]]:
@@ -84,3 +91,34 @@ def held_lines(db: Session, scope: dict) -> dict[int, HeldLine]:
         if copies and _parses(db.get(Line, copies[0].id), config):
             held.update({r.id: HeldLine(r.file_id, r.ordinal, first.id) for r in copies})
     return held
+
+
+def copy_repeats(db: Session, job_id: int, held: Mapping[int, HeldLine]) -> Copied:
+    """Writes each first copy's English into its held copies, with QC of their own. Does not commit."""
+    config = parser_config(db.query(Project).one())
+    env = qc_env(db)
+    line_ids, missing, accepted = [], [], 0
+    for line_id, copy in held.items():
+        # populate_existing: accept_clean's bulk update leaves loaded lines with their old status
+        first = db.get(Line, copy.first_id, populate_existing=True)
+        if not first.translation:
+            missing.append(line_id)
+            continue
+        line = db.get(Line, line_id)
+        line.translation = first.translation
+        line.status = "drafted"
+        line.flags = list(first.flags) if first.status == "drafted" else []
+        # a dismissed box warning says nothing about a larger font
+        line.qc_ignored = list(first.qc_ignored) if line.font_size == first.font_size else []
+        apply_qc(line, config, env)
+        if first.status in ("accepted", "reviewed", "approved") and line.qc_status == "clean":
+            line.status = "accepted"
+            accepted += 1
+        revision = Revision(line_id=line_id, stage="tm", author="rule", job_id=job_id, text=line.translation)
+        db.add(revision)
+        db.flush()  # for revision.id
+        db.add(AiResponse(line_id=line_id, job_id=job_id, stage="tm", author="rule", action="copied",
+                          note=f"Copied from #{first.id}.", revision_id=revision.id))
+        line_ids.append(line_id)
+    db.flush()
+    return Copied(line_ids, accepted, missing)

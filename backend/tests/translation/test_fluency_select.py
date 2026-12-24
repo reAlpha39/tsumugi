@@ -88,6 +88,20 @@ def test_a_fluency_result_at_the_same_instant_as_the_draft_still_needs_polish(ct
         assert l1.id in [line.id for line in selected]
 
 
+def test_a_copy_written_after_the_fluency_answer_needs_polish_again(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Copied"
+        db.add(AiResponse(line_id=line.id, stage="fluency", author="agy", action="kept", created_at=t0))
+        db.add(Revision(line_id=line.id, stage="tm", author="rule", text="Copied", created_at=t1))
+        db.commit()
+
+        assert db.scalar(select(Line.id).where(Line.id == line.id, needs_polish_filter())) == line.id
+
+
 # --- Selection tests ---
 
 

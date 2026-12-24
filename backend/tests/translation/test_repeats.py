@@ -1,7 +1,11 @@
 import pytest
 
-from app.db.models import Line
-from app.translation.repeats import HeldLine, SceneLine, held_lines, repeat_groups
+from app.api.lines import queue_reasons
+from app.db.models import AiResponse, JobEvent, Line, Project, Revision
+from app.projects import parser_config
+from app.qc.rules import apply_qc
+from app.translation.pipeline import _finish_pipeline
+from app.translation.repeats import HeldLine, SceneLine, copy_repeats, held_lines, repeat_groups
 from tests.repeat_helpers import SCENE, add_script
 
 
@@ -81,3 +85,79 @@ def test_a_line_that_no_longer_parses_is_not_held(db):
 def test_the_copies_come_in_group_order(db):
     a, b, c = (add_script(db, path, SCENE) for path in ("a.ks", "b.ks", "c.ks"))
     assert list(held_lines(db, {})) == [copy for pair in zip(b, c) for copy in pair]
+
+
+FLAG = {"stage": "review", "author": "api:x", "note": "who speaks?"}
+LONG = "word " * 60  # too long for the 60 x 3 box
+
+
+def pair(db, first, copy):
+    """Two scripts holding SCENE; returns their first lines with the given fields set."""
+    ids = [add_script(db, path, SCENE)[0] for path in ("a.ks", "b.ks")]
+    lines = [db.get(Line, line_id) for line_id in ids]
+    for line, fields in zip(lines, (first, copy)):
+        for name, value in fields.items():
+            setattr(line, name, value)
+    status = lines[0].status
+    apply_qc(lines[0], parser_config(db.query(Project).one()))
+    lines[0].status = status
+    db.commit()
+    return lines
+
+
+def copied(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    return job, copy_repeats(db, job.id, held_lines(db, {}))
+
+
+@pytest.mark.parametrize("status, expected", [
+    ("approved", "accepted"), ("reviewed", "accepted"), ("accepted", "accepted"), ("drafted", "drafted"),
+])
+def test_a_copy_takes_the_text_and_is_at_most_accepted(db, make_job, status, expected):
+    first, copy = pair(db, {"status": status, "translation": "English."}, {})
+    job, result = copied(db, make_job)
+    assert (copy.translation, copy.status, copy.qc_status) == ("English.", expected, "clean")
+    assert result.line_ids == [copy.id] and result.accepted == (expected == "accepted")
+    assert result.missing == [copy.id + n for n in range(1, 10)]
+    revision = db.query(Revision).filter_by(line_id=copy.id).one()
+    assert (revision.stage, revision.author, revision.job_id, revision.text) == ("tm", "rule", job.id, "English.")
+    response = db.query(AiResponse).filter_by(line_id=copy.id).one()
+    assert (response.stage, response.author, response.action, response.note) == (
+        "tm", "rule", "copied", f"Copied from #{first.id}.")
+    assert (response.job_id, response.revision_id) == (job.id, revision.id)
+
+
+def test_a_flag_goes_with_a_draft(db, make_job):
+    first, copy = pair(db, {"status": "drafted", "translation": "English.", "flags": [FLAG]}, {})
+    copied(db, make_job)
+    assert (copy.status, copy.flags) == ("drafted", [FLAG])
+    assert copy.flags is not first.flags
+
+
+@pytest.mark.parametrize("size, status, issues", [(None, "accepted", []), (60, "drafted", ["BOX_OVERFLOW"])])
+def test_a_dismissed_warning_counts_only_at_the_same_font_size(db, make_job, size, status, issues):
+    _, copy = pair(db, {"status": "accepted", "translation": LONG, "qc_ignored": ["BOX_OVERFLOW"]}, {"font_size": size})
+    copied(db, make_job)
+    assert (copy.status, [i["rule"] for i in copy.qc_issues]) == (status, issues)
+
+
+def test_the_end_of_a_run_copies_counts_and_reports(db, make_job):
+    first, copy = pair(db, {"status": "accepted", "translation": "English."}, {})
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish_pipeline(db, job, "done")
+    assert job.status == "done_with_errors"  # nine copies have no first copy in English
+    assert job.summary["accepted"] == 1 and job.summary["files"] == {"b.ks": 1}
+    messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job.id)]
+    assert "Copied 1 line of repeated scenes, 1 accepted" in messages
+    assert "9 lines not copied: their first copy has no translation" in messages
+    missing = [copy.id + n for n in range(1, 10)]
+    assert job.log == [{"line_ids": missing, "error": "Not copied: the first copy has no translation"}]
+    labels = queue_reasons(db)
+    assert labels[copy.id + 1] == ["Not copied"] and copy.id not in labels
+
+
+@pytest.mark.parametrize("outcome, options", [("failed", {"pipeline": True}), ("done", {})])
+def test_a_failed_run_or_a_single_stage_copies_nothing(db, make_job, outcome, options):
+    _, copy = pair(db, {"status": "accepted", "translation": "English."}, {})
+    _finish_pipeline(db, make_job(stage="draft", options=options), outcome)
+    assert copy.status == "untranslated"

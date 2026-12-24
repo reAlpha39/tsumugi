@@ -111,7 +111,7 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
 
 def needs_review_filter() -> ColumnElement[bool]:
     """True when no review answer for the line has created_at later than the line's newest Revision with
-    stage in ("draft", "autofix", "fluency") (a line with no such revision counts any answer as newer). A
+    stage in ("draft", "autofix", "fluency", "tm") (a line with no such revision counts any answer as newer). A
     review answer is an AiResponse(stage="review"), or an AiResponse(stage="escalate") whose action is "kept"
     or "rewrote": Escalate reads the current text against the Japanese with the widest context, so its keep or
     rewrite stands in for the review a flagged line never got after auto-fix repaired it (the re-review skips
@@ -121,7 +121,7 @@ def needs_review_filter() -> ColumnElement[bool]:
         select(func.max(Revision.created_at))
         .where(
             Revision.line_id == Line.id,
-            Revision.stage.in_(("draft", "autofix", "fluency")),
+            Revision.stage.in_(("draft", "autofix", "fluency", "tm")),
         )
         .correlate(Line)
         .scalar_subquery()
@@ -147,7 +147,7 @@ def needs_review_filter() -> ColumnElement[bool]:
 
 def needs_polish_filter() -> ColumnElement[bool]:
     """True when no polish answer for the line has created_at later than the line's newest Revision with
-    stage="draft" (a line with no such revision counts any answer as newer). A polish answer is an
+    stage in ("draft", "tm") (a line with no such revision counts any answer as newer). A polish answer is an
     AiResponse(stage="fluency"), or an AiResponse(stage="escalate") whose action is "kept" or "rewrote":
     Escalate reads a flagged line against the Japanese with the widest context, so its keep or rewrite
     stands in for the polish Fluency skipped (a flagged escalate answer does not)."""
@@ -155,7 +155,7 @@ def needs_polish_filter() -> ColumnElement[bool]:
         select(func.max(Revision.created_at))
         .where(
             Revision.line_id == Line.id,
-            Revision.stage == "draft",
+            Revision.stage.in_(("draft", "tm")),
         )
         .correlate(Line)
         .scalar_subquery()
