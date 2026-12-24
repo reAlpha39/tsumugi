@@ -168,12 +168,8 @@ def test_importing_twice_gives_the_same_ordinals_and_hashes(tmp_path, settings):
     assert first.files == second.files
 
 
-def test_export_build_and_install_are_refused(tmp_path, settings):
+def test_install_is_refused(tmp_path, settings):
     adapter = CatSystem2Adapter(settings)
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out")
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.build_patch(tmp_path, tmp_path, tmp_path)
     with pytest.raises(RuntimeError, match=NOT_BUILT):
         adapter.install_patch(tmp_path / "patch.int", tmp_path, False, None, None)
 

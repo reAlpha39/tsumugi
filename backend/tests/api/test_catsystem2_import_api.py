@@ -1,5 +1,5 @@
 """POST /extract/cxdec starts the streamed import job for a CatSystem2 game too: no host-action gate, the adapter's
-events in the live log, Stop, and a Build that says it is not there yet."""
+events in the live log, Stop, and the Build of what it imported."""
 
 from types import SimpleNamespace
 
@@ -90,11 +90,12 @@ def test_stop_imports_nothing(catsystem2, ctx_for, db_for, app, monkeypatch):
         assert db.query(JobEvent).filter_by(job_id=job_id, kind="failed").count() == 0
 
 
-def test_build_says_it_is_not_there_yet(catsystem2, client, ctx_for, db_for, app):
+def test_build_packs_the_imported_scripts(catsystem2, client, ctx_for, db_for, app):
     import_once(ctx_for(catsystem2), app.state.settings)
     with db_for(catsystem2) as db:
         line = db.query(Line).order_by(Line.id).first()
         line.translation, line.status = "What!?", "accepted"
         db.commit()
     r = client.post(f"/api/projects/{catsystem2}/patch/build")
-    assert (r.status_code, r.json()["detail"]) == (424, "Build does not support CatSystem2 games yet.")
+    assert r.status_code == 200, r.text
+    assert (ctx_for(catsystem2).dir / "build/patch.int").is_file()

@@ -22,6 +22,9 @@ from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleE
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
 from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
 from app.engines.bgi.fonts import drawn_sizes, script_fonts
+from app.engines.catsystem2.cst import CstError, read_messages
+from app.engines.catsystem2.english import sets_size
+from app.engines.catsystem2.markup import UnknownMarkup, to_plain
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import macro_problems
@@ -29,7 +32,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
 from app.queries import progress
-from app.wrap import box_for, wrap_for_export
+from app.wrap import box_for, wrap_for_export, wrap_lines
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 _EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
@@ -105,6 +108,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
     default_size = config.bgi_default_font_size if project.engine == "bgi" else None
     texts: dict[str, dict[int, str]] = defaultdict(dict)  # BGI with a default size: each file's wrapped messages' text
+    normal = config.cs2_normal_chars if project.engine == "catsystem2" else None
+    long_texts: dict[str, set[int]] = defaultdict(set)  # CatSystem2: messages too long for the box at normal size
     for line, rel in rows:
         try:
             if macro_problems(line.source_raw, line.translation, config, engine=project.engine, line_type=line.line_type):
@@ -132,6 +137,9 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             )
             if default_size is not None:
                 texts[rel][line.ordinal] = text
+            # The stored text, as QC counts it: in the export's own text a literal `[note]` would count as nothing.
+            if normal is not None and len(wrap_lines(line.translation, normal)) > project.lines_per_box:
+                long_texts[rel].add(line.ordinal)
         elif kind in ("attr", "eval_choice"):
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
@@ -140,6 +148,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
         out[rel].append(ExportMessage(line.ordinal, line.source_hash, speaker, body))
     for rel, file_texts in texts.items():
         out[rel] = _at_drawn_size(out[rel], file_texts, workdir, rel, project, default_size)
+    for rel, ordinals in long_texts.items():
+        out[rel] = _in_small_text(out[rel], ordinals, workdir, rel)
     return dict(out)
 
 
@@ -161,6 +171,19 @@ def _at_drawn_size(messages: list[ExportMessage], texts: dict[int, str], workdir
         body = wrap_bgi(texts[message.ordinal], box_for(cpl, lpb, default, size)[0])
         resized.append(replace(message, body=body, font_size=size, font_from=font_from))
     return resized
+
+
+def _in_small_text(
+    messages: list[ExportMessage], too_long: set[int], workdir: Path, rel: str
+) -> list[ExportMessage]:
+    """The messages, those too long at normal size marked `small` unless the script's own message sets a size. A script
+    that cannot be read marks nothing: the export refuses it a moment later."""
+    try:
+        script = read_messages((workdir / "source" / rel).read_bytes())
+    except (OSError, CstError, UnknownMarkup):
+        return messages
+    small = {i for i in too_long if 0 <= i < len(script) and not sets_size(to_plain(script[i].raw)[1])}
+    return [replace(message, small=True) if message.ordinal in small else message for message in messages]
 
 
 def _region_kinds(workdir: Path, rel: str, config: ParserConfig) -> dict[int, str]:
@@ -259,7 +282,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
         messages = with_lookalikes(messages)
         validate_encoding(messages)
-    font_lowered = sum(m.font_from is not None for msgs in messages.values() for m in msgs)
+    font_lowered = sum(m.font_from is not None or m.small for msgs in messages.values() for m in msgs)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts, names=names)
     try:

@@ -35,6 +35,7 @@ from app.projects import create_project
 from app.queries import progress
 from tests.conftest import import_sample
 from tests.engines.bgi.helpers import bgi_script, font_call
+from tests.engines.catsystem2.helpers import make_cst
 from tests.fixtures import SAMPLE_KS
 
 
@@ -1027,8 +1028,8 @@ def test_the_build_record_counts_the_messages_it_lowered(db, project_ctx, monkey
     assert read_font_lowered(project_ctx.dir / "build") == lowered
 
 
-def test_only_artemis_reads_the_speaker_name_map():
-    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter]
+def test_which_engines_read_the_speaker_name_map():
+    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter, CatSystem2Adapter]
 
 
 def _one_line_project(tmp_path, engine: str, rel: str):
@@ -1084,3 +1085,71 @@ def test_an_edit_made_during_the_build_leaves_it_stale(tmp_path, monkeypatch, ed
     patch = build(ctx, load_settings())
     with ctx.Session() as db:
         assert build_state(db, patch) == state
+
+
+# --- CatSystem2 small text: a line that does not fit the box at normal size is drawn small ------------------------
+
+LONG = " ".join(["letter"] * 20)  # 139 characters: three rows of 68
+SHORT = " ".join(["letter"] * 14)  # 97 characters: two rows of 68
+
+
+def _cs2_project(db, ctx, translations, *, normal=68, source="「あ」", line_type="dialogue"):
+    """A CatSystem2 project with a box of 80 x 2 and one staged message per translation."""
+    project = db.query(Project).one()
+    project.engine, project.chars_per_line, project.lines_per_box = "catsystem2", 80, 2
+    project.parser_config = {"cs2_normal_chars": normal} if normal else {}
+    (ctx.dir / "source").mkdir(exist_ok=True)
+    strings = [op for _ in translations for op in ((0x20, source), (0x02, ""))]
+    (ctx.dir / "source/a.cst").write_bytes(make_cst(strings))
+    script = ScriptFile(relative_path="a.cst", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add_all(Line(file_id=script.id, ordinal=i, line_type=line_type, source_raw="\u3042", source_hash=f"h{i}",
+                    translation=text, status="accepted") for i, text in enumerate(translations))
+    db.commit()
+    return project
+
+
+def _small(db, project) -> list[bool]:
+    return [m.small for m in collect_exports(db, project, CatSystem2Adapter(load_settings()))["a.cst"]]
+
+
+def test_text_that_needs_a_third_row_at_normal_size_is_marked_small(db, project_ctx):
+    assert _small(db, _cs2_project(db, project_ctx, [LONG, SHORT])) == [True, False]
+
+
+def test_no_line_is_small_while_the_normal_width_is_not_set(db, project_ctx):
+    assert _small(db, _cs2_project(db, project_ctx, [LONG], normal=None)) == [False]
+
+
+def test_a_line_that_sets_its_own_size_is_never_marked_small(db, project_ctx):
+    assert _small(db, _cs2_project(db, project_ctx, [LONG], source="\\fl「あ」\\fn")) == [False]
+
+
+def test_a_choice_is_never_marked_small(db, project_ctx):
+    assert _small(db, _cs2_project(db, project_ctx, [LONG], line_type="choice")) == [False]
+
+
+@pytest.mark.parametrize("damage", [lambda path: path.unlink(), lambda path: path.write_bytes(b"broken")])
+def test_a_script_that_cannot_be_read_marks_nothing(db, project_ctx, damage):
+    project = _cs2_project(db, project_ctx, [LONG])
+    damage(project_ctx.dir / "source/a.cst")
+    assert _small(db, project) == [False]
+
+
+def test_the_build_counts_small_lines_as_drawn_at_a_smaller_font(db, project_ctx, monkeypatch):
+    from app.build_policy import read_font_lowered
+    _cs2_project(db, project_ctx, [LONG, SHORT])
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "patch.int").write_bytes(b"KIF")
+        return out_dir / "patch.int"
+
+    monkeypatch.setattr(CatSystem2Adapter, "export_scripts", export)
+    monkeypatch.setattr(CatSystem2Adapter, "build_patch", pack)
+    build(project_ctx, load_settings())
+    assert read_font_lowered(project_ctx.dir / "build") == 1
