@@ -160,7 +160,7 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
       ))}
       {canAdd && (
         <div className={`${GROUP} py-1`}>
-          <span />
+          {groups.length > 0 ? <span /> : <h3 className="self-center text-meta text-muted max-[720px]:mb-1.5">Names</h3>}
           <button type="button" disabled={busy} onClick={() => setDialog({ entry: null })} className={`${BTN} justify-self-start`}>Add name</button>
         </div>
       )}

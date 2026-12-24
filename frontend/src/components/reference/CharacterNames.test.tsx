@@ -53,8 +53,14 @@ test('an empty group is left out', () => {
   expect(screen.queryByRole('group', { name: 'Address' })).not.toBeInTheDocument()
 })
 
-test('a character with no rows shows only Add name', () => {
+test('a character with only a nickname gets no empty Names label', () => {
+  setup([entries[3]])
+  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Nicknames'])
+})
+
+test('a character with no rows shows Add name under the Names label', () => {
   setup([])
+  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Names'])
   expect(screen.getByRole('button', { name: 'Add name' })).toBeInTheDocument()
   expect(screen.queryByRole('group')).not.toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
