@@ -13,6 +13,7 @@ import json
 import re
 import struct
 import zlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -43,6 +44,7 @@ class Message:
     kind: Literal["message", "choice"]
     speaker: str | None  # as the script has it
     pieces: tuple[tuple[int, str], ...]  # (string index, text), empty pieces included
+    speaker_index: int | None = None  # the string that named the speaker
 
     @property
     def raw(self) -> str:
@@ -104,21 +106,56 @@ def read_strings(data: bytes) -> list[String]:
     return strings
 
 
+def write_strings(data: bytes, changes: Mapping[int, str]) -> bytes:
+    """The script with these strings' texts replaced, always compressed. Every other byte of the body is kept."""
+    count = len(read_strings(data))  # also proves the offsets are in order and inside the body
+    if unknown := [index for index in changes if not 0 <= index < count]:
+        raise CstError(f"the script has no string {unknown[0]}")
+    body = _body(data)
+    _, _, table, area = _FIELDS.unpack_from(body)
+    table, area = table + _FIELDS.size, area + _FIELDS.size
+    offsets = [offset for (offset,) in struct.iter_unpack("<I", body[table:area])]
+    strings = body[area:]
+    # Each part runs to the next string, so bytes between and after strings stay where they are.
+    parts = [strings[start:end] for start, end in zip([0, *offsets], [*offsets, len(strings)])]
+    for index, text in changes.items():
+        part = parts[index + 1]  # parts[0] is what comes before the first string
+        parts[index + 1] = part[:2] + _encode(index, text) + part[part.index(b"\0", 2):]
+    moved, position = [], 0
+    for part in parts[:-1]:
+        position += len(part)
+        moved.append(position)
+    rest = body[4:table] + struct.pack(f"<{count}I", *moved) + b"".join(parts)
+    new = struct.pack("<I", len(rest) + 4 - _FIELDS.size) + rest
+    packed = zlib.compress(new)
+    return _HEADER.pack(_MAGIC, len(packed), len(new)) + packed
+
+
+def _encode(index: int, text: str) -> bytes:
+    if "\0" in text:
+        raise CstError(f"the new text of string {index} holds a NUL")
+    try:
+        return text.encode("cp932")
+    except UnicodeEncodeError:
+        raise CstError(f"the new text of string {index} is not cp932") from None
+
+
 def read_messages(data: bytes) -> list[Message]:
     """Messages and choices in script order. Raises `UnknownMarkup` rather than returning part of a script."""
     messages: list[Message] = []
     pieces: list[tuple[int, str]] = []
     speaker: str | None = None
+    speaker_index: int | None = None
     choosing = False
 
     def flush() -> None:
-        nonlocal speaker
+        nonlocal speaker, speaker_index
         if pieces:
-            message = Message("message", speaker, tuple(pieces))
+            message = Message("message", speaker, tuple(pieces), speaker_index)
             if message.source:
                 messages.append(message)
             pieces.clear()
-            speaker = None
+            speaker, speaker_index = None, None
 
     for index, string in enumerate(read_strings(data)):
         if choosing and string.type == _COMMAND and (choice := _CHOICE.fullmatch(string.text)):
@@ -131,6 +168,7 @@ def read_messages(data: bytes) -> list[Message]:
             pieces.append((index, string.text))
         elif string.type == _SPEAKER:
             speaker = string.text or None
+            speaker_index = index if speaker else None
         elif string.type in _ENDS:
             flush()
     flush()  # text with no final click
