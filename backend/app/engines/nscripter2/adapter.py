@@ -2,7 +2,7 @@
 
 The import makes one file per scene and stages `system.lua` and every script with text in `source.new/`, beside
 `META_FILE`: the text box, the name and size of every archive, the hash of every loose file read and where each staged
-file came from. Build (Part 2) needs those and never reads the game folder.
+file came from. Build needs those and never reads the game folder.
 """
 
 import hashlib
@@ -23,11 +23,11 @@ from app.engines.base import (
     InstallResult,
 )
 from app.engines.import_log import EventLog, ImportCancelled
-from app.engines.nscripter2.game_files import GameFiles, is_game_folder, read_game_files
+from app.engines.nscripter2 import build
+from app.engines.nscripter2.game_files import META_FILE, GameFiles, is_game_folder, read_game_files
 from app.engines.nscripter2.markup import UnknownMarkup, to_plain
 from app.engines.nscripter2.script import Scene, ScriptError, Text, read_box, read_scenes
 
-META_FILE = "nscripter2-import.json"
 NOT_BUILT = "Build does not support NScripter2 games yet."
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an NScripter2 game's scripts are read directly from its "
@@ -125,10 +125,22 @@ class NScripter2Adapter(EngineAdapter):
         out_dir: Path,
         names: Mapping[str, str] | None = None,
     ) -> list[Path]:
-        raise RuntimeError(NOT_BUILT)
+        """The files are written only when all of them are good, so a refused build leaves no folder."""
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        files = build.patch_files(workdir / "source", messages)
+        if files:
+            out_dir.mkdir(parents=True)
+        for name, data in files.items():
+            (out_dir / name).write_bytes(data)
+        return [out_dir / name for name in files]
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
-        raise RuntimeError(NOT_BUILT)
+        """The patch is the exported folder, beside a copy of the import record it was built from."""
+        if not (scripts_dir / "system.lua").is_file():
+            raise ValueError("nothing to export")
+        shutil.copyfile(workdir / "source" / META_FILE, out_dir / META_FILE)
+        return scripts_dir
 
     def install_patch(
         self,

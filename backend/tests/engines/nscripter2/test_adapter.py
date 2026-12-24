@@ -186,11 +186,8 @@ def test_a_stage_that_cannot_be_written_says_why(tmp_path, monkeypatch):
     assert not (tmp_path / "source.new").exists()
 
 
-def test_part_one_does_not_build(tmp_path):
+def test_install_is_not_there_yet(tmp_path):
     adapter = NScripter2Adapter(load_settings())
-    for call in (lambda: adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out"),
-                 lambda: adapter.build_patch(tmp_path, tmp_path, tmp_path),
-                 lambda: adapter.install_patch(tmp_path, tmp_path, False, None, None)):
-        with pytest.raises(RuntimeError, match=NOT_BUILT):
-            call()
+    with pytest.raises(RuntimeError, match=NOT_BUILT):
+        adapter.install_patch(tmp_path, tmp_path, False, None, None)
     assert adapter.uninstall_patch(tmp_path, None, None, False) is None

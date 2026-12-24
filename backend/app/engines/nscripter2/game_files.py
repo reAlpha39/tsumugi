@@ -18,6 +18,7 @@ from app.engines.base import ImportFailed
 from app.engines.nscripter2.archive import Archive, Ns2Error, open_archive
 
 MARKER = "-- Patched by Tsumugi"  # the first line of every `system.lua` we install
+META_FILE = "nscripter2-import.json"  # what the import records beside the staged scripts
 
 _LOOSE = "loose"
 _ARCHIVE_NAME = re.compile(r"[0-9]{2}\.ns2")

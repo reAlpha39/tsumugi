@@ -112,11 +112,13 @@ def test_stop_imports_nothing(nscripter2, ctx_for, db_for, app, monkeypatch):
         assert db.query(JobEvent).filter_by(job_id=job_id, kind="failed").count() == 0
 
 
-def test_build_says_it_is_not_there_yet(nscripter2, client, ctx_for, db_for, app):
+def test_build_writes_the_patch_folder(nscripter2, client, ctx_for, db_for, app):
     import_once(ctx_for(nscripter2), app.state.settings)
     with db_for(nscripter2) as db:
         line = db.query(Line).order_by(Line.id).first()
         line.translation, line.status = "Morning.", "accepted"
         db.commit()
     r = client.post(f"/api/projects/{nscripter2}/patch/build")
-    assert (r.status_code, r.json()["detail"]) == (424, "Build does not support NScripter2 games yet.")
+    assert r.status_code == 200, r.text
+    scripts = ctx_for(nscripter2).dir / "build" / "scripts"
+    assert sorted(path.name for path in scripts.iterdir()) == ["02.txt", "system.lua"]
