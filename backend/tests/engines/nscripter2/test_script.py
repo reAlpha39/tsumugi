@@ -51,6 +51,9 @@ def test_bytes_that_are_not_shift_jis_name_their_line():
     ('spputtext "window:text",0,%t,{w=30,h=5}\r\nspputtext "window:text",0,%t,{w=20,h=5}', None),  # two sizes: unknown
     ('spputtext "window:text",0,%t,{w=0,h=5}', None),
     ("", None),
+    ('spputtext "window:text",0,%t,{w=999,h=5}', (999, 5)),
+    ('spputtext "window:text",0,%t,{w=1000,h=5}', None),
+    pytest.param(f'spputtext "window:text",0,%t,{{w={"9" * 5000},h=5}}', None, id="5000-digits"),
 ])
 def test_the_box_of_the_text_window(ui, box):
     assert read_box(ui) == box

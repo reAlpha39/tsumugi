@@ -77,7 +77,8 @@ def read_box(ui: str) -> tuple[int, int] | None:
 def _side(options: str, name: str) -> int | None:
     found = re.search(_SIDE.format(name), options)
     value = found[1].strip() if found else ""
-    return int(value) if value.isascii() and value.isdigit() else None
+    # A longer number is no box, and a huge one overflows the project's row.
+    return int(value) if len(value) <= 3 and value.isascii() and value.isdigit() else None
 
 
 def _texts(number: int, line: str) -> Iterator[Text]:

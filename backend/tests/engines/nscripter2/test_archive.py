@@ -30,3 +30,22 @@ def test_a_table_that_makes_no_sense_is_refused(tmp_path, data):
     (tmp_path / "00.ns2").write_bytes(data)
     with pytest.raises(Ns2Error, match="may be encrypted"):
         open_archive(tmp_path / "00.ns2")
+
+
+@pytest.mark.parametrize("table", [
+    b'"00.txt' + struct.pack("<I", 0),   # no closing quote
+    b'00.txt"' + struct.pack("<I", 0),   # no opening quote
+])
+def test_a_missing_quote_in_the_table_is_refused(tmp_path, table):
+    (tmp_path / "00.ns2").write_bytes(struct.pack("<I", 4 + len(table) + 1) + table + b"e")
+    with pytest.raises(Ns2Error, match="the file table is broken"):
+        open_archive(tmp_path / "00.ns2")
+
+
+def test_a_file_cut_short_after_opening_is_refused(tmp_path):
+    path = tmp_path / "00.ns2"
+    path.write_bytes(make_ns2({"00.txt": b"abc"}))
+    archive = open_archive(path)
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(Ns2Error, match="00.txt is outside the file"):
+        archive.read("00.txt")

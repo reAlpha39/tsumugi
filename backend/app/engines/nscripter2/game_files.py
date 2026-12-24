@@ -63,6 +63,10 @@ def _listing(folder: Path) -> dict[str, Path]:
 
 
 def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str]) -> GameFiles:
+    # Before any backup is judged: that message offers to delete it, and it is the only copy of the game's own file.
+    loose = names.get("system.lua")
+    if loose and "system.lua" not in installed and loose.read_bytes().startswith(MARKER.encode()):
+        raise ImportFailed("system.lua", 0, _NOT_OURS)
     archives = [_open(names[name]) for name in sorted(names) if _ARCHIVE_NAME.fullmatch(name)]
     held = {name: archive for archive in archives for name in archive.entries if _SCRIPT_NAME.fullmatch(name)}
     files = {name: _from_archive(archive, name) for name, archive in held.items()}
@@ -77,8 +81,6 @@ def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str])
                 skipped.append(name)
         elif name in names or name + BACKUP_SUFFIX in names:
             data = original_for_read(path, None, name).read_bytes()
-            if name == "system.lua" and data.startswith(MARKER.encode()):
-                raise ImportFailed(name, 0, _NOT_OURS)
         else:
             continue
         if data is not None:

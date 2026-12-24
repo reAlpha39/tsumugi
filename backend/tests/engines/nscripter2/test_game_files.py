@@ -80,6 +80,16 @@ def test_a_patch_of_another_project_stops_the_import(tmp_path):
         read_game_files(game, {})
 
 
+@pytest.mark.parametrize("backup", ["system.lua.tsumugi-orig", BACKUP])
+def test_a_patch_of_another_project_is_named_before_its_backups(tmp_path, backup):
+    """Not the message for a stray backup, which offers to delete the only copy of the game's own file."""
+    ours = MARKER.encode() + b"\r\n" + SYSTEM
+    game = write_game(tmp_path, {"00.ns2": {"02.txt": b"archive"}},
+                      {"system.lua": ours, "02.txt": OURS, backup: ORIG})
+    with pytest.raises(ImportFailed, match=r"^system\.lua: this game folder holds a Tsumugi patch that this project"):
+        read_game_files(game, {})
+
+
 @pytest.mark.parametrize(("archives", "loose", "expected"), [
     ({"00.ns2": {}}, {}, True),
     ({}, {"07.NS2": b"encrypted"}, True),

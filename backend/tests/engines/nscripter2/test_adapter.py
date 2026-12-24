@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -153,6 +154,35 @@ def test_an_unknown_box_is_logged(tmp_path):
 def test_stop_leaves_nothing(tmp_path):
     with pytest.raises(ImportCancelled):
         run(make_game(tmp_path / "game"), tmp_path, cancelled=lambda: True)
+    assert not (tmp_path / "source.new").exists()
+
+
+@pytest.mark.parametrize("stop_at", [2, 4], ids=["before-a-script", "before-the-record"])
+def test_stop_while_staging_leaves_source_as_it_was(tmp_path, stop_at):
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / "kept").write_bytes(b"old")
+    staged = []  # whether `source.new` was there at each poll: start, `00.txt`, `02.txt`, the record
+
+    def cancelled():
+        staged.append((tmp_path / "source.new").exists())
+        return len(staged) == stop_at
+
+    with pytest.raises(ImportCancelled):
+        run(make_game(tmp_path / "game"), tmp_path, cancelled=cancelled)
+    assert staged == [False, True, True, True][:stop_at]
+    assert not (tmp_path / "source.new").exists()
+    assert snapshot(tmp_path / "source") == {"kept": b"old"}
+
+
+def test_a_stage_that_cannot_be_written_says_why(tmp_path, monkeypatch):
+    def full(*_):
+        raise OSError("disk full")
+
+    game = make_game(tmp_path / "game")
+    monkeypatch.setattr(Path, "write_bytes", full)
+    with pytest.raises(ImportFailed) as failure:
+        run(game, tmp_path)
+    assert failure.value.reason == "cannot stage the import: disk full"
     assert not (tmp_path / "source.new").exists()
 
 
