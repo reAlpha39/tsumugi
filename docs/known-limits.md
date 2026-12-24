@@ -285,7 +285,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A dropped hedge or a softened line is no longer restored. DeepSeek missed one planted dropped word ("continuously") in one of two tries.
 - Checks run one group at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
 - A group's prompt over the runner's limit (agy refuses prompts over 30,000 characters) is split into one-line calls, with no call spent on the group. A one-line prompt over the limit fails once and falls back to re-review's answer.
-- Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop saves the chunk's answers that need no check; the lines whose restore was not checked keep Fluency's text and are reviewed and checked on the next run.
+- A Stop saves the chunk's answers that need no check; the lines whose restore was not checked keep Fluency's text and are reviewed and checked on the next run.
 - First Review carries the check too, because a run that stopped after Fluency hands its rewrites to the next run's first Review. Before 2026-12-22 it did not, so those restores applied unchecked (7,900 lines on `one-night-after`). A resumed run can therefore make many check calls, each grouped and covering up to eight lines.
 - A Stop drops the check's decisions for the whole chunk, including lines an earlier call already settled. The log can therefore show "Check confirmed ..." for a line that was not restored. That line is checked again on the next run. A call that completes although Stop was pressed is still applied only when no further check call was needed. When its reply leaves a line out, or another group is queued, the next step sees the Stop and drops every decision of the chunk.
 - The grouped check was tested on one game, with one run per arm, 10 real errors, `gpt-6.2-sol` only and no h-scenes. A difference of one line would be noise. Every runner groups all the same.
@@ -460,6 +460,15 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
 - The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
 - The assistant can resume a paused run, not a stopped or failed one.
+
+## Pause and Stop
+
+- A chunk that waits out a Pause partway (its Review answered, Verify or the Judge still to ask) holds its answers in memory. A server restart while it is paused loses them, and Resume asks again.
+- Pause does not end calls already sent, so "Pausing" can last as long as the slowest one (usually the runner's timeout at most). Stop ends them.
+- The count of calls in flight covers pipeline runs only. A Reference, Audit terms or Extract run offers Stop, not Pause.
+- On macOS, closing an API connection does not end a waiting request, so "Stopping" lasts until the answer or the runner's timeout. On Windows it ended at once in a test.
+- The Projects page reads its list on load and says "Paused" for a run that is still pausing.
+- A run halted by another worker while a call waits for its next try can still send that one try.
 
 ## Patch page
 
