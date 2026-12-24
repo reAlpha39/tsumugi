@@ -60,7 +60,7 @@ The test never hit a failed, blocked or incomplete call, never asked about more 
 
 6. **Stop and quota: today's rules, applied per call.**
    - **Stop** is read before each call, the one-line calls after a partial group included. When it is set there, or when it kills a running call, the review's answer is dropped for every line the chunk wanted checked, settled ones too.
-   - **A call that completes although Stop was pressed** is applied, as today. With one group per chunk this now covers all of the chunk's checked lines. They have been checked, so the result is safe to keep.
+   - **A call that completes although Stop was pressed** is applied, as today, when the chunk needs no further check call (no line left out, no group queued). With one group per chunk this now covers all of the chunk's checked lines. They have been checked, so the result is safe to keep.
    - **No quota and no wait allowed:** the lines not yet settled keep Fluency's text and wait for the next run. The group is not split, since single calls would meet the same quota.
 
 7. **Records: unchanged.** Each line keeps its own `settled` event, `AiResponse` row, History note and place in `job.summary["rereview_check"]`. Token use is recorded once per call. The check gate counts calls, so a group takes one slot.

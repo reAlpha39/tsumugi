@@ -1,6 +1,6 @@
 # Grouped re-review check: results (2026-12-24)
 
-**Passed all four bars.** Asking about every disputed line of a re-review request in one call caught the same real errors as one call per line, for 45% of the cost per line. Test only: the product still sends one line per call.
+**Passed all four bars.** Asking about every disputed line of a re-review request in one call caught the same real errors as one call per line, for 45% of the cost per line. This was a test only: at the time, the product sent one line per call. The branch `feat/grouped-verify` groups them.
 
 Rules were frozen before the run in `.superpowers/check-group/FROZEN.md` (git-ignored, with requests, replies and scripts).
 
