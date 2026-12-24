@@ -24,6 +24,18 @@ def test_the_edits_fit_both_versions(data, code, put, target, opt):
         f"\t\t\t\tif textx+kinsokunum*{opt}.px>={opt}.x+{opt}.w*{opt}.px then",
     ]
     for line in (
+        "TSU_HALF={}",
+        r"""for i,v in ipairs(encoding.utf8_to_utf16(" !\"#$%&'()*+,-./0123456789:;<=>?@"""
+        r"""ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~")) do TSU_HALF[v]=true end""",
+        "function TSU_IS(c,fp) return TSU_HALF[c] and fp.width*4>fp.height*3 end",
+        "function TSU_PX(c,px,fp) if TSU_IS(c,fp) then return px/2 end return px end",
+        "function TSU_FONT(fp) local t={} for k,v in pairs(fp) do t[k]=v end t.width=fp.width/2 "
+        "return font.create(t) end",
+        "\t" r"""if stext and stext:sub(1,3)=="\227\128\128" and (stext:byte(4) or 255)<128 then """
+        "stext=stext:sub(4) end",
+        "\tif stext then stext=stext:gsub(\"〓\",\"❤\") end",
+        "\t\t\tif opt.h>1 and opt.y+(opt.h-1)*opt.py+opt.fh+2>th then "
+        "opt.py=math.floor((th-opt.y-opt.fh-2)/(opt.h-1)) end",
         "\t\tlocal fnthalf=TSU_FONT(opt.fp)",
         "\t\t\tFONT_PUT_CODE(tex,TSU_IS(v,opt.fp) and fnthalf or fnt,v,textx,opt.y,opt)",
         "\t\t\ttextx=textx+TSU_PX(v,opt.px,opt.fp)",

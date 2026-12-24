@@ -104,6 +104,7 @@ def test_every_line_builds_and_installs(tmp_path, game):
     patch = adapter.build_patch(scripts, scripts.parent, work)
     installed = adapter.install_patch(patch, copy, False, None, None).files
     assert _hashes(copy) != before
+    assert any(path.suffix == ".txt" for path in scripts.iterdir())  # not `system.lua` alone
 
     again = adapter.import_scripts(copy, None, work, {}, frozenset(), None, installed_files=installed)
     assert again.unreadable == []

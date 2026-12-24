@@ -45,6 +45,7 @@ def test_message_rows_are_joined_with_the_games_own_break():
 @pytest.mark.parametrize(("stored", "expected"), [
     ('He said "go"; A/B & C\\D♥', "He said ”go”； A／B ＆ C＼D"),
     ("Yes\nno", "Yes no"), ("♥\ufe0f", ""), ("[[a] b", "[a] b"),
+    ("a《b》c é", "ac e"),
 ])
 def test_an_answer(stored, expected):
     assert answer(stored) == expected
@@ -52,6 +53,7 @@ def test_an_answer(stored, expected):
 
 @pytest.mark.parametrize(("english", "expected"), [
     ('Nurse/"A" [B]\\&', "Nurse／”A” ［B］＼＆"), ("  Hospital  Nurse ", "Hospital Nurse"), (" ", ""),
+    ("Chloé", "Chloe"),
 ])
 def test_a_name(english, expected):
     assert name(english) == expected
