@@ -18,6 +18,7 @@ from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult, StaleExport
 from app.engines.hibiki.adapter import HibikiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import (
@@ -205,6 +206,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
     assert SiglusAdapter.writes_cp932() is True  # a `.ss` script is cp932 text
     assert HibikiAdapter.writes_cp932() is True  # a `.ks` is cp932 text
     assert CatSystem2Adapter.writes_cp932() is True  # a `.cst` string is cp932
+    assert NScripter2Adapter.writes_cp932() is True  # a `NN.txt` script is cp932
 
 
 def yuris_project(tmp_path, body):
@@ -357,8 +359,8 @@ def test_every_adapter_declares_plain_text_and_nothing_to_extract():
         assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
     assert [cls.plain_text() for cls in (
         KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, HibikiAdapter,
-        CatSystem2Adapter, AdvhdAdapter,
-    )] == [False, True, False, True, True, False, True, True]
+        CatSystem2Adapter, NScripter2Adapter, AdvhdAdapter,
+    )] == [False, True, False, True, True, False, True, True, True]
     own_wrapping = (SiglusAdapter, CatSystem2Adapter)  # these games wrap their own window
     assert [cls.wraps_text() for cls in ADAPTERS if cls not in own_wrapping] == [True] * (len(ADAPTERS) - 2)
     assert [cls.wraps_text() for cls in own_wrapping] == [False, False]

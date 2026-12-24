@@ -32,7 +32,7 @@ class ImportResult:
     parser_note: str | None = None
     # Scripts the import could not read: skipped, never fatal, and reported so nothing is dropped silently.
     unreadable: list[str] = field(default_factory=list)
-    # Structured import-step log for engines that record one (Hibiki and CatSystem2); empty for the others.
+    # Structured import-step log for engines that record one (Hibiki, CatSystem2, NScripter2); empty for the others.
     events: list[dict] = field(default_factory=list)
 
 
@@ -134,6 +134,11 @@ class EngineAdapter(ABC):
         """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract) do not apply to this
         engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""
         return None
+
+    def starting_values(self, game_path: Path) -> dict:
+        """The `Project` columns a new project on this game starts with where they differ from the column defaults. It
+        must not raise over a game file it cannot read: the project is still created."""
+        return {}
 
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...

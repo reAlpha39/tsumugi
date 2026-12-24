@@ -98,7 +98,9 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
         return {'job_id': _host_action(siglus_extract.start_siglus_extract, ctx, request)}
     if engine == 'advhd':
         return {'job_id': _host_action(advhd_extract.start_advhd_extract, ctx, request)}
-    if engine in ('hibiki', 'catsystem2'):  # the streamed import job, with no host-action gate: nothing but the project folder is touched
+    # Hibiki, CatSystem2 and NScripter2 run the streamed import job, with no host-action gate: it touches nothing
+    # but the project folder.
+    if engine in ('hibiki', 'catsystem2', 'nscripter2'):
         return {'job_id': _host_action(stream_import.start_stream_import, ctx, request)}
     if reason := extraction_refusal(engine):  # an engine with no bundled-tool chain has nothing to extract
         raise HTTPException(status_code=409, detail=reason)

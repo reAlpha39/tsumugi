@@ -487,6 +487,13 @@ test('a catsystem2 project imports its raw scripts with its own intro, without h
   expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
 })
 
+test('an nscripter2 project imports its raw scripts with its own intro, without host actions', async () => {
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'nscripter2', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Import raw scripts' })).toBeEnabled()
+  expect(screen.getByText("Reads the game's .ns2 archives and loose .txt scripts directly and imports each scene, without running or changing the game.")).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
+})
+
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 
 test('an artemis project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {

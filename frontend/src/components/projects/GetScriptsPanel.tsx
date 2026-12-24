@@ -350,7 +350,7 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
   if (engine === 'artemis') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ARTEMIS_INTRO} />
   if (engine === 'siglus') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={SIGLUS_INTRO} />
   if (engine === 'advhd') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ADVHD_INTRO} />
-  if (importsDirectly(engine)) return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={engine === 'hibiki' ? HIBIKI_INTRO : CATSYSTEM2_INTRO} buttonLabel="Import raw scripts" workingText="Reading and importing the scripts. Stop ends it without importing anything." failureText="No story script could be imported." />
+  if (importsDirectly(engine)) return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={DIRECT_INTROS[engine]} buttonLabel="Import raw scripts" workingText="Reading and importing the scripts. Stop ends it without importing anything." failureText="No story script could be imported." />
   if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} />
 }
@@ -362,6 +362,8 @@ const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's sou
 const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives with VNTextPatch and saves each one for import, without running the game. The game folder is not changed."
 const HIBIKI_INTRO = "Reads the game's executable and .dat archives directly and imports each .ks script, without running or changing the game."
 const CATSYSTEM2_INTRO = "Reads the game's executable and .int archives directly and imports each .cst script, without running or changing the game."
+const NSCRIPTER2_INTRO = "Reads the game's .ns2 archives and loose .txt scripts directly and imports each scene, without running or changing the game."
+const DIRECT_INTROS: Record<string, string> = { hibiki: HIBIKI_INTRO, catsystem2: CATSYSTEM2_INTRO, nscripter2: NSCRIPTER2_INTRO }
 
 /** A BGI, Yu-ris, Artemis or Siglus game's scripts are read out of its archives by the bundled tools as a job. It needs
  * no host: nothing runs the game, and the game folder is not changed. */

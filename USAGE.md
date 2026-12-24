@@ -16,7 +16,7 @@ On the Projects page, click New project.
 1. **Point at the game.** Give a title, the game folder (the one with the game's `.exe` and its archives) and the game exe. Your game files are never changed by this step.
 2. **Get the raw scripts.** Tsumugi detects the engine and offers what works for it:
    - **Extract with bundled tools:** reads the scripts out of the archives without running the game. This is the usual way, and the only way for BGI, Yu-ris, Artemis, SiglusEngine and AdvHD.
-   - **Import raw scripts** (Hibiki and CatSystem2): reads the scripts straight from the game's files.
+   - **Import raw scripts** (Hibiki, CatSystem2 and NScripter2): reads the scripts straight from the game's files.
    - **Dump by playing** (Kirikiri): starts the game and saves the scripts it reads while you play. Use it for protected Kirikiri Z games the tools cannot open.
    - **Let an agent extract** (Kirikiri): an agent tries to extract them, asking you to Allow or Deny each tool it wants to run.
    - If you already have the raw scripts, set the raw scripts folder under More options instead.
