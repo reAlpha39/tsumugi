@@ -9,6 +9,7 @@ import { AssistantPanel } from '../assistant/AssistantPanel'
 import { AssistantProvider } from '../assistant/AssistantProvider'
 import { useAssistantChanges } from '../assistant/assistantContext'
 import { NavRail } from './NavRail'
+import { NoticeBox } from '../common/NoticeBox'
 
 /** Reads the project again (the rail's counts) after the assistant changes project data. */
 function RefreshOnAssistantChange({ refresh }: { refresh: () => void }) {
@@ -47,12 +48,12 @@ export function ProjectShell() {
   }, [slug, pathname, reads])
 
   // A 401 always wins: the session is gone (the server restarted), so what is on screen is no longer usable.
-  if (error instanceof ApiError && error.status === 401) return <p className="p-6 text-body">{OPEN_LINK_MESSAGE}</p>
+  if (error instanceof ApiError && error.status === 401) return <div className="p-6"><NoticeBox onPage>{OPEN_LINK_MESSAGE}</NoticeBox></div>
   // Any other failed read keeps the project already on screen; its error is shown only when there is none.
   if (!project || project.id !== slug) {
     if (!error) return null
     const missing = error instanceof ApiError && error.status === 404
-    return <p className="p-6 text-body text-crimson">{missing ? 'Project not found.' : 'Could not load the project.'}</p>
+    return <div className="p-6"><NoticeBox tone="error">{missing ? 'Project not found.' : 'Could not load the project.'}</NoticeBox></div>
   }
   const context: ShellContext = { refresh }
   return (

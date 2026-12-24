@@ -3,6 +3,7 @@ import { Search } from 'lucide-react'
 import type { FileOut } from '../../types'
 import { Card } from '../common/Card'
 import { sceneProgress } from './scriptsModel'
+import { NoticeBox } from '../common/NoticeBox'
 
 interface SceneListProps {
   files: FileOut[] | null
@@ -37,7 +38,7 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto py-[6px]">
-        {failed ? <p className="px-5 py-2 text-body text-muted">Could not load the scenes.</p> : files === null ? <p className="px-5 py-2 text-body text-muted">Loading scenes…</p> : <>
+        {failed ? <div className="px-5 py-2"><NoticeBox tone="error">Could not load the scenes.</NoticeBox></div> : files === null ? <p className="px-5 py-2 text-body text-muted">Loading scenes…</p> : <>
           {matches !== null && <button type="button" aria-pressed={narrowId === null} onClick={() => onNarrow(null)} className={`flex w-full justify-between border-b border-rule px-5 py-2.5 max-[720px]:px-4 text-left text-body ${narrowId === null ? 'bg-indigo-tint font-medium text-indigo' : ''}`}><span>All matching scenes</span><span>{totalMatches}</span></button>}
           {shown.map(file => {
             const progress = sceneProgress(file)

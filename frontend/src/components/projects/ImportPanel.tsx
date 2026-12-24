@@ -3,6 +3,7 @@ import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { EventOut, ImportSummary } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { NoticeBox } from '../common/NoticeBox'
 import { importErrorMessage } from '../common/errors'
 import { ActivityLog, type LogView } from '../run/ActivityLog'
 import { GetScriptsPanel } from './GetScriptsPanel'
@@ -96,11 +97,7 @@ export function ImportPanel({
         </div>
       )}
       {state.kind === 'done' && !state.viaScripts && <ImportResult summary={state.summary} />}
-      {state.kind === 'error' && (
-        <p role="alert" className="text-crimson">
-          {state.message}
-        </p>
-      )}
+      {state.kind === 'error' && <NoticeBox tone="error">{state.message}</NoticeBox>}
       {events.length > 0 && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />

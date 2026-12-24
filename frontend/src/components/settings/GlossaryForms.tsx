@@ -5,6 +5,7 @@ import { BusyButton } from '../common/BusyButton'
 import { HintRow, JudgeAddedNote } from '../common/JudgeForms'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
+import { NoticeBox } from '../common/NoticeBox'
 import { input, textarea } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 
@@ -132,7 +133,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
         <label className="text-meta text-muted">When to use new form<textarea rows={3} className={textarea} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
         <BusyButton className={secondaryButton} disabled={busy !== null || !text.trim()} onClick={add}>Add form</BusyButton>
       </div>
-      {error && <p role="alert" className="text-crimson">{error}</p>}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
     </section>
   )
 }

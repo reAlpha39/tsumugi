@@ -9,6 +9,7 @@ import { useLatestReply } from '../components/reference/useLatestReply'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
+import { NoticeBox } from '../components/common/NoticeBox'
 
 type Action = 'build' | 'install' | 'uninstall' | 'launch'
 type Failure = PatchFailure & { action: Action }
@@ -69,7 +70,7 @@ function PatchScreen({ slug }: { slug: string }) {
     setBusy(false)
   }
 
-  if (loadFailed && !readiness) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the patch readiness.</p>
+  if (loadFailed && !readiness) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the patch readiness.</NoticeBox></div>
   if (!readiness) return null
 
   const { build, install, errors } = readiness

@@ -25,10 +25,10 @@ test('renders nothing while loading', () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-test('the page shows an error line when the first load fails', async () => {
+test('the page shows an error when the first load fails', async () => {
   vi.spyOn(api, 'getOverview').mockRejectedValue(new Error('offline'))
   renderPage()
-  expect(await screen.findByText('Could not load the overview.')).toHaveClass('text-crimson')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the overview.')
 })
 
 test('the page shows both cards in a container-query grid', async () => {

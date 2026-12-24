@@ -1,6 +1,7 @@
 import { useContext, useRef, useState } from 'react'
 import { HostActionsContext } from '../../context'
 import { answerExtractApproval, ApiError, type ExtractApproval } from '../../services/api'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
@@ -31,6 +32,6 @@ export function ApprovalCard({ slug, jobId, approval, onAnswered }: { slug: stri
     </dl>
     <div className="flex gap-2"><button type="button" className={primaryButton} disabled={busy || !hostActions} onClick={() => answer(true)}>Allow</button><button type="button" className={secondaryButton} disabled={busy || !hostActions} onClick={() => answer(false)}>Deny</button></div>
     <p className="text-muted">Allow lets it run this file for the rest of this run, whatever its arguments.</p>
-    {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
+    {!hostActions && <NoticeBox>{LAN_HINT}</NoticeBox>}
   </section>
 }

@@ -4,6 +4,7 @@ import {
 } from '../../services/api'
 import type { ContextProposal, ProposalEdit, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
+import { NoticeBox } from '../common/NoticeBox'
 import { secondaryButton } from '../common/buttons'
 import { useReportDirty } from '../settings/useDirty'
 import { GuideAddition } from './GuideAddition'
@@ -77,10 +78,9 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }, [arrived])
 
   const loadError = failed && (
-    <div role="alert" className="flex items-center gap-3 text-body text-crimson">
+    <NoticeBox tone="error" action={<button type="button" onClick={retry} className={secondaryButton}>Retry</button>}>
       Could not load the style guide.
-      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
-    </div>
+    </NoticeBox>
   )
   if (!sources) return loadError || <p className="text-body text-muted">Loading…</p>
 

@@ -15,6 +15,7 @@ import { SpotCheckPage } from './pages/SpotCheckPage'
 import { settingsRoute } from './pages/settings/settingsRoute'
 import { dropPrimedProject, primeProjectFromUrl } from './services/projectPrefetch'
 import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
+import { NoticeBox } from './components/common/NoticeBox'
 import { Toaster } from './components/common/Toaster'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
@@ -49,10 +50,10 @@ export default function App() {
     if (session) dropPrimedProject()
   }, [session])
 
-  if (failed) return <p className="p-6 text-body text-crimson">Could not reach the server.</p>
+  if (failed) return <div className="p-6"><NoticeBox tone="error">Could not reach the server.</NoticeBox></div>
   if (!session) return null
   if (!session.ok) {
-    return <p className="p-6 text-body">{OPEN_LINK_MESSAGE}</p>
+    return <div className="p-6"><NoticeBox onPage>{OPEN_LINK_MESSAGE}</NoticeBox></div>
   }
   return (
     <IsHostContext.Provider value={session.isHost}>

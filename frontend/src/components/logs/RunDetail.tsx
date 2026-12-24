@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { Link } from 'react-router'
+import { NoticeBox } from '../common/NoticeBox'
 import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { TokenFigures } from '../common/TokenFigures'
@@ -100,13 +101,10 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
     if (status === 'failed') {
       return (
         <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
-          <div className="space-y-3 p-4">
-            <p role="alert" className="text-crimson">
+          <div className="p-4">
+            <NoticeBox tone="error" action={<button type="button" onClick={handleRefresh} className={secondaryButton}>Try again</button>}>
               Could not load this run.
-            </p>
-            <button type="button" onClick={handleRefresh} className={secondaryButton}>
-              Try again
-            </button>
+            </NoticeBox>
           </div>
         </Card>
       )

@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
 import type { CharacterProposal, FamilyNameProposal, GlossaryProposal, IdentityProposal, ProposalEdit } from '../../types'
+import { NoticeBox } from '../common/NoticeBox'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
@@ -209,10 +210,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   })
 
   const loadError = failed && (
-    <div role="alert" className="flex items-center gap-3 text-body text-crimson">
+    <NoticeBox tone="error" action={<button type="button" onClick={retry} className={secondaryButton}>Retry</button>}>
       Could not load the characters.
-      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
-    </div>
+    </NoticeBox>
   )
   if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
   const showEmpty = sources.characters.length === 0 && !shownRow
@@ -255,10 +255,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             </button>
           )}
           {edit && !editing ? (
-            <div className="flex items-center gap-3">
-              <p role="alert" className="text-body text-crimson">This character was deleted.</p>
-              <button type="button" onClick={() => { onDirtyChange(false); setEdit(null) }} className={secondaryButton}>Cancel</button>
-            </div>
+            <NoticeBox tone="error" action={<button type="button" onClick={() => { onDirtyChange(false); setEdit(null) }} className={secondaryButton}>Cancel</button>}>
+              This character was deleted.
+            </NoticeBox>
           ) : edit && editing ? (
             <CharacterForm
               key={`e${editing.id}`}

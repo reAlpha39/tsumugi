@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn, ProjectOut } from '../../types'
 import { Card } from '../common/Card'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { showError } from '../common/toast'
 
@@ -106,11 +107,7 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
             />
           </div>
         </details>
-        {error && (
-          <p role="alert" className="text-crimson">
-            {error}
-          </p>
-        )}
+        {error && <NoticeBox tone="error">{error}</NoticeBox>}
         <div className="flex gap-2">
           <button type="submit" className={primaryButton} disabled={creating}>
             Create project

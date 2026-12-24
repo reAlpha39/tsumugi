@@ -1,11 +1,11 @@
 import { useContext, type JSX } from 'react'
 import { useParams } from 'react-router'
-import { Card } from '../../components/common/Card'
 import { HostAccess } from '../../components/settings/HostAccess'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { IsHostContext } from '../../context'
+import { NoticeBox } from '../../components/common/NoticeBox'
 
 export function AccessPage(): JSX.Element {
   const { slug = '' } = useParams<{ slug: string }>()
@@ -21,9 +21,7 @@ export function AccessPage(): JSX.Element {
       {data && (isHost ? (
         <HostAccess host={data.settings.host} onDirtyChange={setDirty} />
       ) : (
-        <Card className="px-5 py-4">
-          <p className="text-muted">Host settings and the access token can be changed only on the machine that runs the server.</p>
-        </Card>
+        <NoticeBox onPage>Host settings and the access token can be changed only on the machine that runs the server.</NoticeBox>
       ))}
     </SectionPage>
   )

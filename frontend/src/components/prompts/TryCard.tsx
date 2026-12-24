@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { Card } from '../common/Card'
+import { NoticeBox } from '../common/NoticeBox'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
 import { runnerTypeOf, TAGGED_SELECT, type RunnerChoice } from '../common/runnerType'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -92,11 +93,7 @@ export function TryCard({
           At most 20 lines
         </p>
       )}
-      {error && (
-        <p role="alert" className="mt-2 text-crimson">
-          {error}
-        </p>
-      )}
+      {error && <NoticeBox tone="error" className="mt-2">{error}</NoticeBox>}
       {children && <div className="mt-3">{children}</div>}
     </Card>
   )

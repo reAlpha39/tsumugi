@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type JSX } from 'react'
 import { useLocation, useParams } from 'react-router'
+import { NoticeBox } from '../../components/common/NoticeBox'
 import { LAN_HINT } from '../../components/common/hostActions'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../../components/projects/ImportPanel'
@@ -101,7 +102,7 @@ export function GameSection({
           />
         </>
       ) : (
-        <p className="text-muted">The game folders can be changed only on the machine that runs the server. {LAN_HINT}</p>
+        <NoticeBox>The game folders can be changed only on the machine that runs the server. {LAN_HINT}</NoticeBox>
       )}
     </PartCard>
   )
@@ -170,7 +171,7 @@ export function GetScriptsSection({ slug, onImported }: { slug: string; onImport
           <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (
-        <p className="text-muted">Getting the raw scripts works only on the machine that runs the server. {LAN_HINT}</p>
+        <NoticeBox>Getting the raw scripts works only on the machine that runs the server. {LAN_HINT}</NoticeBox>
       )}
     </PartCard>
   )

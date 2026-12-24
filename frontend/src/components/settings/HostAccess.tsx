@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { putHostSettings, putLanHostActions, regenerateToken } from '../../services/api'
 import type { HostSettings } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
@@ -172,11 +173,7 @@ export function HostAccess({
               <span className="text-muted">Takes effect after restart.</span>
             )}
           </div>
-          {saveError && (
-            <p role="alert" className="text-crimson">
-              {saveError}
-            </p>
-          )}
+          {saveError && <NoticeBox tone="error">{saveError}</NoticeBox>}
         </div>
       </PartCard>
       <PartCard title="LAN access">

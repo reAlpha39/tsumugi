@@ -3,6 +3,7 @@ import { ApiError, clearAllChats, putAssistantSettings } from '../../services/ap
 import type { AssistantGroups, AssistantMode, AssistantSettingsOut, RunnerView } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
 import { BusyButton } from '../common/BusyButton'
+import { NoticeBox } from '../common/NoticeBox'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
 import { runnerTypeOf, TAGGED_SELECT } from '../common/runnerType'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
@@ -218,7 +219,7 @@ export function AssistantSettingsForm({
             <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>Save</BusyButton>
             {saved && !dirty && <span role="status" className="text-muted">Saved</span>}
           </div>
-          {error && <p role="alert" className="text-crimson">{error}</p>}
+          {error && <NoticeBox tone="error">{error}</NoticeBox>}
         </div>
       </PartCard>
       <ChatsBlock />

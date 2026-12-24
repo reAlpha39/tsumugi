@@ -4,6 +4,7 @@ import { ProgressCard } from '../components/overview/ProgressCard'
 import { UsageCard } from '../components/overview/UsageCard'
 import { useOverview } from '../components/overview/useOverview'
 import { WaitingCard } from '../components/overview/WaitingCard'
+import { NoticeBox } from '../components/common/NoticeBox'
 
 /** What the project looks like now: how far it is, and (in later cards) what waits for you. Read only. */
 function OverviewScreen({ slug }: { slug: string }) {
@@ -23,7 +24,7 @@ function OverviewScreen({ slug }: { slug: string }) {
           <FilesCard files={data.files} />
         </>
       ) : (
-        <p className="text-body text-crimson">Could not load the overview.</p>
+        <NoticeBox tone="error">Could not load the overview.</NoticeBox>
       )}
     </div>
   )

@@ -3,6 +3,7 @@ import { getLines } from '../../services/api'
 import type { AuditProposal, LineOut } from '../../types'
 import { LineLink } from '../common/LineLink'
 import { markTerms } from './markTerms'
+import { NoticeBox } from '../common/NoticeBox'
 
 const MORE = 10
 const NOT_FOUND = '\u0000not-found'
@@ -108,7 +109,7 @@ export function Renderings({ slug, item, picked, onPick, disabled }: RenderingsP
           )
         })}
       </ul>
-      {error && <p role="alert" className="text-meta text-crimson">Could not load lines.</p>}
+      {error && <NoticeBox tone="error">Could not load lines.</NoticeBox>}
     </section>
   )
 }

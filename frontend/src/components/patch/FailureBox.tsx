@@ -1,13 +1,12 @@
-import { CircleAlert } from 'lucide-react'
+import { NoticeBox } from '../common/NoticeBox'
 import type { PatchFailure } from './failures'
 
 export function FailureBox({ failure }: { failure: PatchFailure }) {
   const { title, detail, lines, more, output } = failure
   return (
-    <div role="alert" className="flex gap-2 rounded-control border border-bad-line bg-bad-bg px-3 py-2.5">
-      <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-crimson" />
-      <div className="min-w-0 text-muted [overflow-wrap:anywhere]">
-        <p className="text-ink">{title}</p>
+    <NoticeBox tone="error">
+      <p>{title}</p>
+      <div className="text-muted">
         {detail && <p>{detail}</p>}
         {lines && (
           <ul className="mt-1">
@@ -24,6 +23,6 @@ export function FailureBox({ failure }: { failure: PatchFailure }) {
           </details>
         )}
       </div>
-    </div>
+    </NoticeBox>
   )
 }

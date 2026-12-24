@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Card } from '../components/common/Card'
+import { NoticeBox } from '../components/common/NoticeBox'
 import { primaryButton } from '../components/common/buttons'
 import { LAN_HINT } from '../components/common/hostActions'
 import { AppHeader } from '../components/layout/AppHeader'
@@ -58,7 +59,7 @@ export function ProjectsPage() {
           <h1 className="text-page font-semibold">Projects</h1>
           <Link to="/new" className={primaryButton}>New project</Link>
         </div>
-        {failed && <p className="text-crimson">Could not load the projects.</p>}
+        {failed && <NoticeBox tone="error">Could not load the projects.</NoticeBox>}
         {projects?.length === 0 && <p className="text-muted">No projects yet.</p>}
         {projects && total > 0 && (
           <>
@@ -103,7 +104,7 @@ export function ProjectsPage() {
                 />
               )}
             </Card>
-            {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
+            {!hostActions && <NoticeBox onPage>Deleting a project works only on the machine that runs the server. {LAN_HINT}</NoticeBox>}
           </>
         )}
       </main>
