@@ -325,6 +325,31 @@ def test_a_build_that_shift_jis_cannot_store_names_the_lines(client, project_slu
     assert "scene_a.bgi:3" in r.json()["detail"] and "Shift-JIS" in r.json()["detail"]
 
 
+def test_a_shift_jis_refusal_lists_the_first_twenty_lines(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "bgi"
+        db.commit()
+
+    def refuses(self, workdir, config, messages, out_dir, names=None):
+        raise UnencodableText([("a.bgi", n) for n in range(25)])
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    body = r.json()
+    assert r.status_code == 422
+    assert body["lines"] == [f"a.bgi:{n}" for n in range(20)]
+    assert body["total"] == 25 and "Shift-JIS" in body["detail"]
+
+
+def test_a_macro_change_during_the_build_says_so(client, project_slug, monkeypatch):
+    def refuses(ctx, settings):
+        raise ValueError("build the patch again: macro policy changed")
+
+    monkeypatch.setattr("app.patching.build", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "build the patch again: macro policy changed"})
+
+
 def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path, db_for):
     app.state.settings = app.state.settings.model_copy(update={"tool_dir": tmp_path / "no-tools"})
     r = client.post(f"/api/projects/{project_slug}/patch/build")

@@ -14,7 +14,7 @@ from app.core.config import Settings
 from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
 from app.engines.base import InstallConflict, StaleExport
-from app.engines.bgi.encoding import UnencodableText
+from app.engines.bgi.encoding import MAX_NAMED, UnencodableText
 from app.patch_state import patch_facts
 from app.projects import ProjectContext
 
@@ -37,9 +37,12 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
         patch = patching.build(ctx, request.app.state.settings)
     except StaleExport as e:
         return JSONResponse({"detail": "stale", "file": e.relative_path}, status_code=409)
-    except UnencodableText as e:  # the message names the lines, so it is not `nothing_to_export`
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    except ValueError:  # nothing translated yet, and Xp3Pack refused the empty folder
+    except UnencodableText as e:  # `lines` for the page; `detail` is what the assistant's tool reports
+        lines = [f"{rel}:{ordinal}" for rel, ordinal in e.lines[:MAX_NAMED]]
+        return JSONResponse({"detail": str(e), "lines": lines, "total": len(e.lines)}, status_code=422)
+    except ValueError as e:
+        if str(e) != "nothing to export":
+            raise HTTPException(status_code=409, detail=str(e)) from None
         return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
     except (ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
         raise HTTPException(status_code=424, detail=str(e)) from None
