@@ -252,24 +252,19 @@ test('every button is off until the state is read again', async () => {
   expect(filled()).toEqual(['Launch'])
   answer(readiness())
   await waitFor(() => expect(button('Install')).toBeEnabled())
-  expect(screen.getByText('Patch removed from the game folder.')).toBeInTheDocument()
   expect(pill(gameCard())).toHaveTextContent('Not installed')
   expect(screen.queryByRole('button', { name: 'Uninstall' })).toBeNull()
 })
 
-test('a new action clears the last error and note', async () => {
+test('a new action clears the last error', async () => {
   await open(readiness({ install: INSTALLED }))
   reject('buildPatch', 424, { detail: 'broke' })
   vi.spyOn(api, 'launchGame').mockResolvedValue(undefined)
   await click('Build')
   expect(await screen.findByRole('alert')).toHaveTextContent('broke')
   await click('Launch')
-  expect(await screen.findByText('Game launched.')).toBeInTheDocument()
-  expect(screen.queryByRole('alert')).toBeNull()
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   expect(pill(buildCard())).toHaveTextContent('Up to date')
-  await click('Build')
-  expect(await screen.findByRole('alert')).toHaveTextContent('broke')
-  expect(screen.queryByText('Game launched.')).toBeNull()
 })
 
 test('Uninstall shows only when something is installed', async () => {
@@ -307,25 +302,25 @@ test('the game rows show the folder, the file name, the engine and the install',
   expect(row('Installed as')).toHaveTextContent('patch.xp3')
 })
 
-test('LAN client cannot install or launch but can build', async () => {
+test('LAN client cannot install but can build, and sees no Launch', async () => {
   await open(readiness({ install: INSTALLED }), false)
-  for (const name of ['Install', 'Uninstall', 'Launch']) {
+  expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull()
+  for (const name of ['Install', 'Uninstall']) {
     expect(button(name)).toBeDisabled()
     expect(button(name)).toHaveAttribute('title', 'host only')
   }
   expect(button('Build')).toBeEnabled()
-  expect(screen.getByText(/^Install, uninstall and launch work only on the machine that runs the server\./)).toBeInTheDocument()
+  expect(screen.getByText(/^Install and uninstall work only on the machine that runs the server\./)).toBeInTheDocument()
   expect(screen.getByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toBeInTheDocument()
   expect(filled()).toEqual([])
 })
 
-test('a LAN client with host actions on can install and uninstall but not launch', async () => {
+test('a LAN client with host actions on can install and uninstall, sees no Launch and no text', async () => {
   await open(readiness({ install: INSTALLED }), false, true)
   expect(button('Install')).toBeEnabled()
   expect(button('Uninstall')).toBeEnabled()
-  expect(button('Launch')).toBeDisabled()
-  expect(screen.getByText('Launch works only on the machine that runs the server.')).toBeInTheDocument()
-  expect(screen.queryByText(/Turn on Allow host actions/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull()
+  expect(gameCard().querySelector('p')).toBeNull()
 })
 
 test('the host can install, uninstall and launch', async () => {
@@ -341,22 +336,19 @@ test('the host can install, uninstall and launch', async () => {
   expect(screen.queryByText(/work only on the machine that runs the server/)).toBeNull()
 })
 
-const LOOSE = 'The patch is installed as loose script files. Check in the game that the translated text shows.'
-
-test.each([
-  ['bgi', LOOSE],
-  ['artemis', LOOSE],
-  ['siglus', "The game's Scene.pck was replaced. The original is kept beside it as Scene.pck.tsumugi-orig; Uninstall puts it back."],
-  ['advhd', "The game's script archives were replaced. Each original is kept beside it as <name>.tsumugi-orig; Uninstall puts them back."],
-  ['kirikiri', null],
-])('the %s install note', async (engine, note) => {
+test.each(['bgi', 'artemis', 'siglus', 'advhd', 'kirikiri'])('a %s install, uninstall and launch add no text', async (engine) => {
   const get = await open(readiness(), true, true, engine)
+  for (const name of ['installPatch', 'uninstallPatch', 'launchGame'] as const) vi.spyOn(api, name).mockResolvedValue({ name: 'patch.xp3' } as never)
   get.mockResolvedValue(readiness({ install: INSTALLED }))
-  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })
   await click('Install')
   await waitFor(() => expect(pill(gameCard())).toHaveTextContent('Installed'))
-  if (note) expect(within(gameCard()).getByText(note)).toBeInTheDocument()
-  else expect(screen.queryByText(/loose script files|was replaced|were replaced/)).toBeNull()
+  await click('Launch')
+  await waitFor(() => expect(button('Launch')).toBeEnabled())
+  expect(gameCard().querySelector('p')).toBeNull()
+  get.mockResolvedValue(readiness())
+  await click('Uninstall')
+  await waitFor(() => expect(pill(gameCard())).toHaveTextContent('Not installed'))
+  expect(gameCard().querySelector('p')).toBeNull()
 })
 
 test('QC errors card lists the lines', async () => {
