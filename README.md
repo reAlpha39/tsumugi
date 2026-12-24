@@ -85,7 +85,7 @@ Tsumugi ships third-party binaries, each under its own license:
 | [KrkrPatch](https://github.com/crskycode/KrkrPatch) | GPL-3.0 (source included) |
 | [xp3-brute](https://github.com/xmoezzz/xp3-brute), from [our fork](https://github.com/reAlpha39/xp3-brute) | GPL-2.0 (source on the release page); it includes [Unicorn](https://github.com/unicorn-engine/unicorn) |
 
-A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license).
+A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license), with Tsumugi's icon in place of its own (`packaging/exe_icon.py`).
 
 Versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
 

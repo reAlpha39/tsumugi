@@ -11,7 +11,8 @@ Owner, 2026-12-24: `Tsumugi.exe` should not open a terminal. Chosen: an icon nea
 ## How
 
 1. `Tsumugi.exe` is distlib's windowless launcher (`w64.exe` instead of `t64.exe`). It runs `packaging/launcher.py` with
-   `pythonw.exe`, which is already in the zip.
+   `pythonw.exe`, which is already in the zip. `packaging/exe_icon.py` replaces the launcher's icon (a rocket
+   with the Python logo) with ours, in place, so nothing in the exe moves.
 2. The launcher starts `python.exe backend/main.py --tray` with `CREATE_NO_WINDOW` and waits for it. The server then has a
    console that nobody sees, and every tool it starts shares that console, so none opens a window of its own. It has to be
    `python.exe`: `siglus/tool.py` starts its tool with `sys.executable`.
