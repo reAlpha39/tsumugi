@@ -35,7 +35,6 @@ You need Windows 10 or 11 (64-bit) with .NET Framework 4.8. Python is included.
 - The server listens on the local network over plain HTTP behind an access token. Do not expose it to the internet.
 - A SiglusEngine game must show its text in the message window; its speech-bubble mode cannot show English.
 - Artemis games that keep their story in `scenario/*.lua` and the KrkrPatch loader have had little testing in a real game.
-- A few Kirikiri games can only be unpacked with xp3-brute, which is not included because of its licenses. `tools/README.md` says how to add it.
 - The full list is in [docs/known-limits.md](https://github.com/reAlpha39/tsumugi/blob/main/docs/known-limits.md).
 
 ### License

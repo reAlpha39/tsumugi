@@ -13,4 +13,3 @@ local.env
 # release.sh output
 release/
 # optional and not redistributable (see tools/README.md)
-tools/xp3-brute/
