@@ -8,6 +8,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A family name stays with the first sibling when VNDB later adds a second; aliases are never removed.
 - A glossary term with an inner line break can match across two lines.
 - A character the owner deleted comes back on the next VNDB update. Import from VNDB before drafting, or a VNDB key equal to an auto-named tag is refused.
+- Changing the VNDB game keeps the characters of the old one; delete them by hand.
+- The VNDB import result no longer counts the names left out because two characters share them or another character holds them. The server still returns the count (`ambiguous_keys`).
 - A katakana Western name with a space is split family-first until edited.
 - The "Let an agent extract" trial (PK Task 10 step 6) was never run: it needs the desktop-started server and a signed-in agy.
 - Reference: a reply in which only some candidates parse keeps those and drops the rest; the unparsed ones are not resent (the Pipeline's `_resend_missing` has no Reference counterpart). A Reference run's failure message on the Reference page shows the raw detail (`no fallback runner`, as `no prepare runner` already does).
