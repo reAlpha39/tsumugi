@@ -334,12 +334,12 @@ class CatSystem2Adapter(EngineAdapter):
             raise ValueError("nothing to export")
         record, seed = _read_import_record(workdir)
         out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / META_FILE).write_bytes(record)
         patch = out_dir / self.patch_filename()
         patch.write_bytes(build_archive(files, seed))
         if not _reads_back(patch, seed, files):
             patch.unlink()
             raise RuntimeError("patch.int does not read back")
-        (out_dir / META_FILE).write_bytes(record)
         return patch
 
     def install_patch(
