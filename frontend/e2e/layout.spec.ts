@@ -872,9 +872,17 @@ test.describe('layout sweep', () => {
       build: { ...current.build, state: 'stale', changed_lines: 41, file: longPath },
     }
     const output = [...Array.from({ length: 39 }, (_, i) => `line ${i + 1} of the tool output`), `C:\\${'y'.repeat(197)}`].join('\n')
+    // a failed tool leaves no patch: the server removed the old one before it ran
+    const afterFailure = {
+      ...current,
+      build: { state: 'not_built', installable: false, built_at: null, changed_lines: 0, file: null, errors_left_out: null, font_lowered: null },
+    }
     let readiness: object = current
     await page.route('**/api/projects/layout/patch/readiness', route => route.fulfill({ json: readiness }))
-    await page.route('**/api/projects/layout/patch/build', route => route.fulfill({ status: 424, json: { detail: `Xp3Pack.exe failed: ${output}` } }))
+    await page.route('**/api/projects/layout/patch/build', route => {
+      readiness = afterFailure
+      return route.fulfill({ status: 424, json: { detail: `Xp3Pack.exe failed: ${output}` } })
+    })
 
     const patch = page.locator('section[aria-labelledby="patch-build"]')
     const game = page.locator('section[aria-labelledby="patch-game"]')
@@ -918,6 +926,8 @@ test.describe('layout sweep', () => {
 
         await open(current)
         await patch.getByRole('button', { name: 'Build', exact: true }).click()
+        await expect(patch.getByText('File', { exact: true })).toHaveCount(0) // the box takes the rows' place
+        await expect(game.getByRole('button', { name: 'Install', exact: true })).toBeDisabled()
         await patch.getByText('Show output').click()
         const shown = patch.locator('details > div')
         await expect(shown).toBeVisible()
