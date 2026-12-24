@@ -1708,6 +1708,13 @@ test.describe('layout sweep', () => {
         await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
         await expect(page.getByRole('spinbutton', { name: 'Characters at normal size' })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        // the settings pane inside main scrolls on its own, so wide content grows neither the document nor main
+        const overflow = await page.getByRole('spinbutton', { name: 'Characters at normal size' }).evaluate((el) => {
+          let most = 0
+          for (let box = el.parentElement; box; box = box.parentElement) most = Math.max(most, box.scrollWidth - box.clientWidth)
+          return most
+        })
+        expect(overflow, `overflow around the field at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
       }
     }
     await page.unroute('**/api/projects/layout')
