@@ -1,6 +1,7 @@
 """Render a single line and select renderable examples for Prompt Studio."""
 
 import random
+from itertools import islice, pairwise
 
 from sqlalchemy.orm import Session
 
@@ -22,12 +23,21 @@ from app.translation.judge import ASKING_STAGES, Ask, Option, build_judge_reques
 from app.translation.names import plain_source
 from app.translation.prompt import TemplateText
 from app.translation.review import build_review_request
-from app.translation.rereview_check import CheckCase, build_check_request
+from app.translation.rereview_check import (
+    CHECK_GROUP_SPAN,
+    CHECK_GROUP_STAGE,
+    CHECK_STAGE,
+    CheckCase,
+    build_check_group_request,
+    build_check_request,
+)
 from app.translation.runners import ChunkRequest
 
-STUDIO_STAGES = ("draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check")
+STUDIO_STAGES = ("draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check",
+                 "rereview_check_group")
 GROUP_NOT_RENDERABLE = f"No other Escalate line within {ESCALATE_GROUP_SPAN} lines."
 GROUP_SIZE_ONE = "Escalate lines per call is 1."
+CHECK_GROUP_NOT_RENDERABLE = f"No other line Fluency changed within {CHECK_GROUP_SPAN} lines."
 
 
 NO_ENTRY = "(no entry in this line)"
@@ -65,13 +75,38 @@ def build_group_studio_request(db: Session, project: Project, line: Line, templa
                                   judge_on=bool((project.stage_runners or {}).get("judge")), capped=capped)
 
 
-def build_check_studio_request(db: Session, project: Project, line: Line, template: TemplateText) -> ChunkRequest:
-    """The check about one line whose only earlier change is Fluency's: the earlier English against the current."""
+def _check_case(db: Session, line: Line) -> CheckCase:
     earlier = _fluency_earlier(db, line)
     if earlier is None:
         raise NeedsFluencyChange("choose a Fluency-changed line: the check compares a line with the English Fluency replaced")
-    case = CheckCase(line.id, earlier.text, line.translation)
-    return build_check_request(db, project, line, case, frozenset({line.id}), template)
+    return CheckCase(line.id, earlier.text, line.translation)
+
+
+def build_check_studio_request(db: Session, project: Project, line: Line, template: TemplateText) -> ChunkRequest:
+    """The check about one line whose only earlier change is Fluency's: the earlier English against the current."""
+    return build_check_request(db, project, line, _check_case(db, line), frozenset({line.id}), template)
+
+
+def check_sample(db: Session, line: Line) -> list[Line]:
+    """`line` and up to three nearby lines Fluency changed, in story order. A sample: which lines a review
+    disputes is not known outside a run."""
+    near = db.query(Line).filter(
+        Line.file_id == line.file_id, Line.id != line.id, Line.status != "orphaned",
+        Line.ordinal.between(line.ordinal - CHECK_GROUP_SPAN, line.ordinal + CHECK_GROUP_SPAN)).all()
+    near.sort(key=lambda other: (abs(other.ordinal - line.ordinal), other.ordinal))
+    picked = islice((other for other in near if _fluency_earlier(db, other) is not None), 3)
+    return sorted([line, *picked], key=lambda held: held.ordinal)
+
+
+def build_check_group_studio_request(db: Session, project: Project, line: Line,
+                                     template: TemplateText) -> ChunkRequest:
+    """The grouped check about the line and its sample, rendered with `template` as the grouped template."""
+    _check_case(db, line)  # the chosen line is refused first, as on the Verify tab
+    sample = check_sample(db, line)
+    if len(sample) < 2:
+        raise NotRenderable(CHECK_GROUP_NOT_RENDERABLE)
+    cases = [_check_case(db, held) for held in sample]
+    return build_check_group_request(db, project, sample, cases, frozenset(held.id for held in sample), template)
 
 
 def build_judge_studio_request(
@@ -97,6 +132,8 @@ _BUILDERS = {
         db, project, lines[0], template, config, capped),
     "judge": lambda db, project, lines, config, template: build_judge_studio_request(db, project, lines[0], template, config),
     "rereview_check": lambda db, project, lines, config, template: build_check_studio_request(db, project, lines[0], template),
+    "rereview_check_group": lambda db, project, lines, config, template: build_check_group_studio_request(
+        db, project, lines[0], template),
 }
 
 
@@ -126,7 +163,15 @@ def random_line_ids(db: Session, stage: str, count: int = 5, rng: random.Random 
             (stage not in ("autofix", "escalate", "escalate_group") or
              (stage == "autofix" and line.qc_status != "clean") or
              (stage in ("escalate", "escalate_group") and line.status == "drafted" and (line.flags or line.qc_status != "clean")))
-            and (stage != "rereview_check" or _fluency_earlier(db, line) is not None)]
+            and (stage not in (CHECK_STAGE, CHECK_GROUP_STAGE) or _fluency_earlier(db, line) is not None)]
+    if stage == CHECK_GROUP_STAGE:  # only lines with another one of the pool near them in their file
+        wanted = set(pool)
+        live = sorted((line for line in lines if line.id in wanted and line.status != "orphaned"),
+                      key=lambda line: (line.file_id, line.ordinal))
+        pool = list(dict.fromkeys(
+            held.id for first, second in pairwise(live)
+            if first.file_id == second.file_id and second.ordinal - first.ordinal <= CHECK_GROUP_SPAN
+            for held in (first, second)))
     if stage == "escalate_group":  # only lines whose group holds two or more
         project = db.query(Project).one()
         wanted = set(pool)

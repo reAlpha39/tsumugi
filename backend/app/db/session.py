@@ -87,6 +87,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _seed_template(maker, "escalate_group")
     _seed_template(maker, "judge")
     _seed_template(maker, "rereview_check")
+    _seed_template(maker, "rereview_check_group")
     _upgrade_notes_templates(maker)
     _upgrade_judge_templates(maker)
     _upgrade_source_fluency_template(maker)

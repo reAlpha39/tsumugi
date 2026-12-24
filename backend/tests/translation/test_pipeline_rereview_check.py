@@ -291,13 +291,14 @@ def test_stop_between_checks_leaves_the_chunk_unrestored(ctx_with_lines, make_jo
     ctx, lines = ctx_with_lines
     job_id, first, second, review = _two_restores(ctx, lines, make_job_ctx)
 
-    class StopsAfterTheFirst(FakeCheckRunner):
+    class StopsAfterTheGroup(FakeCheckRunner):
         def translate(self, req, on_retry=None):
+            self.drop = {second}  # the group leaves it out, so a one-line call is queued
             result = super().translate(req, on_retry)
             _cancel(ctx, job_id)
             return result
 
-    check = StopsAfterTheFirst({first: {"action": "restore", "note": "n"}, second: {"action": "restore", "note": "n"}})
+    check = StopsAfterTheGroup({first: {"action": "restore", "note": "n"}, second: {"action": "restore", "note": "n"}})
     _rereview(ctx, job_id, first, check=check, review=review)
 
     assert len(check.check_requests()) == 1

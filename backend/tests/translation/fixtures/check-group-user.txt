@@ -1,0 +1,15 @@
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Earlier lines of the story that share words with the lines under review (for callbacks and referents):
+{{recall}}
+
+Scenes (Japanese, with the current English of the other lines; ">> [#id]" marks a line under review, "..." marks lines left out):
+{{scene}}
+
+{{lines}}
+
+Reply with only a JSON object mapping each line id under review to {"action": "keep" | "restore" | "flag", "note": "..."}. For restore and flag, the note names the material error in one sentence.
