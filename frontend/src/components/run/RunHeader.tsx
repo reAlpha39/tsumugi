@@ -10,6 +10,7 @@ import { formatElapsed } from './figures'
 import { batchWait } from './stages'
 import { showError } from '../common/toast'
 
+const buttonLayout = 'inline-flex items-center justify-center gap-1.5 max-[720px]:h-10 max-[720px]:flex-1'
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
 
 const MESSAGES: Record<string, string> = {
@@ -35,7 +36,7 @@ function runState(job: JobOut | null): { word: string; tone: PillTone; Icon?: Lu
     case 'running':
       return { word: 'Running', tone: 'indigo' }
     case 'paused':
-      return { word: 'Paused', tone: 'ochre' }
+      return { word: job.pausing ? 'Pausing' : 'Paused', tone: 'ochre' }
     case 'cancelled':
       return { word: job.finished_at ? 'Stopped' : 'Stopping', tone: 'neutral' }
     case 'failed':
@@ -121,12 +122,19 @@ export function RunHeader({
   const button = (className: string, Icon: LucideIcon, label: string, action: () => Promise<void> | void) => (
     <button
       type="button"
-      className={`${className} inline-flex items-center justify-center gap-1.5 max-[720px]:h-10 max-[720px]:flex-1`}
+      className={`${className} ${buttonLayout}`}
       disabled={pending !== null}
       aria-busy={pending === label}
       onClick={() => void act(label, action)}
     >
       {pending === label ? <ButtonSpinner on /> : <Icon size={14} aria-hidden="true" />}
+      {label}
+    </button>
+  )
+  /** The pressed button until the run really pauses or stops: calls already sent are still ending. */
+  const ending = (className: string, label: string) => (
+    <button type="button" className={`${className} ${buttonLayout}`} disabled aria-busy>
+      <ButtonSpinner on />
       {label}
     </button>
   )
@@ -160,11 +168,11 @@ export function RunHeader({
   else if (job.status === 'paused')
     buttons = (
       <>
-        {button(primaryButton, Play, 'Resume', onResume)}
+        {job.pausing ? ending(secondaryButton, 'Pausing') : button(primaryButton, Play, 'Resume', onResume)}
         {button(stopClass, Square, 'Stop', onStop)}
       </>
     )
-  else if (job.status === 'cancelled') buttons = <p className="text-muted max-[720px]:w-full">Stopping after the current chunk</p>
+  else if (job.status === 'cancelled') buttons = ending(stopClass, 'Stopping')
 
   return (
     <header>

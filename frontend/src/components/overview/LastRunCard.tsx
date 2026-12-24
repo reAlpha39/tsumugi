@@ -17,7 +17,7 @@ function startedText(run: OverviewRun): string {
 }
 
 function RunSummary({ slug, run }: { slug: string; run: OverviewRun }) {
-  const pill = runPill({ status: run.status, finished_at: run.finished_at, failed_chunks: 0 })
+  const pill = runPill({ ...run, failed_chunks: 0 })
   return (
     <div className="mt-2 flex flex-col gap-1 text-body">
       <div className="flex flex-wrap items-center gap-2">

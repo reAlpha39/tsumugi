@@ -137,6 +137,30 @@ test('useRunStream: a pause reply never undoes a finished job from the stream', 
   expect(result.current.job?.finished_at).toBe('2026-10-22T00:01:00Z')
 })
 
+test('useRunStream: a late pause reply does not bring Pausing back', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+  let handlers: Handlers | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_s, _id, after, h) => {
+    handlers = { after, ...h }
+    return () => {}
+  })
+  let reply: (job: JobOut) => void = () => {}
+  vi.spyOn(api, 'pauseJob').mockReturnValue(new Promise((resolve) => (reply = resolve)))
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(handlers).toBeDefined())
+  let paused: Promise<void> = Promise.resolve()
+  act(() => {
+    paused = result.current.pause()
+  })
+  act(() => handlers!.onJob(job({ id: 9, status: 'paused', pausing: false }))) // the stream sends it once
+  await act(async () => {
+    reply(job({ id: 9, status: 'paused', pausing: true }))
+    await paused
+  })
+  expect(result.current.job).toMatchObject({ status: 'paused', pausing: false })
+})
+
 test('useRunStream: the run is known before its history downloads, and the stream opens after it from its last id', async () => {
   vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
   let release: (events: EventOut[]) => void = () => {}

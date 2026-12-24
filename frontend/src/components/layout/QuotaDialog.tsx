@@ -4,9 +4,11 @@ import type { RunStatus } from './useRunStatus'
 
 const currentDate = () => new Date()
 
+const ASKING: RunStatus['state'][] = ['running', 'pausing', 'paused']
+
 export function QuotaDialog({ slug, status, now = currentDate }: { slug: string; status: RunStatus; now?: () => Date }) {
   const quota = status.quota
-  if (!quota || !status.jobId || !['running', 'paused'].includes(status.state)) return null
+  if (!quota || !status.jobId || !ASKING.includes(status.state)) return null
   return <QuotaQuestion key={JSON.stringify([slug, status.jobId, quota.runner, quota.resets_at])} slug={slug} status={status} now={now} />
 }
 
@@ -23,7 +25,7 @@ function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus;
   }, [now, status.quota, time])
 
   const quota = status.quota
-  if (!quota || !status.jobId || !['running', 'paused'].includes(status.state)) return null
+  if (!quota || !status.jobId || !ASKING.includes(status.state)) return null
 
   const resetsAt = new Date(quota.resets_at)
   const remainingMs = resetsAt.getTime() - time.getTime()

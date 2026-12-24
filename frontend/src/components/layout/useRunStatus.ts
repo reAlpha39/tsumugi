@@ -4,7 +4,7 @@ import type { JobOut, JobQuota } from '../../types'
 import { batchWait, currentStage, type BatchWait } from '../run/stages'
 
 export interface RunStatus {
-  state: 'idle' | 'running' | 'paused' | 'unknown'
+  state: 'idle' | 'running' | 'pausing' | 'paused' | 'stopping' | 'unknown'
   stage: string
   processed: number
   total: number
@@ -36,7 +36,9 @@ export function runStatusOf(job: JobOut | null): RunStatus {
   if (job.status === 'running' || job.status === 'queued') {
     state = 'running'
   } else if (job.status === 'paused') {
-    state = 'paused'
+    state = job.pausing ? 'pausing' : 'paused'
+  } else if (job.status === 'cancelled' && job.finished_at === null) {
+    state = 'stopping'
   } else {
     state = 'idle'
   }
