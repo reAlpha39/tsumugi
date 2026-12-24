@@ -122,6 +122,8 @@ export interface Preview {
   fits: boolean
   chars_per_line: number
   lines_per_box: number
+  /** The widest row: in the game's cells for NScripter2, in characters for the others. */
+  longest_row: number
 }
 
 export interface LineFlag {

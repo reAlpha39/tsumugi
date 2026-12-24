@@ -487,3 +487,38 @@ def test_a_term_with_no_holder_is_never_cleared():
 def test_other_terms_on_the_line_still_warn():
     two = QcEnv(glossary=(_H, GlossaryTerm("部屋", "chamber")))
     assert [i.key for i in _q(env=two)] == ["部屋"]
+
+
+def _box_issues(text, *, width=9, rows=1, strict=True, line_type="narration"):
+    env = QcEnv(chars_per_line=width, lines_per_box=rows, cp932=True, overflow_stops_game=strict)
+    return [(i.rule, i.severity, i.message) for i in run_qc("あ", text, SAMPLE_CONFIG, [], env, line_type=line_type)]
+
+
+@pytest.mark.parametrize(("text", "message"), [
+    ("aaaa bbbb_", "Wraps to 2 lines, the box holds 1"),
+    ("[[note] abcd", "Wraps to 2 lines, the box holds 1"),
+    ("extraordinarily", "A word is 15 wide, a row holds 9"),
+])
+def test_text_that_would_stop_the_game_is_an_error(text, message):
+    assert _box_issues(text) == [("BOX_OVERFLOW", "error", message)]
+
+
+def test_text_that_fits_the_games_box_has_no_issue():
+    assert _box_issues("aaaa bbbb") == _box_issues("Yes♥\ufe0f") == []
+
+
+def test_the_width_of_an_answer_is_not_checked():
+    assert _box_issues("aaaa bbbb cccc♥", line_type="choice") == []
+
+
+def test_other_engines_keep_their_count_and_their_warning():
+    assert _box_issues("aaaa bbbb_", width=10, strict=False) == []
+    assert _box_issues("aaaa bbbb cccc", strict=False) == [("BOX_OVERFLOW", "warning", "Wraps to 2 lines, the box holds 1")]
+    assert _box_issues("extraordinarily", strict=False) == []
+    assert [rule for rule, *_ in _box_issues("Yes♥", strict=False)] == ["ENCODING"]
+
+
+def test_the_environment_takes_the_switch_from_the_engine(db, project):
+    assert qc_env(db).overflow_stops_game is False
+    project.engine = "nscripter2"
+    assert qc_env(db).overflow_stops_game is True

@@ -1,6 +1,6 @@
 """Which scripts are the game's own: the archives, the loose files over them, and what our install put there.
 
-A loose file beats every archive and a higher archive beats a lower one, as in the game. Part 2 installs loose files,
+A loose file beats every archive and a higher archive beats a lower one, as in the game. Install puts loose files there,
 so an import after an install must read past ours: `installed` (`Project.installed_files`) maps a file's name to the
 hash of what we wrote, and `<name>.tsumugi-orig` to the hash of the game's own file where we replaced one.
 """
@@ -18,15 +18,16 @@ from app.engines.base import ImportFailed
 from app.engines.nscripter2.archive import Archive, Ns2Error, open_archive
 
 MARKER = "-- Patched by Tsumugi"  # the first line of every `system.lua` we install
+META_FILE = "nscripter2-import.json"  # what the import records beside the staged scripts
 
 _LOOSE = "loose"
 _ARCHIVE_NAME = re.compile(r"[0-9]{2}\.ns2")
 _SCRIPT_NAME = re.compile(r"root\.lua|system\.lua|[0-9]{2}\.txt")
 _NOT_OURS = ("this game folder holds a Tsumugi patch that this project did not install; uninstall it in that project "
              "first, or delete the loose files it added and restore any .tsumugi-orig file")
-_CHANGED = ("Tsumugi installed this file and it has been changed since; put the game's own file back, or delete it if "
-            "the game had none, then import again")
-_NO_BACKUP = "the backup of the game's own file is missing or has been changed; restore the game's file, then import"
+_CHANGED = ("Tsumugi installed this file and it has been changed since; move it out of the game folder and put the "
+            ".tsumugi-orig copy, if there is one, in its place, then try again")
+_NO_BACKUP = "the backup of the game's own file is missing or has been changed; restore the game's file, then try again"
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,15 @@ def read_game_files(folder: Path, installed: Mapping[str, str]) -> GameFiles:
         raise ImportFailed("", 0, str(error)) from error
 
 
+def game_state(game: GameFiles) -> dict:
+    """What the import records of the game, and Install holds the folder to."""
+    return {
+        "archives": [{"name": path.name, "size": path.stat().st_size} for path in game.archives],
+        "loose": {name: hashlib.sha256(file.data).hexdigest()
+                  for name, file in game.files.items() if file.origin == "loose"},
+    }
+
+
 def _listing(folder: Path) -> dict[str, Path]:
     return {path.name.lower(): path for path in folder.iterdir() if path.is_file()}
 
@@ -76,7 +86,7 @@ def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str])
     for name in sorted(filter(_SCRIPT_NAME.fullmatch, candidates)):
         path = names.get(name, folder / name)
         if name in installed:
-            data, ours = _past_our_install(path, names.get(name + BACKUP_SUFFIX), name, installed)
+            data, ours = past_our_install(path, names.get(name + BACKUP_SUFFIX), name, installed)
             if ours:
                 skipped.append(name)
         elif name in names or name + BACKUP_SUFFIX in names:
@@ -88,7 +98,7 @@ def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str])
     return GameFiles(files, tuple(archive.path for archive in archives), tuple(skipped))
 
 
-def _past_our_install(path: Path, backup: Path | None, name: str,
+def past_our_install(path: Path, backup: Path | None, name: str,
                       installed: Mapping[str, str]) -> tuple[bytes | None, bool]:
     """The game's own loose file behind what we installed (None: it had none), and whether ours was in place.
 

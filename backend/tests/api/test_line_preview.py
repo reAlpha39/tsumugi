@@ -1,3 +1,5 @@
+import pytest
+
 from app.api.lines import REIMPORT_DETAIL
 from app.db.models import Line, Project, Revision
 
@@ -81,3 +83,31 @@ def test_preview_of_a_sized_line_uses_its_box(client, project_slug, db_for):
     assert (body['chars_per_line'], body['lines_per_box']) == (38, 2)
     item = next(i for i in client.get(f'/api/projects/{project_slug}/lines').json()['items'] if i['id'] == line_id)
     assert (item['preview']['chars_per_line'], item['preview']['lines_per_box']) == (38, 2)
+
+
+def _preview(client, project_slug, db_for, typed, *, engine="kirikiri", box=(46, 3), line_type="narration"):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.engine = engine
+        project.chars_per_line, project.lines_per_box = box
+        line = db.query(Line).first()
+        line.line_type = line_type
+        db.commit()
+        line_id = line.id
+    body = client.post(f'/api/projects/{project_slug}/lines/{line_id}/preview', json={'translation': typed}).json()
+    return body['lines'], body['fits'], body['longest_row']
+
+
+@pytest.mark.parametrize(('line_type', 'typed', 'expected'), [
+    ('narration', 'Q&A ♥', (['Q＆A ♥'], True, 7)),
+    ('narration', 'extraordinarily', (['extraordinarily'], False, 15)),
+    ('choice', 'aaaa bbbb "cccc"', (['aaaa bbbb ”cccc”'], True, 18)),
+    ('choice', '♥', ([], True, 0)),
+])
+def test_preview_of_an_nscripter2_line_counts_cells(client, project_slug, db_for, line_type, typed, expected):
+    shown = _preview(client, project_slug, db_for, typed, engine='nscripter2', box=(9, 1), line_type=line_type)
+    assert shown == expected
+
+
+def test_preview_of_another_engine_counts_characters(client, project_slug, db_for):
+    assert _preview(client, project_slug, db_for, '[note] é') == (['[note] é'], True, 8)

@@ -1159,3 +1159,38 @@ def test_the_build_counts_small_lines_as_drawn_at_a_smaller_font(db, project_ctx
     monkeypatch.setattr(CatSystem2Adapter, "build_patch", pack)
     build(project_ctx, load_settings())
     assert read_font_lowered(project_ctx.dir / "build") == 1
+
+
+# --- NScripter2: the export is the game's own script text, wrapped in its cells -----------------------------------
+
+
+@pytest.mark.parametrize(("line_type", "translation", "body"), [
+    ("dialogue", "aaaa bbbb♥", "aaaa\\nbbbb〓"),
+    ("choice", 'Go "now"♥', "Go ”now”"),
+    ("narration", "《あ》", ""),
+])
+def test_collect_exports_makes_nscripter2_script_text(db, project, line_type, translation, body):
+    project.engine, project.chars_per_line, project.lines_per_box = "nscripter2", 9, 5
+    script = ScriptFile(relative_path="02_s00", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type=line_type, source_raw="\u3042", source_hash="h0",
+                translation=translation, status="accepted"))
+    db.commit()
+    messages = collect_exports(db, project, NScripter2Adapter(load_settings()))
+    assert [m.body for m in messages["02_s00"]] == [body]
+
+
+def test_a_heart_does_not_stop_an_nscripter2_build(tmp_path, monkeypatch):
+    ctx = _one_line_project(tmp_path, "nscripter2", "02_s00")
+    with ctx.Session() as db:
+        db.query(Line).one().translation = "Love you♥"
+        db.commit()
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return [out_dir / "02.txt"]
+
+    monkeypatch.setattr(NScripter2Adapter, "export_scripts", export)
+    monkeypatch.setattr(NScripter2Adapter, "build_patch", lambda self, scripts, out, workdir: scripts)
+    assert build(ctx, load_settings()).is_dir()

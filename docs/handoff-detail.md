@@ -200,3 +200,15 @@ Completed on a daunyasan copy at Windows `2d15b45`; no product/default change. [
 ### NScripter2 import, Part 1 (2026-12-24)
 
 Six tasks on `feat/nscripter2-import`, each reviewed, then a whole-branch review with one fix wave (box numbers of more than three digits are refused; another project's patch is named before any backup is judged). Decisions made while building: an indented label, speech or `select` line is skipped, as the spec's line table says (none in the five games); a quoted pair with a label in a comment after a `select` would count as an answer; `音声` in 絶頂学園 is a real name tag (35 lines). Hearts read as `♥` in 絶頂病棟 (295) and 絶頂学園 (17); 絶頂病棟2 has the rule but no `〓`. Repeat the real-game check with `NSCRIPTER2_REAL_GAME` in `local.env` (`tools/README.md`).
+
+### NScripter2 text checks, build and install, Part 2 (2026-12-24)
+
+Seven tasks on `feat/nscripter2-build`, each reviewed, then a whole-branch review with one fix wave (clearer refusals, and tests for each edit to `system.lua`). Decisions made while building:
+
+- **One place measures.** `english.py` is called by QC, the preview and Build, always after the replacements: a final `_` becomes `＿` before the wrap, or a full row would be one cell too wide and stop the game.
+- **The space in front of English narration** (it keeps the line from being read as a command) does not count against the box, because the edited `system.lua` drops it before drawing.
+- **Build trusts neither QC nor the project's box.** It measures against the box in the import record, reads every written script back, and writes `build/scripts/` only when all of it is good.
+- **Order of changes.** Without our `system.lua` an English script stops the game, so Install changes `system.lua` first and Uninstall changes it last. If putting a file back fails too, our `system.lua` stays for as long as any English script does, and a script and its backup are never half undone. A reviewer made every single step fail, alone and with failing put-backs and hard stops: 341 cases, and the game's own files were in the folder in all of them.
+- **The simulator** (`.superpowers/nscr2-probe/part2/product.py`, git-ignored) sends random English through the product's Build and draws every line with the built `system.lua`: 13,868 messages of the five games, every row as wrapped, none stopped.
+
+On Windows, a file held open by another program makes Install and Uninstall refuse with "close the game and try again", and nothing changes.

@@ -155,7 +155,7 @@ def test_edit_dropping_tag_flags_error(client, project_slug):
 def test_preview_uses_wrap_and_box_size(client, project_slug, db_for):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]  # project defaults: 60 x 3
     out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "The Holy Grail War begins tonight. There is no turning back."}).json()
-    assert out["preview"] == {"lines": ["The Holy Grail War begins tonight. There is no turning back."], "fits": True, "chars_per_line": 60, "lines_per_box": 3}
+    assert out["preview"] == {"lines": ["The Holy Grail War begins tonight. There is no turning back."], "fits": True, "chars_per_line": 60, "lines_per_box": 3, "longest_row": 60}
 
 def test_detail_has_context_and_reasons(client, project_slug, db_for):
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]

@@ -2,7 +2,7 @@
 
 The import makes one file per scene and stages `system.lua` and every script with text in `source.new/`, beside
 `META_FILE`: the text box, the name and size of every archive, the hash of every loose file read and where each staged
-file came from. Build (Part 2) needs those and never reads the game folder.
+file came from. Build needs those and never reads the game folder.
 """
 
 import hashlib
@@ -23,12 +23,11 @@ from app.engines.base import (
     InstallResult,
 )
 from app.engines.import_log import EventLog, ImportCancelled
-from app.engines.nscripter2.game_files import GameFiles, is_game_folder, read_game_files
+from app.engines.nscripter2 import build, install
+from app.engines.nscripter2.game_files import META_FILE, GameFiles, game_state, is_game_folder, read_game_files
 from app.engines.nscripter2.markup import UnknownMarkup, to_plain
 from app.engines.nscripter2.script import Scene, ScriptError, Text, read_box, read_scenes
 
-META_FILE = "nscripter2-import.json"
-NOT_BUILT = "Build does not support NScripter2 games yet."
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an NScripter2 game's scripts are read directly from its "
     "folder and archives"
@@ -51,6 +50,10 @@ class NScripter2Adapter(EngineAdapter):
     @classmethod
     def writes_cp932(cls) -> bool:
         return True  # a `NN.txt` script is cp932
+
+    @classmethod
+    def overflow_stops_game(cls) -> bool:
+        return True
 
     @classmethod
     def plain_text(cls) -> bool:
@@ -121,10 +124,22 @@ class NScripter2Adapter(EngineAdapter):
         out_dir: Path,
         names: Mapping[str, str] | None = None,
     ) -> list[Path]:
-        raise RuntimeError(NOT_BUILT)
+        """The files are written only when all of them are good, so a refused build leaves no folder."""
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        files = build.patch_files(workdir / "source", messages)
+        if files:
+            out_dir.mkdir(parents=True)
+        for name, data in files.items():
+            (out_dir / name).write_bytes(data)
+        return [out_dir / name for name in files]
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
-        raise RuntimeError(NOT_BUILT)
+        """The patch is the exported folder, beside a copy of the import record it was built from."""
+        if not (scripts_dir / "system.lua").is_file():
+            raise ValueError("nothing to export")
+        shutil.copyfile(workdir / "source" / META_FILE, out_dir / META_FILE)
+        return scripts_dir
 
     def install_patch(
         self,
@@ -135,7 +150,7 @@ class NScripter2Adapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise RuntimeError(NOT_BUILT)
+        return install.install(patch, game_path, installed_files or {})
 
     def uninstall_patch(
         self,
@@ -145,7 +160,7 @@ class NScripter2Adapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        """Nothing is ever installed yet, and the Uninstall route does not catch a `RuntimeError`."""
+        install.uninstall(game_path, installed_files or {})
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -204,8 +219,7 @@ def _check_root(game: GameFiles) -> bool:
 
 def _message(ordinal: int, text: Text, hearts: bool) -> ExtractedMessage:
     line_type = "choice" if text.kind == "choice" else "dialogue" if text.speaker else "narration"
-    source_hash = hashlib.sha256(f"{text.tag or ''}\0{text.raw}".encode()).hexdigest()
-    return ExtractedMessage(ordinal, line_type, text.speaker, to_plain(text.raw, hearts), source_hash)
+    return ExtractedMessage(ordinal, line_type, text.speaker, to_plain(text.raw, hearts), text.source_hash)
 
 
 def _scene_file(
@@ -278,9 +292,7 @@ def _write_stage(stage: Path, game: GameFiles, staged: list[str], box: tuple[int
         (stage / name).write_bytes(game.files[name].data)
     record = {
         "box": box,
-        "archives": [{"name": path.name, "size": path.stat().st_size} for path in game.archives],
-        "loose": {name: hashlib.sha256(file.data).hexdigest()
-                  for name, file in game.files.items() if file.origin == "loose"},
+        **game_state(game),
         "origins": {name: game.files[name].origin for name in staged},
     }
     (stage / META_FILE).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")

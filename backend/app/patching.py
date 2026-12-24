@@ -24,11 +24,13 @@ from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalik
 from app.engines.bgi.fonts import drawn_sizes, script_fonts
 from app.engines.catsystem2.cst import CstError, read_messages
 from app.engines.catsystem2.english import sets_size
-from app.engines.catsystem2.install import META_FILE
+from app.engines.catsystem2.install import META_FILE as CATSYSTEM2_RECORD
 from app.engines.catsystem2.markup import UnknownMarkup, to_plain
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import macro_problems
+from app.engines.nscripter2 import english
+from app.engines.nscripter2.game_files import META_FILE as NSCRIPTER2_RECORD
 from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
@@ -37,6 +39,8 @@ from app.wrap import box_for, visible_len, wrap_for_export, wrap_lines
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 _EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
+# Engines whose build follows the import record: a re-import after a game update changes that file and no line.
+_IMPORT_RECORDS = {"catsystem2": CATSYSTEM2_RECORD, "nscripter2": NSCRIPTER2_RECORD}
 logger = logging.getLogger(__name__)
 
 
@@ -76,8 +80,8 @@ def export_digest(db: Session, project: Project) -> str:
     add([project.engine, project.chars_per_line, project.lines_per_box, project.parser_config])
     if adapter_for(project.engine).reads_speaker_names():
         add(speaker_names(db))
-    if project.engine == "catsystem2":  # a re-import after a game update changes this file and no line
-        record = Path(db.get_bind().url.database).parent / "source" / META_FILE
+    if name := _IMPORT_RECORDS.get(project.engine):
+        record = Path(db.get_bind().url.database).parent / "source" / name
         add(hashlib.sha256(record.read_bytes()).hexdigest() if record.is_file() else None)
     speakers = _line_speakers(db)
     rows = db.execute(
@@ -110,6 +114,7 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
+    stops = adapter.overflow_stops_game()  # NScripter2: the body is script text, wrapped in its cells
     default_size = config.bgi_default_font_size if project.engine == "bgi" else None
     texts: dict[str, dict[int, str]] = defaultdict(dict)  # BGI with a default size: each file's wrapped messages' text
     normal = config.cs2_normal_chars if project.engine == "catsystem2" else None
@@ -127,7 +132,10 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             if rel not in kinds:
                 kinds[rel] = _region_kinds(workdir, rel, config)
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
-        if kind == "message":
+        if stops:
+            body = (english.message(line.translation, project.chars_per_line) if kind == "message"
+                    else english.answer(line.translation))
+        elif kind == "message":
             # The DB stores a literal `[` as `[[` for every engine (unmask writes it that way, and the punctuation
             # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; a plain-text engine has no
             # parser, so it is undone here, before wrapping, because `wrap_lines` counts `[[` as one character.

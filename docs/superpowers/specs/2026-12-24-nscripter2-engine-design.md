@@ -1,7 +1,7 @@
 # NScripter2 as a ninth engine
 
 **Date:** 2026-12-24
-**Status:** approved by the owner, 2026-12-24
+**Status:** approved by the owner, 2026-12-24. Part 1 field-checked, Part 2 built the same day.
 **Test games** (all on the owner's Windows box):
 
 | Name here | Folder | Scripts | Game exe |
@@ -227,7 +227,8 @@ because only message text is sure to be turned back into a heart.
    `＿`. The game draws nothing for `&`, and the others are codes.
 2. Wrap the result at the project's box, with `\n` between rows.
 3. Speech keeps its tag and voice. Only the speaker name changes, to the character's English name on the exported
-   message, as in BGI; with none it stays Japanese. In a name, `/`, `[`, `]`, `"`, `\` and `&` are written full-width.
+   message, as in BGI; with none it stays Japanese. In a name, `/`, `[`, `]`, `\` and `&` are written full-width, and
+   `"` as `”`, because Shift-JIS cannot store `＂`.
 4. Narration that starts with an ASCII character gets one full-width space in front, or the game would read the line
    as a command. The edited `system.lua` drops that space again.
 
@@ -314,7 +315,7 @@ Run by the owner on 2026-12-24, on a copy of Byoutou 2 (`E:\tl_project\nscr2-che
 | A choice with `'`, `,`, `?`, `(` and `)` in it | shown, and the answer picked leads to its own line |
 | Save, quit, start again, load | works |
 
-Not checked in a game: the other four games, `｛ ｝ ＼ ＿ ”`, `"` and `/` written full-width in a name, `；` and `／` in an
+Not checked in a game: the other four games, `｛ ｝ ＼ ＿ ”`, `”` and `／` in a name, `；` and `／` in an
 answer, a heart in Koujou or NDNL 2, and a full-width space before `[`.
 
 ## Tests

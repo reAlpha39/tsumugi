@@ -227,12 +227,16 @@ def test_a_patch_built_under_other_macro_settings_is_not_installable(db, project
     assert patch.exists() and (build["state"], build["installable"]) == ("stale", False)
 
 
-@pytest.mark.parametrize(("engine", "counts"), [("catsystem2", True), ("kirikiri", False), ("bgi", False)])
-def test_only_a_catsystem2_build_follows_the_import_record(engine, counts, db, project, imported_lines):
+@pytest.mark.parametrize(("engine", "name", "counts"), [
+    ("catsystem2", "catsystem2-meta.json", True), ("nscripter2", "nscripter2-import.json", True),
+    ("catsystem2", "nscripter2-import.json", False), ("nscripter2", "catsystem2-meta.json", False),
+    ("kirikiri", "catsystem2-meta.json", False), ("bgi", "nscripter2-import.json", False),
+])
+def test_a_build_follows_only_its_engines_import_record(engine, name, counts, db, project, imported_lines):
     project.engine = engine
     _translated(db, imported_lines[0])
     before = export_digest(db, project)
-    record = Path(db.get_bind().url.database).parent / "source" / "catsystem2-meta.json"
+    record = Path(db.get_bind().url.database).parent / "source" / name
     record.parent.mkdir(exist_ok=True)
     record.write_text('{"archives": []}', encoding="utf-8")
     assert (export_digest(db, project) != before) is counts

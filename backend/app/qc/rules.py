@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.bgi.encoding import unstorable
+from app.engines.nscripter2 import english
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
 from app.person_names import group_holders, name_key_map, owners_of
@@ -87,6 +88,7 @@ class QcEnv:
     glossary: tuple[GlossaryTerm, ...] = ()
     engine: str = "kirikiri"
     cp932: bool = False  # the engine's scripts are cp932 (EngineAdapter.writes_cp932), so a build refuses what it cannot store
+    overflow_stops_game: bool = False  # EngineAdapter.overflow_stops_game
     holder_groups: tuple[tuple[int, frozenset[int]], ...] = ()  # (group speaker's character id, the holder ids it includes)
 
     @property
@@ -195,19 +197,27 @@ def run_qc(
                 )
             )
 
-    if env.cp932 and ENCODING not in ignored and (lost := unstorable(translation)):
-        issues.append(Issue(ENCODING, f"The game's text encoding cannot store: {' '.join(lost)}", "error"))
+    width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
+    if env.cp932 and ENCODING not in ignored:
+        # Where the export rewrites the text (a heart becomes `〓`), the check reads what it writes.
+        written = english.message(translation, width) if env.overflow_stops_game else translation
+        if lost := unstorable(written):
+            issues.append(Issue(ENCODING, f"The game's text encoding cannot store: {' '.join(lost)}", "error"))
 
-    if BOX_OVERFLOW not in ignored:
-        width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
-        wrapped = wrap_lines(translation, width)
+    # An answer of a choice is one row the game never wraps, so it has no box to overflow.
+    if BOX_OVERFLOW not in ignored and not (env.overflow_stops_game and line_type == "choice"):
+        wrapped = english.rows(translation, width) if env.overflow_stops_game else wrap_lines(translation, width)
+        message = None
         if len(wrapped) > rows:
             message = (
                 f"Wraps to {len(wrapped)} lines, the box holds {rows}"
                 if (width, rows) == (env.chars_per_line, env.lines_per_box)
                 else f"Wraps to {len(wrapped)} rows of {width} characters, the box holds {rows} at font size {font_size}"
             )
-            issues.append(Issue(BOX_OVERFLOW, message, "warning"))
+        elif env.overflow_stops_game and (longest := max(map(english.cells, wrapped), default=0)) > width:
+            message = f"A word is {longest} wide, a row holds {width}"
+        if message:
+            issues.append(Issue(BOX_OVERFLOW, message, "error" if env.overflow_stops_game else "warning"))
 
     if env.glossary and GLOSSARY_CONSISTENCY not in ignored:
         source_plain = glossary_source(source_raw, config)
@@ -302,8 +312,10 @@ def qc_env(db: Session) -> QcEnv:
     from app.patching import adapter_for  # app.patching imports QC through the engines; a top-level import cycles
 
     engine = project.engine if project is not None else "kirikiri"
+    adapter = adapter_for(engine)
     return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
-                 cp932=adapter_for(engine).writes_cp932(), holder_groups=group_holders({t.holder for t in terms if t.holder is not None}, characters, keys))
+                 cp932=adapter.writes_cp932(), overflow_stops_game=adapter.overflow_stops_game(),
+                 holder_groups=group_holders({t.holder for t in terms if t.holder is not None}, characters, keys))
 
 
 _UNSET = object()  # apply_qc's address: not given (read it from the line's scene), as against None (the rule off)

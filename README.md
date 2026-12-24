@@ -26,7 +26,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 | AdvHD | `.ws2` in `.arc` | repacked `.arc` |
 | Hibiki (`CucumberEngine`) | `.ks` in `.dat` | `.dat` |
 | CatSystem2 | `.cst` in `.int` | one added `updateNN.int` |
-| NScripter2 | `.txt`, loose or in `.ns2` | import only so far |
+| NScripter2 | `.txt`, loose or in `.ns2` | loose scripts and `system.lua` |
 
 ## Requirements
 
