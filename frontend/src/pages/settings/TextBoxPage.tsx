@@ -15,28 +15,34 @@ import type { ProjectOut } from '../../types'
 /** Engines whose imports do not read Kirikiri parser keys. */
 const PARSER_IS_KIRIKIRIS = new Set(['bgi', 'artemis'])
 
-const MIN_FONT_SIZE = 8
-const MAX_FONT_SIZE = 200
+/** The optional parser key an engine edits beside its box sizes. */
+const SIZE_FIELDS: Record<string, { key: string; label: string; min: number; max: number; name: string }> = {
+  // BGI draws each message at a font size the build can lower.
+  bgi: { key: 'bgi_default_font_size', label: 'Default font size', min: 8, max: 200, name: 'The default font size' },
+  // CatSystem2 shows text at two sizes: the box above is the small one.
+  catsystem2: { key: 'cs2_normal_chars', label: 'Characters at normal size', min: 20, max: 200, name: 'Characters at normal size' },
+}
 
 function TextBoxSection({
   project,
-  hasFontSize,
+  engine,
   onSaved,
   onDirtyChange,
 }: {
   project: ProjectOut
-  /** BGI draws each message at a font size the build can lower. */
-  hasFontSize: boolean
+  engine: string
   onSaved: () => void
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const state = useProjectSave()
   const [chars, setChars] = useState(String(project.chars_per_line))
   const [lines, setLines] = useState(String(project.lines_per_box))
-  const savedSize = project.parser_config.bgi_default_font_size
-  const [fontSize, setFontSize] = useState(typeof savedSize === 'number' ? String(savedSize) : '')
+  const field = SIZE_FIELDS[engine]
+  const savedValue = field && project.parser_config[field.key]
+  const savedSize = typeof savedValue === 'number' ? savedValue : null
+  const [sizeText, setSizeText] = useState(savedSize === null ? '' : String(savedSize))
 
-  const { dirty, markSaved } = useBaseline({ chars, lines, fontSize })
+  const { dirty, markSaved } = useBaseline({ chars, lines, sizeText })
   useReportDirty(dirty, onDirtyChange)
 
   const onSave = async () => {
@@ -46,27 +52,27 @@ function TextBoxSection({
       state.fail('Both sizes must be whole numbers of at least 1.')
       return
     }
-    const size = fontSize.trim()
-    const bgi_default_font_size = size === '' ? null : Number(size)
-    if (hasFontSize && bgi_default_font_size !== null && !(Number.isInteger(bgi_default_font_size) && bgi_default_font_size >= MIN_FONT_SIZE && bgi_default_font_size <= MAX_FONT_SIZE)) {
-      state.fail(`The default font size must be a whole number from ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE}.`)
+    const trimmed = sizeText.trim()
+    const size = trimmed === '' ? null : Number(trimmed)
+    if (field && size !== null && !(Number.isInteger(size) && size >= field.min && size <= field.max)) {
+      state.fail(`${field.name} must be a whole number from ${field.min} to ${field.max}.`)
       return
     }
     // A parser_config save re-checks every translated line, so send it only when the size changed.
-    const sendsConfig = hasFontSize && bgi_default_font_size !== (typeof savedSize === 'number' ? savedSize : null)
-    const { bgi_default_font_size: _old, ...rest } = project.parser_config
-    const parser_config = bgi_default_font_size === null ? rest : { ...rest, bgi_default_font_size }
+    const sendsConfig = field !== undefined && size !== savedSize
+    const { [field?.key ?? '']: _old, ...rest } = project.parser_config
+    const parser_config = field && size !== null ? { ...rest, [field.key]: size } : rest
     const saved = await state.save(() =>
       updateProject(project.id, sendsConfig ? { chars_per_line, lines_per_box, parser_config } : { chars_per_line, lines_per_box }),
     )
     if (!saved) return
-    markSaved({ chars, lines, fontSize: size })
+    markSaved({ chars, lines, sizeText: trimmed })
     if (sendsConfig) onSaved()
   }
 
   return (
     <PartCard title="Text box">
-      <div className="flex gap-4">
+      <div className="flex flex-wrap gap-4">
         <label className="flex flex-col gap-1">
           <span className={fieldLabel}>Characters per line</span>
           <input type="number" className={`${control} w-28`} value={chars} onChange={(e) => setChars(e.target.value)} />
@@ -75,10 +81,10 @@ function TextBoxSection({
           <span className={fieldLabel}>Lines per box</span>
           <input type="number" className={`${control} w-28`} value={lines} onChange={(e) => setLines(e.target.value)} />
         </label>
-        {hasFontSize && (
+        {field && (
           <label className="flex flex-col gap-1">
-            <span className={fieldLabel}>Default font size</span>
-            <input type="number" className={`${control} w-28`} placeholder="Optional" value={fontSize} onChange={(e) => setFontSize(e.target.value)} />
+            <span className={fieldLabel}>{field.label}</span>
+            <input type="number" className={`${control} w-28`} placeholder="Optional" value={sizeText} onChange={(e) => setSizeText(e.target.value)} />
           </label>
         )}
       </div>
@@ -166,15 +172,16 @@ export function TextBoxPage(): JSX.Element {
         <>
           <TextBoxSection
             project={data.project}
-            hasFontSize={engine === 'bgi'}
+            engine={engine}
             onSaved={refreshProject}
             onDirtyChange={setBoxDirty}
           />
           {engine === 'siglus' && (
             <MessageFontSection project={data.project} onSaved={refreshProject} onDirtyChange={setFontDirty} />
           )}
-          {/* The parser keys are read by the Kirikiri parser; a BGI or Artemis import never looks at them. */}
-          {PARSER_IS_KIRIKIRIS.has(engine) ? (
+          {/* The parser keys are read by the Kirikiri parser; a BGI, Artemis or CatSystem2 import never looks at them.
+              CatSystem2 gets no Parser card at all. */}
+          {engine === 'catsystem2' ? null : PARSER_IS_KIRIKIRIS.has(engine) ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
                 The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools

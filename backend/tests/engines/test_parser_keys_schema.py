@@ -25,3 +25,13 @@ def test_bgi_default_font_size_is_checked_and_written_only_when_set():
     for bad in (0, 7, 201, "36", True):
         with pytest.raises(ValueError, match="bgi_default_font_size"):
             ks_parser.ParserConfig.from_dict({"bgi_default_font_size": bad})
+
+
+def test_cs2_normal_chars_is_checked_and_written_only_when_set():
+    import pytest
+
+    assert ks_parser.ParserConfig.from_dict({"cs2_normal_chars": 68}).to_dict()["cs2_normal_chars"] == 68
+    assert "cs2_normal_chars" not in ks_parser.ParserConfig().to_dict()
+    for bad in (0, 19, 201, "68", True):
+        with pytest.raises(ValueError, match="cs2_normal_chars"):
+            ks_parser.ParserConfig.from_dict({"cs2_normal_chars": bad})

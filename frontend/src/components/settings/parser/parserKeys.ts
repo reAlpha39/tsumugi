@@ -99,6 +99,7 @@ export const EXTRACTION_KEYS: readonly string[] = [
   'siglus_game_font',
   'advhd_reader',
   'bgi_default_font_size',
+  'cs2_normal_chars',
 ]
 
 export const DEFAULTS_SENTENCE = 'Messages end at p, cm or er; a speaker is read from 【name】 at the start of a line; choices are link … endlink.'

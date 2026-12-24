@@ -9,6 +9,7 @@ from app.db.models import Job, JobEvent, Line
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
 from tests.engines.catsystem2.helpers import make_cst, write_game
+from tests.engines.hibiki.test_adapter import write_game as write_hibiki_game
 
 T, S, C, W = 0x20, 0x21, 0x30, 0x02
 SCENE = make_cst([
@@ -30,6 +31,20 @@ def import_once(ctx, settings) -> int:
     job_id = start_stream_import(ctx, settings)
     run_stream_import(ctx, settings, job_id)
     return job_id
+
+
+def box(client, slug):
+    project = client.get(f"/api/projects/{slug}").json()
+    return project["chars_per_line"], project["lines_per_box"], project["parser_config"]
+
+
+def test_a_new_project_starts_with_the_small_size_box(catsystem2, client, tmp_path):
+    assert box(client, catsystem2) == (80, 2, {"cs2_normal_chars": 68})
+
+    game = write_hibiki_game(tmp_path / "Hibiki")
+    r = client.post("/api/projects", json={"title": "Hibiki", "game_path": str(game), "game_exe": "game.exe"})
+    assert r.status_code == 201, r.text
+    assert box(client, r.json()["id"]) == (60, 3, {})
 
 
 def test_the_job_imports_the_lines_and_a_second_run_keeps_them(catsystem2, ctx_for, db_for, app):
