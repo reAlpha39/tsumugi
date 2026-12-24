@@ -11,7 +11,7 @@ from app.engines.catsystem2.cst import read_strings
 from app.engines.catsystem2.kif import find_seed, open_archive
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
-from tests.engines.catsystem2.helpers import make_cst, write_game
+from tests.engines.catsystem2.helpers import make_cst, write_archive, write_game
 from tests.engines.hibiki.test_adapter import write_game as write_hibiki_game
 
 T, S, C, W = 0x20, 0x21, 0x30, 0x02
@@ -136,7 +136,30 @@ def test_build_install_reimport_and_uninstall(catsystem2, client, ctx_for, db_fo
         assert (summary["kept"], summary["new"], summary["orphaned"]) == (3, 0, 0)
         kept = {line.source_raw: line.translation for line in db.query(Line) if line.translation}
         assert kept == translations
+    state = client.get(f"/api/projects/{catsystem2}/patch/readiness").json()["build"]["state"]
+    assert state == "current"  # our own patch is no change to the game
 
     r = client.post(f"/api/projects/{catsystem2}/patch/uninstall")
     assert r.status_code == 204, r.text
     assert listing() == shipped
+
+
+def test_a_new_import_after_a_game_update_marks_the_patch_out_of_date(catsystem2, client, ctx_for, db_for, app, tmp_path):
+    ctx, settings = ctx_for(catsystem2), app.state.settings
+    url = f"/api/projects/{catsystem2}/patch"
+    import_once(ctx, settings)
+    with db_for(catsystem2) as db:
+        line = db.query(Line).order_by(Line.id).first()
+        line.translation, line.status = "What!?", "accepted"
+        db.commit()
+    assert client.post(f"{url}/build").status_code == 200
+
+    write_archive(tmp_path / "CatSystem2" / "UPDATE01.INT", {"b.cst": make_cst([(T, "新しい。"), (W, "")])})
+    r = client.post(f"{url}/install")
+    assert (r.status_code, "import the game again" in r.text) == (409, True), r.text
+
+    import_once(ctx, settings)
+    assert client.get(f"{url}/readiness").json()["build"]["state"] == "stale"
+    assert client.post(f"{url}/build").status_code == 200
+    r = client.post(f"{url}/install")
+    assert (r.status_code, r.json()["name"]) == (200, "update02.int"), r.text

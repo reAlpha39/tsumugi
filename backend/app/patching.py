@@ -24,6 +24,7 @@ from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalik
 from app.engines.bgi.fonts import drawn_sizes, script_fonts
 from app.engines.catsystem2.cst import CstError, read_messages
 from app.engines.catsystem2.english import sets_size
+from app.engines.catsystem2.install import META_FILE
 from app.engines.catsystem2.markup import UnknownMarkup, to_plain
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
@@ -75,6 +76,9 @@ def export_digest(db: Session, project: Project) -> str:
     add([project.engine, project.chars_per_line, project.lines_per_box, project.parser_config])
     if adapter_for(project.engine).reads_speaker_names():
         add(speaker_names(db))
+    if project.engine == "catsystem2":  # a re-import after a game update changes this file and no line
+        record = Path(db.get_bind().url.database).parent / "source" / META_FILE
+        add(hashlib.sha256(record.read_bytes()).hexdigest() if record.is_file() else None)
     speakers = _line_speakers(db)
     rows = db.execute(
         select(ScriptFile.relative_path, ScriptFile.source_sha256, Line.ordinal, Line.line_type, Line.source_hash,
