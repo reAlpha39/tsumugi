@@ -4,6 +4,7 @@ Pure builders; the request that uses them is built elsewhere."""
 
 import math
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -23,6 +24,9 @@ SCENE_AFTER = 14
 RECALL_TOP = 4
 RECALL_POOL = 1500
 CHECK_STAGE = "rereview_check"
+CHECK_GROUP_STAGE = "rereview_check_group"
+CHECK_GROUP_MAX = 8
+CHECK_GROUP_SPAN = 80  # ordinals from the group's first line
 _CHECKED_ACTIONS = ("restore", "flag", "rewrite")
 _DECISIONS = ("keep", "restore", "flag")
 
@@ -69,7 +73,11 @@ def scene_block(db: Session, line: Line, hidden: frozenset[int]) -> str:
     return "\n".join(out)
 
 
-def recall_block(db: Session, line: Line, hidden: frozenset[int]) -> str:
+def _recall_entry(line: Line, hidden: frozenset[int]) -> str:
+    return _entry(line, _NOT_SHOWN if line.id in hidden else line.translation or "")
+
+
+def _recall_lines(db: Session, line: Line) -> list[Line]:
     """Up to RECALL_TOP earlier lines (before the scene window, this file and the previous one) ranked by the
     idf-weighted bigrams they share with `line`, in story order."""
     first = _scene_lines(db, line)[0].ordinal
@@ -90,10 +98,11 @@ def recall_block(db: Session, line: Line, hidden: frozenset[int]) -> str:
     n = len(pool) + 1
     scored = [(sum(math.log(n / (1 + df[g])) for g in grams), r) for r, grams in shared]
     top = sorted((s for s in scored if s[0] > 0), key=lambda s: -s[0])[:RECALL_TOP]
-    if not top:
-        return "(none)"
-    chosen = sorted((r for _, r in top), key=lambda r: (r.file_id, r.ordinal))
-    return "\n".join(_entry(r, _NOT_SHOWN if r.id in hidden else r.translation or "") for r in chosen)
+    return sorted((r for _, r in top), key=lambda r: (r.file_id, r.ordinal))
+
+
+def recall_block(db: Session, line: Line, hidden: frozenset[int]) -> str:
+    return "\n".join(_recall_entry(r, hidden) for r in _recall_lines(db, line)) or "(none)"
 
 
 @dataclass(frozen=True)
@@ -116,6 +125,22 @@ def check_cases(
         if earlier is not None and earlier.changed_by == "Fluency":
             cases.append(CheckCase(line.id, earlier.text, line.translation or ""))
     return cases
+
+
+def group_cases(cases: list[CheckCase], by_id: dict[int, Line]) -> list[list[CheckCase]]:
+    """The cases in story order, cut so one call never covers too many lines or too long a stretch of scene."""
+    groups: list[list[CheckCase]] = []
+    for case in sorted(cases, key=lambda c: by_id[c.line_id].ordinal):
+        group = groups[-1] if groups else None
+        if (
+            group
+            and len(group) < CHECK_GROUP_MAX
+            and by_id[case.line_id].ordinal - by_id[group[0].line_id].ordinal <= CHECK_GROUP_SPAN
+        ):
+            group.append(case)
+        else:
+            groups.append([case])
+    return groups
 
 
 def _line_block(line: Line, case: CheckCase) -> str:
@@ -143,6 +168,55 @@ def build_check_request(
         system=render(template.system, values),
         user=render(template.user, values),
         line_ids=(line.id,),
+        review=True,
+        restore=True,
+    )
+    return typed(request, review_item(restore=True, judge_on=False))
+
+
+def _group_scene(db: Session, lines: list[Line], shown: list[Line], hidden: frozenset[int]) -> str:
+    """The `shown` lines in story order, the group's own marked by id, "..." where live lines are left out."""
+    own = {line.id for line in lines}
+    live = db.scalars(_live(lines[0].file_id).with_only_columns(Line.ordinal).order_by(Line.ordinal)).all()
+    out: list[str] = []
+    last = None
+    for item in shown:
+        if last is not None and bisect_left(live, item.ordinal) > bisect_right(live, last):
+            out.append("...")
+        if item.id in own:
+            out.append(_entry(item, "(line under review)", marker=f">> [#{item.id}] "))
+        else:
+            out.append(_entry(item, _NOT_SHOWN if item.id in hidden else item.translation or "", marker="   "))
+        last = item.ordinal
+    return "\n".join(out)
+
+
+def build_check_group_request(
+    db: Session,
+    project: Project,
+    lines: list[Line],
+    cases: list[CheckCase],
+    hidden: frozenset[int],
+    template: TemplateText,
+) -> ChunkRequest:
+    """One request for several lines of a file; `lines` and `cases` are parallel and in story order."""
+    by_id = {item.id: item for line in lines for item in _scene_lines(db, line)}
+    shown = sorted(by_id.values(), key=lambda item: item.ordinal)
+    recall: dict[int, Line] = {}
+    for line in lines:
+        recall.update({r.id: r for r in _recall_lines(db, line) if r.id not in by_id})
+    context = build_context(db, lines, parser_config(project), engine=project.engine)
+    values = {
+        "characters": characters_block(db, context),
+        "glossary": glossary_block(db, context),
+        "recall": "\n".join(_recall_entry(r, hidden) for r in recall.values()) or "(none)",
+        "scene": _group_scene(db, lines, shown, hidden),
+        "lines": "\n\n".join(_line_block(line, case) for line, case in zip(lines, cases, strict=True)),
+    }
+    request = ChunkRequest(
+        system=render(template.system, values),
+        user=render(template.user, values),
+        line_ids=tuple(line.id for line in lines),
         review=True,
         restore=True,
     )
