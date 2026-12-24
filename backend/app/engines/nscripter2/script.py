@@ -1,19 +1,20 @@
 """One `NN.txt` script: its scenes, and the messages and choices in them.
 
 One physical line is one message or one command, and `@name` starts a scene. A save stores its place in a script as
-numbers, so a text is known by its physical line, which Part 2 writes it back to.
+numbers, so a text is known by its physical line, which `write_texts` writes it back to.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 _LABEL = re.compile(r"@(\w+)")
 _SPEECH = re.compile(r"\[([^\[\]]*)\](.*)")
 _SELECT = re.compile(r"select ", re.IGNORECASE)
-_ANSWER = re.compile(r'"([^"]*)"\s*,\s*@\w+')
+_ANSWER = re.compile(r'"([^"]*)"\s*,\s*@(\w+)')
 # The options of the text window's `spputtext`. A commented-out command does not start its line.
 _WINDOW = re.compile(r'^[ \t]*spputtext[ \t]+"window:text"[^{\n]*\{([^{}\n]*)\}', re.IGNORECASE | re.MULTILINE)
 _SIDE = r"(?:^|,)\s*{}\s*=([^,]*)"
@@ -30,10 +31,15 @@ class Text:
     tag: str | None  # what stands between the brackets
     raw: str
     answer: int = 0  # its place in the `select`
+    label: str | None = None  # where an answer jumps to, without `@`
 
     @property
     def speaker(self) -> str | None:
         return (self.tag or "").partition("/")[0] or None
+
+    @property
+    def source_hash(self) -> str:
+        return hashlib.sha256(f"{self.tag or ''}\0{self.raw}".encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,34 @@ def read_scenes(stem: str, data: bytes) -> list[Scene]:
     return scenes
 
 
+def write_texts(data: bytes, texts: Iterable[Text]) -> bytes:
+    """The script with each text put on its own line; a line that says the same keeps its bytes."""
+    changes: dict[int, list[Text]] = {}
+    for text in texts:
+        changes.setdefault(text.line, []).append(text)
+    rows = data.split(b"\n")
+    for number, named in changes.items():
+        end = b"\r" if rows[number].endswith(b"\r") else b""
+        line = rows[number].decode("cp932").removesuffix("\r")
+        # cp932 has two codes for some characters, so only a changed line is encoded again.
+        if (new := _rewrite(line, named)) != line:
+            rows[number] = new.encode("cp932") + end
+    return b"\n".join(rows)
+
+
+def _rewrite(line: str, texts: list[Text]) -> str:
+    """A message is its whole line. An answer is replaced between its own quotes, so the rest of a `select` stays."""
+    if texts[0].kind == "message":
+        tag = texts[0].tag
+        return texts[0].raw if tag is None else f"[{tag}]{texts[0].raw}"
+    answers = {text.answer: text.raw for text in texts}
+    # Right to left, so the spans found in the untouched line stay true.
+    for answer, found in reversed(list(enumerate(_ANSWER.finditer(line)))):
+        if answer in answers:
+            line = line[: found.start(1)] + answers[answer] + line[found.end(1) :]
+    return line
+
+
 def read_box(ui: str) -> tuple[int, int] | None:
     """`w` and `h` of the text window, or None when `00.txt` does not say them as one pair of plain numbers."""
     boxes = {(_side(options, "w"), _side(options, "h")) for options in _WINDOW.findall(ui)}
@@ -88,7 +122,7 @@ def _texts(number: int, line: str) -> Iterator[Text]:
         yield Text(number, "message", None, line)
     elif _SELECT.match(line):
         for answer, found in enumerate(_ANSWER.finditer(line)):
-            yield Text(number, "choice", None, found[1], answer)
+            yield Text(number, "choice", None, found[1], answer, found[2])
 
 
 def _unused(name: str, used: set[str]) -> str:

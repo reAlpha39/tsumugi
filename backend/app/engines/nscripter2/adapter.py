@@ -204,8 +204,7 @@ def _check_root(game: GameFiles) -> bool:
 
 def _message(ordinal: int, text: Text, hearts: bool) -> ExtractedMessage:
     line_type = "choice" if text.kind == "choice" else "dialogue" if text.speaker else "narration"
-    source_hash = hashlib.sha256(f"{text.tag or ''}\0{text.raw}".encode()).hexdigest()
-    return ExtractedMessage(ordinal, line_type, text.speaker, to_plain(text.raw, hearts), source_hash)
+    return ExtractedMessage(ordinal, line_type, text.speaker, to_plain(text.raw, hearts), text.source_hash)
 
 
 def _scene_file(
