@@ -1,7 +1,7 @@
 # NScripter2 as a ninth engine
 
 **Date:** 2026-12-24
-**Status:** approved by the owner, 2026-12-24. Part 1 field-checked, Part 2 built the same day.
+**Status:** approved by the owner, 2026-12-24. Both parts built and field-checked the same day, Part 2 on Byoutou 2 only.
 **Test games** (all on the owner's Windows box):
 
 | Name here | Folder | Scripts | Game exe |
@@ -315,7 +315,9 @@ Run by the owner on 2026-12-24, on a copy of Byoutou 2 (`E:\tl_project\nscr2-che
 | A choice with `'`, `,`, `?`, `(` and `)` in it | shown, and the answer picked leads to its own line |
 | Save, quit, start again, load | works |
 
-Not checked in a game: the other four games, `｛ ｝ ＼ ＿ ”`, `”` and `／` in a name, `；` and `／` in an
+Read by the owner in the finished build on 2026-12-24, in Byoutou 2: `｛ ｝ ＼ ＿`, and narration that starts with `[`.
+
+Not checked in a game: the other four games, `”` and `／` in a name, `”`, `；` and `／` in an
 answer, a heart in Koujou or NDNL 2, and a full-width space before `[`.
 
 ## Tests
