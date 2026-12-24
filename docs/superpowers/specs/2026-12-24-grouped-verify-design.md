@@ -1,6 +1,6 @@
 # Grouped re-review check (Verify)
 
-Date: 2026-12-24. Status: built on `feat/grouped-verify` (2026-12-24); reviewed (sonnet, 2026-12-24); revised after review. The owner kept both choices below as they stand (2026-12-24). Plan: `docs/superpowers/plans/2026-12-24-grouped-verify.md`.
+Date: 2026-12-24. Status: built and merged to local `main` (`0f1ccee1`, 2026-12-24), field check outstanding; reviewed (sonnet, 2026-12-24); revised after review. The owner kept both choices below as they stand (2026-12-24). Plan: `docs/superpowers/plans/2026-12-24-grouped-verify.md`.
 
 "The check" below is the re-review check: code stage `rereview_check`, shown as **Verify** in the UI.
 
