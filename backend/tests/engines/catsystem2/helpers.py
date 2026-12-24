@@ -44,3 +44,13 @@ def make_cst(strings: list[tuple[int, str]], *, compress: bool = True) -> bytes:
     body = struct.pack("<I", len(rest) - 12) + rest  # the body less its 16 header bytes
     packed = zlib.compress(body) if compress else b""
     return b"CatScene" + struct.pack("<II", len(packed), len(body)) + (packed or body)
+
+
+def write_game(folder: Path, scripts: dict[str, bytes], updates: dict[str, dict[str, bytes]] = {}) -> Path:
+    """A game folder: `scene.int`, the named update archives, and the exe that holds their key."""
+    folder.mkdir(parents=True, exist_ok=True)
+    write_archive(folder / "scene.int", scripts)
+    for name, files in updates.items():
+        write_archive(folder / name, files)
+    (folder / "game.exe").write_bytes(make_exe())
+    return folder
