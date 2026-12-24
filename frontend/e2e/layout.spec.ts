@@ -2020,6 +2020,27 @@ test.describe('layout sweep', () => {
     }
 
     for (const theme of ['light', 'dark']) {
+      test(`Pausing and Stopping fit the Pipeline header in ${theme}`, async ({ page }) => {
+        await session(page)
+        let state: object = {}
+        await page.route('**/api/projects/layout/jobs/latest', async (route) => {
+          const response = await route.fetch()
+          await route.fulfill({ response, json: { ...(await response.json()), started_at: '2026-12-23T01:00:00Z', finished_at: null, ...state } })
+        })
+        await page.route('**/api/projects/layout/jobs/*/stream*', (route) => route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }))
+        for (const [name, job] of [['Pausing', { status: 'paused', pausing: true }], ['Stopping', { status: 'cancelled', pausing: false }]] as const) {
+          state = job
+          for (const width of [390, 896, 1440]) {
+            await page.setViewportSize({ width, height: 844 })
+            await page.goto('/p/layout/pipeline')
+            await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+            await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+            await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(name === 'Pausing' ? 1 : 0)
+            expect(await sweep(page)).toEqual([])
+          }
+        }
+      })
+
       test(`the accepted-lines menu fits the Pipeline header in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route(/\/api\/projects\/layout$/, async (route) => {

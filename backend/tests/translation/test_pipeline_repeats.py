@@ -39,7 +39,7 @@ def run(ctx, make_job_ctx, draft, *, scope=None, **runners):
             db.commit()
     run_pipeline(ctx, job_id, draft, sleep=lambda s: None, **runners)
     with ctx.Session() as db:
-        assert all(f["processed"] <= f["total"] for f in job_out(db, db.get(Job, job_id))["files"])
+        assert all(f["processed"] <= f["total"] for f in job_out(db, db.get(Job, job_id), ctx.slug)["files"])
     return job_id
 
 

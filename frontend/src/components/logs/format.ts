@@ -56,13 +56,13 @@ export interface RunPill {
   label: string
 }
 
-export function runPill(run: Pick<RunListItem, 'status' | 'finished_at' | 'failed_chunks'>): RunPill {
+export function runPill(run: Pick<RunListItem, 'status' | 'pausing' | 'finished_at' | 'failed_chunks'>): RunPill {
   switch (run.status) {
     case 'queued':
     case 'running':
       return { tone: 'indigo', label: 'Running' }
     case 'paused':
-      return { tone: 'ochre', label: 'Paused' }
+      return { tone: 'ochre', label: run.pausing ? 'Pausing' : 'Paused' }
     case 'done':
       return { tone: 'moss', label: 'Finished' }
     case 'done_with_errors':

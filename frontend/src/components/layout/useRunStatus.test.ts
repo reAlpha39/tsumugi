@@ -34,7 +34,12 @@ describe('runStatusOf', () => {
     expect(runStatusOf(job({ status: 'done' })).state).toBe('idle')
     expect(runStatusOf(job({ status: 'done_with_errors' })).state).toBe('idle')
     expect(runStatusOf(job({ status: 'failed' })).state).toBe('idle')
-    expect(runStatusOf(job({ status: 'cancelled' })).state).toBe('idle')
+    expect(runStatusOf(job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })).state).toBe('idle')
+  })
+
+  it('says pausing and stopping until the last calls have ended', () => {
+    expect(runStatusOf(job({ status: 'paused', pausing: true })).state).toBe('pausing')
+    expect(runStatusOf(job({ status: 'cancelled', finished_at: null })).state).toBe('stopping')
   })
 
   it('sums total lines from job files', () => {

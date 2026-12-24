@@ -36,6 +36,13 @@ describe('QuotaDialog', () => {
     expect(answer).toHaveBeenCalledWith('s', 12, choice)
   })
 
+  it('keeps the question while the run is pausing, not while it is stopping', () => {
+    const { rerender } = renderAt(status({ state: 'pausing' }))
+    expect(screen.getByRole('button', { name: 'Keep waiting' })).toBeInTheDocument()
+    rerender(<QuotaDialog slug="s" status={status({ state: 'stopping' })} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('omits fallback choice when no fallback is configured', () => {
     renderAt(status({ quota: { ...quota, fallback: null } }))
     expect(screen.getByRole('button', { name: 'Keep waiting' })).toBeInTheDocument()

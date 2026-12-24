@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
@@ -25,6 +26,8 @@ _live_lock = Lock()
 _cancel_lock = Lock()
 _cancel_events: dict[Owner, Event] = {}
 _cancel_callbacks: dict[Owner, list[Callable[[], None]]] = {}
+_call_lock = Lock()
+_calls: Counter[Owner] = Counter()  # runner calls in flight per job
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
 # it exits. Live PIDs are saved to live_pids.json so a server crash or console close can be cleaned on next start.
@@ -119,6 +122,39 @@ def on_cancelled(callback: Callable[[], None]) -> Iterator[None]:
             cbs = _cancel_callbacks.get(owner)
             if cbs and callback in cbs:
                 cbs.remove(callback)
+
+
+@contextmanager
+def _counted(step: int) -> Iterator[None]:
+    owner = current_owner.get()
+    if owner is None:
+        yield
+        return
+    with _call_lock:
+        _calls[owner] += step
+    try:
+        yield
+    finally:
+        with _call_lock:
+            _calls[owner] -= step
+            if not _calls[owner]:
+                del _calls[owner]
+
+
+def calling():
+    """Counts a runner call of the current owner as in flight until the block ends."""
+    return _counted(1)
+
+
+def between_tries():
+    """Inside `calling`: nothing is out while the call waits for its next try."""
+    return _counted(-1)
+
+
+def in_flight(owner: Owner | None) -> bool:
+    """Whether a runner call of this job is out, so a paused job still has work running."""
+    with _call_lock:
+        return _calls[owner] > 0
 
 
 def drop_owner(owner: Owner) -> None:

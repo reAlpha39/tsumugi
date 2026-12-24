@@ -6,6 +6,7 @@ import pytest
 
 import app.api.projects as projects_api
 from app.api.jobs import _events
+from app.core import proc as procs
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.qc.rules import apply_qc
@@ -94,6 +95,22 @@ def test_controls_and_invalid_transitions(client, project_slug, ctx_for, make_jo
     assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").json()["status"] == "running"
     assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop").json()["status"] == "cancelled"
     assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").status_code == 409
+
+def _run_flags(client, slug):
+    """`pausing` as Logs and Overview read it."""
+    return [client.get(f"/api/projects/{slug}/jobs").json()["items"][0]["pausing"],
+            client.get(f"/api/projects/{slug}/overview").json()["last_run"]["pausing"]]
+
+
+def test_a_paused_job_is_pausing_while_a_call_is_in_flight(client, project_slug, ctx_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="running")
+    url = f"/api/projects/{project_slug}/jobs/{jid}"
+    with procs.owned_by((project_slug, jid)), procs.calling():
+        assert client.get(url).json()["pausing"] is False  # running, not pausing
+        assert client.post(f"{url}/pause").json()["pausing"] is True
+        assert _run_flags(client, project_slug) == [True, True]
+    assert client.get(url).json()["pausing"] is False
+    assert _run_flags(client, project_slug) == [False, False]
 
 def test_second_run_rejected_while_active(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
@@ -658,6 +675,7 @@ def test_jobs_list_item_fields(client, project_slug, ctx_for):
         "kind",
         "stage",
         "status",
+        "pausing",
         "created_at",
         "started_at",
         "finished_at",

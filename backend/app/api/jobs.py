@@ -112,12 +112,18 @@ def _files(db: Session, job: Job) -> list[dict]:
     return out
 
 
-def job_out(db: Session, job: Job) -> dict:
+def is_pausing(slug: str, job_id: int, status: str) -> bool:
+    """Paused, with calls sent before the Pause still running."""
+    return status == "paused" and procs.in_flight((slug, job_id))
+
+
+def job_out(db: Session, job: Job, slug: str) -> dict:
     return {
         "id": job.id,
         "kind": run_kind(job.options or {}),
         "stage": job.stage,
         "status": job.status,
+        "pausing": is_pausing(slug, job.id, job.status),
         "chunks_done": job.chunks_done,
         "chunks_total": job.chunks_total,
         "created_at": job.created_at,
@@ -309,7 +315,8 @@ def list_jobs(
             .limit(limit)
         )
         rows = db.execute(stmt).all()
-        return {"items": [run_item(row) for row in rows], "total": total}
+        items = [{**run_item(row), "pausing": is_pausing(ctx.slug, row.id, row.status)} for row in rows]
+        return {"items": items, "total": total}
 
 
 @router.get("/jobs/latest")  # before /jobs/{job_id}, which would reject "latest" as an id
@@ -317,13 +324,13 @@ def latest(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         if (job := latest_pipeline_job(db)) is None:
             raise HTTPException(status_code=404, detail="no run yet")
-        return job_out(db, job)
+        return job_out(db, job, ctx.slug)
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        return job_out(db, _job(db, job_id))
+        return job_out(db, _job(db, job_id), ctx.slug)
 
 
 def _transition(ctx: ProjectContext, job_id: int, action: str) -> dict:
@@ -346,7 +353,7 @@ def _transition_locked(ctx: ProjectContext, job_id: int, action: str) -> dict:
             raise HTTPException(status_code=409, detail=f"cannot {action} a job that is {job.status}")
         if action == "stop":
             procs.kill_owned((ctx.slug, job_id))
-        return job_out(db, job)
+        return job_out(db, job, ctx.slug)
 
 
 @router.post("/jobs/{job_id}/pause")
@@ -391,7 +398,7 @@ def continue_run(job_id: int, request: Request, ctx: ProjectContext = Depends(pr
             job.status, job.finished_at = "queued", None
             procs.drop_owner((ctx.slug, job_id))  # a Stop's cancel mark must not reach the new calls
             db.commit()
-            out = job_out(db, job)
+            out = job_out(db, job, ctx.slug)
     finally:
         lock.release()
     _launch(ctx, job_id, runners)
@@ -426,7 +433,7 @@ def answer_quota(job_id: int, body: QuotaAnswer, ctx: ProjectContext = Depends(p
         if not changed.rowcount:
             raise HTTPException(status_code=409, detail="no open quota question")
         db.refresh(job)
-        return job_out(db, job)
+        return job_out(db, job, ctx.slug)
 
 
 @router.get("/jobs/{job_id}/log")
@@ -460,7 +467,7 @@ def _events(ctx: ProjectContext, job_id: int, after: int, signed_in: Callable[[]
             job = db.get(Job, job_id)
             events = db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.id > after).order_by(JobEvent.id)
             events = events.all()
-            state = _json(job_out(db, job))
+            state = _json(job_out(db, job, ctx.slug))
         idle = not events and state == sent
         for event in events:
             yield f"id: {event.id}\nevent: log\ndata: {_json(event_out(event))}\n\n"

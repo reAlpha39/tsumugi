@@ -95,33 +95,37 @@ describe('format', () => {
     ]
 
     test.each(statuses)('maps status %s to tone %s and label %s', (status, tone, label) => {
-      expect(runPill({ status, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
+      expect(runPill({ status, pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
         tone,
         label,
       })
     })
 
+    it('says Pausing while a paused run still has calls out', () => {
+      expect(runPill({ status: 'paused', pausing: true, finished_at: null, failed_chunks: 0 })).toEqual({ tone: 'ochre', label: 'Pausing' })
+    })
+
     it('formats done_with_errors with failed chunk counts', () => {
-      expect(runPill({ status: 'done_with_errors', finished_at: '2026-10-22T00:00:26Z', failed_chunks: 1 })).toEqual({
+      expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 1 })).toEqual({
         tone: 'ochre',
         label: '1 chunk failed',
       })
-      expect(runPill({ status: 'done_with_errors', finished_at: '2026-10-22T00:00:26Z', failed_chunks: 3 })).toEqual({
+      expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 3 })).toEqual({
         tone: 'ochre',
         label: '3 chunks failed',
       })
-      expect(runPill({ status: 'done_with_errors', finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
+      expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
         tone: 'ochre',
         label: 'Had failures',
       })
     })
 
     it('formats cancelled as Stopped when finished_at is set, or Stopping when null', () => {
-      expect(runPill({ status: 'cancelled', finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
+      expect(runPill({ status: 'cancelled', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
         tone: 'neutral',
         label: 'Stopped',
       })
-      expect(runPill({ status: 'cancelled', finished_at: null, failed_chunks: 0 })).toEqual({
+      expect(runPill({ status: 'cancelled', pausing: false, finished_at: null, failed_chunks: 0 })).toEqual({
         tone: 'neutral',
         label: 'Stopping',
       })

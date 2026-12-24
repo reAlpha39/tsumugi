@@ -325,13 +325,15 @@ def test_crash_after_a_stop_keeps_the_job_cancelled(ctx_with_lines, make_job_ctx
 def test_a_crash_ends_a_worker_waiting_out_a_pause(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     add_second_file(ctx)
-    waiting = threading.Event()
+    waiting, second_out = threading.Event(), threading.Event()
     class PausesThenCrashes(FakeRunner):  # first file: Pause lands; second file: a bug once the first one waits
         def translate(self, req, on_retry=None):
             self.requests.append(req)
             if len(req.line_ids) == 1:  # the second file's only line
+                second_out.set()
                 assert waiting.wait(5)
                 raise ValueError("boom")
+            assert second_out.wait(5)  # a call not out before the Pause would wait it out too
             with ctx.Session() as db: db.get(Job, job_id).status = "paused"; db.commit()
             return RunnerResult({i: Reply(f"EN{i}", None) for i in req.line_ids}, None, None, 5, "m")
     sleeps = []
