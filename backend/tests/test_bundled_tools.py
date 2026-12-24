@@ -33,12 +33,17 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
     assert "b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0" in readme and "TargetFrameworkVersion=v4.8" in readme
 
 
-def test_xp3_brute_is_optional_and_not_in_the_repository():
-    """An exe built from upstream may not be passed on (GPL-2.0 Unicorn beside Apache-2.0-only code): only the fork's may."""
-    root = Path(__file__).resolve().parents[2]
-    readme = (root / "tools" / "README.md").read_text(encoding="utf-8")
-    assert "tools/xp3-brute/" in (root / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert "https://github.com/reAlpha39/xp3-brute/releases/latest" in readme
+def test_xp3_brute_is_the_shareable_build_with_its_licenses():
+    """An exe built from upstream may not be passed on (GPL-2.0 Unicorn beside Apache-2.0-only code): only our fork's may."""
+    tool_dir = Path(__file__).resolve().parents[2] / "tools"
+    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
+    for name in ("xp3brute.exe", "COPYING", "LICENSES.txt", "THIRD_PARTY_NOTICES.md"):
+        path = tool_dir / "xp3-brute" / name
+        assert path.is_file(), name
+        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/xp3-brute/{name}" in readme, name
+    assert "Version 2, June 1991" in (tool_dir / "xp3-brute" / "COPYING").read_text(encoding="utf-8")
+    exe = (tool_dir / "xp3-brute" / "xp3brute.exe").read_bytes()
+    assert not [word for word in (b"codespan", b"spirv", b"pure-magic", b"fs-walk", b"retrowin32") if word in exe]
 
 
 def test_the_windows_bundle_pins_the_backend_requirements():

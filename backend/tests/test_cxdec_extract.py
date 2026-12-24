@@ -1065,6 +1065,7 @@ def test_a_missing_xp3brute_ends_its_attempt_and_not_the_job_thread(worker, monk
     from app.extract_attempts import FINAL_FAILURE
     _, _, run, result = worker
     monkeypatch.setattr(xp3brute, 'unpack_command', UNPACK_COMMAND)
+    monkeypatch.setattr(xp3brute, 'XP3BRUTE', 'xp3-brute/missing.exe')
     run(exit_code=1)
     job, events = result()
     assert job.status == 'done_with_errors'
