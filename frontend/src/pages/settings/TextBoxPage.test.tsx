@@ -141,6 +141,43 @@ test('a default font size outside 8 to 200 is refused before anything is sent', 
   expect(update).not.toHaveBeenCalled()
 })
 
+test('a catsystem2 project has the normal size field and neither a font size field nor a Parser card', async () => {
+  renderBgi({ cs2_normal_chars: 68 }, 'catsystem2')
+  expect(await screen.findByLabelText('Characters at normal size')).toHaveValue(68)
+  expect(screen.queryByLabelText('Default font size')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Parser' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '+ Add setting' })).not.toBeInTheDocument()
+})
+
+test.each([
+  ['70', { cs2_normal_chars: 70 }],
+  ['', {}],
+])('saving the normal size as "%s" sends the matching parser config', async (typed, parser_config) => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ cs2_normal_chars: 68 }, 'catsystem2')
+  const field = await screen.findByLabelText('Characters at normal size')
+  await userEvent.clear(field)
+  if (typed) await userEvent.type(field, typed)
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', {
+      chars_per_line: project().chars_per_line,
+      lines_per_box: project().lines_per_box,
+      parser_config,
+    }),
+  )
+})
+
+test('a normal size outside 20 to 200 is refused before anything is sent', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({}, 'catsystem2')
+  await userEvent.type(await screen.findByLabelText('Characters at normal size'), '10')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  expect(await screen.findByText('Characters at normal size must be a whole number from 20 to 200.')).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+})
+
 const SIGLUS_CONFIG = { siglus_const_profile: 0, siglus_game_font: 'Noto Sans CJK JP DemiLight' }
 
 function renderSiglus(parserConfig: Record<string, unknown> = SIGLUS_CONFIG, setDirty: (dirty: boolean) => void = () => {}) {

@@ -11,7 +11,6 @@ import hashlib
 import json
 import shutil
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import Settings
@@ -47,6 +46,7 @@ from app.engines.hibiki.dat import (
 )
 from app.engines.hibiki.ks import parse_ks, rewrite_ks
 from app.engines.hibiki.row_cap import RowCapError, patch_row_cap
+from app.engines.import_log import EventLog as _EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import ParseError
 from app.engines.yuris.adapter import _copy_in_place, _inside, _is_ours, _sha256
 
@@ -66,36 +66,6 @@ NO_STAGED_EXE = "this project's import has no copy of the game's exe for hibiki_
 NOT_INSIDE = "is not inside the game folder"
 
 PROGRESS_EVERY = 50  # scripts between periodic progress events while a streaming import reads
-
-
-class ImportCancelled(Exception):
-    """Raised mid-import when the caller's `cancelled()` hook asks to stop; `source.new` is cleaned up."""
-
-
-class _EventLog:
-    """The import's step log, in the `JobEvent`/`EventOut` shape the UI's `ActivityLog` renders.
-
-    A streaming caller gets each event the moment it is logged through `on_event`.
-    """
-
-    def __init__(self, on_event: Callable[[dict], None] | None = None) -> None:
-        self.events: list[dict] = []
-        self._on_event = on_event
-
-    def add(self, kind: str, message: str, *, decision: bool = False, data: dict | None = None) -> None:
-        event = {
-            "id": len(self.events) + 1,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "stage": "import",
-            "kind": kind,
-            "decision": decision,
-            "message": message,
-            "line_ids": [],
-            "data": data or {},
-        }
-        self.events.append(event)
-        if self._on_event is not None:
-            self._on_event(event)
 
 
 def _has_dat(game_path: Path) -> bool:

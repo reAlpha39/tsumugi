@@ -6,7 +6,7 @@ import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
 import { LAN_HINT, LAUNCH_HOST_ONLY } from '../components/common/hostActions'
-import { EngineContext, HostActionsContext, IsHostContext, extractsByJob } from '../context'
+import { EngineContext, HostActionsContext, IsHostContext, extractsByJob, importsDirectly } from '../context'
 import { ApiError, buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
 
@@ -21,9 +21,9 @@ function buildError(err: unknown, slug: string, engine: string): ReactNode {
   if (err instanceof ApiError && err.detail === 'stale') {
     const file = (err.body as { file?: unknown }).file
     const where = typeof file === 'string' ? ` Changed file: ${file}.` : ''
-    // a BGI, Yu-ris or Hibiki game has no Re-import: its extraction job reads the scripts again and imports them
+    // a game whose scripts come from a job has no Re-import: its extraction job reads the scripts again and imports them
     const byJob = extractsByJob(engine)
-    const again = byJob && engine !== 'hibiki' ? 'Extract' : 'Import'
+    const again = byJob && !importsDirectly(engine) ? 'Extract' : 'Import'
     return (
       <>
         {`Settings changed since import: ${again.toLowerCase()} again first.${where} `}

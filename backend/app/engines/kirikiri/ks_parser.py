@@ -135,6 +135,11 @@ def _check_font_size(v: Any) -> bool:
     return v is None or (isinstance(v, int) and not isinstance(v, bool) and 8 <= v <= 200)
 
 
+def _check_normal_chars(v: Any) -> bool:
+    """A CatSystem2 normal-size line width; None is unset. A bool is rejected by name, as for the row cap."""
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 20 <= v <= 200)
+
+
 _CHECKS = {
     "semantic_macros": valid_mapping,
     "boundary_tags": _is_str_list,
@@ -155,6 +160,7 @@ _CHECKS = {
     "advhd_reader": _check_advhd_reader,
     "hibiki_row_cap": _check_row_cap,
     "bgi_default_font_size": _check_font_size,
+    "cs2_normal_chars": _check_normal_chars,
 }
 
 
@@ -193,6 +199,9 @@ class ParserConfig:
     hibiki_row_cap: int | None = None
     # A BGI game's default message font size (the size the project box is measured at); None leaves every size alone.
     bgi_default_font_size: int | None = None
+    # A CatSystem2 game's characters per line at its normal text size (the project box is the small one); None means
+    # the project box is the normal size and small text is never used.
+    cs2_normal_chars: int | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -249,6 +258,8 @@ class ParserConfig:
             out["hibiki_row_cap"] = self.hibiki_row_cap
         if self.bgi_default_font_size is not None:
             out["bgi_default_font_size"] = self.bgi_default_font_size
+        if self.cs2_normal_chars is not None:
+            out["cs2_normal_chars"] = self.cs2_normal_chars
         return out
 
 

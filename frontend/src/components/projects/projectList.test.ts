@@ -43,7 +43,7 @@ describe('constants', () => {
   test('engine labels', () => {
     expect(ENGINE_LABELS).toEqual({
       kirikiri: 'Kirikiri', bgi: 'BGI', yuris: 'Yu-ris', artemis: 'Artemis', siglus: 'Siglus', advhd: 'AdvHD',
-      hibiki: 'Hibiki',
+      hibiki: 'Hibiki', catsystem2: 'CatSystem2',
     })
   })
 })

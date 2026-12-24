@@ -480,6 +480,13 @@ test('a hibiki project imports its raw scripts as a streaming job', async () => 
   expect(onImported).toHaveBeenCalledWith(summary)
 })
 
+test('a catsystem2 project imports its raw scripts with its own intro, without host actions', async () => {
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'catsystem2', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Import raw scripts' })).toBeEnabled()
+  expect(screen.getByText("Reads the game's executable and .int archives directly and imports each .cst script, without running or changing the game.")).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
+})
+
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 
 test('an artemis project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {

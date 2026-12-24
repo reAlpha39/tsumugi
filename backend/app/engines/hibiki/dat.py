@@ -24,14 +24,16 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.engines.pe import pe_info, read_resource, rva_to_offset, section_bytes
+from app.engines.pe import u16 as _u16
+from app.engines.pe import u32 as _u32
+
 _HEADER = struct.Struct("<H")
 _RECORD_SIZE = 266  # 256 name + 2 flags + 4 size + 4 offset
 _NAME_SIZE = 256
 _XOR = 0x80
 _COUNT_XOR = 0x8080
 _FLAGS = 0xFFFF
-_PE32 = 0x10B
-_PE32_PLUS = 0x20B
 
 _ADDARC = re.compile(r"@addarc\s+path\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))", re.IGNORECASE)
 _ADDPATCH = re.compile(r"@add_patch\s+name\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))", re.IGNORECASE)
@@ -56,14 +58,6 @@ class ExeBundle:
     init_text: str | None
     lsts: dict[str, list[DatEntry]]
     key_method: str = ""  # "text_loop" or "lst_fallback"; empty for an `ExeBundle` built by hand
-
-
-def _u16(data: bytes, pos: int) -> int:
-    return int.from_bytes(data[pos:pos + 2], "little")
-
-
-def _u32(data: bytes, pos: int) -> int:
-    return int.from_bytes(data[pos:pos + 4], "little")
 
 
 def _encode_name(name: str) -> bytes:
@@ -135,129 +129,9 @@ def build_dat(entries: list[tuple[str, bytes]], key: bytes) -> bytes:
     return bytes(out)
 
 
-# --- PE resources ----------------------------------------------------------------------
-
-
-def _pe_info(exe: bytes) -> tuple[int, list[tuple[int, int, int, int]], int] | None:
-    """`(image_base, sections, resource_rva)` for a PE32/PE32+ image, or None.
-
-    Each section is `(virtual_address, virtual_size, raw_size, raw_offset)`. A resource RVA is
-    validated by `_rva_to_offset` when it is used.
-    """
-    if len(exe) < 0x40 or exe[0:2] != b"MZ":
-        return None
-    pe = _u32(exe, 0x3C)
-    if pe + 24 > len(exe) or exe[pe:pe + 4] != b"PE\x00\x00":
-        return None
-    coff = pe + 4
-    count = _u16(exe, coff + 2)
-    opt_size = _u16(exe, coff + 16)
-    opt = coff + 20
-    if opt + opt_size > len(exe):
-        return None
-    magic = _u16(exe, opt)
-    if magic == _PE32:
-        image_base, directories = _u32(exe, opt + 28), opt + 96
-    elif magic == _PE32_PLUS:
-        image_base, directories = int.from_bytes(exe[opt + 24:opt + 32], "little"), opt + 112
-    else:
-        return None
-    n_directories = _u32(exe, opt + (92 if magic == _PE32 else 108))
-    if n_directories < 3:
-        return None
-    rsrc_rva = _u32(exe, directories + 2 * 8)
-    sections_start = opt + opt_size
-    sections: list[tuple[int, int, int, int]] = []
-    for i in range(count):
-        pos = sections_start + i * 40
-        if pos + 40 > len(exe):
-            return None
-        sections.append((_u32(exe, pos + 12), _u32(exe, pos + 8), _u32(exe, pos + 16), _u32(exe, pos + 20)))
-    return image_base, sections, rsrc_rva
-
-
-def _rva_to_offset(exe: bytes, sections: list[tuple[int, int, int, int]], rva: int) -> int | None:
-    for vaddr, vsize, rsize, raw in sections:
-        if vaddr <= rva < vaddr + max(vsize, rsize) and raw:
-            offset = raw + (rva - vaddr)
-            if offset < len(exe):
-                return offset
-    return None
-
-
-def _section_bytes(exe: bytes, sections: list[tuple[int, int, int, int]], name: str) -> bytes | None:
-    """A named section's raw bytes, or None. Section names never need the full image."""
-    pe = _u32(exe, 0x3C)
-    coff = pe + 4
-    count = _u16(exe, coff + 2)
-    opt_size = _u16(exe, coff + 16)
-    start = coff + 20 + opt_size
-    for i in range(count):
-        pos = start + i * 40
-        if pos + 40 > len(exe):
-            return None
-        raw_name = exe[pos:pos + 8].rstrip(b"\x00").decode("ascii", errors="replace")
-        if raw_name == name:
-            raw = _u32(exe, pos + 20)
-            size = _u32(exe, pos + 16)
-            if raw and raw + size <= len(exe):
-                return exe[raw:raw + size]
-    return None
-
-
 def extract_rsrc_idi_arc(exe_bytes: bytes) -> bytes | None:
     """The `ARC/IDI_ARC/<language>` resource payload, or None when the bytes are not such a PE."""
-    info = _pe_info(exe_bytes)
-    if info is None:
-        return None
-    _image_base, sections, rsrc_rva = info
-    base = _rva_to_offset(exe_bytes, sections, rsrc_rva)
-    if base is None:
-        return None
-
-    def children(directory: int) -> list[tuple[str | int, bool, int]] | None:
-        if directory + 16 > len(exe_bytes):
-            return None
-        named, ids = _u16(exe_bytes, directory + 12), _u16(exe_bytes, directory + 14)
-        found: list[tuple[str | int, bool, int]] = []
-        for i in range(named + ids):
-            pos = directory + 16 + i * 8
-            if pos + 8 > len(exe_bytes):
-                return None
-            name_field, offset_field = _u32(exe_bytes, pos), _u32(exe_bytes, pos + 4)
-            if name_field & 0x80000000:
-                name_at = base + (name_field & 0x7FFFFFFF)
-                if name_at + 2 > len(exe_bytes):
-                    return None
-                length = _u16(exe_bytes, name_at)
-                text = exe_bytes[name_at + 2:name_at + 2 + length * 2]
-                name: str | int = text.decode("utf-16-le", errors="replace")
-            else:
-                name = name_field
-            found.append((name, bool(offset_field & 0x80000000), base + (offset_field & 0x7FFFFFFF)))
-        return found
-
-    roots = children(base)
-    if roots is None:
-        return None
-    arc = next((child for name, is_dir, child in roots if is_dir and isinstance(name, str) and name.upper() == "ARC"), None)
-    if arc is None:
-        return None
-    names = children(arc)
-    if names is None:
-        return None
-    idi = next((child for name, is_dir, child in names
-                if is_dir and isinstance(name, str) and name.upper() == "IDI_ARC"), None)
-    if idi is None:
-        return None
-    for _name, is_dir, data_entry in (children(idi) or []):
-        if is_dir or data_entry + 16 > len(exe_bytes):
-            continue
-        data_rva, data_size = _u32(exe_bytes, data_entry), _u32(exe_bytes, data_entry + 4)
-        offset = _rva_to_offset(exe_bytes, sections, data_rva)
-        if offset is not None and offset + data_size <= len(exe_bytes):
-            return exe_bytes[offset:offset + data_size]
-    return None
+    return read_resource(exe_bytes, "ARC", "IDI_ARC")
 
 
 # --- key recovery ----------------------------------------------------------------------
@@ -332,7 +206,7 @@ def _read_va(exe: bytes, image_base: int, sections: list[tuple[int, int, int, in
     for rva in (va - image_base, va):
         if rva < 0:
             continue
-        offset = _rva_to_offset(exe, sections, rva)
+        offset = rva_to_offset(exe, sections, rva)
         if offset is not None and offset + length <= len(exe):
             return exe[offset:offset + length]
     return None
@@ -363,11 +237,11 @@ def _has_jump_after(text: bytes, pos: int, window: int = 24) -> bool:
 
 
 def _scan_text_loop(exe: bytes, idi_arc: bytes) -> bytes | None:
-    info = _pe_info(exe)
+    info = pe_info(exe)
     if info is None:
         return None
     image_base, sections, _ = info
-    text = _section_bytes(exe, sections, ".text")
+    text = section_bytes(exe, sections, ".text")
     if not text:
         return None
     for i in range(len(text) - 16):
@@ -419,12 +293,12 @@ def _scan_lst_fallback(exe: bytes, idi_arc: bytes) -> bytes | None:
         return None
     ciphertext = idi_arc[lst.offset:lst.offset + lst.size]
     seed = bytes(b ^ _XOR for b in ciphertext[64:258])
-    info = _pe_info(exe)
+    info = pe_info(exe)
     if info is None:
         return None
     _image_base, sections, _ = info
     for name in (".rdata", ".data"):
-        data = _section_bytes(exe, sections, name)
+        data = section_bytes(exe, sections, name)
         if not data:
             continue
         found = data.find(seed)

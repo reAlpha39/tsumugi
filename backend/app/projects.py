@@ -14,6 +14,11 @@ from app.translation.prompt import DEFAULT_TEMPLATES
 DB_NAME = "project.db"
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _SUFFIX_ROOM = 8  # keeps "<slug>-<n>" within the 64-char slug limit
+# Engines whose new projects do not start from the column defaults. CatSystem2 shows text at two sizes: the box is the
+# small one, `cs2_normal_chars` the width of the normal one.
+_STARTING_VALUES = {
+    "catsystem2": {"chars_per_line": 80, "lines_per_box": 2, "parser_config": {"cs2_normal_chars": 68}},
+}
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ def create_project(
                 game_exe=game_exe,
                 extracted_dir=str(extracted_dir) if extracted_dir else None,
                 engine=engine,
+                **_STARTING_VALUES.get(engine, {}),
             )
         )
         db.add(

@@ -3,6 +3,7 @@ import { useLocation, useParams } from 'react-router'
 import { LAN_HINT } from '../../components/common/hostActions'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../../components/projects/ImportPanel'
+import { ENGINE_LABELS } from '../../components/projects/projectList'
 import { control, fieldLabel, input } from '../../components/settings/fieldStyles'
 import { PartCard } from '../../components/settings/PartCard'
 import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
@@ -10,7 +11,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { EngineContext, HostActionsContext, extractsByJob, useShellRefresh } from '../../context'
+import { EngineContext, HostActionsContext, extractsByJob, importsDirectly, useShellRefresh } from '../../context'
 import { updateGame, updateProject } from '../../services/api'
 import type { InstallMethod, ProjectOut } from '../../types'
 
@@ -81,8 +82,8 @@ export function GameSection({
               id="extracted-dir"
               label="Raw scripts folder"
               help={
-                project.engine === 'hibiki'
-                  ? 'Not used for Hibiki: scripts are read directly from the game folder.'
+                importsDirectly(project.engine)
+                  ? `Not used for ${ENGINE_LABELS[project.engine]}: scripts are read directly from the game folder.`
                   : extractsByJob(project.engine)
                     ? 'Set by Extract with bundled tools below.'
                     : undefined
