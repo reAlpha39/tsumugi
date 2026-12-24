@@ -11,7 +11,6 @@ from app.engines.import_log import ImportCancelled
 from tests.engines.catsystem2.helpers import PASSPHRASE, make_cst, write_archive, write_game
 
 T, S, C, W = 0x20, 0x21, 0x30, 0x02
-NOT_BUILT = "Build does not support CatSystem2 games yet."
 SCENE = make_cst([
     (S, "りんか"), (T, "「なにが！？」"), (W, ""), (T, "雪だ。"), (W, ""), (C, "fselect"), (C, "0 a 行く"),
 ])
@@ -168,18 +167,6 @@ def test_importing_twice_gives_the_same_ordinals_and_hashes(tmp_path, settings):
     assert first.files == second.files
 
 
-def test_export_build_and_install_are_refused(tmp_path, settings):
-    adapter = CatSystem2Adapter(settings)
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out")
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.build_patch(tmp_path, tmp_path, tmp_path)
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.install_patch(tmp_path / "patch.int", tmp_path, False, None, None)
-
-
 def test_uninstall_with_nothing_recorded_does_nothing(tmp_path, settings):
     adapter = CatSystem2Adapter(settings)
     adapter.uninstall_patch(tmp_path, None, None, False)
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.uninstall_patch(tmp_path, "patch.int", "0" * 64, False)

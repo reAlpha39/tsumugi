@@ -1,14 +1,17 @@
 """POST /extract/cxdec starts the streamed import job for a CatSystem2 game too: no host-action gate, the adapter's
-events in the live log, Stop, and a Build that says it is not there yet."""
+events in the live log, Stop, and the Build and Install of what it imported."""
 
+import hashlib
 from types import SimpleNamespace
 
 import pytest
 
 from app.db.models import Job, JobEvent, Line
+from app.engines.catsystem2.cst import read_strings
+from app.engines.catsystem2.kif import find_seed, open_archive
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
-from tests.engines.catsystem2.helpers import make_cst, write_game
+from tests.engines.catsystem2.helpers import make_cst, write_archive, write_game
 from tests.engines.hibiki.test_adapter import write_game as write_hibiki_game
 
 T, S, C, W = 0x20, 0x21, 0x30, 0x02
@@ -90,11 +93,73 @@ def test_stop_imports_nothing(catsystem2, ctx_for, db_for, app, monkeypatch):
         assert db.query(JobEvent).filter_by(job_id=job_id, kind="failed").count() == 0
 
 
-def test_build_says_it_is_not_there_yet(catsystem2, client, ctx_for, db_for, app):
+def test_build_packs_the_imported_scripts(catsystem2, client, ctx_for, db_for, app):
     import_once(ctx_for(catsystem2), app.state.settings)
     with db_for(catsystem2) as db:
         line = db.query(Line).order_by(Line.id).first()
         line.translation, line.status = "What!?", "accepted"
         db.commit()
     r = client.post(f"/api/projects/{catsystem2}/patch/build")
-    assert (r.status_code, r.json()["detail"]) == (424, "Build does not support CatSystem2 games yet.")
+    assert r.status_code == 200, r.text
+    assert (ctx_for(catsystem2).dir / "build/patch.int").is_file()
+
+
+def test_build_install_reimport_and_uninstall(catsystem2, client, ctx_for, db_for, app, tmp_path):
+    ctx, settings = ctx_for(catsystem2), app.state.settings
+    game = tmp_path / "CatSystem2"
+
+    def listing() -> dict[str, str]:
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in game.iterdir()}
+
+    shipped = listing()
+    import_once(ctx, settings)
+    translations = {"「なにが！？」": "What!?", "行く": "Go"}
+    with db_for(catsystem2) as db:
+        for line in db.query(Line).filter(Line.source_raw.in_(translations)):
+            line.translation, line.status = translations[line.source_raw], "accepted"
+        db.commit()
+
+    r = client.post(f"/api/projects/{catsystem2}/patch/build")
+    assert r.status_code == 200, r.text
+    r = client.post(f"/api/projects/{catsystem2}/patch/install")
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "update01.int"
+    assert {name: digest for name, digest in listing().items() if name != "update01.int"} == shipped
+    scene, _ = find_seed(game, game / "scene.int")
+    archive = open_archive(game / "update01.int", scene)
+    text = " ".join(s.text for s in read_strings(archive.read(archive.entries[0])))
+    assert "[What!?]" in text and "Go" in text
+
+    job_id = import_once(ctx, settings)
+    with db_for(catsystem2) as db:
+        summary = db.get_one(Job, job_id).summary["import"]
+        assert (summary["kept"], summary["new"], summary["orphaned"]) == (3, 0, 0)
+        kept = {line.source_raw: line.translation for line in db.query(Line) if line.translation}
+        assert kept == translations
+    state = client.get(f"/api/projects/{catsystem2}/patch/readiness").json()["build"]["state"]
+    assert state == "current"  # our own patch is no change to the game
+
+    r = client.post(f"/api/projects/{catsystem2}/patch/uninstall")
+    assert r.status_code == 204, r.text
+    assert listing() == shipped
+
+
+def test_a_new_import_after_a_game_update_marks_the_patch_out_of_date(catsystem2, client, ctx_for, db_for, app, tmp_path):
+    ctx, settings = ctx_for(catsystem2), app.state.settings
+    url = f"/api/projects/{catsystem2}/patch"
+    import_once(ctx, settings)
+    with db_for(catsystem2) as db:
+        line = db.query(Line).order_by(Line.id).first()
+        line.translation, line.status = "What!?", "accepted"
+        db.commit()
+    assert client.post(f"{url}/build").status_code == 200
+
+    write_archive(tmp_path / "CatSystem2" / "UPDATE01.INT", {"b.cst": make_cst([(T, "新しい。"), (W, "")])})
+    r = client.post(f"{url}/install")
+    assert (r.status_code, "import the game again" in r.text) == (409, True), r.text
+
+    import_once(ctx, settings)
+    assert client.get(f"{url}/readiness").json()["build"]["state"] == "stale"
+    assert client.post(f"{url}/build").status_code == 200
+    r = client.post(f"{url}/install")
+    assert (r.status_code, r.json()["name"]) == (200, "update02.int"), r.text

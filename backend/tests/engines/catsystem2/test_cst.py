@@ -3,7 +3,9 @@ import zlib
 
 import pytest
 
-from app.engines.catsystem2.cst import CstError, String, read_messages, read_strings, shown_name, speaker_tag
+from app.engines.catsystem2 import cst
+from app.engines.catsystem2.cst import (
+    CstError, String, read_messages, read_strings, shown_name, speaker_tag, write_strings)
 from app.engines.catsystem2.kif import open_archive, toc_seed
 from app.engines.catsystem2.markup import UnknownMarkup
 from tests.engines.catsystem2.helpers import PASSPHRASE, REFERENCE, make_cst
@@ -141,3 +143,55 @@ def test_a_malformed_script_is_refused(data):
 
 def test_the_hand_built_body_is_readable():
     assert read_strings(_stored(GOOD)) == [String(T, "a")]
+
+
+SCRIPT = make_cst([(N, "聖"), (T, "ああ"), (W, ""), (C, "fselect"), (C, "0 a 行く")])
+
+
+@pytest.mark.parametrize("compress", [True, False])
+def test_an_unchanged_script_writes_back_to_the_same_body(compress):
+    data = make_cst([(s.type, s.text) for s in read_strings(SCRIPT)], compress=compress)
+    written = write_strings(data, {})
+    assert cst._body(written) == cst._body(data)
+    assert struct.unpack_from("<I", written, 8)[0] != 0  # packed, whichever way the original was stored
+
+
+def test_only_the_chosen_strings_change():
+    before = read_strings(SCRIPT)
+    after = read_strings(write_strings(SCRIPT, {1: "A much longer line than before."}))
+    assert [s.type for s in after] == [s.type for s in before]
+    assert [i for i, (a, b) in enumerate(zip(before, after)) if a != b] == [1]
+    assert after[1].text == "A much longer line than before."
+
+
+def test_the_blocks_and_every_other_byte_are_carried_over():
+    # Two blocks, then strings with a gap and a tail; 0x87 0x90 is a cp932 code that would re-encode as 0x81 0xe0.
+    blocks = struct.pack("<4I", 1, 0, 1, 1)
+    area = b"\x01\x20a\0" + b"..." + b"\x01\x20\x87\x90\0" + b"tail"
+    table = struct.pack("<2I", 0, 7)
+    head = struct.pack("<3I", 2, len(blocks), len(blocks) + len(table))
+    body = struct.pack("<I", len(head + blocks + table + area)) + head + blocks
+
+    written = cst._body(write_strings(_stored(body + table + area), {0: "long"}))
+
+    expected = area.replace(b"a\0", b"long\0", 1)
+    assert written == struct.pack("<I", len(written) - 16) + body[4:] + struct.pack("<2I", 0, 10) + expected
+
+
+@pytest.mark.parametrize("changes", [{999: "x"}, {-1: "x"}, {1: "a\0b"}, {1: "é"}])
+def test_a_change_the_script_cannot_hold_is_refused(changes):
+    with pytest.raises(CstError):
+        write_strings(SCRIPT, changes)
+
+
+def test_a_message_knows_its_speaker_string():
+    data = make_cst([(N, "りんか"), (T, "あ"), (W, ""), (T, "い"), (W, ""), (N, ""), (T, "う"), (W, ""),
+                     (C, "fselect"), (C, "0 a 行く")])
+    assert [m.speaker_index for m in read_messages(data)] == [0, None, None, None]
+
+
+def test_the_speaker_index_is_not_in_the_hash():
+    # Stored lines are matched by this hash, so these values must never change.
+    assert [m.source_hash for m in read_messages(make_cst(
+        [(N, "りんか"), (T, "あ"), (W, ""), (C, "fselect"), (C, "0 a 行く")]))] == [
+        "800650a0fe5ec44707e33613f9b9137afc376163", "81580d1bf14e2c9370ab750a0e216b4071cec481"]

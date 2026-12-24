@@ -225,3 +225,14 @@ def test_a_patch_built_under_other_macro_settings_is_not_installable(db, project
                        errors_left_out=0, font_lowered=0)
     build = _facts(db, tmp_path)["build"]
     assert patch.exists() and (build["state"], build["installable"]) == ("stale", False)
+
+
+@pytest.mark.parametrize(("engine", "counts"), [("catsystem2", True), ("kirikiri", False), ("bgi", False)])
+def test_only_a_catsystem2_build_follows_the_import_record(engine, counts, db, project, imported_lines):
+    project.engine = engine
+    _translated(db, imported_lines[0])
+    before = export_digest(db, project)
+    record = Path(db.get_bind().url.database).parent / "source" / "catsystem2-meta.json"
+    record.parent.mkdir(exist_ok=True)
+    record.write_text('{"archives": []}', encoding="utf-8")
+    assert (export_digest(db, project) != before) is counts

@@ -1,13 +1,14 @@
-"""CatSystem2: scripts read straight from the game's `.int` archives. Import only; a patch cannot be built yet.
+"""CatSystem2: scripts read straight from the game's `.int` archives, and built back into one more.
 
 `scene.int` holds the scripts and each `updateNN.int` replaces some of them, in number order. The import stages every
 script with text in `source.new/`, at its archive name, beside `META_FILE`: the archive key, the exe it came from, and
-the name and size of every archive read. The build will need both, and never reads the game folder.
+the name and size of every archive read. The build needs both, and never reads the game folder. It writes
+`patch.int`, holding the translated scripts only, and a copy of `META_FILE` from the import it was made from.
+`install.py` puts that archive into the game folder.
 """
 
 import hashlib
 import json
-import re
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -21,9 +22,20 @@ from app.engines.base import (
     ImportFailed,
     ImportResult,
     InstallResult,
+    StaleExport,
 )
-from app.engines.catsystem2.cst import CstError, Message, read_messages, shown_name, speaker_tag
-from app.engines.catsystem2.kif import OUR_KEY_SEED, Archive, Entry, KifError, find_seed, open_archive
+from app.engines.catsystem2.cst import (
+    CstError,
+    Message,
+    read_messages,
+    read_strings,
+    shown_name,
+    speaker_tag,
+    write_strings,
+)
+from app.engines.catsystem2.english import changes_for
+from app.engines.catsystem2.install import META_FILE, SCENE, UPDATE_NAME, install, uninstall
+from app.engines.catsystem2.kif import OUR_KEY_SEED, Archive, Entry, KifError, build_archive, find_seed, open_archive
 from app.engines.catsystem2.markup import UnknownMarkup
 from app.engines.hibiki.adapter import _stage_script
 from app.engines.import_log import EventLog, ImportCancelled
@@ -32,19 +44,15 @@ NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a CatSystem2 game's scripts are read directly from its "
     "archives"
 )
-NOT_BUILT = "Build does not support CatSystem2 games yet."
-META_FILE = "catsystem2-meta.json"  # in workdir/source
 PROGRESS_EVERY = 50  # scripts between progress events and Stop checks
 HIDDEN_NAME = "？？？"
-_SCENE = "scene.int"
-_UPDATE = re.compile(r"update[0-9]{2}\.int", re.IGNORECASE)
 
 # Lower-cased script name to the name it was first seen under, and the archive and entry that hold its latest version.
 Winners = dict[str, tuple[str, Archive, Entry]]
 
 
 def _scene(game_path: Path) -> Path | None:
-    return next((p for p in game_path.iterdir() if p.name.lower() == _SCENE and p.is_file()), None)
+    return next((p for p in game_path.iterdir() if p.name.lower() == SCENE and p.is_file()), None)
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -67,9 +75,9 @@ def _open_archives(game_path: Path, exclude: frozenset[str], log: EventLog) -> t
     try:
         scene = _scene(game_path)
         if scene is None:
-            raise KifError(f"the game folder has no {_SCENE}")
+            raise KifError(f"the game folder has no {SCENE}")
         seed, exe = find_seed(game_path, scene)
-        updates = sorted((p for p in game_path.iterdir() if _UPDATE.fullmatch(p.name) and p.is_file()),
+        updates = sorted((p for p in game_path.iterdir() if UPDATE_NAME.fullmatch(p.name) and p.is_file()),
                          key=lambda p: p.name.lower())
     except (KifError, OSError) as e:
         raise ImportFailed("", 0, str(e)) from e
@@ -184,6 +192,43 @@ def _import(
     return ImportResult(files, False, unreadable=unreadable, events=log.events)
 
 
+def _export_script(
+    workdir: Path, rel: str, exports: list[ExportMessage], names: Mapping[str, str], target: Path
+) -> None:
+    """Write one translated script and read it back: a wrong one would end up in the game folder."""
+    try:
+        data = (workdir / "source" / rel).read_bytes()
+    except FileNotFoundError:
+        raise StaleExport(rel) from None
+    changes = changes_for(rel, data, exports, names)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(write_strings(data, changes))
+    expected = [(s.type, changes.get(i, s.text)) for i, s in enumerate(read_strings(data))]
+    try:
+        written = [(s.type, s.text) for s in read_strings(target.read_bytes())]
+    except CstError:
+        written = None
+    if written != expected:
+        raise RuntimeError(f"{rel}: the written script does not read back")
+
+
+def _read_import_record(workdir: Path) -> tuple[bytes, int]:
+    """`META_FILE` as it is, and the archive key in it."""
+    try:
+        record = (workdir / "source" / META_FILE).read_bytes()
+        return record, int(json.loads(record)["seed"])
+    except (OSError, ValueError, KeyError, TypeError):
+        raise RuntimeError("the import record is missing; import the game again") from None
+
+
+def _reads_back(patch: Path, seed: int, files: list[tuple[str, bytes]]) -> bool:
+    try:
+        archive = open_archive(patch, seed)
+        return [(entry.name, archive.read(entry)) for entry in archive.entries] == files
+    except (KifError, OSError):
+        return False
+
+
 class CatSystem2Adapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -203,6 +248,10 @@ class CatSystem2Adapter(EngineAdapter):
     @classmethod
     def wraps_text(cls) -> bool:
         return False  # the game wraps between word groups itself
+
+    @classmethod
+    def reads_speaker_names(cls) -> bool:
+        return True  # a name shown instead of a speaker's own is looked up in the `names` map
 
     @classmethod
     def nothing_to_extract(cls) -> str | None:
@@ -263,10 +312,31 @@ class CatSystem2Adapter(EngineAdapter):
         out_dir: Path,
         names: Mapping[str, str] | None = None,
     ) -> list[Path]:
-        raise RuntimeError(NOT_BUILT)
+        if out_dir.exists():
+            shutil.rmtree(out_dir)  # a script that lost its translations must not be packed again
+        out_dir.mkdir(parents=True)
+        written = []
+        for rel, exports in messages.items():
+            _export_script(workdir, rel, exports, names or {}, out_dir / rel)
+            written.append(out_dir / rel)
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
-        raise RuntimeError(NOT_BUILT)
+        """`patch.int`: every exported script under its archive name, sealed with the game's key."""
+        files = sorted(
+            (p.relative_to(scripts_dir).as_posix(), p.read_bytes()) for p in scripts_dir.rglob("*") if p.is_file()
+        )
+        if not files:
+            raise ValueError("nothing to export")
+        record, seed = _read_import_record(workdir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / META_FILE).write_bytes(record)
+        patch = out_dir / self.patch_filename()
+        patch.write_bytes(build_archive(files, seed))
+        if not _reads_back(patch, seed, files):
+            patch.unlink()
+            raise RuntimeError("patch.int does not read back")
+        return patch
 
     def install_patch(
         self,
@@ -277,7 +347,7 @@ class CatSystem2Adapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise RuntimeError(NOT_BUILT)
+        return install(patch, game_path, installed_name, installed_sha)
 
     def uninstall_patch(
         self,
@@ -287,6 +357,4 @@ class CatSystem2Adapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        if installed_name is None:  # the Uninstall route calls this even with nothing installed
-            return
-        raise RuntimeError(NOT_BUILT)
+        uninstall(game_path, installed_name, installed_sha)

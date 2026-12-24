@@ -470,14 +470,18 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A project that was rebuilt but not reinstalled before this page came reads "Installed", although the game holds the older patch, until the next build.
 - After a re-import where only files without English lines changed, the patch still reads "Up to date". If the game's own archive changed too, a Siglus or AdvHD install refuses it with its reason.
 
-## CatSystem2 (import)
+## CatSystem2
 
-- Build and Install are not there yet. A CatSystem2 project can be imported and translated, but no patch comes out of it.
 - The player's name stays as typed in the game. `$str20` and `$str10` show the name the player enters, and both アマカノ test games ask for it on a screen that starts with 須賀川 勇希. A player who keeps the default sees a Japanese name in the name box and in the text.
 - The box check counts a `$str` code as no characters, so a long player name can push a full line over.
 - The box check ignores the new row that a second voice (`\n\w0;`) starts (14 messages in the test games).
 - `\fl` and `\fll` lines hold fewer characters than the box check assumes.
-- The starting box values (80 characters by 2 lines, 68 at normal size) come from one game. The box differs by game, so check them in Settings > Text box.
-- "Characters at normal size" is saved but nothing uses it until Build exists. The box check uses Characters per line and Lines per box, which are for small text.
+- The starting box values (80 characters by 2 lines, 68 at normal size) come from one game. The box differs by game, so check them in Settings > Text box: Amakano PE's is 58 by 3, with 50 at normal size.
+- A message with commands between its pieces shows the whole English before those commands run, so a pause or a change of face in the middle of the sentence comes after the line.
+- A choice longer than about 65 letters runs off its row, and QC does not check for it.
+- A choice's letters are unevenly spaced.
+- How the game draws the half-width signs `% ~ * & # ; @ |` is not checked. They are written as they are.
+- If the server stops between copying the patch into the game and saving that it did, the archive stays in the game folder with no record, and Uninstall leaves it. Delete that `updateNN.int` by hand.
+- `\` shows as a yen sign.
 - Scene titles and menu text are not imported.
 - A row that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so its text is missing from what the models see. No line in the four test games has one.
