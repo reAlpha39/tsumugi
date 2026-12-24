@@ -100,7 +100,8 @@ class InvalidReply(RunnerError):
     pass
 
 
-RetryHook = Callable[[int, float, str], None]  # (attempt, wait_seconds, reason)
+# (attempt, wait_seconds, reason), called before the wait; what it returns is called after it, right before the next try
+RetryHook = Callable[[int, float, str], Callable[[], object] | None]
 
 
 class Runner(Protocol):
@@ -392,20 +393,22 @@ def send_with_retry(
             raise make_error("run stopped by user", None)
         if attempt == MAX_ATTEMPTS:
             break
-        if on_retry:
-            on_retry(attempt, wait, reason)
-        if sleep is time.sleep:
-            end_wait = clock() + wait
-            while clock() < end_wait:
+        hold = on_retry(attempt, wait, reason) if on_retry else None
+        with proc.between_tries():
+            if sleep is time.sleep:
+                end_wait = clock() + wait
+                while clock() < end_wait:
+                    if proc.is_cancelled():
+                        raise make_error("run stopped by user", None)
+                    slice_wait = min(0.1, end_wait - clock())
+                    if slice_wait > 0:
+                        sleep(slice_wait)
+            else:
                 if proc.is_cancelled():
                     raise make_error("run stopped by user", None)
-                slice_wait = min(0.1, end_wait - clock())
-                if slice_wait > 0:
-                    sleep(slice_wait)
-        else:
-            if proc.is_cancelled():
-                raise make_error("run stopped by user", None)
-            sleep(wait)
+                sleep(wait)
+            if hold:
+                hold()
     if proc.is_cancelled():
         raise make_error("run stopped by user", None)
     raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)

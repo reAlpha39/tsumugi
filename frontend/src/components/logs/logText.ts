@@ -25,6 +25,7 @@ export function logText(input: {
 
   const pill = runPill({
     status: job.status,
+    pausing: job.pausing,
     finished_at: job.finished_at,
     failed_chunks: job.log.length,
   })

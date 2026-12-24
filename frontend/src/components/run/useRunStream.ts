@@ -131,8 +131,9 @@ export function useRunStream(slug: string): RunStream {
     async (action: typeof pauseJob) => {
       if (!job) return
       const updated = await action(slug, job.id)
-      // The stream may already have delivered the finished job; an older reply must not undo it.
-      setJob((previous) => (previous?.finished_at ? previous : updated))
+      // The stream may already have delivered the finished job, or this change and then the end of its last calls;
+      // an older reply must not undo either.
+      setJob((previous) => (previous?.finished_at || previous?.status === updated.status ? previous : updated))
     },
     [slug, job],
   )

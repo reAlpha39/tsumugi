@@ -7,6 +7,7 @@ import { LastRunCard } from './LastRunCard'
 const run = (over: Partial<OverviewRun> = {}): OverviewRun => ({
   id: 12,
   status: 'done',
+  pausing: false,
   created_at: '2026-10-30T10:00:00Z',
   started_at: '2026-10-30T10:00:00Z',
   finished_at: '2026-10-30T10:02:05Z',
@@ -43,6 +44,11 @@ test('a live run has no duration yet and a null token count reads as a dash', ()
   expect(screen.queryByText(/ min | s$/)).not.toBeInTheDocument()
   expect(screen.getByText('–')).toBeInTheDocument()
   expect(screen.queryByTitle('Input tokens')).not.toBeInTheDocument()
+})
+
+test('a paused run whose last calls still run reads Pausing', () => {
+  renderCard(run({ status: 'paused', pausing: true, finished_at: null }))
+  expect(screen.getByText('Pausing')).toBeInTheDocument()
 })
 
 test('no run reads No runs yet and still shows Reference', () => {

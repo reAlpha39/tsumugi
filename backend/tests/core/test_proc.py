@@ -364,3 +364,22 @@ def test_on_cancelled_runs_immediately_if_already_cancelled():
             pass
     assert called == [True]
     proc.drop_owner(owner)
+
+
+def test_calls_are_counted_per_owner_until_they_end():
+    job, other = ("s", 1), ("s", 2)
+    with proc.owned_by(job):
+        with proc.calling(), proc.calling():
+            assert proc.in_flight(job) and not proc.in_flight(other)
+            with proc.between_tries():
+                assert proc.in_flight(job)  # the other call still runs
+        with pytest.raises(ValueError), proc.calling():
+            with proc.between_tries():
+                assert not proc.in_flight(job)
+            raise ValueError
+    assert not proc.in_flight(job)
+
+
+def test_a_call_without_an_owner_is_not_counted():
+    with proc.calling():
+        assert not proc.in_flight(None)

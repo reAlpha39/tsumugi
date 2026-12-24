@@ -356,12 +356,20 @@ def _proceed(db: Session, job: Job, run: _Run) -> bool:
         return False
     db.refresh(job)  # sessions don't expire on commit, so this is how a worker sees Pause and Stop
     while job.status == "paused" and not run.crashed.is_set() and not run.streaks.halted.is_set():  # a crash ends the run even while it is paused
-        run.pauses.mark(db, True)
+        if not procs.in_flight(procs.current_owner.get()):  # calls sent before the Pause still run: not paused yet
+            run.pauses.mark(db, True)
         run.sleep(1)
         db.refresh(job)
     if job.status == "running":
         run.pauses.mark(db, False)
     return job.status == "running" and not run.crashed.is_set() and not run.streaks.halted.is_set()
+
+
+def _hold(db: Session, job: Job, run: _Run) -> bool:
+    """Waits out a Pause right before a call goes out; False once the job is stopped, or halts while it is paused."""
+    if not _proceed(db, job, run):  # stopped, or another worker crashed or halted the run
+        db.refresh(job)
+    return job.status == "running" and not procs.is_cancelled()
 
 
 def _announce(
@@ -417,10 +425,14 @@ def _announce(
     db.commit()  # visible while the runner works
 
 
-def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner, chunk_index: int | None = None) -> RetryHook:
-    """What a runner calls before it waits to try again: the event is committed at once, so the log shows it."""
+def _retry_hook(
+    db: Session, job_id: int, stage: str, runner: Runner, chunk_index: int | None = None,
+    hold: Callable[[], object] | None = None,
+) -> RetryHook:
+    """What a runner calls before it waits to try again: the event is committed at once, so the log shows it. The
+    runner calls `hold` after the wait; it waits out a Pause, so a paused run sends no further try."""
 
-    def on_retry(attempt: int, wait: float, reason: str) -> None:
+    def on_retry(attempt: int, wait: float, reason: str) -> Callable[[], object] | None:
         message = f"{runner.name} returned {reason}. Retry {attempt} of {MAX_ATTEMPTS - 1} in {wait:g} s"
         record(
             db,
@@ -432,8 +444,18 @@ def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner, chunk_inde
             chunk_index=chunk_index,
         )
         db.commit()
+        return hold
 
     return on_retry
+
+
+def _send(db: Session, run: _Run, job: Job, runner: Runner, request: ChunkRequest, stage: str) -> RunnerResult:
+    """One runner call: it waits out a Pause, then counts as in flight, so a Pause shows as Pausing until it ends."""
+    if not _hold(db, job, run):
+        raise _Stopped()
+    on_retry = _retry_hook(db, run.job_id, stage, runner, run.chunk_index, hold=lambda: _proceed(db, job, run))
+    with procs.calling():
+        return runner.translate(request, on_retry)
 
 
 class _Stopped(Exception):
@@ -460,13 +482,9 @@ def _call_once(
     db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner, is_fallback: bool
 ) -> RunnerResult:
     with run.fallback_gate if is_fallback else nullcontext():
-        db.refresh(job)
-        if job.status == "cancelled" or procs.is_cancelled():
-            raise _Stopped()
         # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
-        on_retry = _retry_hook(db, run.job_id, run.stage, runner, chunk_index=run.chunk_index)
         try:
-            result = runner.translate(request, on_retry)
+            result = _send(db, run, job, runner, request, run.stage)
         except RunnerError as e:
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
@@ -1360,8 +1378,7 @@ def _ask_judge(
     if over_budget(request):
         return Judged(asks, None, TOO_LONG)
     with run.judge_gate or nullcontext():
-        db.refresh(job)
-        if job.status == "cancelled" or procs.is_cancelled():
+        if not _hold(db, job, run):
             return Judged(asks, None, "Run stopped before the judge was asked")
         result, error = _judge_call(db, run, job, run.judge, request)
     fallback = run.judge_fallback
@@ -1378,8 +1395,7 @@ def _ask_judge(
            chunk_index=run.chunk_index)
     db.commit()
     with run.fallback_gate or nullcontext():
-        db.refresh(job)
-        if job.status == "cancelled" or procs.is_cancelled():
+        if not _hold(db, job, run):
             return Judged(asks, None, "Run stopped before the fallback was asked")
         answer, fallback_error = _judge_call(db, run, job, fallback, request)
     if answer is None or not answer.replies:
@@ -1397,7 +1413,7 @@ def _judge_call(
     try:
         result = _with_quota(
             db, run, job, runner, fallback, request,
-            lambda: runner.translate(request, _retry_hook(db, run.job_id, "judge", runner, run.chunk_index)),
+            lambda: _send(db, run, job, runner, request, "judge"),
         )
     except RunnerError as e:
         return None, f"Judge failed: {e}"
@@ -1448,7 +1464,7 @@ def _check_call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> tupl
     try:
         result = _with_quota(
             db, run, job, runner, None, request,
-            lambda: runner.translate(request, _retry_hook(db, run.job_id, CHECK_STAGE, runner, run.chunk_index)),
+            lambda: _send(db, run, job, runner, request, CHECK_STAGE),
         )
     except RunnerError as e:
         db.refresh(job)
@@ -1507,8 +1523,7 @@ def _check_restores(
     while queue:  # ponytail: one group at a time per chunk; the gate bounds files in parallel
         group = queue.popleft()
         with run.check_gate or nullcontext():
-            db.refresh(job)
-            if job.status == "cancelled" or procs.is_cancelled():
+            if not _hold(db, job, run):
                 return _without(results, asked), {}
             request = _check_request(db, project, by_id, group, hidden, templates)
             try:
@@ -2443,7 +2458,14 @@ def _speakers(count: int) -> str:
     return f"{count} speaker" if count == 1 else f"{count} speakers"
 
 
-def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
+def _wait_out_pause(db: Session, job: Job, sleep: Callable[[float], None]) -> None:
+    db.refresh(job)
+    while job.status == "paused":
+        sleep(1)
+        db.refresh(job)
+
+
+def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None]) -> None:
     """Spec 2.9: extra calls give the speaker tags no character holds an English name, so the chunks that follow
     already see the new characters: one call per MAX_SPEAKERS tags, the most lines first, each batch committed.
     Best effort: a runner error is logged and the draft goes on; a stopped job and a run with nothing to name make
@@ -2465,15 +2487,15 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         project = db.get(Project, ctx.slug)
         done: set[str] = set()
         while left := len(ask_order(tags, done)):
-            db.refresh(job)
+            _wait_out_pause(db, job, sleep)
             if job.status == "cancelled":
                 return
             asked = min(left, MAX_SPEAKERS)
             record(db, job_id, job.stage, "info", f"Naming {_speakers(asked)}")
             db.commit()  # visible while the runner works
             try:
-                hook = _retry_hook(db, job_id, job.stage, runner)
-                with procs.owned_by((ctx.slug, job_id)):
+                hook = _retry_hook(db, job_id, job.stage, runner, hold=lambda: _wait_out_pause(db, job, sleep))
+                with procs.owned_by((ctx.slug, job_id)), procs.calling():
                     naming = name_speakers(db, runner, project, parser_config(project), lines, hook, skip=done)
             except RunnerError as e:
                 db.refresh(job)
@@ -2615,7 +2637,7 @@ def run_pipeline(
             return PIPELINE_ORDER.index(stage) >= first
 
         if first == 0:  # naming asks only for tags still unnamed, so a Stop during it loses none
-            _name_speakers(ctx, job_id, runner)
+            _name_speakers(ctx, job_id, runner, sleep)
         outcome: Outcome = "done"
         if due("draft"):
             outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, **fb)

@@ -47,6 +47,20 @@ describe('RunCard', () => {
     expect(progressbar).toHaveAttribute('aria-valuemin', '0')
   })
 
+  it.each([
+    ['pausing', 'Pausing'],
+    ['stopping', 'Stopping'],
+  ] as const)('stays while the run is %s', (state, word) => {
+    render(
+      <MemoryRouter>
+        <RunCard slug="s" status={{ state, stage: 'draft', processed: 100, total: 500 }} />
+        <RunMark status={{ state, stage: 'draft', processed: 100, total: 500 }} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText(word)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: `Run ${state}` })).toBeInTheDocument()
+  })
+
   it('renders paused state with Paused label', () => {
     render(
       <MemoryRouter>

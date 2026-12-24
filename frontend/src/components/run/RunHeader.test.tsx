@@ -27,8 +27,8 @@ test('header buttons follow job state', async () => {
   expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Run pipeline' })).toBeNull()
   rerender(<RunHeader job={job({ status: 'cancelled', finished_at: null })} {...handlers} />)
-  expect(screen.getByText('Stopping after the current chunk')).toBeInTheDocument()
-  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Stopping'])
+  expect(screen.getByRole('button', { name: 'Stopping' })).toBeDisabled()
   rerender(<RunHeader job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })} {...handlers} />)
   expect(screen.getByRole('button', { name: 'Run pipeline' })).toBeInTheDocument()
 })
@@ -548,9 +548,27 @@ test("on a phone a paused run's Resume and Stop share the row", () => {
   expect(resume.parentElement).toBe(stop.parentElement)
 })
 
-test('on a phone the stopping text spans the row', () => {
+test('on a phone Stopping fills the row like the button it replaces', () => {
   render(<RunHeader job={job({ status: 'cancelled', finished_at: null })} reviewReady={false} fluencyReady={false} {...phoneNoop} />)
-  expect(screen.getByText('Stopping after the current chunk')).toHaveClass('max-[720px]:w-full')
+  expect(screen.getByRole('button', { name: 'Stopping' })).toHaveClass('max-[720px]:h-10', 'max-[720px]:flex-1')
+})
+
+test('a paused run whose last calls still run says Pausing, and only Stop works', async () => {
+  const onStop = vi.fn()
+  const props = { ...phoneNoop, reviewReady: false, fluencyReady: false, onStop }
+  const { rerender } = render(<RunHeader job={job({ status: 'paused', pausing: true })} {...props} />)
+  expect(screen.getAllByText('Pausing')).toHaveLength(2) // the pill and the button
+  expect(screen.queryByText('Paused')).toBeNull()
+  const button = screen.getByRole('button', { name: 'Pausing' })
+  expect(button).toBeDisabled()
+  expect(button).toHaveAttribute('aria-busy', 'true')
+  expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(onStop).toHaveBeenCalled()
+
+  rerender(<RunHeader job={job({ status: 'paused', pausing: false })} {...props} />)
+  expect(screen.getByText('Paused')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
 })
 
 test('on a phone the elapsed time takes its own line', () => {
