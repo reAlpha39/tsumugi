@@ -592,7 +592,7 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 ### CatSystem2, Part 2: build and install (2026-12-24)
 
-**Status: merged to `main` `ebc14b35` from `feat/catsystem2-build`, pushed, deployed on Windows and field-checked 2026-12-24 on 約束の夏 and アマカノ PerfectEdition (see AGENTS.md); two bugs found there are fixed on `fix/catsystem2-quotes`, not deployed.** Spec as above; plan `plans/2026-12-24-catsystem2-part2-build.md`. Built: scripts written back, the English text rules checked in two rounds of in-game test patches, `patch.int` with every script and the archive read back, Install as one added `updateNN.int` and Uninstall. Checked on the four owned games on Windows from a temp folder (see AGENTS.md).
+**Status: merged to `main` `ebc14b35` from `feat/catsystem2-build`, pushed, deployed on Windows and field-checked 2026-12-24 on 約束の夏 and アマカノ PerfectEdition (see AGENTS.md); two bugs found there are fixed and deployed (`aa018b75`).** Spec as above; plan `plans/2026-12-24-catsystem2-part2-build.md`. Built: scripts written back, the English text rules checked in two rounds of in-game test patches, `patch.int` with every script and the archive read back, Install as one added `updateNN.int` and Uninstall. Checked on the four owned games on Windows from a temp folder (see AGENTS.md).
 
 ### NScripter2 as a ninth engine, Part 1: import (2026-12-24)
 
