@@ -1,11 +1,14 @@
 """POST /extract/cxdec starts the streamed import job for a CatSystem2 game too: no host-action gate, the adapter's
-events in the live log, Stop, and the Build of what it imported."""
+events in the live log, Stop, and the Build and Install of what it imported."""
 
+import hashlib
 from types import SimpleNamespace
 
 import pytest
 
 from app.db.models import Job, JobEvent, Line
+from app.engines.catsystem2.cst import read_strings
+from app.engines.catsystem2.kif import find_seed, open_archive
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
 from tests.engines.catsystem2.helpers import make_cst, write_game
@@ -99,3 +102,41 @@ def test_build_packs_the_imported_scripts(catsystem2, client, ctx_for, db_for, a
     r = client.post(f"/api/projects/{catsystem2}/patch/build")
     assert r.status_code == 200, r.text
     assert (ctx_for(catsystem2).dir / "build/patch.int").is_file()
+
+
+def test_build_install_reimport_and_uninstall(catsystem2, client, ctx_for, db_for, app, tmp_path):
+    ctx, settings = ctx_for(catsystem2), app.state.settings
+    game = tmp_path / "CatSystem2"
+
+    def listing() -> dict[str, str]:
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in game.iterdir()}
+
+    shipped = listing()
+    import_once(ctx, settings)
+    translations = {"「なにが！？」": "What!?", "行く": "Go"}
+    with db_for(catsystem2) as db:
+        for line in db.query(Line).filter(Line.source_raw.in_(translations)):
+            line.translation, line.status = translations[line.source_raw], "accepted"
+        db.commit()
+
+    r = client.post(f"/api/projects/{catsystem2}/patch/build")
+    assert r.status_code == 200, r.text
+    r = client.post(f"/api/projects/{catsystem2}/patch/install")
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "update01.int"
+    assert {name: digest for name, digest in listing().items() if name != "update01.int"} == shipped
+    scene, _ = find_seed(game, game / "scene.int")
+    archive = open_archive(game / "update01.int", scene)
+    text = " ".join(s.text for s in read_strings(archive.read(archive.entries[0])))
+    assert "[What!?]" in text and "Go" in text
+
+    job_id = import_once(ctx, settings)
+    with db_for(catsystem2) as db:
+        summary = db.get_one(Job, job_id).summary["import"]
+        assert (summary["kept"], summary["new"], summary["orphaned"]) == (3, 0, 0)
+        kept = {line.source_raw: line.translation for line in db.query(Line) if line.translation}
+        assert kept == translations
+
+    r = client.post(f"/api/projects/{catsystem2}/patch/uninstall")
+    assert r.status_code == 204, r.text
+    assert listing() == shipped

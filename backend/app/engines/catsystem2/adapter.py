@@ -1,15 +1,14 @@
-"""CatSystem2: scripts read straight from the game's `.int` archives, and built back into one more. Install is not
-there yet.
+"""CatSystem2: scripts read straight from the game's `.int` archives, and built back into one more.
 
 `scene.int` holds the scripts and each `updateNN.int` replaces some of them, in number order. The import stages every
 script with text in `source.new/`, at its archive name, beside `META_FILE`: the archive key, the exe it came from, and
 the name and size of every archive read. The build needs both, and never reads the game folder. It writes
 `patch.int`, holding the translated scripts only, and a copy of `META_FILE` from the import it was made from.
+`install.py` puts that archive into the game folder.
 """
 
 import hashlib
 import json
-import re
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -35,6 +34,7 @@ from app.engines.catsystem2.cst import (
     write_strings,
 )
 from app.engines.catsystem2.english import changes_for
+from app.engines.catsystem2.install import META_FILE, SCENE, UPDATE_NAME, install, uninstall
 from app.engines.catsystem2.kif import OUR_KEY_SEED, Archive, Entry, KifError, build_archive, find_seed, open_archive
 from app.engines.catsystem2.markup import UnknownMarkup
 from app.engines.hibiki.adapter import _stage_script
@@ -44,19 +44,15 @@ NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a CatSystem2 game's scripts are read directly from its "
     "archives"
 )
-NOT_BUILT = "Build does not support CatSystem2 games yet."
-META_FILE = "catsystem2-meta.json"  # in workdir/source
 PROGRESS_EVERY = 50  # scripts between progress events and Stop checks
 HIDDEN_NAME = "？？？"
-_SCENE = "scene.int"
-_UPDATE = re.compile(r"update[0-9]{2}\.int", re.IGNORECASE)
 
 # Lower-cased script name to the name it was first seen under, and the archive and entry that hold its latest version.
 Winners = dict[str, tuple[str, Archive, Entry]]
 
 
 def _scene(game_path: Path) -> Path | None:
-    return next((p for p in game_path.iterdir() if p.name.lower() == _SCENE and p.is_file()), None)
+    return next((p for p in game_path.iterdir() if p.name.lower() == SCENE and p.is_file()), None)
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -79,9 +75,9 @@ def _open_archives(game_path: Path, exclude: frozenset[str], log: EventLog) -> t
     try:
         scene = _scene(game_path)
         if scene is None:
-            raise KifError(f"the game folder has no {_SCENE}")
+            raise KifError(f"the game folder has no {SCENE}")
         seed, exe = find_seed(game_path, scene)
-        updates = sorted((p for p in game_path.iterdir() if _UPDATE.fullmatch(p.name) and p.is_file()),
+        updates = sorted((p for p in game_path.iterdir() if UPDATE_NAME.fullmatch(p.name) and p.is_file()),
                          key=lambda p: p.name.lower())
     except (KifError, OSError) as e:
         raise ImportFailed("", 0, str(e)) from e
@@ -351,7 +347,7 @@ class CatSystem2Adapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise RuntimeError(NOT_BUILT)
+        return install(patch, game_path, installed_name, installed_sha)
 
     def uninstall_patch(
         self,
@@ -361,6 +357,4 @@ class CatSystem2Adapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        if installed_name is None:  # the Uninstall route calls this even with nothing installed
-            return
-        raise RuntimeError(NOT_BUILT)
+        uninstall(game_path, installed_name, installed_sha)

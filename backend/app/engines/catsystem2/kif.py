@@ -116,9 +116,18 @@ def _read_table(path: Path) -> tuple[list[tuple[bytes, int, int]], int]:
     return [(name.split(b"\0")[0], offset, length) for name, offset, length in _ENTRY.iter_unpack(table)], size
 
 
+def _key_seed(rows: list[tuple[bytes, int, int]]) -> int | None:
+    return next((length for name, _, length in rows if name == KEY_ENTRY.encode()), None)
+
+
+def key_seed_of(path: Path) -> int | None:
+    """The seed in the archive's `__key__.dat` row, which needs no game key; None when it has no such row."""
+    return _key_seed(_read_table(path)[0])
+
+
 def open_archive(path: Path, seed: int) -> Archive:
     rows, size = _read_table(path)
-    key_seed = next((length for name, _, length in rows if name == KEY_ENTRY.encode()), None)
+    key_seed = _key_seed(rows)
     if key_seed is None:
         raise KifError(f"{path.name} has no key entry")
     cipher = _payload_cipher(key_seed)
