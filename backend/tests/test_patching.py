@@ -1118,6 +1118,10 @@ def test_text_that_needs_a_third_row_at_normal_size_is_marked_small(db, project_
     assert _small(db, _cs2_project(db, project_ctx, [LONG, SHORT])) == [True, False]
 
 
+def test_one_word_wider_than_a_normal_row_is_marked_small(db, project_ctx):
+    assert _small(db, _cs2_project(db, project_ctx, ["a" * 75, "a" * 68])) == [True, False]
+
+
 def test_no_line_is_small_while_the_normal_width_is_not_set(db, project_ctx):
     assert _small(db, _cs2_project(db, project_ctx, [LONG], normal=None)) == [False]
 

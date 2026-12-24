@@ -33,7 +33,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
 from app.queries import progress
-from app.wrap import box_for, wrap_for_export, wrap_lines
+from app.wrap import box_for, visible_len, wrap_for_export, wrap_lines
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 _EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
@@ -142,8 +142,10 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             if default_size is not None:
                 texts[rel][line.ordinal] = text
             # The stored text, as QC counts it: in the export's own text a literal `[note]` would count as nothing.
-            if normal is not None and len(wrap_lines(line.translation, normal)) > project.lines_per_box:
-                long_texts[rel].add(line.ordinal)
+            if normal is not None:
+                rows = wrap_lines(line.translation, normal)  # an over-wide word is one row, wider than the box
+                if len(rows) > project.lines_per_box or any(visible_len(row) > normal for row in rows):
+                    long_texts[rel].add(line.ordinal)
         elif kind in ("attr", "eval_choice"):
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped

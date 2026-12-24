@@ -54,7 +54,7 @@ def _game_archives(game_path: Path, ours: Path | None) -> dict[str, int]:
         is_update = _number(path) is not None
         if path == ours or not (is_update or path.name.lower() == SCENE):
             continue
-        if path.is_symlink() or not path.is_file():
+        if not path.is_file():  # a link counts, as the import counts it
             continue
         if is_update and key_seed_of(path) == OUR_KEY_SEED:
             continue

@@ -207,3 +207,20 @@ def test_uninstall_never_deletes_a_name_that_is_not_an_update_in_the_folder(tmp_
     game.uninstall(name, hashlib.sha256(target.read_bytes()).hexdigest())
     assert target.is_file()
     assert game.added() == set()
+
+
+def test_a_linked_update_archive_counts_as_the_games_own(tmp_path):
+    target = tmp_path / "elsewhere.int"
+    write_archive(target, {"a.cst": SCRIPT})
+    folder = tmp_path / "g"
+    folder.mkdir()
+    try:
+        (folder / "update01.int").symlink_to(target)
+    except OSError:
+        pytest.skip("this account may not make links")
+    before = target.read_bytes()
+    game = Game(tmp_path)
+    assert game.install().name == "update02.int"
+    assert game.added() == {"update02.int"}
+    assert (game.folder / "update01.int").is_symlink()
+    assert target.read_bytes() == before
