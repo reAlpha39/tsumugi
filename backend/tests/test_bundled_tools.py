@@ -34,11 +34,11 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
 
 
 def test_xp3_brute_is_optional_and_not_in_the_repository():
-    """Its licenses conflict (GPL-2.0 Unicorn beside Apache-2.0-only crates), so nobody may commit or ship the exe."""
+    """An exe built from upstream may not be passed on (GPL-2.0 Unicorn beside Apache-2.0-only code): only the fork's may."""
     root = Path(__file__).resolve().parents[2]
     readme = (root / "tools" / "README.md").read_text(encoding="utf-8")
     assert "tools/xp3-brute/" in (root / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert "7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c" in readme and "not bundled" in readme
+    assert "https://github.com/reAlpha39/xp3-brute/releases/latest" in readme
 
 
 def test_the_windows_bundle_pins_the_backend_requirements():

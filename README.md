@@ -86,7 +86,7 @@ Tsumugi ships third-party binaries, each under its own license:
 
 A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license).
 
-A few Kirikiri games can only be unpacked with [xp3-brute](https://github.com/xmoezzz/xp3-brute), which is not bundled because of its licenses. [tools/README.md](tools/README.md) says how to add it.
+A few Kirikiri games can only be unpacked with [xp3-brute](https://github.com/xmoezzz/xp3-brute), an optional download: unpack `xp3brute-…-windows-x64.zip` from [our fork's releases](https://github.com/reAlpha39/xp3-brute/releases/latest) into the `tools` folder. It is GPL-2.0.
 
 Versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
 

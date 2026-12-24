@@ -346,18 +346,20 @@ c4c3842dddfef79afa8a3ead085429f343d52165f8c4054b0cf4b1003d51343f  tools/GARbro/S
 d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/System.ValueTuple.dll
 ```
 
-## xp3-brute (optional, not bundled)
+## xp3-brute (optional download)
 
 [xp3-brute](https://github.com/xmoezzz/xp3-brute) is the last step of Extract with bundled tools on a Kirikiri game: it
-runs the game's own decryption module in an emulator. It is not bundled because its executable links Unicorn (GPL-2.0)
-together with code under Apache-2.0 only, and those two licenses do not allow passing the result on. The author
-publishes no executable either.
+runs the game's own decryption module in an emulator. Most games do not need it: GARbro, Cxdec_Tools or the plain and
+single-byte XOR reader in `extract_attempts.py` come first. Without it the job logs that the step was skipped and goes on.
 
-Most games do not need it: GARbro, Cxdec_Tools or the plain and single-byte XOR reader in `extract_attempts.py` come
-first. Without it the job logs that the step was skipped and goes on. To use it, build commit
-`7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c` on Windows with `cargo build --release` (Rust, libclang, CMake and Visual
-Studio's `vcvars64` environment) and put the result at `tools/xp3-brute/xp3brute.exe`. Git ignores that folder. A new
-release unpacks into a new folder, so copy the file over when you update.
+To add it, download `xp3brute-…-windows-x64.zip` from [our fork's releases](https://github.com/reAlpha39/xp3-brute/releases/latest)
+and unpack it into this `tools` folder, so that the file is `tools/xp3-brute/xp3brute.exe`. Git ignores that folder. A new
+Tsumugi release unpacks into a new folder, so copy `xp3-brute` over when you update.
+
+The fork exists because an executable built from upstream may not be passed on: it links Unicorn (GPL-2.0) together with
+code under Apache-2.0 only and a GPL-3.0 crate. The fork has its own `src/win32_host.rs` in place of the one adapted from
+retrowin32, and turns the features `gpu` and `magic-sniff` off. Its executable is GPL-2.0, and its release holds the
+complete source.
 
 **Pinned at `7547afd`, not at master (`0bc162e`, 2026-12-05).** The next commit, `f2892d5` "Support host-backed
 initialization for legacy Kirikiri x86 TPMs" (`src/x86_filter.rs`, `src/win32_host.rs`), regresses the extraction of
@@ -372,7 +374,10 @@ PR #9 (`work/legacy-kirikiri-plugin-host`), which rewrote the emulator's initial
 between `c82cb14` and `7547afd` are name recovery for Nana, Yakimochi, MadoCrypt and HXV4 sprites, and change nothing
 on `rearo` (byte-identical) or on `dc5`'s `patch.xp3`.
 
-The build tested here has SHA-256 `7e4587225aca2c87f27b66b1f33fdb4f230981c6fee6b56206e428a9d3cc25d2`.
+The fork's `v0.3.7-tsumugi.1` is `7547afd5a177cfa6f5fa848e2bf39a41e06f0d1c` with those changes. Its `xp3brute.exe` has SHA-256
+`b5474276e20d7188cc07af3f215f7d08811fba99f7eb5f1b522018e6bde014e2` and gives the same files, byte for byte, as an
+unchanged build of `7547afd` (`7e4587225aca2c87f27b66b1f33fdb4f230981c6fee6b56206e428a9d3cc25d2`): checked 2026-12-24 on
+`data.xp3` of `rearo` (2,686 files) and `ousama` (1,057) and on `rearo`'s `patch.xp3` (7).
 
 ## KrkrPatch
 
