@@ -308,7 +308,7 @@ def test_stop_during_the_save_saves_without_follow_up_calls(two_files, make_job_
             assert db.get(Line, i).translation.strip('"') == expected  # a speech line gets quotes
 
 
-def _fluent_batch(ctx, make_job_ctx, monkeypatch, *, stop=False):
+def _fluent_batch(ctx, make_job_ctx, monkeypatch, *, stop=False, both=False):
     """A batch first Review that restores a line Fluency rewrote in an earlier run; returns its texts and the check."""
     ids = _draft(ctx)
     chunks = _chunks(ids, 2)
@@ -316,6 +316,9 @@ def _fluent_batch(ctx, make_job_ctx, monkeypatch, *, stop=False):
     _fluent(ctx, lid, _job(make_job_ctx, ctx))
     answers = [_keep(c) for c in chunks]
     answers[1][str(lid)] = {"action": "restore", "note": "lost a nuance"}
+    if both:
+        _fluent(ctx, chunks[1][1], _job(make_job_ctx, ctx))
+        answers[1][str(chunks[1][1])] = {"action": "restore", "note": "lost a nuance"}
     client = FakeBatchClient([_done([_entry(n, a) for n, a in enumerate(answers, 1)])])
     check = FakeCheckRunner({lid: {"action": "keep", "note": "only a hedge"}})
     job_id = _job(make_job_ctx, ctx)
@@ -330,6 +333,11 @@ def _fluent_batch(ctx, make_job_ctx, monkeypatch, *, stop=False):
 def test_a_batch_review_checks_restores_of_fluency_lines(two_files, make_job_ctx, monkeypatch):
     lid, _, text, reviewed, check = _fluent_batch(two_files, make_job_ctx, monkeypatch)
     assert len(check.check_requests()) == 1 and text == FLUENCY and lid in reviewed
+
+
+def test_a_batch_review_asks_two_restores_in_one_check_call(two_files, make_job_ctx, monkeypatch):
+    *_, check = _fluent_batch(two_files, make_job_ctx, monkeypatch, both=True)
+    assert [len(r.line_ids) for r in check.check_requests()] == [2]
 
 
 def test_a_stop_during_the_batch_save_leaves_unchecked_restores_for_the_next_run(two_files, make_job_ctx, monkeypatch):
