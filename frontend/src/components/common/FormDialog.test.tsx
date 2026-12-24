@@ -165,3 +165,11 @@ test('closing a dirty dialog over a question replaces it with the discard questi
   expect(screen.getByText('Discard changes?')).toBeInTheDocument()
   expect(button('Keep editing')).toHaveFocus()
 })
+
+test('noCancel leaves only the save button in the footer', async () => {
+  const { user, onClose } = await show({ noCancel: true, saveLabel: 'Done' })
+  expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+  expect(button('Done')).toBeEnabled()
+  await user.keyboard('{Escape}')
+  expect(onClose).toHaveBeenCalled()
+})

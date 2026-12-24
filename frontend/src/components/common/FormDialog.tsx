@@ -19,6 +19,8 @@ export interface FormDialogProps {
   busy: boolean
   saveLabel: string
   saveDisabled?: boolean
+  /** Nothing is left to cancel: the save button stands alone. */
+  noCancel?: boolean
   onSave: () => void
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
@@ -34,7 +36,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
 const ASK = 'flex flex-1 flex-wrap items-center gap-2 rounded-control border px-2 py-1.5'
 
 /** A modal form: focus trap, Escape and backdrop close, and a question before edits are lost. */
-export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, onSave, onClose, onDirtyChange, initialFocus, footerStart, question, children }: FormDialogProps) {
+export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, noCancel = false, onSave, onClose, onDirtyChange, initialFocus, footerStart, question, children }: FormDialogProps) {
   const [discarding, setDiscarding] = useState(false)
   const headingId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -154,7 +156,7 @@ export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, onSa
               <>
                 {footerStart}
                 <span className="flex-1" />
-                <button type="button" className={secondaryButton} disabled={busy} onClick={requestClose}>Cancel</button>
+                {!noCancel && <button type="button" className={secondaryButton} disabled={busy} onClick={requestClose}>Cancel</button>}
                 <BusyButton data-save className={primaryButton} disabled={busy || saveDisabled} onClick={onSave}>{saveLabel}</BusyButton>
               </>
             )}

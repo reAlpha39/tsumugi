@@ -1132,22 +1132,48 @@ test.describe('layout sweep', () => {
   test('Reference Characters empty state fits', async ({ page }) => {
     const data = characterFixture()
     await mockCharactersTab(page, { ...data, characters: [], proposals: [], speakers: [] })
-    await page.setViewportSize({ width: 1440, height: 900 })
-    for (const theme of ['light', 'dark']) {
+    for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 900 })
       await page.goto('/p/layout/reference?tab=characters')
       await setTheme(page, theme)
       const detail = page.getByRole('region', { name: 'Characters detail' })
       await expect(detail.getByRole('heading', { name: 'No characters yet' })).toBeVisible()
-      await detail.getByLabel('Title or v id').fill('Hakarigoto')
-      await detail.getByRole('button', { name: 'Search VNDB' }).click()
-      const imports = detail.getByRole('button', { name: 'Import characters' })
-      await expect(imports).toHaveCount(2)
-      await expect(detail.locator('li [lang="ja"]').first()).toBeVisible()
-      for (const target of [detail.locator('ul'), imports.first(), imports.nth(1), detail.getByRole('button', { name: 'Add a character by hand' }), detail.getByRole('button', { name: 'Search VNDB' })]) {
-        expect(await insideBox(detail, target), `empty state part inside the card in ${theme}`).toBe(true)
+      for (const name of ['Import from VNDB', 'Add character']) {
+        expect(await insideBox(detail, detail.getByRole('button', { name })), `${name} inside the card at ${width}px in ${theme}`).toBe(true)
       }
-      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `empty state overflow in ${theme}`).toBeLessThanOrEqual(2)
-      expect(await pageOverflow(page), `document overflow in the empty state in ${theme}`).toBeLessThanOrEqual(2)
+      expect(await pageOverflow(page), `document overflow in the empty state at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('the VNDB import popup fits in both steps', async ({ page }) => {
+    await mockCharactersTab(page)
+    await page.route('**/api/projects/layout/vndb/import', route => route.fulfill({
+      json: { vndb_id: 'v17', added: 128, updated: 14, linked: 2, skipped: 3, ambiguous_keys: 4, lines_resolved: 113664 },
+    }))
+    for (const width of [390, 896, 1440]) for (const theme of ['light', 'dark']) {
+      const at = `at ${width}px in ${theme}`
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/p/layout/reference?tab=characters')
+      await setTheme(page, theme)
+      await page.getByRole('region', { name: 'Characters list' }).getByRole('button', { name: 'Import from VNDB' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Import from VNDB' })
+      await expect(dialog.getByRole('radio')).toHaveCount(2)
+      const rows = dialog.getByRole('listitem')
+      for (const target of [rows.nth(0), rows.nth(1), rows.nth(0).getByRole('link')]) {
+        expect(await insideBox(dialog, target), `result inside the popup ${at}`).toBe(true)
+      }
+      // A click on the row, away from its text, picks it; the link is not covered by that.
+      await rows.nth(1).click({ position: { x: 4, y: 4 } })
+      await expect(dialog.getByRole('radio').nth(1)).toBeChecked()
+      await rows.nth(1).getByRole('link').click({ trial: true })
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), `popup overflow ${at}`).toBeLessThanOrEqual(2)
+      await dialog.getByRole('button', { name: 'Import characters' }).click()
+      const cells = dialog.getByRole('status').getByRole('listitem')
+      await expect(cells).toHaveCount(5)
+      await expect(dialog.getByRole('button', { name: 'Done' })).toBeFocused()
+      for (let n = 0; n < 5; n++) expect(await insideBox(dialog, cells.nth(n)), `figure ${n} inside the popup ${at}`).toBe(true)
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), `result overflow ${at}`).toBeLessThanOrEqual(2)
+      expect(await pageOverflow(page), `document overflow ${at}`).toBeLessThanOrEqual(2)
     }
   })
 
