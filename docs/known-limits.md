@@ -458,3 +458,15 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
 - The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
 - The assistant can resume a paused run, not a stopped or failed one.
+
+## CatSystem2 (import)
+
+- Build and Install are not there yet. A CatSystem2 project can be imported and translated, but no patch comes out of it.
+- The player's name stays as typed in the game. `$str20` and `$str10` show the name the player enters, and both アマカノ test games ask for it on a screen that starts with 須賀川 勇希. A player who keeps the default sees a Japanese name in the name box and in the text.
+- The box check counts a `$str` code as no characters, so a long player name can push a full line over.
+- The box check ignores the new row that a second voice (`\n\w0;`) starts (14 messages in the test games).
+- `\fl` and `\fll` lines hold fewer characters than the box check assumes.
+- The starting box values (80 characters by 2 lines, 68 at normal size) come from one game. The box differs by game, so check them in Settings > Text box.
+- "Characters at normal size" is saved but nothing uses it until Build exists. The box check uses Characters per line and Lines per box, which are for small text.
+- Scene titles and menu text are not imported.
+- A row that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so its text is missing from what the models see. No line in the four test games has one.

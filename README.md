@@ -25,6 +25,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 | SiglusEngine | `Scene.pck` | repacked `Scene.pck` |
 | AdvHD | `.ws2` in `.arc` | repacked `.arc` |
 | Hibiki (`CucumberEngine`) | `.ks` in `.dat` | `.dat` |
+| CatSystem2 | `.cst` in `.int` | none yet: import only so far |
 
 ## Requirements
 
