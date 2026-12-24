@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.db.models import Job, JobEvent, Line
-from app.hibiki_extract import run_hibiki_extract, start_hibiki_extract
+from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
 from tests.engines.hibiki.test_adapter import write_game
 
@@ -20,8 +20,8 @@ BAD = [("arc/system.dat", {"bad.ks": b"\x81"}, True)]
 def hibiki(tmp_path, client, monkeypatch):
     """A `make(...)` that writes a synthetic hibiki game, creates the project through the API and returns its slug.
 
-    `threading.Thread` is stubbed so `start_hibiki_extract` records the worker instead of running it: the tests run
-    `run_hibiki_extract` inline. `make.started` holds the captured Thread kwargs.
+    `threading.Thread` is stubbed so `start_stream_import` records the worker instead of running it: the tests run
+    `run_stream_import` inline. `make.started` holds the captured Thread kwargs.
     """
     started = []
     monkeypatch.setattr("threading.Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
@@ -44,7 +44,7 @@ def test_a_lan_device_without_host_actions_starts_hibiki_import_job(hibiki, lan_
     job_id = r.json()["job_id"]
     with db_for(slug) as db:
         assert db.get_one(Job, job_id).options == {"extract": True, "method": "cxdec"}
-    assert hibiki.started[0]["target"] is run_hibiki_extract and hibiki.started[0]["args"][2] == job_id
+    assert hibiki.started[0]["target"] is run_stream_import and hibiki.started[0]["args"][2] == job_id
 
 
 def test_get_extract_reports_the_hibiki_job_as_cxdec(hibiki, client):
@@ -66,8 +66,8 @@ def test_start_refuses_while_a_run_is_active(hibiki, client):
 def test_run_hibiki_extract_streams_job_events_and_imports_lines(hibiki, ctx_for, db_for, app):
     slug, _ = hibiki()
     ctx, settings = ctx_for(slug), app.state.settings
-    job_id = start_hibiki_extract(ctx, settings)
-    run_hibiki_extract(ctx, settings, job_id)
+    job_id = start_stream_import(ctx, settings)
+    run_stream_import(ctx, settings, job_id)
 
     with db_for(slug) as db:
         assert db.get_one(Job, job_id).status == "done"
@@ -89,8 +89,8 @@ def test_run_hibiki_extract_streams_job_events_and_imports_lines(hibiki, ctx_for
 def test_run_hibiki_extract_logs_single_failed_event_on_import_error(hibiki, ctx_for, db_for, app):
     slug, _ = hibiki(BAD)
     ctx, settings = ctx_for(slug), app.state.settings
-    job_id = start_hibiki_extract(ctx, settings)
-    run_hibiki_extract(ctx, settings, job_id)
+    job_id = start_stream_import(ctx, settings)
+    run_stream_import(ctx, settings, job_id)
 
     with db_for(slug) as db:
         assert db.get_one(Job, job_id).status == "failed"
@@ -100,11 +100,11 @@ def test_run_hibiki_extract_logs_single_failed_event_on_import_error(hibiki, ctx
 
 
 def test_run_hibiki_extract_stops_cleanly_when_cancelled(hibiki, ctx_for, db_for, app, monkeypatch):
-    import app.hibiki_extract as hibiki_extract
+    import app.stream_import as stream_import
 
     slug, _ = hibiki()
     ctx, settings = ctx_for(slug), app.state.settings
-    job_id = start_hibiki_extract(ctx, settings)
+    job_id = start_stream_import(ctx, settings)
 
     calls = {"n": 0}
 
@@ -115,8 +115,8 @@ def test_run_hibiki_extract_stops_cleanly_when_cancelled(hibiki, ctx_for, db_for
             db.get(Job, recorded_job_id).status = "cancelled"
         return event
 
-    monkeypatch.setattr(hibiki_extract, "record", cancel_after_first)
-    run_hibiki_extract(ctx, settings, job_id)
+    monkeypatch.setattr(stream_import, "record", cancel_after_first)
+    run_stream_import(ctx, settings, job_id)
 
     with db_for(slug) as db:
         assert db.get_one(Job, job_id).status == "cancelled"

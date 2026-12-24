@@ -22,7 +22,7 @@ from app.core.security import require_host_action
 from app.core.tools import ToolMissing
 from app.db.models import Job, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
-from app.engines import HibikiAdapter, detect
+from app.engines import CatSystem2Adapter, HibikiAdapter, detect
 from app.engines.base import (
     EncryptedArchive,
     EngineAdapter,
@@ -381,8 +381,8 @@ def run_import(
     cancelled: Callable[[], bool] | None = None,
 ) -> dict:
     """The import under the project lock (409 BUSY while it is held). `except_job_id` is a job that runs the import
-    itself, so it does not count as one the import must wait for. `on_event`/`cancelled` are the hibiki import job's
-    streaming hooks; other engines ignore them."""
+    itself, so it does not count as one the import must wait for. `on_event`/`cancelled` are the streamed import job's
+    hooks (Hibiki, CatSystem2); other engines ignore them."""
     with _project_lock(ctx):
         return _import(ctx, settings, encrypted, except_job_id, on_event=on_event, cancelled=cancelled)
 
@@ -455,7 +455,7 @@ def _import(
             ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
             excluded = frozenset([name]) if ours else frozenset()
         hooks = ({"on_event": on_event, "cancelled": cancelled, "installed_files": dict(project.installed_files or {})}
-                 if isinstance(adapter, HibikiAdapter) else {})
+                 if isinstance(adapter, (HibikiAdapter, CatSystem2Adapter)) else {})
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,
                                         db.query(Line.id).first() is None, **hooks)
         try:
