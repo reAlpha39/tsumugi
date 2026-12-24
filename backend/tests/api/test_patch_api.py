@@ -361,12 +361,78 @@ def test_build_install_uninstall_refused_while_the_project_is_busy(client, proje
     assert client.post(f"{url}/uninstall").status_code == 204  # each route released the lock
 
 
-def test_readiness(client, project_slug):
-    r = client.get(f"/api/projects/{project_slug}/patch/readiness")
-    assert r.json() == {
+def test_readiness(client, project_slug, sample_game):
+    body = client.get(f"/api/projects/{project_slug}/patch/readiness").json()
+    assert body.items() >= {
         "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0,
         "error_lines": [],
-    }
+    }.items()
+    assert body["ships"] == {"english": 0, "accepted": 0, "approved": 0, "edited": 0, "triage": 0, "drafted": 0,
+                             "errors": 0, "untranslated": 7}
+    assert body["build"] == {"state": "not_built", "installable": False, "built_at": None, "changed_lines": 0,
+                             "file": None, "errors_left_out": None, "font_lowered": None}
+    assert body["install"] == {"state": "none", "name": None, "removable": False, "folder": str(sample_game),
+                               "exe": "game.exe"}
+
+
+def _translate_first_line(client, project_slug, db_for, monkeypatch) -> int:
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "One", "accepted"
+        db.commit()
+        return line.id
+
+
+def test_readiness_follows_build_edit_install_and_uninstall(client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    line_id = _translate_first_line(client, project_slug, db_for, monkeypatch)
+    url = f"/api/projects/{project_slug}"
+
+    def states() -> tuple:
+        body = client.get(f"{url}/patch/readiness").json()
+        return body["build"]["state"], body["build"]["installable"], body["install"]["state"], body["install"]["removable"]
+
+    assert states() == ("not_built", False, "none", False)
+    reply = client.post(f"{url}/patch/build").json()
+    assert reply["readiness"] == client.get(f"{url}/patch/readiness").json()
+    assert states() == ("current", True, "none", False)
+    assert client.post(f"{url}/patch/install").status_code == 200
+    assert states() == ("current", True, "installed", True)
+    assert client.patch(f"{url}/lines/{line_id}", json={"translation": "Two"}).status_code == 200
+    assert states() == ("stale", True, "installed", True)
+    assert client.get(f"{url}/patch/readiness").json()["build"]["changed_lines"] == 1
+    assert client.post(f"{url}/patch/build").status_code == 200
+    assert states() == ("current", True, "older", True)
+    assert client.post(f"{url}/patch/install").status_code == 200
+    assert states() == ("current", True, "installed", True)
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert states() == ("current", True, "none", False)
+
+
+def _older_after_a_second_build(client, project_slug, db_for, monkeypatch, *, first_build_time_known):
+    _translate_first_line(client, project_slug, db_for, monkeypatch)
+    url = f"/api/projects/{project_slug}/patch"
+    assert client.post(f"{url}/build").status_code == 200
+    assert client.post(f"{url}/install").status_code == 200
+    with db_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.installed_built_at = None
+        if not first_build_time_known:
+            project.patch_built_at = None
+        db.commit()
+    assert client.get(f"{url}/readiness").json()["install"]["state"] == "installed"
+    assert client.post(f"{url}/build").status_code == 200
+    assert client.get(f"{url}/readiness").json()["install"]["state"] == "older"
+
+
+def test_an_install_from_before_the_column_turns_older_after_a_build(
+        client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    _older_after_a_second_build(client, project_slug, db_for, monkeypatch, first_build_time_known=True)
+
+
+def test_the_first_build_time_unknown_still_turns_older(
+        client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    _older_after_a_second_build(client, project_slug, db_for, monkeypatch, first_build_time_known=False)
 
 
 def test_readiness_route_returns_error_lines(client, project_slug, db_for):

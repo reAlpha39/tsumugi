@@ -15,15 +15,20 @@ from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
 from app.engines.base import InstallConflict, StaleExport
 from app.engines.bgi.encoding import UnencodableText
+from app.patch_state import patch_facts
 from app.projects import ProjectContext
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
 
-@router.get("/patch/readiness")
-def get_readiness(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def _readiness(ctx: ProjectContext, settings: Settings) -> dict:
     with ctx.Session() as db:
-        return patching.readiness(db)
+        return {**patching.readiness(db), **patch_facts(db, ctx.dir / "build", settings)}
+
+
+@router.get("/patch/readiness")
+def get_readiness(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _readiness(ctx, request.app.state.settings)
 
 
 @router.post("/patch/build")
@@ -40,8 +45,7 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
         raise HTTPException(status_code=424, detail=str(e)) from None
     except OSError as e:  # the workspace could not be read or written
         raise HTTPException(status_code=422, detail=str(e)) from None
-    with ctx.Session() as db:
-        reply = {"patch": str(patch), "readiness": patching.readiness(db)}
+    reply = {"patch": str(patch), "readiness": _readiness(ctx, request.app.state.settings)}
     font_lowered = read_font_lowered(ctx.dir / "build")
     return reply if font_lowered is None else reply | {"font_lowered": font_lowered}
 

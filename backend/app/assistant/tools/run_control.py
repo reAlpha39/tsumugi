@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from app.api import jobs, patch, qc, setup
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, call_route, started
+from app.assistant.tools.read import without_paths
 from app.db.models import Line, Project
 
 MAX_FILES = 100
@@ -95,7 +96,7 @@ def _build_patch(env, args):
         body = json.loads(data.body)
         detail = f"{body['detail']} ({body['file']})" if body.get('file') else body['detail']
         raise ToolError(f'{data.status_code}: {detail}')
-    return ToolResult(f"Built the patch: {data['patch']}", data)
+    return ToolResult(f"Built the patch: {data['patch']}", {**data, 'readiness': without_paths(data['readiness'])})
 
 
 _QC_IN_CODE = 'it runs the QC rules in code (Japanese left, Japanese punctuation, too long for the box, glossary), with no agent call'

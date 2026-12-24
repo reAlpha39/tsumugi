@@ -277,6 +277,8 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
                            masking_context=masking_context, built_at=started,
                            errors_left_out=errors_left_out, font_lowered=font_lowered, export_digest=digest)
+        if project.installed_patch_name and project.installed_built_at is None:  # installed before this was saved
+            project.installed_built_at = project.patch_built_at or datetime.fromtimestamp(0, UTC)
         project.patch_built_at = started
         db.commit()
     return patch
@@ -322,6 +324,7 @@ def _install(ctx: ProjectContext, settings: Settings) -> InstallResult:
             )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
         project.installed_files = result.files
+        project.installed_built_at = project.patch_built_at
         project.installed_dll = project.installed_dll or result.dll_installed  # a DLL stays until uninstall
         db.commit()
     return result
@@ -347,6 +350,7 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
             )
         project.installed_patch_name = project.installed_patch_sha256 = None
         project.installed_files = {}
+        project.installed_built_at = None
         project.installed_dll = False
         db.commit()
 

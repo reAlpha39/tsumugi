@@ -59,6 +59,7 @@ ENCRYPTED_MESSAGE = (
 _HIDDEN_COLUMNS = {
     "installed_patch_sha256",
     "installed_files",
+    "installed_built_at",  # the Patch page reads it as install.state on /patch/readiness
     "dump_state",
     "assistant_mode",
     "extract_mode",

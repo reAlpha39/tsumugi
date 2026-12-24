@@ -286,6 +286,17 @@ def test_build_patch_asks_then_builds_and_a_refusal_is_a_tool_error(setup, monke
     assert ok is False and '409' in result['error']
 
 
+def test_patch_tools_leave_out_the_paths(setup, monkeypatch):
+    app, ctx = setup
+    monkeypatch.setattr('app.patching.build', lambda ctx, settings: 'patch.xp3')
+    read, _, _ = invoke(app, ctx, 'patch_readiness', {})
+    built, _, _ = invoke(app, ctx, 'build_patch', {'reason': 'ship it'})
+    for readiness in (read, built['readiness']):
+        assert readiness['build']['state'] == 'not_built'
+        assert 'file' not in readiness['build']
+        assert 'folder' not in readiness['install'] and 'exe' not in readiness['install']
+
+
 def test_qc_tool_descriptions_say_no_agent_is_called():
     tools = {t.name: t for t in default_registry()._tools.values()}
     for name in ('qc_recheck_preview', 'qc_recheck_apply'):
