@@ -98,6 +98,13 @@ def test_two_groups_settle_every_line_once(start, monkeypatch):
     run(check)
 
     assert sizes(check) == [2, 1] and run.summary["rereview_check"]["asked"] == 3
+    with run.ctx.Session() as db:
+        first, second, third = (
+            rereview_check._entry(db.get(Line, i), "(English not shown)", marker="   ") for i in run.ids
+        )
+    grouped, alone = (r.user for r in check.requests)
+    assert third in grouped and f"[#{run.ids[2]}]" not in grouped  # disputed, but in the other group
+    assert first in alone and second in alone
 
 
 @pytest.mark.parametrize("reason", ["failed", "timeout", "blocked", "too_long"])

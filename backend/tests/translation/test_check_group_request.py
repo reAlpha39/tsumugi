@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from app.db.models import Character, GlossaryEntry
 from app.translation.prompt import active_template
 from app.translation.rereview_check import (
     CHECK_GROUP_STAGE,
@@ -111,6 +112,7 @@ def test_a_disputed_line_of_another_group_is_hidden_but_not_marked(db, project):
     lines = _lines(db, 60)
     scene = _scene(_request(db, project, lines, (20, 30), also_hidden=(25,)))
     assert "   行25\n      EN: (English not shown)" in scene and f"[#{lines[25].id}]" not in scene
+    assert "   行26\n      EN: en 26" in scene
 
 
 def test_recall_holds_a_line_once_and_none_the_scene_shows(db, project):
@@ -118,13 +120,25 @@ def test_recall_holds_a_line_once_and_none_the_scene_shows(db, project):
     lines[40].source_raw = lines[75].source_raw = "あの噛みついた時か"
     lines[2].source_raw = "噛みついた昔の話"
     lines[45].source_raw = "噛みついた今の話"  # inside the first scene only
-    recall = _recall(_request(db, project, lines, (40, 75)))
+    recall = _recall(_request(db, project, lines, (40, 75), also_hidden=(2,)))
     assert recall.count("噛みついた昔の話") == 1 and "噛みついた今の話" not in recall
+    assert "噛みついた昔の話\n      EN: (English not shown)" in recall
 
 
 def test_an_empty_recall_reads_none(db, project):
     req = _request(db, project, _lines(db, 20), (5, 7))  # nothing comes before the scene
     assert "callbacks and referents):\n(none)\n" in req.user
+
+
+def test_glossary_and_characters_cover_every_line_of_the_group(db, project):
+    lines = _lines(db, 40)
+    character = Character(name_jp="春香", name_en="Haruka")
+    db.add_all([character, GlossaryEntry(source_term="魔導書", target_term="grimoire")])
+    db.flush()
+    lines[22].source_raw, lines[22].character_id = "魔導書だ", character.id
+    req = _request(db, project, lines, (20, 22))
+    assert "魔導書 → grimoire" in req.system + req.user
+    assert "春香 → Haruka" in req.system + req.user
 
 
 def test_ids_and_schema_match_the_group(db, project):
