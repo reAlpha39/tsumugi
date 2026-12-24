@@ -25,6 +25,7 @@ from app.patching import (
     build,
     collect_exports,
     install,
+    patch_path,
     readiness,
     speaker_names,
     validate_encoding,
@@ -1020,3 +1021,62 @@ def test_the_build_record_counts_the_messages_it_lowered(db, project_ctx, monkey
     _font_project(db, project_ctx, default, count=2)
     _build_font_project(project_ctx, monkeypatch)
     assert read_font_lowered(project_ctx.dir / "build") == lowered
+
+
+def test_only_artemis_reads_the_speaker_name_map():
+    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter]
+
+
+def _one_line_project(tmp_path, engine: str, rel: str):
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="S", game_path=game, extracted_dir=None, game_exe=None, engine=engine)
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path=rel, source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="\u3042", source_hash="h0",
+                    translation="before", status="accepted"))
+        db.commit()
+    return ctx
+
+
+def test_a_failed_loose_script_build_is_not_built(tmp_path, monkeypatch):
+    from app.patch_state import build_state
+    ctx = _one_line_project(tmp_path, "bgi", "001_prologue.bgi")
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        raise RuntimeError("VNTextPatch failed: x")
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", export)
+    with pytest.raises(RuntimeError):
+        build(ctx, load_settings())
+    patch = patch_path(ctx.dir / "build", "bgi", load_settings())
+    assert patch.exists()
+    with ctx.Session() as db:
+        assert build_state(db, patch) == "not_built"
+
+
+@pytest.mark.parametrize("edit,state", [(True, "stale"), (False, "current")])
+def test_an_edit_made_during_the_build_leaves_it_stale(tmp_path, monkeypatch, edit, state):
+    from app.patch_state import build_state
+    ctx = _one_line_project(tmp_path, "hibiki", "common.ks")
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        if edit:
+            with ctx.Session() as db:
+                db.query(Line).one().translation = "after"
+                db.commit()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return [out_dir / "common.ks"]
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.dat").write_bytes(b"DAT")
+        return out_dir / "patch.dat"
+
+    monkeypatch.setattr(HibikiAdapter, "export_scripts", export)
+    monkeypatch.setattr(HibikiAdapter, "build_patch", pack)
+    patch = build(ctx, load_settings())
+    with ctx.Session() as db:
+        assert build_state(db, patch) == state

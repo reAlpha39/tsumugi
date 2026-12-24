@@ -325,6 +325,10 @@ class ArtemisAdapter(EngineAdapter):
         return True  # an `.ast` message is plain: no markup, a real newline for a break
 
     @classmethod
+    def reads_speaker_names(cls) -> bool:
+        return True  # a `.ast` carries the speaker's Japanese name, which the export looks up in `names`
+
+    @classmethod
     def nothing_to_extract(cls) -> str | None:
         return NOTHING_TO_EXTRACT
 

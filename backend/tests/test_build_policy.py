@@ -69,3 +69,19 @@ def test_an_old_record_has_no_font_lowered_and_still_matches(tmp_path):
     path.write_text(json.dumps(record), encoding="utf-8")
     assert read_font_lowered(tmp_path) is None and read_font_lowered(tmp_path / "missing") is None
     assert build_policy_matches(tmp_path, **kwargs)
+
+
+def test_the_record_keeps_the_export_digest_and_still_matches(tmp_path):
+    from app.build_policy import read_export_digest
+    kwargs = dict(engine="hibiki", mapping={}, masking_context=(), built_at=datetime.now(UTC))
+    write_build_policy(tmp_path, errors_left_out=0, font_lowered=0, export_digest="abc", **kwargs)
+    assert read_export_digest(tmp_path) == "abc"
+    assert build_policy_matches(tmp_path, **kwargs)
+
+
+def test_an_old_record_has_no_export_digest(tmp_path):
+    from app.build_policy import read_export_digest
+    kwargs = dict(engine="hibiki", mapping={}, masking_context=(), built_at=datetime.now(UTC))
+    write_build_policy(tmp_path, errors_left_out=0, font_lowered=0, **kwargs)
+    assert read_export_digest(tmp_path) is None and read_export_digest(tmp_path / "missing") is None
+    assert build_policy_matches(tmp_path, **kwargs)

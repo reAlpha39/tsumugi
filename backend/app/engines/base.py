@@ -122,6 +122,12 @@ class EngineAdapter(ABC):
         return True
 
     @classmethod
+    def reads_speaker_names(cls) -> bool:
+        """True when `export_scripts` writes from its `names` map, so a change to that map (a glossary term included)
+        makes a built patch out of date. Defaults to False."""
+        return False
+
+    @classmethod
     def nothing_to_extract(cls) -> str | None:
         """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract) do not apply to this
         engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""

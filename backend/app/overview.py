@@ -1,14 +1,13 @@
 """The Overview page's progress, waiting, last run, reference and files sections (read-only)."""
 
-from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
-from app.build_policy import build_policy_matches, project_policy
-from app.db.models import Character, GlossaryEntry, Line, Project, Revision, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.importer import ORPHANED
+from app.patch_state import build_state
 from app.queries import latest_pipeline_job, needs_you_filter, pending_proposal_count
 from app.spot_check import current_sample, live_items, tally
 from app.overview_usage import usage
@@ -43,20 +42,8 @@ def progress_segments(db: Session) -> dict[str, int]:
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
     if not db.scalar(select(Line.id).where(_LIVE, func.length(Line.translation) > 0).limit(1)):
         return None
-    if not patch_file.exists():  # a file for Kirikiri, a folder of loose scripts for BGI
-        return {"kind": "patch", "count": None, "reason": "not_built"}
-    project = db.scalars(select(Project)).first()
-    mapping, masking_context = project_policy(project)
-    if not build_policy_matches(patch_file.parent, engine=project.engine, mapping=mapping,
-                                masking_context=masking_context, built_at=project.patch_built_at):
-        return {"kind": "patch", "count": None, "reason": "stale"}
-    built_at = project.patch_built_at
-    if built_at is None:  # a build older than the saved time
-        built_at = datetime.fromtimestamp(patch_file.stat().st_mtime, UTC)
-    newest = db.scalar(select(Revision.created_at).order_by(Revision.id.desc()).limit(1))
-    if newest is not None and newest > built_at:
-        return {"kind": "patch", "count": None, "reason": "stale"}
-    return None
+    state = build_state(db, patch_file)
+    return None if state == "current" else {"kind": "patch", "count": None, "reason": state}
 
 
 def waiting(db: Session, patch_file: Path) -> list[dict]:

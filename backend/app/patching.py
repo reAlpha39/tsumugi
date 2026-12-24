@@ -1,5 +1,7 @@
 """Export, build, install, uninstall and launch: what the patch routes run."""
 
+import hashlib
+import json
 import logging
 import shutil
 import subprocess
@@ -30,6 +32,7 @@ from app.queries import progress
 from app.wrap import box_for, wrap_for_export
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
+_EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
 logger = logging.getLogger(__name__)
 
 
@@ -49,22 +52,50 @@ def _adapter(settings: Settings, engine: str | None) -> EngineAdapter:
     return adapter_for(engine)(settings)
 
 
+def _line_speakers(db: Session) -> dict[int, str]:
+    """Each character's id and the English its lines export as the speaker (blank when it has none yet)."""
+    return {
+        id_: export_speaker(*texts)
+        for id_, *texts in db.execute(
+            select(Character.id, Character.speaker_en, Character.given_en, Character.name_en)
+        )
+    }
+
+
+def export_digest(db: Session, project: Project) -> str:
+    """A sha256 of everything a build takes from the database: what differs from the record's means out of date."""
+    digest = hashlib.sha256()
+
+    def add(value: object) -> None:  # one JSON document per line, so no two inputs can run together
+        digest.update(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8", "surrogatepass") + b"\n")
+
+    add([project.engine, project.chars_per_line, project.lines_per_box, project.parser_config])
+    if adapter_for(project.engine).reads_speaker_names():
+        add(speaker_names(db))
+    speakers = _line_speakers(db)
+    rows = db.execute(
+        select(ScriptFile.relative_path, ScriptFile.source_sha256, Line.ordinal, Line.line_type, Line.source_hash,
+               Line.translation, Line.font_size, Line.character_id)
+        .join(ScriptFile, Line.file_id == ScriptFile.id)
+        .where(*_EXPORTED)
+        .order_by(ScriptFile.relative_path, Line.ordinal)
+    )
+    for *row, character_id in rows:
+        add([*row, speakers.get(character_id) or None])
+    return digest.hexdigest()
+
+
 def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> dict[str, list[ExportMessage]]:
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
     their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
     the speaker: its speaker name, else its given name, else its full name (export_speaker); every other
     speaker stays as extracted."""
-    names = {
-        id_: export_speaker(*texts)
-        for id_, *texts in db.execute(
-            select(Character.id, Character.speaker_en, Character.given_en, Character.name_en)
-        )
-    }
+    names = _line_speakers(db)
     rows = db.execute(
         select(Line, ScriptFile.relative_path)
         .join(ScriptFile, Line.file_id == ScriptFile.id)
-        .where(Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
+        .where(*_EXPORTED)
         .order_by(ScriptFile.relative_path, Line.ordinal)
     ).all()
     workdir = Path(db.get_bind().url.database).parent  # project.db sits in the project folder (app.projects)
@@ -220,6 +251,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         # The last build's patch goes first: it is what Install takes, so a build refused before it packs anything
         # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
         _remove(patch_path(ctx.dir / "build", project.engine, settings))
+        digest = export_digest(db, project)  # before the export reads: an edit in between then shows as stale
         messages = collect_exports(db, project, adapter)
         errors_left_out = progress(db)["errors"]  # the lines that ship as the Japanese; Install reports this number
         config = dict(project.parser_config)
@@ -244,7 +276,7 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
             raise ValueError("build the patch again: macro policy changed")
         write_build_policy(ctx.dir / "build", engine=engine, mapping=mapping,
                            masking_context=masking_context, built_at=started,
-                           errors_left_out=errors_left_out, font_lowered=font_lowered)
+                           errors_left_out=errors_left_out, font_lowered=font_lowered, export_digest=digest)
         project.patch_built_at = started
         db.commit()
     return patch
