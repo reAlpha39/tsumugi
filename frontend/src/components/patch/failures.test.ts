@@ -37,6 +37,7 @@ test.each([
   [424, 'VNTextPatch failed on a/b.ast: bad', { title: 'VNTextPatch failed on a/b.ast', output: 'bad' }],
   [424, 'Xp3Pack.exe failed: ', { title: 'Xp3Pack.exe failed' }],
   [424, 'Xp3Pack.exe failed:  Unhandled exception.\n', { title: 'Xp3Pack.exe failed', output: 'Unhandled exception.' }],
+  [424, 'siglus-ssu -c failed (exit 1): bad scene', { title: 'siglus-ssu -c failed (exit 1)', output: 'bad scene' }],
   [409, 'the project is busy with an import', { title: 'the project is busy with an import' }],
   [422, 'first\nsecond', { title: 'first', output: 'second' }],
 ])('%s %j is split into title and output', (status, detail, expected) => {

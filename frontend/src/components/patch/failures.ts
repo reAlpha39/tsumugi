@@ -13,7 +13,7 @@ export interface PatchFailure {
 }
 
 /** "Xp3Pack.exe failed: <its output>": the sentence, then what the tool printed. */
-const TOOL_FAILED = /^([^\n]*? failed(?: on [^\n:]+)?): ?([\s\S]*)$/
+const TOOL_FAILED = /^([^\n]*? failed(?: \(exit -?\d+\))?(?: on [^\n:]+)?): ?([\s\S]*)$/
 
 function fromMessage(message: string): PatchFailure {
   const [, title, output] = TOOL_FAILED.exec(message) ?? /^([^\n]*)\n?([\s\S]*)$/.exec(message)!
