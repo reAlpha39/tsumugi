@@ -6,6 +6,7 @@ const preview = {
   fits: true,
   chars_per_line: 60,
   lines_per_box: 3,
+  longest_row: 40,
 }
 
 test("renders wrapped lines at the game's width", () => {
@@ -33,7 +34,7 @@ test('overflow is called out', () => {
   render(
     <MessageWindow
       speaker={null}
-      preview={{ lines: ['a', 'b', 'c', 'd'], fits: false, chars_per_line: 60, lines_per_box: 3 }}
+      preview={{ lines: ['a', 'b', 'c', 'd'], fits: false, chars_per_line: 60, lines_per_box: 3, longest_row: 1 }}
     />,
   )
   expect(screen.getByText('Overflows: 4 of 3 lines, longest row 1 of 60')).toHaveClass('text-crimson')
@@ -46,21 +47,21 @@ test('says so when there is no translation', () => {
   expect(screen.queryByText(/longest row/)).not.toBeInTheDocument()
 })
 
-test('the longest row counts characters, so an astral character is one', () => {
+test("shows the server's longest row, which may count cells", () => {
   render(
     <MessageWindow
       speaker={null}
-      preview={{ lines: ['𠮷𠮷𠮷', 'ab'], fits: true, chars_per_line: 60, lines_per_box: 3 }}
+      preview={{ lines: ['Q＆A ♥'], fits: true, chars_per_line: 59, lines_per_box: 5, longest_row: 7 }}
     />,
   )
-  expect(screen.getByText('Fits in 2 of 3 lines, longest row 3 of 60')).toBeInTheDocument()
+  expect(screen.getByText('Fits in 1 of 5 lines, longest row 7 of 59')).toBeInTheDocument()
 })
 
 test('a row wider than the box still fits by rows and says how wide it is', () => {
   render(
     <MessageWindow
       speaker={null}
-      preview={{ lines: ['x'.repeat(52)], fits: true, chars_per_line: 46, lines_per_box: 3 }}
+      preview={{ lines: ['x'.repeat(52)], fits: true, chars_per_line: 46, lines_per_box: 3, longest_row: 52 }}
     />,
   )
   expect(screen.getByText('Fits in 1 of 3 lines, longest row 52 of 46')).toHaveClass('text-muted')

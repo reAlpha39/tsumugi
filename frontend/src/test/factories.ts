@@ -144,7 +144,7 @@ export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
     flags: [],
     note: null,
     reasons: [],
-    preview: { lines: [], fits: true, chars_per_line: 60, lines_per_box: 3 },
+    preview: { lines: [], fits: true, chars_per_line: 60, lines_per_box: 3, longest_row: 0 },
     ...overrides,
   }
 }

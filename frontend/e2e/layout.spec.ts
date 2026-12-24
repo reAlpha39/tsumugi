@@ -615,7 +615,7 @@ test.describe('layout sweep', () => {
     const line = (id: number) => ({
       id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'narration', speaker_raw: null, speaker_en: null,
       last_stage: null, source: `${japanese}の儀式が始まった。`, translation: `The Hakarigoto ceremony began, line ${id}.`, status: 'accepted',
-      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3, longest_row: 1 },
     })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const base = '**/api/projects/layout'
@@ -813,7 +813,7 @@ test.describe('layout sweep', () => {
     const line = (id: number) => ({
       id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'dialogue', speaker_raw: null, speaker_en: null,
       last_stage: null, source: `その日の台詞、その${id}。`, translation: `The line said that day, number ${id}.`, status: 'accepted',
-      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+      qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [], preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3, longest_row: 1 },
     })
     await page.route(`${base}/reference/state`, route => route.fulfill({
       json: { job: null, audit_job: null, tabs: { glossary: 0, characters: waiting, style_guide: 0, audit: 0 }, accept_all: 0, reject_all: 0, declined: 0 },
@@ -1407,7 +1407,7 @@ test.describe('layout sweep', () => {
         id, character_id: null, file_id: 1, file_path: 'scenario/first.ks', ordinal: id, line_type: 'narration', speaker_raw: null, speaker_en: null,
         last_stage: null, source: `${data.japanese}の儀式が始まった。`, translation: `The Weighing, Scales and Hakarigoto ceremony began, line ${id}.`,
         status: 'accepted', qc_status: 'ok', qc_issues: [], flags: [], note: null, reasons: [],
-        preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3 },
+        preview: { lines: ['x'], fits: true, chars_per_line: 46, lines_per_box: 3, longest_row: 1 },
       })
       return route.fulfill({ json: { total: ids.length, items: ids.map(line) } })
     })
@@ -1551,7 +1551,7 @@ test.describe('layout sweep', () => {
     await page.route('**/api/projects/layout/lines?*', async route => {
       const response = await route.fetch()
       const body = await response.json()
-      body.items[1].preview = { lines: ['x'.repeat(rowLength)], fits: true, chars_per_line: 46, lines_per_box: 3 }
+      body.items[1].preview = { lines: ['x'.repeat(rowLength)], fits: true, chars_per_line: 46, lines_per_box: 3, longest_row: rowLength }
       await route.fulfill({ response, json: body })
     })
     for (const length of [52, 60]) {
@@ -1583,7 +1583,7 @@ test.describe('layout sweep', () => {
       const response = await route.fetch()
       const body = await response.json()
       body.line.speaker_raw = speaker
-      body.line.preview = { lines: ['One row,', 'and another.'], fits: true, chars_per_line: 48, lines_per_box: 3 }
+      body.line.preview = { lines: ['One row,', 'and another.'], fits: true, chars_per_line: 48, lines_per_box: 3, longest_row: 12 }
       await route.fulfill({ response, json: body })
     })
     for (const name of [null, 'Aneki']) {

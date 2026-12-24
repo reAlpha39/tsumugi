@@ -15,10 +15,11 @@ from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask_for_line, mask_translation, unmask
+from app.engines.nscripter2 import english
 from app.importer import ORPHANED
 from app.line_history import build_history
 from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
-from app.patching import speaker_names
+from app.patching import adapter_for, speaker_names
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
@@ -59,12 +60,26 @@ def _views(line: Line, config: ParserConfig, engine: str) -> tuple[str, str | No
     return masked.view, translation
 
 
-def _preview(translation: str | None, project: Project, config: ParserConfig, font_size: int | None) -> dict:
-    """The game window for a line: wrapped to the box the line is drawn in (its own at a larger font size)."""
+def _preview(translation: str | None, project: Project, config: ParserConfig, font_size: int | None,
+             line_type: str) -> dict:
+    """The game window for a line: wrapped to the box the line is drawn in (its own at a larger font size).
+    `longest_row` is in the game's cells where overflow stops the game, else in characters."""
     cpl, lpb = box_for(project.chars_per_line, project.lines_per_box, config.bgi_default_font_size, font_size)
-    text = _TAG.sub(r"\1", translation or "")
-    lines = [line.replace("[[", "[") for line in wrap_lines(text, cpl)]
-    return {"lines": lines, "fits": len(lines) <= lpb, "chars_per_line": cpl, "lines_per_box": lpb}
+    measure = len
+    if adapter_for(project.engine).overflow_stops_game():
+        measure = english.cells
+        if line_type == "choice":  # one row the game never wraps
+            answer = english.answer(translation or "")
+            lines, fits = [answer] if answer else [], True
+        else:
+            lines = english.rows(translation or "", cpl)
+            fits = len(lines) <= lpb and all(english.cells(row) <= cpl for row in lines)
+    else:
+        text = _TAG.sub(r"\1", translation or "")
+        lines = [line.replace("[[", "[") for line in wrap_lines(text, cpl)]
+        fits = len(lines) <= lpb
+    return {"lines": lines, "fits": fits, "chars_per_line": cpl, "lines_per_box": lpb,
+            "longest_row": max(map(measure, lines), default=0)}
 
 
 def _failures(db: Session) -> dict[int, list[str]]:
@@ -145,7 +160,7 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
             "flags": line.flags,
             "note": notes.get(line.id),
             "reasons": [r["label"] for r in _reasons(line, failures)] if with_reasons else [],
-            "preview": _preview(line.translation, project, config, line.font_size),
+            "preview": _preview(line.translation, project, config, line.font_size, line.line_type),
         })
     return out
 
@@ -322,7 +337,7 @@ def preview_line(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(pro
         masked = _masked(line, config, project.engine)
         if masked is None:
             raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
-        return _preview(unmask(body.translation, masked), project, config, line.font_size)
+        return _preview(unmask(body.translation, masked), project, config, line.font_size, line.line_type)
 
 
 def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: str | None = None,

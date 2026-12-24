@@ -8,7 +8,9 @@ import type { LineOut } from '../../types'
 import { LineCard, type LineCardProps } from './LineCard'
 import { findToast, mountToaster } from '../../test/toast'
 
-const preview = (lines: string[], fits = true) => ({ lines, fits, chars_per_line: 46, lines_per_box: 3 })
+const preview = (lines: string[], fits = true) => ({
+  lines, fits, chars_per_line: 46, lines_per_box: 3, longest_row: Math.max(0, ...lines.map((row) => row.length)),
+})
 const saved = (overrides: Partial<LineOut> = {}) =>
   line(9355, { translation: 'Hello.', status: 'accepted', preview: preview(['Hello.']), ...overrides })
 
@@ -152,6 +154,12 @@ test('typing asks for a preview and shows its overflow', async () => {
   expect(ask).toHaveBeenCalledTimes(1)
   expect(ask).toHaveBeenCalledWith('s', 9355, 'Longer text')
   expect(screen.getByText('Too long for the game window: 4 rows, it holds 3')).toBeInTheDocument()
+})
+
+test('a word wider than the box says so', () => {
+  const tooWide = { lines: ['x'.repeat(70)], fits: false, chars_per_line: 59, lines_per_box: 5, longest_row: 70 }
+  render(<Harness line={saved({ preview: tooWide })} />)
+  expect(screen.getByText('Too long for the game window: a word is 70 wide, a row holds 59')).toBeInTheDocument()
 })
 
 test('a speaker without English shows the Characters hint', () => {

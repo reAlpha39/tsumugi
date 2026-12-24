@@ -110,6 +110,12 @@ class EngineAdapter(ABC):
         return True
 
     @classmethod
+    def overflow_stops_game(cls) -> bool:
+        """True when the game stops on text that does not fit its box. QC and the preview then measure the text in
+        the game's own cells, and a line that is too long is an error instead of a warning."""
+        return False
+
+    @classmethod
     def plain_text(cls) -> bool:
         """True when the engine's message text is plain, so `collect_exports` undoes the `[[` escape and joins wrapped
         lines with a real `\r\n` instead of Kirikiri's `[r]` markup. Kirikiri's own text goes through its parser and

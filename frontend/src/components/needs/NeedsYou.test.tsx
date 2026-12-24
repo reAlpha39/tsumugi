@@ -83,7 +83,7 @@ test('the editor shows the saved translation beside the message window', async (
     detail(id, {
       line: line(id, {
         translation: 'Hi',
-        preview: { lines: ['Hi'], fits: true, chars_per_line: 60, lines_per_box: 3 },
+        preview: { lines: ['Hi'], fits: true, chars_per_line: 60, lines_per_box: 3, longest_row: 2 },
       }),
     }),
   )

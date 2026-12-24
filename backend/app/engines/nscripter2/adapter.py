@@ -53,6 +53,10 @@ class NScripter2Adapter(EngineAdapter):
         return True  # a `NN.txt` script is cp932
 
     @classmethod
+    def overflow_stops_game(cls) -> bool:
+        return True
+
+    @classmethod
     def plain_text(cls) -> bool:
         return True
 

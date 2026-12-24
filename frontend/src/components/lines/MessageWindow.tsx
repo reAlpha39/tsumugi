@@ -12,10 +12,9 @@ interface MessageWindowProps {
 
 /** The in-game textbox: the translation wrapped at the game's width, with a fit check underneath. */
 export function MessageWindow({ speaker, preview, size = 'pane', showFit = true }: MessageWindowProps) {
-  const { lines, fits, chars_per_line, lines_per_box } = preview
+  const { lines, fits, chars_per_line, lines_per_box, longest_row: longestRow } = preview
   if (lines.length === 0) return <p className="text-body text-muted">Not translated yet</p>
 
-  const longestRow = Math.max(0, ...lines.map((row) => [...row].length))
   const caption = fits
     ? `Fits in ${lines.length} of ${lines_per_box} lines, longest row ${longestRow} of ${chars_per_line}`
     : `Overflows: ${lines.length} of ${lines_per_box} lines, longest row ${longestRow} of ${chars_per_line}`

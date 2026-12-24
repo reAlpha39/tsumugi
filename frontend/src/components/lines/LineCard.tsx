@@ -208,7 +208,9 @@ export function LineCard({
               <p className={`mt-1.5 text-meta ${preview.fits ? 'text-muted' : 'text-crimson'}`}>
                 {preview.fits
                   ? `Fits the game window: ${rows} of ${preview.lines_per_box} rows`
-                  : `Too long for the game window: ${rows} rows, it holds ${preview.lines_per_box}`}
+                  : rows > preview.lines_per_box
+                    ? `Too long for the game window: ${rows} rows, it holds ${preview.lines_per_box}`
+                    : `Too long for the game window: a word is ${preview.longest_row} wide, a row holds ${preview.chars_per_line}`}
               </p>
             </div>
           )}
