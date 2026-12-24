@@ -1,12 +1,14 @@
 import json
+import os
 import random
 import struct
 from contextlib import suppress
+from pathlib import Path
 
 import pytest
 
-from app.engines.bgi.script import MAGIC, ScriptError, as_json, read_script
-from tests.engines.bgi.helpers import FIXTURES, SCENE_A, bgi_script
+from app.engines.bgi.script import MAGIC, ScriptError, as_json, check_script, read_script, write_script
+from tests.engines.bgi.helpers import FIXTURES, SCENE_A, bgi_script, font_call
 
 CUE = b"\xff\x01"
 SAY = (0x0140,)
@@ -80,3 +82,69 @@ def test_a_damaged_script_never_raises_anything_else():
             data[rng.randrange(28, length)] ^= 0xFF
         with suppress(ScriptError):
             read_script(bytes(data))
+
+
+def test_only_the_translated_text_changes_and_the_marks_stay():
+    data = bgi_script(push("なな"), push("あ@@"), SAY, push("い@@"), SAY).replace(b"@@", CUE)
+    first, _ = read_script(data)
+    texts = {first.names[0].operand: b"Nana", first.message.operand: b"Ah" + CUE}
+    written = write_script(data, texts)
+    check_script(data, written, texts)
+    assert as_json(read_script(written)) == [{"name": "Nana", "message": "Ah\uf8f3\x01"}, {"message": "い\uf8f3\x01"}]
+    assert written[len(data):] == b"Nana\0Ah" + CUE + b"\0"
+
+
+def test_nothing_translated_gives_the_same_file():
+    assert write_script(SCENE_A, {}) == SCENE_A
+
+
+def test_a_string_two_messages_share_changes_only_where_it_is_translated():
+    data = bytearray(bgi_script(push("やあ"), SAY, push("やあ"), SAY))
+    data[52:56] = data[40:44]  # both messages now point at the first string
+    data = bytes(data)
+    assert as_json(read_script(write_script(data, {40: b"Hi"}))) == [{"message": "Hi"}, {"message": "やあ"}]
+    both = write_script(data, {40: b"Hi", 52: b"Hi"})
+    assert both[len(data):] == b"Hi\0"  # one new string, used twice
+
+
+def test_a_file_without_a_final_zero_byte_gets_one_first():
+    data = bgi_script(push("やあ"), SAY) + b"X"
+    written = write_script(data, {40: b"Hi"})
+    assert written[len(data):] == b"\0Hi\0"
+    check_script(data, written, {40: b"Hi"})
+
+
+def test_an_empty_translation_is_written_and_passes_the_check():
+    data = bgi_script(push("やあ"), SAY)
+    written = write_script(data, {40: b""})
+    check_script(data, written, {40: b""})
+    assert read_script(written) == []
+
+
+def test_the_check_refuses_what_was_not_asked_for():
+    data = bgi_script(*font_call(65), push("やあ"), SAY, push("うん"), SAY)
+    first, second = read_script(data)
+    texts, sizes = {first.message.operand: b"Hi"}, {40: 54}
+    written = write_script(data, texts, sizes)
+    check_script(data, written, texts, sizes)
+    assert struct.unpack_from("<i", written, 40) == (54,)
+    for wrong, why in (
+        (written[:36] + b"\x01" + written[37:], "changed bytes outside"),
+        (write_script(data, {**texts, second.message.operand: b"No"}, sizes), "changed bytes outside"),
+        (write_script(data, {first.message.operand: b"Ho"}, sizes), "not the intended"),
+        (write_script(data, texts), "font size 54"),
+    ):
+        with pytest.raises(ScriptError, match=why):
+            check_script(data, wrong, texts, sizes)
+
+
+@pytest.mark.skipif(not os.environ.get("BGI_REAL_SCRIPTS"), reason="BGI_REAL_SCRIPTS is not set in local.env")
+def test_every_real_script_reads_as_stored_and_can_be_rewritten():
+    scripts = sorted(Path(os.environ["BGI_REAL_SCRIPTS"]).glob("*.bgi"))
+    assert scripts
+    for path in scripts:
+        data = path.read_bytes()
+        entries = read_script(data)
+        assert as_json(entries) == json.loads(path.with_name(path.name + ".json").read_text("utf-8-sig")), path.name
+        texts = {e.message.operand: f"Line {i}.".encode() for i, e in enumerate(entries)}
+        check_script(data, write_script(data, texts), texts)

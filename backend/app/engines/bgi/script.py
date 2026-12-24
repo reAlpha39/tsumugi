@@ -6,7 +6,7 @@ code is copied here.
 
 import json
 import struct
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -160,6 +160,53 @@ def read_script(data: bytes) -> list[Entry]:
             entries.append(Entry(tuple(names), event.text))
             names = []
     return entries
+
+
+def write_script(data: bytes, texts: Mapping[int, bytes], numbers: Mapping[int, int] | None = None) -> bytes:
+    """`data` with each `Text.operand` in `texts` pointing at a new string, and each number replaced.
+
+    The new strings are appended and every old byte stays, so marks and shared strings survive.
+    """
+    start = _code_start(data)
+    out = bytearray(data)
+    for offset, size in (numbers or {}).items():
+        struct.pack_into("<i", out, offset, size)
+    if texts and not out.endswith(b"\0"):
+        out += b"\0"
+    addresses: dict[bytes, int] = {}
+    for operand, raw in texts.items():
+        if raw not in addresses:
+            addresses[raw] = len(out) - start  # operands count from the start of the code
+            out += raw + b"\0"
+        struct.pack_into("<i", out, operand, addresses[raw])
+    return bytes(out)
+
+
+def check_script(
+    data: bytes, written: bytes, texts: Mapping[int, bytes], numbers: Mapping[int, int] | None = None,
+) -> None:
+    """Raises unless `written` differs from `data` only as `write_script` was asked to."""
+    numbers = numbers or {}
+    operands = [*texts, *numbers]
+    if _blanked(written[:len(data)], operands) != _blanked(data, operands):
+        raise ScriptError("the written script changed bytes outside its translated text")
+    for offset, size in numbers.items():
+        if _i32(written, offset) != size:
+            raise ScriptError(f"the written script does not hold font size {size} at offset {offset}")
+    start = _code_start(data)
+    # read from `data`: reading `written` would drop an empty translation and shift the entries after it
+    for entry in read_script(data):
+        for text in (*entry.names, entry.message):
+            found = _text(written, start, (text.operand, _i32(written, text.operand)))
+            if found.raw != texts.get(text.operand, text.raw):
+                raise ScriptError(f"the written text at offset {text.operand} is not the intended one")
+
+
+def _blanked(data: bytes, operands: Iterable[int]) -> bytearray:
+    out = bytearray(data)
+    for at in operands:
+        out[at:at + 4] = bytes(4)
+    return out
 
 
 def as_json(entries: Sequence[Entry]) -> list[dict]:
