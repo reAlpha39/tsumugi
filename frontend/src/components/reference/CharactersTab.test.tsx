@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut, VndbImportOut } from '../../types'
+import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut } from '../../types'
 import { character, characterProposal, familyProposal, speakerTag } from './characterFixtures'
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
@@ -74,33 +74,29 @@ test('?item=t店長 opens the character that now holds 店長', async () => {
   expect(screen.getByRole('button', { name: /莉亜/ })).not.toHaveAttribute('aria-current')
 })
 
-test('Import names again shows the summary and re-reads the tab and the VNDB id', async () => {
+test('Import from VNDB on a linked project imports its game and re-reads the tab and the VNDB id', async () => {
   const { getCharacters, getProject } = mockApi([ria], [], [])
-  const result: VndbImportOut = { vndb_id: 'v24519', added: 2, updated: 1, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 }
-  const run = vi.spyOn(api, 'importVndb').mockResolvedValue(result)
+  vi.spyOn(api, 'searchVndb').mockResolvedValue([{ id: 'v24519', title: 'Dracu-Riot!', alttitle: null, released: null }])
+  const run = vi.spyOn(api, 'importVndb').mockResolvedValue({ vndb_id: 'v24519', added: 2, updated: 1, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 })
   const onChanged = vi.fn()
   renderTab('/p/s/reference?tab=characters', onChanged)
-  await userEvent.click(await screen.findByRole('button', { name: 'Import names again' }))
-  expect(run).toHaveBeenCalledWith('s')
-  expect(await screen.findByRole('status')).toHaveTextContent('Added 2, updated 1')
-  expect(getCharacters).toHaveBeenCalledTimes(2)
+  expect(await screen.findByRole('link', { name: 'VNDB v24519' })).toHaveAttribute('href', 'https://vndb.org/v24519')
+  await userEvent.click(screen.getByRole('button', { name: 'Import from VNDB' }))
+  await screen.findByRole('radio', { name: 'Dracu-Riot!', checked: true })
+  await userEvent.click(screen.getByRole('button', { name: 'Import characters' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('characters added')
+  expect(run).toHaveBeenCalledWith('s', 'v24519')
+  expect(getCharacters.mock.calls.length).toBeGreaterThan(1)
   expect(getProject).toHaveBeenCalledTimes(2)
   expect(onChanged).toHaveBeenCalled()
 })
 
-test('a failed import shows the server message in the footer', async () => {
-  mockApi([ria], [], [])
-  vi.spyOn(api, 'importVndb').mockRejectedValue(new api.ApiError(502, { detail: 'VNDB is down' }))
-  renderTab()
-  await userEvent.click(await screen.findByRole('button', { name: 'Import names again' }))
-  expect(await findToast()).toHaveTextContent('VNDB is down')
-})
-
-test('VNDB not linked when the project has none', async () => {
+test('a project with characters and no VNDB game can still import one', async () => {
   mockApi([ria], [], [], null)
   renderTab()
   expect(await screen.findByText('VNDB not linked')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Import names again' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Import from VNDB' }))
+  expect(within(screen.getByRole('dialog', { name: 'Import from VNDB' })).getByRole('textbox')).toHaveValue('')
 })
 
 test('the filter chip writes ?filter=no-lines and shows only that group', async () => {
@@ -113,13 +109,13 @@ test('the filter chip writes ?filter=no-lines and shows only that group', async 
   expect(screen.getByText('No lines in this game 1')).toBeInTheDocument()
 })
 
-test('a failed project read leaves the footer unsaid, not "VNDB not linked", until a read succeeds', async () => {
+test('a failed project read leaves the link unsaid, not "VNDB not linked"', async () => {
   mockApi([ria], [], [])
   vi.spyOn(api, 'getProject').mockRejectedValue(new api.ApiError(500, { detail: 'down' }))
   renderTab()
   await screen.findByText('In this game 1')
   expect(screen.queryByText('VNDB not linked')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Import names again' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Import from VNDB' })).toBeInTheDocument()
 })
 
 // Part C task 6: the read view and its writes.
@@ -507,23 +503,28 @@ test('a tag picked in the empty state opens its detail', async () => {
   expect(detail().queryByText('No characters yet')).not.toBeInTheDocument()
 })
 
-test('an import from the empty state shows the summary above the list and re-reads the tab and the VNDB id', async () => {
-  const { getCharacters, getProject } = mockApi([], [], [], null)
+test('an import from the empty state keeps its result open over the re-read list, unnamed counted as the list does', async () => {
+  const { getCharacters } = mockApi([], [], [speakerTag('客', 2), speakerTag('店長', 1)], null)
   vi.spyOn(api, 'searchVndb').mockResolvedValue([{ id: 'v24519', title: 'Dracu-Riot!', alttitle: null, released: null }])
-  vi.spyOn(api, 'importVndb').mockResolvedValue({ vndb_id: 'v24519', added: 2, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 })
-  const onChanged = vi.fn()
-  renderTab(emptyEntry, onChanged)
-  await userEvent.type(await screen.findByRole('textbox', { name: 'Title or v id' }), 'Dracu')
-  await userEvent.click(screen.getByRole('button', { name: 'Search VNDB' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Import characters' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('Added 2, updated 0')
-  expect(api.importVndb).toHaveBeenCalledWith('s', 'v24519')
-  await vi.waitFor(() => expect(getCharacters).toHaveBeenCalledTimes(2))
-  expect(getProject).toHaveBeenCalledTimes(2)
-  expect(onChanged).toHaveBeenCalled()
+  vi.spyOn(api, 'importVndb').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([ria])
+    vi.mocked(api.getProposals).mockImplementation(async (_slug, kind) => proposalsOut(kind === 'character' ? [newProposal()] : []))
+    return { vndb_id: 'v24519', added: 1, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 412 }
+  })
+  renderTab(emptyEntry)
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Import from VNDB' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Title or v id' }), 'Dracu{Enter}')
+  await screen.findByRole('radio', { checked: true })
+  await userEvent.click(screen.getByRole('button', { name: 'Import characters' }))
+  const result = await screen.findByRole('status')
+  expect(result).toHaveTextContent('1character added412lines matched1speaker unnamed')
+  expect(await screen.findByText('In this game 1')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('Add a character by hand opens a blank form with no tag row, and saving moves to the new character', async () => {
+test('Add character in the empty state opens a blank form with no tag row, and saving moves to the new character', async () => {
   const { getCharacters } = mockApi([], [], [])
   const made = character({ id: 9, name_jp: '莉亜', given_en: 'Ria' })
   const create = vi.spyOn(api, 'createCharacter').mockImplementation(async () => {
@@ -532,7 +533,7 @@ test('Add a character by hand opens a blank form with no tag row, and saving mov
   })
   const dirty = vi.fn()
   const router = renderWith(emptyEntry, dirty)
-  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Add a character by hand' }))
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Add character' }))
   expect(screen.getByLabelText('Japanese name')).toHaveValue('')
   expect(screen.queryByRole('combobox', { name: 'Choose a character' })).not.toBeInTheDocument()
   await userEvent.type(screen.getByLabelText('Japanese name'), '莉亜')
@@ -555,6 +556,27 @@ test('Add character opens a blank form and is disabled while it is open', async 
   await userEvent.click(detail().getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument()
   expect(add).toBeEnabled()
+})
+
+test('Import from VNDB is disabled while an edit form is open: a save would write the old values over the import', async () => {
+  mockApi([ria], [], [])
+  renderWith('/p/s/reference?tab=characters&item=c1')
+  const importVndb = await screen.findByRole('button', { name: 'Import from VNDB' })
+  expect(importVndb).toBeEnabled()
+  await userEvent.click(detail().getByRole('button', { name: 'Edit' }))
+  expect(importVndb).toBeDisabled()
+  await userEvent.click(detail().getByRole('button', { name: 'Cancel' }))
+  expect(importVndb).toBeEnabled()
+})
+
+test('Import from VNDB is disabled while a speaking style edit is unsaved: the re-read could open another character', async () => {
+  mockApi([ria], [styleProposal()], [])
+  renderWith(emptyEntry)
+  const importVndb = await screen.findByRole('button', { name: 'Import from VNDB' })
+  expect(importVndb).toBeEnabled()
+  await userEvent.click(detail().getByRole('button', { name: 'Edit, then accept' }))
+  await userEvent.type(detail().getByRole('textbox'), '!')
+  expect(importVndb).toBeDisabled()
 })
 
 test('Add character is disabled while an edit form is open', async () => {
@@ -659,19 +681,6 @@ test('Delete with a dirty style edit leaves nothing reported unsaved', async () 
   const lastTrue = calls.lastIndexOf('dirty:true', urlAt)
   expect(calls.indexOf('dirty:false', lastTrue)).toBeGreaterThan(-1)
   expect(calls.indexOf('dirty:false', lastTrue)).toBeLessThan(urlAt)
-})
-
-test('the import note clears when another item is picked', async () => {
-  mockApi([], [], [speakerTag('客', 2)], null)
-  vi.spyOn(api, 'searchVndb').mockResolvedValue([{ id: 'v24519', title: 'Dracu-Riot!', alttitle: null, released: null }])
-  vi.spyOn(api, 'importVndb').mockResolvedValue({ vndb_id: 'v24519', added: 2, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 5 })
-  renderWith(emptyEntry)
-  await userEvent.type(await screen.findByRole('textbox', { name: 'Title or v id' }), 'Dracu')
-  await userEvent.click(screen.getByRole('button', { name: 'Search VNDB' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Import characters' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('Added 2, updated 0')
-  await userEvent.click(within(screen.getByRole('region', { name: 'Characters list' })).getByRole('button', { name: /客/ }))
-  await vi.waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
 })
 
 test('Edit, then accept: a character deleted between the accept and the PATCH says so and keeps the typed form', async () => {

@@ -216,10 +216,9 @@ export const createCharacterForEntry = (slug: string, entryId: number, body: Cha
 export const deleteCharacter = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/characters/${id}`)
 export const getSpeakers = (slug: string) => request<SpeakerOut[]>('GET', `${base(slug)}/speakers`)
 
-// VNDB: without an id the import uses the novel the project is already linked to
+// VNDB
 export const searchVndb = (slug: string, q: string) => request<VndbHit[]>('GET', `${base(slug)}/vndb/search${query({ q })}`)
-export const importVndb = (slug: string, vndbId?: string) =>
-  request<VndbImportOut>('POST', `${base(slug)}/vndb/import`, vndbId === undefined ? undefined : { vndb_id: vndbId })
+export const importVndb = (slug: string, vndbId: string) => request<VndbImportOut>('POST', `${base(slug)}/vndb/import`, { vndb_id: vndbId })
 
 // Glossary
 export const getGlossary = (slug: string) => request<GlossaryOut[]>('GET', `${base(slug)}/glossary`)

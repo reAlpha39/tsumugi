@@ -1,12 +1,10 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, importVndb, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
+import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
 import type { CharacterProposal, FamilyNameProposal, GlossaryProposal, IdentityProposal, ProposalEdit } from '../../types'
 import { NoticeBox } from '../common/NoticeBox'
 import { secondaryButton } from '../common/buttons'
-import { detailMessage } from '../common/errors'
 import { useAssistantFocus } from '../assistant/assistantContext'
-import { importSummary } from '../settings/vndbSummary'
 import { allCharacterRows, bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
 import { acceptForm, blankForm, tagForm, type Compose } from './characterCompose'
 import { CharacterDetail } from './CharacterDetail'
@@ -23,7 +21,8 @@ import { SpeakerTagView } from './SpeakerTagView'
 import { useCharacterWrites } from './useCharacterWrites'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
 import { useHeldRow, useTabData } from './useTabData'
-import { showError } from '../common/toast'
+import { VndbImportDialog } from './VndbImportDialog'
+import { VndbLink } from './VndbLink'
 
 const FILTERS: CharacterFilter[] = ['all', 'waiting', 'unnamed', 'no-lines', 'rejected']
 const isFilter = (value: string | null): value is CharacterFilter => FILTERS.some((f) => f === value)
@@ -56,35 +55,18 @@ function useVndbId(slug: string): { vndbId: string | null | undefined; reread: (
   return { vndbId, reread }
 }
 
-function VndbFooter({ slug, vndbId, reread, onImported }: { slug: string; vndbId: string | null | undefined; reread: () => Promise<void>; onImported: () => void }): JSX.Element {
-  const [importing, setImporting] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
-  async function run() {
-    setImporting(true)
-    setMessage(null)
-    try {
-      const result = await importVndb(slug)
-      setMessage(importSummary(result))
-      onImported()
-      await reread()
-    } catch (err) {
-      showError(detailMessage(err, 'Could not import from VNDB.'))
-    } finally {
-      setImporting(false)
-    }
-  }
+/** Counted as the list's Unnamed filter counts them. */
+const countUnnamed = async (slug: string): Promise<number> =>
+  buildCharacterRows(await loadSources(slug)).waiting.filter((r) => r.kind === 'tag').length
+
+function VndbFooter({ vndbId, disabled, onImport }: { vndbId: string | null | undefined; disabled: boolean; onImport: () => void }): JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {vndbId !== undefined && <span>{vndbId ? `VNDB ${vndbId}` : 'VNDB not linked'}</span>}
-        {vndbId && (
-          <button type="button" disabled={importing} onClick={() => void run()} className="rounded-control border border-rule px-2 py-0.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
-            Import names again
-          </button>
-        )}
-      </div>
-      {message && <p role="status" className="text-ink">{message}</p>}
-    </div>
+    <>
+      {vndbId ? <VndbLink id={vndbId}>VNDB {vndbId}</VndbLink> : vndbId === null && <span>VNDB not linked</span>}
+      <button type="button" onClick={onImport} disabled={disabled} className="ml-auto rounded-control border border-rule px-2 py-0.5 text-meta font-medium text-ink hover:bg-paper disabled:opacity-50">
+        Import from VNDB
+      </button>
+    </>
   )
 }
 
@@ -116,9 +98,8 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
-  // What an import from the empty state did; `item` is the ?item= it happened on, so the next selection drops it.
-  const [importNote, setImportNote] = useState<{ text: string; item: string | null } | null>(null)
-  if (importNote && importNote.item !== url.item) setImportNote(null)
+  // Held here, not beside its buttons: the re-read after an import unmounts the empty state.
+  const [importOpen, setImportOpen] = useState(false)
 
   const rows = useMemo(() => (sources ? buildCharacterRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterCharacterRows(rows, filter, query) : null), [rows, filter, query])
@@ -230,7 +211,6 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
         <div className={`flex min-h-0 flex-col gap-2 ${url.item || formOpen ? 'max-[720px]:hidden' : ''}`}>
-          {importNote && <p role="status" className="text-body text-ink">{importNote.text}</p>}
           <CharactersList
             rows={shown}
             hasCharacters={sources.characters.length > 0}
@@ -245,7 +225,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
             addDisabled={formOpen || detailDirty}
-            footer={<VndbFooter slug={slug} vndbId={vndbId} reread={reread} onImported={() => { onChanged(); retry() }} />}
+            footer={<VndbFooter vndbId={vndbId} disabled={formOpen || detailDirty} onImport={() => setImportOpen(true)} />}
           />
         </div>
         <section aria-label="Characters detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
@@ -371,14 +351,19 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onNamesDialogChange={setNamesOpen}
             />
           ) : showEmpty ? (
-            <CharactersEmpty
-              slug={slug}
-              onImported={(result) => { setImportNote({ text: importSummary(result), item: url.item }); onChanged(); retry(); void reread() }}
-              onAddByHand={() => setCompose({ mode: 'blank', item: url.item })}
-            />
+            <CharactersEmpty onImport={() => setImportOpen(true)} onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })} />
           ) : null}
         </section>
       </div>
+      {importOpen && (
+        <VndbImportDialog
+          slug={slug}
+          vndbId={vndbId ?? null}
+          countUnnamed={() => countUnnamed(slug)}
+          onImported={() => { rereadTab(); void reread() }}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
     </div>
   )
 }
