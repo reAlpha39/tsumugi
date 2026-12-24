@@ -208,10 +208,11 @@ def test_open_db_adds_build_time_and_usage_to_an_older_database(tmp_path):
     with sqlite3.connect(path) as conn:
         conn.execute('ALTER TABLE project DROP COLUMN patch_built_at')
         conn.execute('ALTER TABLE project DROP COLUMN assistant_usage')
+        conn.execute('ALTER TABLE project DROP COLUMN installed_built_at')
     open_db.cache_clear()
     with open_db(path)() as db:
         project = db.get(Project, 'old')
-        assert (project.patch_built_at, project.assistant_usage) == (None, None)
+        assert (project.patch_built_at, project.assistant_usage, project.installed_built_at) == (None, None, None)
 
 
 def test_project_out_shape_unchanged(tmp_path):

@@ -12,6 +12,8 @@ from app.projects import parser_config
 from app.semantic_macros import masking_context_key
 
 POLICY_FILE = "semantic-policy.json"
+# facts about the build, not its identity
+_BUILD_FACTS = ("errors_left_out", "font_lowered", "export_digest")
 
 
 def project_policy(project: Project) -> tuple[dict[str, str], tuple]:
@@ -45,9 +47,12 @@ def invalidate_build_policy(build_dir: Path) -> None:
 
 
 def write_build_policy(build_dir: Path, *, engine: str, mapping: dict[str, str],
-                       masking_context: tuple, built_at: datetime, errors_left_out: int, font_lowered: int) -> None:
-    _write_record(build_dir, _record(engine, mapping, masking_context, built_at)
-                  | {"errors_left_out": errors_left_out, "font_lowered": font_lowered})
+                       masking_context: tuple, built_at: datetime, errors_left_out: int, font_lowered: int,
+                       export_digest: str | None = None) -> None:
+    facts = {"errors_left_out": errors_left_out, "font_lowered": font_lowered}
+    if export_digest is not None:
+        facts["export_digest"] = export_digest
+    _write_record(build_dir, _record(engine, mapping, masking_context, built_at) | facts)
 
 
 def _read_record(build_dir: Path) -> dict | None:
@@ -70,6 +75,17 @@ def read_font_lowered(build_dir: Path) -> int | None:
     return count if isinstance(count, int) else None
 
 
+def read_export_digest(build_dir: Path) -> str | None:
+    """`patching.export_digest` of what the last build took; None when its record is missing, old or still being written."""
+    digest = (_read_record(build_dir) or {}).get("export_digest")
+    return digest if isinstance(digest, str) else None
+
+
+def is_building(build_dir: Path) -> bool:
+    """A build that is running, or that failed or was killed before it wrote its record."""
+    return (_read_record(build_dir) or {}).get("state") == "building"
+
+
 def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str],
                          masking_context: tuple, built_at: datetime | None) -> bool:
     try:
@@ -81,7 +97,6 @@ def build_policy_matches(build_dir: Path, *, engine: str, mapping: dict[str, str
     if built_at is None:
         return False
     if isinstance(record, dict):
-        # facts about the build, not its identity
-        record = {k: v for k, v in record.items() if k not in ("errors_left_out", "font_lowered")}
+        record = {k: v for k, v in record.items() if k not in _BUILD_FACTS}
     expected = _record(engine, mapping, masking_context, built_at)
     return record == json.loads(json.dumps(expected, ensure_ascii=False))

@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from app.api import jobs, patch, qc, setup
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, call_route, started
+from app.assistant.tools.read import without_paths
 from app.db.models import Line, Project
 
 MAX_FILES = 100
@@ -91,11 +92,11 @@ def _apply(env, args):
 
 def _build_patch(env, args):
     data = call_route(patch.build, request=AppRequest(env.app), ctx=env.ctx)
-    if isinstance(data, JSONResponse):  # the route answers a stale export or an empty one itself, not by raising
+    if isinstance(data, JSONResponse):  # the route answers stale, empty and Shift-JIS refusals itself, not by raising
         body = json.loads(data.body)
         detail = f"{body['detail']} ({body['file']})" if body.get('file') else body['detail']
         raise ToolError(f'{data.status_code}: {detail}')
-    return ToolResult(f"Built the patch: {data['patch']}", data)
+    return ToolResult(f"Built the patch: {data['patch']}", {**data, 'readiness': without_paths(data['readiness'])})
 
 
 _QC_IN_CODE = 'it runs the QC rules in code (Japanese left, Japanese punctuation, too long for the box, glossary), with no agent call'

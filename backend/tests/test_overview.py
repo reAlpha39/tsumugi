@@ -176,3 +176,24 @@ def test_semantic_policy_without_sidecar_is_stale(db, imported_lines, project, t
     project.parser_config = {"semantic_macros": {"私": "first_person"}}
     db.flush()
     assert _kinds(db, tmp_path)["patch"]["reason"] == "stale"
+
+
+def test_the_patch_item_notices_a_renamed_character(db, imported_lines, project, tmp_path):
+    from app.build_policy import project_policy, write_build_policy
+    from app.patching import export_digest
+
+    character = Character(name_jp="凛", given_en="Rin")
+    db.add(character)
+    db.flush()
+    line = imported_lines[0]
+    line.translation, line.status, line.character_id = "x", "drafted", character.id
+    project.patch_built_at = T
+    db.flush()
+    (tmp_path / "p.zip").write_bytes(b"z")
+    mapping, context = project_policy(project)
+    write_build_policy(tmp_path, engine=project.engine, mapping=mapping, masking_context=context, built_at=T,
+                       errors_left_out=0, font_lowered=0, export_digest=export_digest(db, project))
+    assert "patch" not in _kinds(db, tmp_path)
+    character.given_en = "Lynn"
+    db.flush()
+    assert _kinds(db, tmp_path)["patch"]["reason"] == "stale"

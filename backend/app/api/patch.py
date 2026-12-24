@@ -14,16 +14,21 @@ from app.core.config import Settings
 from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
 from app.engines.base import InstallConflict, StaleExport
-from app.engines.bgi.encoding import UnencodableText
+from app.engines.bgi.encoding import MAX_NAMED, UnencodableText
+from app.patch_state import patch_facts
 from app.projects import ProjectContext
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
 
-@router.get("/patch/readiness")
-def get_readiness(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def _readiness(ctx: ProjectContext, settings: Settings) -> dict:
     with ctx.Session() as db:
-        return patching.readiness(db)
+        return {**patching.readiness(db), **patch_facts(db, ctx.dir / "build", settings)}
+
+
+@router.get("/patch/readiness")
+def get_readiness(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _readiness(ctx, request.app.state.settings)
 
 
 @router.post("/patch/build")
@@ -32,16 +37,16 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
         patch = patching.build(ctx, request.app.state.settings)
     except StaleExport as e:
         return JSONResponse({"detail": "stale", "file": e.relative_path}, status_code=409)
-    except UnencodableText as e:  # the message names the lines, so it is not `nothing_to_export`
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    except ValueError:  # nothing translated yet, and Xp3Pack refused the empty folder
-        return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
-    except (ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
-        raise HTTPException(status_code=424, detail=str(e)) from None
+    except UnencodableText as e:  # `lines` for the page; `detail` is what the assistant's tool reports
+        lines = [f"{rel}:{ordinal}" for rel, ordinal in e.lines[:MAX_NAMED]]
+        return JSONResponse({"detail": str(e), "lines": lines, "total": len(e.lines)}, status_code=422)
+    except (ValueError, ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
+        if str(e) == "nothing to export":  # a ValueError or a RuntimeError, depending on the engine
+            return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
+        raise HTTPException(status_code=409 if isinstance(e, ValueError) else 424, detail=str(e)) from None
     except OSError as e:  # the workspace could not be read or written
         raise HTTPException(status_code=422, detail=str(e)) from None
-    with ctx.Session() as db:
-        reply = {"patch": str(patch), "readiness": patching.readiness(db)}
+    reply = {"patch": str(patch), "readiness": _readiness(ctx, request.app.state.settings)}
     font_lowered = read_font_lowered(ctx.dir / "build")
     return reply if font_lowered is None else reply | {"font_lowered": font_lowered}
 

@@ -12,6 +12,7 @@ from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
+from app.engines.yuris.adapter import YurisAdapter
 from app.patching import collect_exports
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 from tests.engines.advhd.helpers import advhd_game
@@ -309,6 +310,21 @@ def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slu
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
 
 
+def test_an_empty_yuris_build_is_nothing_to_export(client, project_slug, db_for, monkeypatch):
+    # Yu-ris says it with a RuntimeError, not the ValueError the other engines raise. Its real export wants an
+    # imported Yu-ris game before it gets that far, so the raise is patched in.
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "yuris"
+        db.commit()
+
+    def refuses(self, workdir, config, messages, out_dir, names=None):
+        raise RuntimeError("nothing to export")
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
+
+
 def test_a_build_that_shift_jis_cannot_store_names_the_lines(client, project_slug, db_for, monkeypatch):
     # not `nothing_to_export`: that would tell the person nothing is translated while the real problem is a
     # character the engine cannot draw
@@ -323,6 +339,31 @@ def test_a_build_that_shift_jis_cannot_store_names_the_lines(client, project_slu
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert r.status_code == 422
     assert "scene_a.bgi:3" in r.json()["detail"] and "Shift-JIS" in r.json()["detail"]
+
+
+def test_a_shift_jis_refusal_lists_the_first_twenty_lines(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "bgi"
+        db.commit()
+
+    def refuses(self, workdir, config, messages, out_dir, names=None):
+        raise UnencodableText([("a.bgi", n) for n in range(25)])
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    body = r.json()
+    assert r.status_code == 422
+    assert body["lines"] == [f"a.bgi:{n}" for n in range(20)]
+    assert body["total"] == 25 and "Shift-JIS" in body["detail"]
+
+
+def test_a_macro_change_during_the_build_says_so(client, project_slug, monkeypatch):
+    def refuses(ctx, settings):
+        raise ValueError("build the patch again: macro policy changed")
+
+    monkeypatch.setattr("app.patching.build", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "build the patch again: macro policy changed"})
 
 
 def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path, db_for):
@@ -361,12 +402,78 @@ def test_build_install_uninstall_refused_while_the_project_is_busy(client, proje
     assert client.post(f"{url}/uninstall").status_code == 204  # each route released the lock
 
 
-def test_readiness(client, project_slug):
-    r = client.get(f"/api/projects/{project_slug}/patch/readiness")
-    assert r.json() == {
+def test_readiness(client, project_slug, sample_game):
+    body = client.get(f"/api/projects/{project_slug}/patch/readiness").json()
+    assert body.items() >= {
         "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0,
         "error_lines": [],
-    }
+    }.items()
+    assert body["ships"] == {"english": 0, "accepted": 0, "approved": 0, "edited": 0, "triage": 0, "drafted": 0,
+                             "errors": 0, "untranslated": 7}
+    assert body["build"] == {"state": "not_built", "installable": False, "built_at": None, "changed_lines": 0,
+                             "file": None, "errors_left_out": None, "font_lowered": None}
+    assert body["install"] == {"state": "none", "name": None, "removable": False, "folder": str(sample_game),
+                               "exe": "game.exe"}
+
+
+def _translate_first_line(client, project_slug, db_for, monkeypatch) -> int:
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "One", "accepted"
+        db.commit()
+        return line.id
+
+
+def test_readiness_follows_build_edit_install_and_uninstall(client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    line_id = _translate_first_line(client, project_slug, db_for, monkeypatch)
+    url = f"/api/projects/{project_slug}"
+
+    def states() -> tuple:
+        body = client.get(f"{url}/patch/readiness").json()
+        return body["build"]["state"], body["build"]["installable"], body["install"]["state"], body["install"]["removable"]
+
+    assert states() == ("not_built", False, "none", False)
+    reply = client.post(f"{url}/patch/build").json()
+    assert reply["readiness"] == client.get(f"{url}/patch/readiness").json()
+    assert states() == ("current", True, "none", False)
+    assert client.post(f"{url}/patch/install").status_code == 200
+    assert states() == ("current", True, "installed", True)
+    assert client.patch(f"{url}/lines/{line_id}", json={"translation": "Two"}).status_code == 200
+    assert states() == ("stale", True, "installed", True)
+    assert client.get(f"{url}/patch/readiness").json()["build"]["changed_lines"] == 1
+    assert client.post(f"{url}/patch/build").status_code == 200
+    assert states() == ("current", True, "older", True)
+    assert client.post(f"{url}/patch/install").status_code == 200
+    assert states() == ("current", True, "installed", True)
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert states() == ("current", True, "none", False)
+
+
+def _older_after_a_second_build(client, project_slug, db_for, monkeypatch, *, first_build_time_known):
+    _translate_first_line(client, project_slug, db_for, monkeypatch)
+    url = f"/api/projects/{project_slug}/patch"
+    assert client.post(f"{url}/build").status_code == 200
+    assert client.post(f"{url}/install").status_code == 200
+    with db_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.installed_built_at = None
+        if not first_build_time_known:
+            project.patch_built_at = None
+        db.commit()
+    assert client.get(f"{url}/readiness").json()["install"]["state"] == "installed"
+    assert client.post(f"{url}/build").status_code == 200
+    assert client.get(f"{url}/readiness").json()["install"]["state"] == "older"
+
+
+def test_an_install_from_before_the_column_turns_older_after_a_build(
+        client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    _older_after_a_second_build(client, project_slug, db_for, monkeypatch, first_build_time_known=True)
+
+
+def test_the_first_build_time_unknown_still_turns_older(
+        client, project_slug, db_for, sample_game, monkeypatch, fake_tools):
+    _older_after_a_second_build(client, project_slug, db_for, monkeypatch, first_build_time_known=False)
 
 
 def test_readiness_route_returns_error_lines(client, project_slug, db_for):

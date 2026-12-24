@@ -1,12 +1,19 @@
 from fastapi.encoders import jsonable_encoder
 
 from app.api import characters, glossary, jobs, lines, patch, projects, setup, style_guide
-from app.assistant.tools.base import MAX_RESULT_CHARS, Tool, ToolError, ToolResult, call_route
+from app.assistant.tools.base import MAX_RESULT_CHARS, AppRequest, Tool, ToolError, ToolResult, call_route
 from app.translation.prepare_style import STYLE_GUIDE_CUT
 
 # edit_style_guide writes back what get_style_guide read, so the read holds a whole guide up to STYLE_GUIDE_CUT
 # even when its Japanese is escaped (json.dumps writes each non-ASCII character as six).
 STYLE_RESULT_CHARS = 3 * STYLE_GUIDE_CUT
+
+
+def without_paths(readiness: dict) -> dict:
+    """Patch readiness without its file paths: the assistant's answers go to an outside model."""
+    return {**readiness,
+            'build': {k: v for k, v in readiness['build'].items() if k != 'file'},
+            'install': {k: v for k, v in readiness['install'].items() if k not in ('folder', 'exe')}}
 
 
 def _number(args, name, default, minimum):
@@ -142,5 +149,5 @@ def read_tools():
         _tool('list_proposals', 'List reference proposals', '/proposals', _proposals, {'kind': {'type': 'string', 'enum': ['glossary', 'character', 'style_guide']}}, ('kind',)),
         _tool('get_style_guide', 'Read the style guide', '/style-guide/history', _style, result_limit=STYLE_RESULT_CHARS),
         _tool('patch_readiness', 'Read whether the patch can be built and what it would hold', '/patch/readiness',
-              lambda e, a: call_route(patch.get_readiness, ctx=e.ctx)),
+              lambda e, a: without_paths(call_route(patch.get_readiness, request=AppRequest(e.app), ctx=e.ctx))),
     ]

@@ -80,6 +80,7 @@ class Project(Base):
     assistant_mode: Mapped[str | None] = mapped_column(String, default=None)
     extract_mode: Mapped[str | None] = mapped_column(String, default=None)
     patch_built_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    installed_built_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)  # the installed build's time
     assistant_usage: Mapped[dict | None] = mapped_column(JsonObject, default=None)  # usage of cleared chat rows
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # A second model checks each re-review restore or flag of a Fluency rewrite before it is applied.

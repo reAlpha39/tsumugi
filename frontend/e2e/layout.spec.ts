@@ -856,6 +856,87 @@ test.describe('layout sweep', () => {
     return new Set(fields.map((f) => Math.round(f.getBoundingClientRect().left))).size
   })
 
+  test('the Patch page fits in every state', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const longPath = `D:\\games\\${'x'.repeat(81)}` // 90 characters, no spaces
+    const current = {
+      total: 36400, errors: 0, error_lines: [] as { id: number; file: string; label: string }[],
+      ships: { english: 36365, accepted: 36000, approved: 200, edited: 100, triage: 40, drafted: 25, errors: 0, untranslated: 35 },
+      build: { state: 'current', installable: true, built_at: '2026-12-23T21:40:00Z', changed_lines: 0, file: 'D:\\workspace\\layout\\build\\patch.xp3', errors_left_out: 3, font_lowered: 2 },
+      install: { state: 'installed', name: 'patch.xp3', removable: true, folder: 'E:\\games\\ハッピーウィークエンド_Ver101', exe: 'E:\\games\\game.exe' },
+    }
+    const withErrors = {
+      ...current, errors: 25,
+      ships: { ...current.ships, english: 36340, accepted: 35975, errors: 25 },
+      error_lines: Array.from({ length: 20 }, (_, i) => ({ id: 1000 + i, file: longPath, label: 'Encoding error: characters Shift-JIS cannot store' })),
+      build: { ...current.build, state: 'stale', changed_lines: 41, file: longPath },
+    }
+    const output = [...Array.from({ length: 39 }, (_, i) => `line ${i + 1} of the tool output`), `C:\\${'y'.repeat(197)}`].join('\n')
+    // a failed tool leaves no patch: the server removed the old one before it ran
+    const afterFailure = {
+      ...current,
+      build: { state: 'not_built', installable: false, built_at: null, changed_lines: 0, file: null, errors_left_out: null, font_lowered: null },
+    }
+    let readiness: object = current
+    await page.route('**/api/projects/layout/patch/readiness', route => route.fulfill({ json: readiness }))
+    await page.route('**/api/projects/layout/patch/build', route => {
+      readiness = afterFailure
+      return route.fulfill({ status: 424, json: { detail: `Xp3Pack.exe failed: ${output}` } })
+    })
+
+    const patch = page.locator('section[aria-labelledby="patch-build"]')
+    const game = page.locator('section[aria-labelledby="patch-game"]')
+    // main scrolls the page, and a grid card lets long text bleed over its neighbour, so neither shows as page overflow
+    const spill = (box: PwLocator) => box.evaluate(el => el.scrollWidth - el.clientWidth)
+    const check = async (width: number, where: string) => {
+      expect(await pageOverflow(page), `page overflow, ${where}`).toBeLessThanOrEqual(2)
+      expect(await spill(page.locator('main')), `main overflow, ${where}`).toBeLessThanOrEqual(2)
+      for (const card of await page.locator('main section').all()) {
+        expect(await spill(card), `card overflow, ${where}`).toBeLessThanOrEqual(2)
+        for (const button of await card.getByRole('button').all()) {
+          expect(await insideBox(card, button), `button inside its card, ${where}`).toBe(true)
+        }
+      }
+      const [a, b] = [(await patch.boundingBox())!, (await game.boundingBox())!]
+      if (width === 390) expect(b.y, `cards stacked, ${where}`).toBeGreaterThanOrEqual(a.y + a.height)
+      else {
+        expect(b.x, `cards side by side, ${where}`).toBeGreaterThanOrEqual(a.x + a.width)
+        expect(Math.abs(b.y - a.y), `cards level, ${where}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(b.height - a.height), `equal card heights, ${where}`).toBeLessThanOrEqual(1)
+      }
+    }
+
+    for (const theme of ['light', 'dark']) {
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        const open = async (state: object) => {
+          readiness = state
+          await page.goto('/p/layout/patch')
+          await setTheme(page, theme)
+          await expect(patch).toBeVisible()
+        }
+        const at = `at ${width}px in ${theme}`
+
+        await open(current)
+        await check(width, `installed and current ${at}`)
+
+        await open(withErrors)
+        await expect(page.getByRole('region', { name: 'QC errors' }).getByRole('listitem')).toHaveCount(20)
+        await check(width, `error lines ${at}`)
+
+        await open(current)
+        await patch.getByRole('button', { name: 'Build', exact: true }).click()
+        await expect(patch.getByText('File', { exact: true })).toHaveCount(0) // the box takes the rows' place
+        await expect(game.getByRole('button', { name: 'Install', exact: true })).toBeDisabled()
+        await patch.getByText('Show output').click()
+        const shown = patch.locator('details > div')
+        await expect(shown).toBeVisible()
+        await check(width, `failed build ${at}`)
+        expect(await spill(shown), `output wraps, failed build ${at}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
   test('Reference Characters name popup fits', async ({ page }) => {
     await mockCharactersTab(page)
     await page.route('**/api/projects/layout/glossary/104/notes', route => route.fulfill({ json: [] }))
