@@ -18,7 +18,7 @@ class UnknownMarkup(ValueError):
 def to_plain(raw: str, hearts: bool) -> str:
     """The source text. `hearts` says whether the game shows `〓` as a heart. The order of the steps matters."""
     def refuse() -> UnknownMarkup:
-        return UnknownMarkup(f"unknown markup in {raw[:_SHOWN]!r}")
+        return UnknownMarkup(f"unknown code in {raw[:_SHOWN]!r}")
 
     if not raw.strip(_SPACES):
         return raw

@@ -8,6 +8,7 @@ from app.engines.bgi.adapter import BgiAdapter
 from app.engines.catsystem2.adapter import CatSystem2Adapter
 from app.engines.hibiki.adapter import HibikiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
 
@@ -15,7 +16,7 @@ from app.engines.yuris.adapter import YurisAdapter
 # `.exe` + `.arc` check is the loosest detection, so any folder an earlier engine claims keeps that engine.
 ADAPTERS: list[type[EngineAdapter]] = [
     KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, HibikiAdapter,
-    CatSystem2Adapter, AdvhdAdapter,
+    CatSystem2Adapter, NScripter2Adapter, AdvhdAdapter,
 ]
 # Project.engine to the adapter that handles it. A new engine is one line here and one in ADAPTERS.
 BY_ENGINE: dict[str, type[EngineAdapter]] = {cls.engine_name(): cls for cls in ADAPTERS}
