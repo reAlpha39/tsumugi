@@ -376,7 +376,36 @@ export interface RunScope {
 export type ErrorLine = { id: number; file: string; label: string }
 
 // error_lines holds at most 20 lines; `errors` is the full count.
-export type Readiness = Progress & { error_lines: ErrorLine[] }
+export interface PatchShips {
+  english: number
+  accepted: number
+  approved: number
+  edited: number
+  triage: number
+  drafted: number
+  errors: number
+  untranslated: number
+}
+
+export interface PatchBuild {
+  state: 'not_built' | 'stale' | 'current'
+  installable: boolean
+  built_at: string | null
+  changed_lines: number
+  file: string | null
+  errors_left_out: number | null
+  font_lowered: number | null
+}
+
+export interface PatchInstall {
+  state: 'none' | 'installed' | 'older'
+  name: string | null
+  removable: boolean
+  folder: string
+  exe: string | null
+}
+
+export type Readiness = Progress & { error_lines: ErrorLine[]; ships: PatchShips; build: PatchBuild; install: PatchInstall }
 
 export interface PatchBuilt {
   patch: string

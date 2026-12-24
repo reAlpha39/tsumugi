@@ -2,6 +2,7 @@ import type {
   AuditProposal,
   CharacterProposal,
   ContextProposal,
+  ErrorLine,
   EventOut,
   GlossaryProposal,
   HistoryEntry,
@@ -11,6 +12,9 @@ import type {
   NeedsCounts,
   NeedsGroup,
   OverviewData,
+  PatchBuild,
+  PatchInstall,
+  PatchShips,
   PrepareJob,
   Progress,
   ProjectOut,
@@ -18,6 +22,7 @@ import type {
   ProposalKind,
   ProposalsOut,
   ProposalStatus,
+  Readiness,
   RunListItem,
   SpotCheck,
   SpotCounts,
@@ -377,5 +382,40 @@ export function overview(over: Partial<OverviewData> = {}): OverviewData {
     reference: { characters: 0, auto_named: 0, glossary: 0, style_guide_chars: 0 },
     files: [],
     ...over,
+  }
+}
+
+export function readiness(
+  over: {
+    errors?: number
+    error_lines?: ErrorLine[]
+    ships?: Partial<PatchShips>
+    build?: Partial<PatchBuild>
+    install?: Partial<PatchInstall>
+  } = {},
+): Readiness {
+  const errors = over.errors ?? 0
+  return {
+    total: 7,
+    translated: 6,
+    accepted: 4,
+    reviewed: 1,
+    approved: 1,
+    needs_you: 0,
+    errors,
+    warnings: 0,
+    error_lines: over.error_lines ?? [],
+    ships: { english: 6, accepted: 4, approved: 1, edited: 1, triage: 0, drafted: 0, errors, untranslated: 1, ...over.ships },
+    build: {
+      state: 'current',
+      installable: true,
+      built_at: '2026-12-23T14:40:00Z',
+      changed_lines: 0,
+      file: 'C:/ws/s/build/patch.xp3',
+      errors_left_out: 0,
+      font_lowered: null,
+      ...over.build,
+    },
+    install: { state: 'none', name: null, removable: false, folder: 'C:/games/sample', exe: 'game.exe', ...over.install },
   }
 }

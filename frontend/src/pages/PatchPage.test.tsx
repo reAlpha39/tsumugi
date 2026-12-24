@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
+import { readiness as fullReadiness } from '../test/factories'
 import type { Readiness } from '../types'
 import { PatchPage } from './PatchPage'
 
-const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0, error_lines: [] }
+const readiness = { ...fullReadiness(), needs_you: 1, errors: 1 }
 
 function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri') {
   return render(
@@ -23,7 +24,7 @@ function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri')
 }
 
 test('LAN client cannot install or launch but can build', async () => {
-  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0, error_lines: [] })
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   renderPatch(false)
   expect(await screen.findByText(/4 accepted by the pipeline/)).toBeInTheDocument()
   expect(screen.getByText(/1 still in triage/)).toBeInTheDocument()
