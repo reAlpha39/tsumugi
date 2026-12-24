@@ -159,8 +159,9 @@ class AdvhdAdapter(EngineAdapter):
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
         return files
 
-    # The build route reads a ValueError as "nothing to export", so the build's refusals are RuntimeErrors (424, with
-    # the message); the install routes turn a RuntimeError into a 500, so theirs stay ValueErrors (422).
+    # The build route answers a ValueError with 409 ("nothing to export" only for that exact text), so the build's
+    # refusals are RuntimeErrors (424, with the message); the install routes turn a RuntimeError into a 500, so theirs
+    # stay ValueErrors (422).
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
         """`export.export_scripts`, pinned to the project's `advhd_reader`. `names` does not apply: the speaker travels
         in the sidecar's own `name`, not in a separate name map."""

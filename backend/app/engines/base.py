@@ -84,7 +84,8 @@ class StaleExport(Exception):
 
 class UnencodableText(Exception):
     """A translation holds a character the script encoding cannot hold. Deliberately neither a `RuntimeError` nor a
-    `ValueError`: the build route maps those to "nothing to export", and this is a real build failure with a cause."""
+    `ValueError`: the build route answers those with their text (424 and 409; "nothing to export" only for that exact
+    text), and this one is a 422 that lists its lines."""
 
 
 class InstallConflict(Exception):

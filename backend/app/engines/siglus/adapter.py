@@ -7,10 +7,10 @@ the `.dat`; `build_patch` stages those, repacks them into a `Scene.pck` and chec
 (`build.py`), and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`, keeping the game's own archive
 beside it as `Scene.pck.tsumugi-orig`.
 
-The refusals are not one exception type by accident. The build route reads a `ValueError` as "nothing to export" and
-answers 409, so the build's refusals are `RuntimeError`s (424, with the message); the install and uninstall routes
-answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so a stale project is a `ValueError` there
-and a file we cannot account for is an `InstallConflict` (409).
+The refusals are not one exception type by accident. The build route answers a `ValueError` with 409 ("nothing to
+export" only for that exact text), so the build's refusals are `RuntimeError`s (424, with the message); the install
+and uninstall routes answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so a stale project is
+a `ValueError` there and a file we cannot account for is an `InstallConflict` (409).
 """
 
 import csv

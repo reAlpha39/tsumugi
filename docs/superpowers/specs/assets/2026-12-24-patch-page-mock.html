@@ -1,0 +1,140 @@
+<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Patch page mockup, round 2</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"><style>
+:root {
+  color-scheme: light;
+  --paper: #eef1f4;
+  --surface: #ffffff;
+  --input: #ffffff;
+  --ink: #1d2433;
+  --muted: #5e6878;
+  --rule: #d6dce4;
+  --indigo: #2f4a86;
+  --indigo-solid: #2f4a86;
+  --indigo-tint: #e6ebf5;
+  --indigo-line: #aab8d6;
+  --moss: #4f7a43;
+  --moss-ink: #47703c;
+  --moss-tint: #e8f0e4;
+  --ochre: #b7862b;
+  --ochre-ink: #85600f;
+  --ochre-tint: #f7efdc;
+  --crimson: #b23a3a;
+  --crimson-tint: #f8e9e9;
+  --danger-line: #e0b4b4;
+  --why: #f6f8fc;
+  --need-bg: #fdfaf2;
+  --need-line: #e4d3a8;
+  --need-why: #fbf5e6;
+  --bad-bg: #fdf6f6;
+  --bad-line: #ecc7c7;
+  --bad-why: #fbefef;
+  --textbox: #1f2638;
+  --textbox-ink: #f2f4f8;
+  --textbox-line: transparent;
+  --step: #b0b8c5;
+  --del-strong: #f0c3c3;
+  --add-strong: #c6dfbd;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #11151c;
+  --surface: #181e29;
+  --input: #121821;
+  --ink: #e7eaf0;
+  --muted: #98a3b6;
+  --rule: #2a3344;
+  --indigo: #9db4ec;
+  --indigo-solid: #3f5ea6;
+  --indigo-tint: #202b47;
+  --indigo-line: #3b4d79;
+  --moss: #8cc27a;
+  --moss-ink: #8cc27a;
+  --moss-tint: #1e2d1d;
+  --ochre: #d9a840;
+  --ochre-ink: #e2b65c;
+  --ochre-tint: #322910;
+  --crimson: #e57f7f;
+  --crimson-tint: #3b2123;
+  --danger-line: #5a3335;
+  --why: #1b2336;
+  --need-bg: #241f12;
+  --need-line: #4a3d1c;
+  --need-why: #2c2512;
+  --bad-bg: #261a1c;
+  --bad-line: #4d2e30;
+  --bad-why: #311f21;
+  --textbox: #0a0d14;
+  --textbox-ink: #e9edf5;
+  --textbox-line: #2a3344;
+  --step: #4a5468;
+  --del-strong: #6a2f33;
+  --add-strong: #35552f;
+}
+body{margin:0;color:var(--ink);font:13px/20px "IBM Plex Sans","IBM Plex Sans JP",sans-serif;font-variant-numeric:tabular-nums;--font-sans:"IBM Plex Sans",sans-serif}select{background:var(--input);color:var(--ink)}button{cursor:pointer}
+</style>
+<style>
+*{box-sizing:border-box} h2,h3,p,ul,dl,dd{margin:0;padding:0} ul{list-style:none} body{height:100vh;display:flex;flex-direction:column;background:var(--paper)}
+.bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 20px;background:var(--surface);border-bottom:1px dashed var(--indigo-line);font-size:12px;color:var(--muted)}
+.bar select{height:26px;border:1px solid var(--rule);border-radius:6px;padding-left:8px;font-size:12px}
+.app{flex:1;min-height:0;display:flex}.rail{width:208px;flex:none;background:var(--surface);border-right:1px solid var(--rule);padding:16px 8px;display:flex;flex-direction:column;gap:2px}
+.rail b{padding:0 8px 12px;font-size:14px;font-weight:600}.rail span{height:32px;display:flex;align-items:center;padding:0 12px;border-radius:6px;color:var(--muted)}.rail .on{background:var(--indigo-tint);color:var(--indigo);font-weight:600}
+main{flex:1;min-width:0;min-height:0;padding:20px;display:flex;flex-direction:column;gap:14px;container-type:inline-size;overflow:auto}
+h2{font-size:22px;line-height:32px;font-weight:600}h3{font-size:14px;line-height:20px;font-weight:600}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:10px}.muted{color:var(--muted)}.any{overflow-wrap:anywhere}.bad{color:var(--crimson)}
+.btn{display:inline-flex;height:32px;align-items:center;justify-content:center;border-radius:6px;border:1px solid var(--rule);padding:0 12px;background:var(--surface);color:var(--ink);font:inherit;white-space:nowrap}
+.btn.p{background:var(--indigo-solid);border-color:var(--indigo-solid);color:#fff}.btn:disabled{opacity:.5}.btn.q{border-color:transparent;background:none;color:var(--muted)}
+.pill{display:inline-flex;height:22px;align-items:center;border-radius:99px;padding:0 10px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--surface);color:var(--muted);border:1px solid var(--rule)}
+.pill.moss{background:var(--moss-tint);color:var(--moss-ink);border:0}.pill.ochre{background:var(--ochre-tint);color:var(--ochre-ink);border:0}
+a{color:var(--indigo);text-decoration:none;font-weight:500}a:hover{text-decoration:underline}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.head .do{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
+.cells{display:grid;grid-template-columns:repeat(4,1fr)}.cells>div{padding:12px 16px;min-width:0}.cells>div+div{border-left:1px solid var(--rule)}.cells dt{font-size:12px;line-height:16px;color:var(--muted)}.cells dd{font-size:14px;line-height:20px;font-weight:600;margin-top:2px}.cells dd small{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.msg{padding:10px 16px;border-top:1px solid var(--rule)}
+.tbl{flex:1;min-height:260px;display:flex;flex-direction:column;overflow:hidden}.chips{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px}.chip{height:26px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:99px;padding:0 10px;font-size:12px;color:var(--muted);background:none;font-family:inherit}.chip b{color:var(--ink);font-weight:600}.chip.on{border-color:var(--indigo-line);background:var(--indigo-tint);color:var(--indigo)}.chip.on b{color:var(--indigo)}
+.scroll{overflow:auto;border-top:1px solid var(--rule)}.t{display:grid;grid-template-columns:minmax(0,1fr) 80px 200px 90px 90px 110px;gap:0 16px;align-items:center;padding:0 16px;height:38px;border-top:1px solid var(--rule)}.t:first-child{border-top:0}.t.h{position:sticky;top:0;background:var(--surface);font-size:12px;font-weight:500;color:var(--muted);height:32px;border-bottom:1px solid var(--rule)}.t.h+.t{border-top:0}.t>.r{text-align:right}.t.e{grid-template-columns:80px minmax(0,1fr) minmax(0,1fr)}
+.pc{display:flex;align-items:center;gap:10px}.mini{flex:1;height:6px;border-radius:99px;background:var(--rule);overflow:hidden}.mini i{display:block;height:100%;background:var(--moss)}.pc span{width:40px;text-align:right}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.obj{padding:18px 20px;display:flex;flex-direction:column;gap:16px}.obj .top{display:flex;align-items:center;gap:10px}.obj .top .pill{margin-left:auto}
+.obj .name{font-size:18px;line-height:26px;font-weight:600}.meter{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--rule)}.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px}.kv dt{color:var(--muted)}.obj .do{display:flex;gap:8px;margin-top:auto}
+.leg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--muted);margin-top:10px}.leg li{display:flex;align-items:center;gap:6px}.leg b{color:var(--ink);font-weight:500}.dot{width:8px;height:8px;border-radius:99px}
+@container (max-width:760px){.two{grid-template-columns:1fr}.cells{grid-template-columns:1fr 1fr}.cells>div:nth-child(3){border-left:0}.cells>div:nth-child(n+3){border-top:1px solid var(--rule)}.t{grid-template-columns:minmax(0,1fr) 60px 110px}.t>:nth-child(n+4){display:none}.t.e{grid-template-columns:64px minmax(0,1fr) 110px}}
+@media(max-width:900px){.rail{width:56px}.rail b,.rail span{font-size:0;padding:0}}@media(max-width:720px){.rail{display:none}main{padding:16px}.head .do{margin-left:0;width:100%}.head .do .btn{flex:1;height:40px}}
+.pill.crimson{background:var(--crimson-tint);color:var(--crimson);border:0}
+.err{border:1px solid var(--bad-line);background:var(--bad-bg);border-radius:6px;padding:10px 12px;display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 8px}.err svg{margin-top:2px;color:var(--crimson)}.err p,.err li{color:var(--muted)}.err>div{min-width:0;overflow-wrap:anywhere}
+.err ul{margin-top:4px}.err details{margin-top:6px}.err summary{cursor:pointer;color:var(--indigo);font-weight:500}.err pre{margin:6px 0 0;max-height:140px;overflow:auto;white-space:pre-wrap;font:12px/18px var(--font-sans);color:var(--muted)}
+</style></head><body>
+<div class="bar">Mockup, layout E
+<select id="layout" hidden style="display:none"><option value="E">E</option></select>
+<label>State <select id="state"><option value="none">Not built</option><option value="stale">Out of date</option><option value="built">Built, not installed</option><option value="installed" selected>Installed</option><option value="fail-import">Build failed: settings changed</option><option value="fail-text">Build failed: text cannot be stored</option><option value="fail-tool">Build failed: tool error</option><option value="fail-empty">Build failed: nothing translated</option><option value="fail-install">Install failed</option></select></label>
+<label>Error lines <select id="errors"><option>0</option><option>3</option></select></label><label>Theme <select id="theme"><option>light</option><option>dark</option></select></label></div>
+<div class="app"><nav class="rail"><b>D.C.5</b></nav><main id="page"></main></div>
+<script>
+document.querySelector('.rail').innerHTML='<b>D.C.5</b>'+['Overview','Pipeline','Triage','Spot-check','Reference','Scripts','Patch','Logs','Assistant'].map(x=>`<span class="${x==='Patch'?'on':''}">${x}</span>`).join('')
+const n=x=>x.toLocaleString('en-US'),$=id=>document.getElementById(id),q=new URLSearchParams(location.search);for(const k of ['layout','state','errors','theme'])if(q.get(k))$(k).value=q.get(k)
+let chip=q.get('chip')||'all'
+const btn=(t,c='',d=false)=>`<button class="btn ${c}" ${d?'disabled':''}>${t}</button>`,pill=(t,c='')=>`<span class="pill ${c}">${t}</span>`
+const names=['aik','nin','mei','ari','sen','kyo'],files=Array.from({length:48},(_,i)=>({f:`dc5_${names[i%6]}1961${String(101+i*7).padStart(4,'0')}${'abc'[i%3]}.ks.scn`,l:180+(i*137)%420,ja:i%13===4?9:0,tr:i%9===2?1+i%4:0,ch:i%8===1?1+(i*5)%11:0}))
+function draw(){
+ const st=$('state').value,err=+$('errors').value;document.documentElement.dataset.theme=$('theme').value
+ const fail=st.startsWith('fail')&&st!=='fail-install',ifail=st==='fail-install',stale=st==='stale'||fail,built=st!=='none'&&!fail,inst=st==='installed'||stale,fs=files.map((x,i)=>({...x,ch:stale?x.ch:0,er:err&&i<err?1:0}))
+ const next=!built||stale?'build':st==='built'||ifail?'install':'launch',P=k=>next===k?'p':''
+ const ja=27+err,en=36365,failMsg='<span class="bad">Settings changed since import: import again first. Changed file: scenario/first.ks. </span><a href="#">Import again</a>'
+ const state=fail||!built?pill('Not built'):stale?pill('Out of date','ochre'):st==='built'?pill('Ready to install','ochre'):pill('Installed','moss')
+ const rows=chip==='err'?`<div class="t e h"><span>Line</span><span>Script</span><span>Problem</span></div>`+['Encoding','Tag missing','Unreadable tags'].slice(0,err).map((p,i)=>`<div class="t e"><a href="#">#${1034+i*317}</a><span class="any">${files[i].f}</span><span class="muted">${p}</span></div>`).join('')
+  :`<div class="t h"><span>Script</span><span class="r">Lines</span><span>In English</span><span class="r">Japanese</span><span class="r">In Triage</span><span class="r">Changed</span></div>`+fs.filter(x=>chip==='ch'?x.ch:chip==='ja'?x.ja+x.er:true).map(x=>{const j=x.ja+x.er,p=Math.floor((x.l-j)/x.l*100);return`<div class="t"><a href="#" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.f}</a><span class="r">${x.l}</span><span class="pc"><span class="mini" style="width:auto"><i style="width:${p}%"></i></span><span>${p}%</span></span><span class="r ${j?'':'muted'}">${j||'–'}</span><span class="r ${x.tr?'':'muted'}">${x.tr||'–'}</span><span class="r ${x.ch?'':'muted'}">${x.ch||'–'}</span></div>`}).join('')
+ const c=(k,t,v)=>`<button class="chip ${chip===k?'on':''}" data-k="${k}">${t} <b>${v}</b></button>`
+ const T=`<section class="card tbl"><div class="chips">${c('all','All scripts',48)}${c('ch','Changed since build',fs.filter(x=>x.ch).length)}${c('ja','With Japanese',fs.filter(x=>x.ja+x.er).length)}${err?c('err','QC errors',err):''}</div><div class="scroll scroll-thin">${rows}</div></section>`
+ const D=`<div class="head"><h2>Patch</h2>${state}<div class="do">${inst?btn('Uninstall','q'):''}${btn('Build',P('build'))}${btn('Install',P('install'),!built)}${btn('Launch',P('launch'))}</div></div>
+ <section class="card"><dl class="cells"><div><dt>Built</dt><dd>${!built?'–':stale?'Yesterday 21:40<small>41 lines changed since</small>':'Today 14:02'}</dd></div><div><dt>Installed</dt><dd class="any">${inst?'patch2.xp3':'–'}</dd></div><div><dt>Lines in English</dt><dd>${n(en)}</dd></div><div><dt>Lines in Japanese</dt><dd>${ja}</dd></div></dl>${fail?`<p class="msg">${failMsg}</p>`:''}</section>${T}`
+ const seg=[['Accepted',35120,'--moss'],['Approved',846,'--indigo-solid'],['Edited',212,'--indigo-line'],['In Triage',187,'--ochre'],['QC errors',err,'--crimson'],['Untranslated',27,'--step']].filter(x=>x[1])
+ const box=(t,b='')=>`<div class="err" role="alert"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div><div>${t}</div>${b}</div></div>`
+ const F={'fail-import':[box('Settings changed since import','<p>Changed file: scenario/first.ks</p>'),'Import again'],
+  'fail-text':[box('2 lines hold text Shift-JIS cannot store','<ul><li>prologue_01.bgi:56</li><li>tukiko_a_05.bgi:112</li></ul>')],
+  'fail-tool':[box('Xp3Pack failed','<details '+(q.get('open')?'open':'')+'><summary>Show output</summary><pre>Unhandled exception. System.IO.IOException: The process cannot access the file E:\\tl_project\\workspace\\dc5\\build\\patch.xp3 because it is being used by another process.\n   at System.IO.FileStream.ValidateFileHandle(SafeFileHandle fileHandle)\n   at Xp3Pack.Program.Main(String[] args)</pre></details>')],
+  'fail-empty':[box('Nothing is translated yet'),'Open Pipeline']}[st]
+ const E=`<h2>Patch</h2><div class="two"><section class="card obj"><div class="top"><h3 class="name">${n(en)} lines in English</h3>${fail?pill('Build failed','crimson'):!built?pill('Not built'):stale?pill('Out of date','ochre'):pill('Up to date','moss')}</div><div><div class="meter">${seg.map(([,v,k])=>`<span style="background:var(${k});width:${v/(en+ja)*100}%"></span>`).join('')}</div><ul class="leg">${seg.map(([l,v,k])=>`<li><i class="dot" style="background:var(${k})"></i>${l} <b>${n(v)}</b></li>`).join('')}</ul></div>${fail?F[0]:`<dl class="kv"><dt>Built</dt><dd>${!built?'–':stale?'Yesterday 21:40, 41 lines changed since':'Today 14:02'}</dd><dt>File</dt><dd class="any">${built?'E:\\tl_project\\workspace\\dc5\\build\\patch.xp3':'–'}</dd></dl>`}<div class="do">${fail&&F[1]?btn(F[1],'p')+btn('Build'):btn(fail?'Build again':'Build',P('build'))}</div></section>
+ <section class="card obj"><div class="top"><h3 class="name">Game</h3>${ifail?pill('Install failed','crimson'):inst?pill('Installed','moss'):pill('Not installed')}</div><dl class="kv"><dt>Folder</dt><dd class="any">E:\\tl_project\\D.C.5</dd><dt>Executable</dt><dd>DC5.exe</dd><dt>Engine</dt><dd>Kirikiri</dd><dt>Installed as</dt><dd>${inst?'patch2.xp3':'–'}</dd></dl>${ifail?box('patch2.xp3 in the game folder is not this patch'):''}<div class="do">${btn('Install',P('install'),!built)}${btn('Launch',P('launch'))}${inst?btn('Uninstall','q'):''}</div></section></div>`
+ const X=err?`<section class="card"><h3 style="padding:14px 20px 8px">QC errors</h3>${['Encoding','Tag missing','Unreadable tags'].slice(0,err).map((p,i)=>`<div class="t e" style="padding:0 20px"><a href="#">#${1034+i*317}</a><span class="any">${files[i].f}</span><span class="muted">${p}</span></div>`).join('')}</section>`:''
+ $('page').innerHTML=$('layout').value==='D'?D:$('layout').value==='ED'?E+T:E+X
+ document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{chip=b.dataset.k;draw()})
+}
+document.querySelectorAll('.bar select').forEach(s=>s.onchange=()=>{if(chip==='err'&&$('errors').value==='0')chip='all';draw()});draw()
+</script></body></html>
