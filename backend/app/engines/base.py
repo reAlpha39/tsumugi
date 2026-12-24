@@ -44,6 +44,7 @@ class ExportMessage:
     body: str
     font_size: int | None = None  # the size the message is drawn at (BGI)
     font_from: int | None = None  # its `_Font` call's own size, set only when the build lowers that call
+    small: bool = False  # the text needs the small size to fit the box (CatSystem2)
 
 
 @dataclass(frozen=True)
