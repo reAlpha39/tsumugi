@@ -35,13 +35,13 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 
 ## Run it
 
-**From a release:** download the zip from [Releases](https://github.com/reAlpha39/tsumugi/releases), unpack it and double-click `Tsumugi.exe`. A window opens, the server starts and the browser opens Tsumugi. Keep the window open while you work; closing it stops Tsumugi. The exe is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway. If your antivirus removes the exe, `start.bat` starts the same thing.
+**From a release:** download the zip from [Releases](https://github.com/reAlpha39/tsumugi/releases), unpack it and double-click `Tsumugi.exe`. The browser opens Tsumugi, and an icon appears near the clock (Windows may keep it behind the `^` arrow). Click the icon to open Tsumugi again, copy the link for another device, open the log or quit; closing the browser tab does not stop Tsumugi. The exe is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway. If your antivirus removes the exe, `start.bat` starts the same thing in a terminal window, which stops Tsumugi when you close it.
 
 **From source:** clone this repository and double-click `start.bat`. It sets up the backend, builds the frontend if it is missing or out of date, and starts the server. The first start needs an internet connection to install the packages. On macOS or Linux, run `./start.sh`; everything except the Windows game tools works there.
 
-Start it from the desktop session, not over ssh, since it launches the game. The window lists the URLs for this computer and for other devices on your network. Each carries the access token, so share it only with people you trust. The server listens on the local network over plain HTTP: do not expose it to the internet.
+Start it from the desktop session, not over ssh, since it launches the game. To open Tsumugi on a phone or another computer in your network, use Copy link for another device in the icon's menu; `start.bat` and `start.sh` list the links in the terminal. Each link carries the access token, so share it only with people you trust. Windows Firewall may ask for access on the first start: allow private networks only. The server listens on the local network over plain HTTP: do not expose it to the internet.
 
-To update, stop the server, then `git pull` or unpack the new zip into a new folder, and start it again.
+To update, quit Tsumugi first: while the old version runs, starting the new one only opens the old one. Then `git pull` or unpack the new zip into a new folder, and start it again.
 
 Settings live in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE` (default `%LOCALAPPDATA%\GameTranslator\workspace`), both outside the program folder, so an update keeps them.
 

@@ -6,8 +6,9 @@ from starlette.responses import JSONResponse
 
 
 class ProjectRequests:
-    def __init__(self, app):
+    def __init__(self, app, changes: set[object] | None = None):
         self.app = app
+        self.changes = set() if changes is None else changes  # the open requests that change something
         self.lock = threading.Lock()
         self.active: dict[str, int] = {}
         self.deleting: set[str] = set()
@@ -15,6 +16,16 @@ class ProjectRequests:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
+        if scope['method'] in ('GET', 'HEAD'):
+            return await self._guard(scope, receive, send)
+        change = object()
+        self.changes.add(change)
+        try:
+            await self._guard(scope, receive, send)
+        finally:
+            self.changes.discard(change)
+
+    async def _guard(self, scope, receive, send):
         parts = scope['path'].strip('/').split('/')
         all_chats = parts == ['api', 'assistant', 'chats']
         if not all_chats and (len(parts) < 2 or parts[:2] != ['api', 'projects']):

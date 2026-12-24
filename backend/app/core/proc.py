@@ -13,6 +13,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 from threading import Event, Lock
+from time import sleep
 
 # Its own process group, so kill_tree reaches every tool the process started.
 NEW_GROUP = (
@@ -217,6 +218,27 @@ def _console_ctrl_handler(ctrl_type: int) -> bool:
     if ctrl_type in (2, 5, 6):
         kill_live()
     return False
+
+
+def kill_console() -> None:
+    """Kills every other process on this server's hidden console. That includes the tools started outside `tracked`,
+    which end with a terminal when it is closed. A game has no console, so it keeps running."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    if kernel32.GetConsoleWindow():  # a real terminal, which holds the user's own programs
+        return
+    pids = (ctypes.c_ulong * 1024)()
+    for _ in range(100):  # a worker thread may start one more tool meanwhile
+        others = [pid for pid in pids[:kernel32.GetConsoleProcessList(pids, len(pids))] if pid != os.getpid()]
+        if not others:
+            return
+        for pid in others:
+            with suppress(OSError):  # it has just ended
+                os.kill(pid, signal.SIGTERM)
+        sleep(0.05)
 
 
 def _install_console_ctrl_handler() -> None:

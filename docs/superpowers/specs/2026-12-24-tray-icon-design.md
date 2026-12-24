@@ -32,7 +32,8 @@ Owner, 2026-12-24: `Tsumugi.exe` should not open a terminal. Chosen: an icon nea
 - **Quit asks first** when a job is queued, running, paused or stopping in an open project, or while a request that
   changes something (any method but GET and HEAD, so Build and Install too) is open. An open page or job stream does not
   count. The answer it starts on is No, and clicks on the icon do nothing while it asks.
-- **Quit ends the process:** open requests get 3 seconds, then the icon goes and the tools are killed. It does not leave
+- **Quit ends the process:** open requests get 3 seconds, then the icon goes and the tools are killed. The server does
+  not end while a request such as a Build works, so a timer kills the tools 4 seconds after the click too. It does not leave
   through Python's normal exit, which would wait for every running model call. A separate timer ends the process
   15 seconds after the click whatever still hangs, a kill included. Every Quit exits with 0, so no error box follows.
   A job it stops is marked on the next start, as after closing the terminal.

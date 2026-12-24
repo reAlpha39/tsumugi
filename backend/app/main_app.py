@@ -50,7 +50,8 @@ def create_app(settings: Settings) -> FastAPI:
     # text/event-stream (the job stream) alone, which tests/api/test_compression.py pins.
     app.add_middleware(GZipMiddleware, compresslevel=6)  # level 9 costs ~3x the CPU for ~2% smaller replies
     app.middleware("http")(host_origin_middleware)
-    app.add_middleware(ProjectRequests)
+    app.state.open_changes = set()  # Quit asks before it cuts one of these off
+    app.add_middleware(ProjectRequests, changes=app.state.open_changes)
     app.include_router(session.router)
     app.include_router(assistant.router, dependencies=[Depends(require_session)])
     app.include_router(projects.router, dependencies=[Depends(require_session)])

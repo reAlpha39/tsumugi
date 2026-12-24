@@ -452,3 +452,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
 - The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
 - The assistant can resume a paused run, not a stopped or failed one.
+
+## Tray icon (2026-12-24)
+
+- Quit gives an Install 15 seconds. A Kirikiri `patch.xp3` still being copied then stays cut off in the game folder, and
+  the next Install takes it for another program's file: delete it by hand. Closing the terminal of `start.bat` does the
+  same at once.
+- Starting an updated copy while the old one runs opens the old one.
+- Copy link gives one address, the one this computer reaches its network by. For another one, such as a VPN's, change the
+  address in the link by hand, or read all of them in the terminal of `start.bat`.
+- Task Manager and the Windows Firewall question show the program as Python.

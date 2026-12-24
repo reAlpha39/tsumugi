@@ -1,18 +1,32 @@
 import argparse
 import http.client
 import logging
+import os
 import re
 import socket
 import sys
+import threading
+import time
 import webbrowser
+from collections.abc import Callable
+from pathlib import Path
 
 import uvicorn
+from fastapi import FastAPI
 
-from app.core.config import load_settings
+from app import tray
+from app.core.config import SETTINGS_FILE, Settings, config_dir, load_settings
 from app.main_app import create_app
 
 _TOKEN_IN_LOG = re.compile(r"token=[^&\s\"']+")
 _PAGE_TITLE = b"<title>Game Translator</title>"  # frontend/index.html
+# pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
+_TRUSTED_PROXY = "127.0.0.1"
+
+# --tray
+_START_WAIT_S = 15  # how long a start waits for another one that still comes up or goes down
+_GRACE_S = 3  # what Quit gives open requests; an open job stream would never end by itself
+_QUIT_LIMIT_S = 15  # Quit ends the process by then, whatever still hangs
 
 
 class RedactTokenFilter(logging.Filter):
@@ -55,25 +69,146 @@ def tsumugi_answers(port: int) -> bool | None:
         conn.close()
 
 
+def lan_link(host: str, port: int, token: str) -> str | None:
+    """The link for another device: by the address this computer reaches its network with, not a virtual adapter's."""
+    if host == "localhost" or host.startswith("127."):
+        return None
+    if host != "0.0.0.0":
+        return f"http://{host}:{port}/?token={token}"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # a documentation address; connecting a UDP socket sends nothing
+            return f"http://{probe.getsockname()[0]}:{port}/?token={token}"
+        except OSError:  # no default route
+            return next(iter(lan_urls(port, token)), None)
+
+
+def joined_running(s: Settings, open_browser: bool) -> bool:
+    """Opens the Tsumugi that already serves this port. False when the port is free; another program on it ends the
+    start. Comes before kill_orphans, which would end the agents of the running server."""
+    running = tsumugi_answers(s.port)
+    if running is False:
+        sys.exit(f"Port {s.port} is used by another program, or by a Tsumugi that does not respond. Close it and start again.")
+    if running and open_browser:
+        webbrowser.open(local_url(s.port, s.access_token))
+    return bool(running)
+
+
+def log_to(path: Path) -> None:
+    """Sends all output to this process's own handle on the log: the one the launcher passed on does not append safely
+    while a second start writes. Only the streams are UTF-8; Python's UTF-8 mode would change how tool output is read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout = sys.stderr = path.open("a", encoding="utf-8", errors="replace", buffering=1)
+    logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s", force=True)
+    logging.getLogger("uvicorn.error").setLevel(logging.INFO)
+
+
+def tray_menu(app: FastAPI, port: int, quit_server: Callable[[], None]) -> list[tray.Entry]:
+    s = app.state.settings  # as it is now: Regenerate token replaces it, while a new port waits for the next start
+    link = lan_link(s.bind_host, port, s.access_token)
+    return [
+        ("Open Tsumugi", lambda: webbrowser.open(local_url(port, s.access_token))),
+        ("Copy link for another device", (lambda: tray.copy_text(link)) if link else None),
+        ("Open log", lambda: os.startfile(config_dir() / "tsumugi.log")),
+        None,
+        ("Quit", quit_server),
+    ]
+
+
+def is_busy(app: FastAPI) -> bool:
+    from app.db.session import has_live_job
+
+    try:
+        return bool(app.state.open_changes) or has_live_job()
+    except Exception:
+        logging.getLogger(__name__).exception("could not read whether a job runs")
+        return True  # ask, rather than stop one unseen
+
+
+def main_in_tray(open_browser: bool) -> None:
+    """Tsumugi.exe's server: it has no window, so an icon near the clock opens, links and stops it. Nothing here may
+    print a link: the output is the log, which must not hold the token."""
+    from app.core.proc import kill_console, kill_live, kill_orphans
+    from app.db.session import mark_server_process
+
+    log_to(config_dir() / "tsumugi.log")
+    deadline = time.monotonic() + _START_WAIT_S
+    # held until this process ends, and taken before the settings: two first starts would each make their own token
+    while not (lock := tray.hold_lock(config_dir() / "tsumugi.lock")):
+        if (config_dir() / SETTINGS_FILE).exists() and joined_running(load_settings(), open_browser):
+            return
+        if time.monotonic() > deadline:
+            sys.exit("Tsumugi is still starting or closing. Try again in a moment.")
+        time.sleep(0.25)
+    s = load_settings()
+    if joined_running(s, open_browser):
+        return
+    kill_orphans()
+    mark_server_process()
+    app = create_app(s)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=s.bind_host, port=s.port, forwarded_allow_ips=_TRUSTED_PROXY, log_config=None, access_log=False,
+        timeout_graceful_shutdown=_GRACE_S))
+
+    def kill_tools() -> None:
+        kill_live()
+        kill_console()
+
+    def quit_server() -> None:
+        if is_busy(app) and not tray.confirm("A job or a change is not finished. Quit and stop it?"):
+            return
+        server.should_exit = True
+        # server.run does not return while a request such as a Build works, and a Build ends once its tool is gone
+        for seconds, action in ((_GRACE_S + 1, kill_tools), (_QUIT_LIMIT_S, lambda: os._exit(0))):
+            timer = threading.Timer(seconds, action)
+            timer.daemon = True
+            timer.start()
+
+    icon = tray.Tray("Tsumugi", lambda: tray_menu(app, s.port, quit_server), kill_live)
+
+    def show_icon() -> None:
+        while not server.started:
+            if failed.is_set():
+                return
+            time.sleep(0.1)
+        if open_browser:
+            webbrowser.open(local_url(s.port, s.access_token))
+        icon.run()
+
+    failed = threading.Event()
+    threading.Thread(target=show_icon, daemon=True).start()
+    code = 0
+    try:
+        server.run()
+    except SystemExit as e:  # uvicorn has logged why it could not start
+        code = e.code or 0
+    except Exception:
+        logging.getLogger(__name__).exception("the server stopped")
+        code = 1
+    failed.set()
+    icon.remove()
+    kill_tools()
+    # a normal exit would first wait for every worker thread, such as a running model call
+    os._exit(code)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Game Translator server")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    parser.add_argument("--tray", action="store_true", help="Windows: an icon near the clock and a log file instead of a terminal")
     args = parser.parse_args(argv)
+    if args.tray:
+        main_in_tray(open_browser=not args.no_browser)
+        return
 
     from app.core.proc import kill_orphans
     from app.db.session import mark_server_process
 
     s = load_settings()
     local = local_url(s.port, s.access_token)
-    # before kill_orphans, which would end the agents of a server that is already running
-    running = tsumugi_answers(s.port)
-    if running:
+    if joined_running(s, open_browser=not args.no_browser):
         print(f"Tsumugi is already running: {local}")
-        if not args.no_browser:
-            webbrowser.open(local)
         return
-    if running is False:
-        sys.exit(f"Port {s.port} is used by another program, or by a Tsumugi that does not respond. Close it and start again.")
     kill_orphans()
     mark_server_process()
     print(f"Open this on this computer: {local}")
@@ -83,8 +218,7 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_browser:
         webbrowser.open(local)
     logging.getLogger("uvicorn.access").addFilter(RedactTokenFilter())
-    # pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
-    uvicorn.run(create_app(s), host=s.bind_host, port=s.port, forwarded_allow_ips="127.0.0.1")
+    uvicorn.run(create_app(s), host=s.bind_host, port=s.port, forwarded_allow_ips=_TRUSTED_PROXY)
 
 
 if __name__ == "__main__":
