@@ -286,7 +286,10 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
 
         {!orphaned && (
           <div className="grid grid-cols-1 items-start gap-4 @min-[560px]:grid-cols-2">
-            <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />
+            {/* Narration has no speaker tag, so the height of the Translation label beside it keeps the two boxes level. */}
+            <div className={line.speaker_raw ? '' : '@min-[560px]:pt-5'}>
+              <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />
+            </div>
             <div>
               <label htmlFor={textareaId} className="mb-1 block text-meta text-muted">
                 Translation

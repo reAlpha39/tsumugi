@@ -1494,6 +1494,28 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('the Triage game window starts level with the translation box, with or without a speaker', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    let speaker: string | null = null
+    await page.route('**/api/projects/layout/lines/*/detail', async route => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.line.speaker_raw = speaker
+      body.line.preview = { lines: ['One row,', 'and another.'], fits: true, chars_per_line: 48, lines_per_box: 3 }
+      await route.fulfill({ response, json: body })
+    })
+    for (const name of [null, 'Aneki']) {
+      speaker = name
+      await page.goto('/p/layout/triage')
+      const gameWindow = page.getByTestId('message-text').locator('..')
+      const top = async (el: typeof gameWindow) => (await el.boundingBox())!.y
+      await expect(gameWindow).toBeVisible()
+      const difference = await top(gameWindow) - await top(page.getByLabel('Translation', { exact: true }))
+      expect(Math.abs(difference), `${name ?? 'narration'}: ${difference}px apart`).toBeLessThanOrEqual(2)
+    }
+  })
+
   test('?line= on the last row scrolls it fully into the grid at 896 x 500', async ({ page }) => {
     await page.setViewportSize({ width: 896, height: 500 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
