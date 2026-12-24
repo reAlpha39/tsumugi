@@ -73,6 +73,12 @@ def test_unknown_opcode_gives_none(caplog):
     assert len(caplog.records) == 1 and "scene.bgi" in caplog.records[0].getMessage()
 
 
+def test_a_bad_address_nobody_reads_does_not_cost_the_sizes():
+    data = bgi_script((0x0003, 9999), (0x00FE,), *font_call(45), *MESSAGE)
+
+    assert read_fonts(data, 1).sizes == (45,)
+
+
 def test_script_fonts_reads_the_script_and_its_sidecar(tmp_path):
     (tmp_path / "source").mkdir()
     (tmp_path / "source" / "a.bgi").write_bytes(bgi_script(*font_call(30), *MESSAGE))
