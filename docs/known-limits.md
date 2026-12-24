@@ -485,3 +485,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - `\` shows as a yen sign.
 - Scene titles and menu text are not imported.
 - A row that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so its text is missing from what the models see. No line in the four test games has one.
+
+## NScripter2 (import)
+
+- Build and Install are not there yet. Until they are, do not run a pipeline on an NScripter2 project: QC counts characters where the game counts cells, treats a line that is too long as a warning although the game stops on it, and calls a `♥` an encoding error.
+- Older NScripter games (`nscript.dat`), encrypted archives and UTF-8 scripts cannot be read.
+- Menus, yes/no boxes, the window title and text in images are not imported.
+- Scenes are listed by name, not in story order, and the pipeline takes them in the same order.
+- A message with a `\` code, `《`, `》` or an unfinished `{` is left out and named in the import log. The five test games have none.
+- Text that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so it is missing from what the models see. No line in the five test games has one.
+- If somebody deletes only the `system.lua` of a patch that another project installed, an import cannot tell that the scripts beside it are English.
