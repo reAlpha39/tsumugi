@@ -75,6 +75,23 @@ def test_a_first_copy_outside_the_scope_needs_english(db):
     assert firsts(held_lines(db, scope)) == dict(zip(inside, outside))
 
 
+@pytest.mark.parametrize("fields, files, held_by_a", [
+    ({"qc_status": "clean"}, ["b.ks"], False),  # waiting for stages this run will not give it
+    ({"qc_status": "clean", "flags": [{"stage": "review"}]}, ["b.ks"], True),
+    ({"qc_status": "warnings"}, ["b.ks"], True),
+    ({"qc_status": "clean"}, ["a.ks", "b.ks"], True),
+    ({"qc_status": "clean"}, None, True),
+])
+def test_an_unreviewed_draft_outside_the_scope_is_not_a_first_copy(db, fields, files, held_by_a):
+    ids = {"a.ks": add_script(db, "a.ks", SCENE, status="drafted", translation="E", **fields),
+           "b.ks": add_script(db, "b.ks", SCENE), "c.ks": add_script(db, "c.ks", SCENE)}
+    scope = {} if files is None else {"file_ids": [db.get(Line, ids[f][0]).file_id for f in files]}
+    if files is not None:
+        scope["file_ids"].append(db.get(Line, ids["c.ks"][0]).file_id)  # a later copy, held either way
+    held = firsts(held_lines(db, scope))
+    assert [held[i] for i in ids["c.ks"]] == ids["a.ks" if held_by_a else "b.ks"]
+
+
 def test_a_line_that_no_longer_parses_is_not_held(db):
     texts = [*SCENE[:4], "い[voice", *SCENE[5:]]
     add_script(db, "a.ks", texts)

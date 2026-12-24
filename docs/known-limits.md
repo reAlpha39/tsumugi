@@ -519,12 +519,12 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - A first copy still in Triage is copied as it stands, as `drafted`, so a build made before the next run has no Japanese hole. A flag or QC issue then shows once per copy, and a later run can spend Review, Auto-fix or Escalate calls on a copy, after which the two can differ.
 - A later edit to the first copy does not reach the others.
 - "Review accepted lines", "Polish accepted lines" and a redraft treat a copy as its own line. They cost calls for both, and the two can drift apart.
-- A discarded copy gets the same English back on the next run, as long as its first copy has English. To change it, type over it.
+- A discarded line gets the same English back on the next run while another place still has it, the first copy too. For a fresh draft, discard both. To change one, type over it.
+- A run on one file does not copy from another file's clean draft that Review or Fluency has not read. It translates the scene again, so the two places can differ.
 - The first copy is first by file id, not by story order.
 - A scene stored three or more times can mix sources, because the first copy is picked per line. This needs copies that were partly translated or approved before the run.
 - The first copy is translated in its own surroundings, so a pronoun or a "you" at the edge of a scene can fit one place better than the other.
 - Review and Fluency see no English for a held scene next to the lines they work on: Review shows it in Japanese, Fluency leaves it out. This touches up to 10 lines (Review) or 15 (Fluency) at each edge.
-- Held lines stay `untranslated` until the run ends, unlike the other lines of the run. This is on purpose: the counts by status show them as waiting, and a Build made then ships them in Japanese.
+- During the run the held lines read `untranslated`, and a Build made then ships them in Japanese, like any line the run has not reached.
 - Short replays, under 10 lines in a row, are still translated twice.
 - The assistant's run card still counts held lines.
-

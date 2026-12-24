@@ -390,4 +390,3 @@ def test_a_resumed_run_copies_the_repeated_scene(run):
         copies = [db.get(Line, i) for i in b]
         assert {line.status for line in copies} == {"accepted"}
         assert [line.translation for line in copies] == [db.get(Line, i).translation for i in a]
-

@@ -64,11 +64,12 @@ def repeat_groups(lines: Sequence[SceneLine]) -> list[list[int]]:
 
 def held_lines(db: Session, scope: dict) -> dict[int, HeldLine]:
     """Each untranslated line in scope that is a copy, by its id, in group order. The first copy is the best line with
-    English anywhere in the project, else the earliest untranslated one in scope."""
+    English anywhere in the project, else the earliest untranslated one in scope. A clean, unflagged draft outside
+    the scope does not count: it is waiting for stages this run will not give it."""
     rows = (
         db.query(
             Line.id, Line.file_id, Line.ordinal, Line.line_type, Line.speaker_raw, Line.source_raw,
-            Line.translation, Line.status,
+            Line.translation, Line.status, Line.qc_status, Line.flags,
         )
         .filter(Line.status != ORPHANED)
         .order_by(Line.file_id, Line.ordinal)
@@ -78,11 +79,15 @@ def held_lines(db: Session, scope: dict) -> dict[int, HeldLine]:
     file_ids = scope.get("file_ids")
     config = parser_config(db.query(Project).one())
     scene = [SceneLine(r.id, r.file_id, (r.line_type, r.speaker_raw, r.source_raw)) for r in rows]
+    def unread(row) -> bool:
+        return (file_ids is not None and row.file_id not in file_ids
+                and row.status == "drafted" and row.qc_status == "clean" and not row.flags)
+
     held: dict[int, HeldLine] = {}
     for group in repeat_groups(scene):
         members = [by_id[line_id] for line_id in group]
         waiting = [r for r in members if r.status == "untranslated" and (file_ids is None or r.file_id in file_ids)]
-        translated = [r for r in members if r.translation]
+        translated = [r for r in members if r.translation and not unread(r)]
         first = min(translated, key=lambda r: _RANK.get(r.status, len(_RANK)), default=None)
         if first is None and waiting:
             first = waiting[0]

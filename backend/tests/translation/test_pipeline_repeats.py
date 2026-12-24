@@ -79,6 +79,22 @@ def test_a_copy_is_never_sent_and_gets_the_final_text(ctx, make_job_ctx):
         assert "Copied 10 lines of repeated scenes, 10 accepted" in logged
 
 
+def test_a_run_on_one_file_does_not_copy_an_unreviewed_draft(ctx, make_job_ctx):
+    with ctx.Session() as db:
+        a = add_script(db, "a.ks", SCENE, status="drafted", translation="Raw.", qc_status="clean")
+        b = add_script(db, "b.ks", SCENE)
+        file_id = db.get(Line, b[0]).file_id
+    draft, review, fluency = FakeRunner(), FakeReviewRunner(), FakeFluencyRunner()
+
+    run(ctx, make_job_ctx, draft, scope={"file_ids": [file_id]}, review_runner=review, fluency_runner=fluency)
+
+    assert [sorted(sent(r)) for r in (draft, review, fluency)] == [b, b, b]
+    with ctx.Session() as db:
+        assert {x.status for x in rows(db, b)} == {"accepted"}
+        assert all(x.translation != "Raw." for x in rows(db, b))
+        assert {x.status for x in rows(db, a)} == {"drafted"}
+
+
 def test_a_first_copy_accepted_by_the_finishing_call_accepts_its_copy(ctx, make_job_ctx):
     with ctx.Session() as db:
         a = add_script(db, "a.ks", SCENE, status="drafted", translation="Done.")

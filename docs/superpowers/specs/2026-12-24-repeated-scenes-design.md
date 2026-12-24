@@ -53,7 +53,7 @@ A new module, `app/translation/repeats.py`, holds a pure function over the proje
 From those groups, `held_lines(db, scope)` returns each copy's id with its file, its ordinal and its first copy's id:
 
 - Only an **`untranslated`** line inside the run's scope can be a copy. A redraft (`include_drafted`) holds nothing that already has English.
-- The **first copy** is a line of the group that already has English, anywhere in the project: approved or reviewed first, then accepted, then drafted; within a status, the earliest. With no such line, it is the group's earliest `untranslated` line in scope, and that one is translated normally.
+- The **first copy** is a line of the group that already has English, anywhere in the project: approved or reviewed first, then accepted, then drafted; within a status, the earliest. A `drafted` line outside the run's files with clean QC and no flags does not count: it is waiting for its own stages, which this run will not give it, so its copy would be an unread draft with nothing in Triage. With no such line, it is the group's earliest `untranslated` line in scope, and that one is translated normally.
 - A line whose source no longer parses with the parser settings is never held. Draft skips it and says so, as today.
 
 Nothing is stored. The result is worked out again whenever it is needed, so a Resume, a server restart, or an owner's edit during the run needs no special case.
@@ -95,7 +95,7 @@ On screen, History titles the entry "Copied" (the existing fallback) and `stages
 - **A first copy still in Triage is copied as it stands, as `drafted`.** Leaving the copy Japanese would put a hole in the scene if the owner builds before the next run. The cost: a flag or a QC issue shows in Triage once per copy, so the owner settles the same line twice, and the next run can spend Review, Auto-fix or Escalate calls on the copy, after which the two can differ. The other choice is to copy only from an accepted, reviewed or approved line, and leave the rest Japanese until the first copy is settled and the pipeline runs again.
 - **A later edit to the first copy does not reach the others.** The owner edits each, as today.
 - **"Review accepted lines", "Polish accepted lines" and a redraft treat a copy as its own line.** They cost calls for both, and the two can drift apart.
-- **A discarded copy gets the same English back** on the next run, as long as its first copy has English. To change it, type over it.
+- **A discarded line gets the same English back** on the next run while another place still has it, the first copy too. For a fresh draft, discard both. To change one, type over it.
 - **The first copy is first by file id, not by story.** On `tengoku-no-vinea` the replay `ain_00_1` has the lower file id, so it is translated and `main_36` gets the copy. The text is the same scene either way.
 - **A scene stored three or more times can mix sources,** because the first copy is picked per line. It only happens when the copies were partly translated or approved before the run.
 - **The first copy is translated in its own surroundings.** Only the edges of a scene of 10 or more lines see different neighbours, so a pronoun or a "you" at an edge can fit one place better than the other.
