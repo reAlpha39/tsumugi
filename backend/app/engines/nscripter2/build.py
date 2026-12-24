@@ -1,7 +1,7 @@
 """The patch: each translation written back into its own script, read back, beside the edited `system.lua`.
 
-The game stops on text that does not fit its box, and QC can be dismissed, so every line is measured again here, against
-the game's own box from the import record.
+The game stops on text that does not fit its box, and the box QC measured is a project setting that can be wrong, so
+every line is measured again here, against the game's own box from the import record.
 """
 
 from __future__ import annotations
@@ -98,9 +98,9 @@ def _changes(found: list[tuple[str, str, Text, ExportMessage]], box: tuple[int, 
                 tag = name + slash + voice
         changes.setdefault(script, {})[text.line, text.answer] = replace(text, raw=raw, tag=tag)
     if too_big:
-        does = "line does" if len(too_big) == 1 else "lines do"
+        does, them = ("line does", "line") if len(too_big) == 1 else ("lines do", "lines")
         _refuse(f"{len(too_big)} {does} not fit the game's text box of {width} characters by {height} rows. "
-                "Set that size in Settings > Text box.", too_big)
+                f"Set that size in Settings > Text box, or shorten the {them}.", too_big)
     if long_names:
         has = "line has" if len(long_names) == 1 else "lines have"
         _refuse(f"{len(long_names)} {has} a speaker name wider than the {name_width} characters the game's backlog "

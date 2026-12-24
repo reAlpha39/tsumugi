@@ -28,6 +28,7 @@ from app.engines.nscripter2.game_files import (
 
 CHANGED = "the game's files changed; import the game again, then build"
 NO_RECORD = "build the patch again"
+UNREADABLE = "could not read the game's files: close the game and try again"
 _SYSTEM = "system.lua"
 _STAGING = ".tsumugi-new"  # not a name `read_game_files` takes for a script
 
@@ -56,8 +57,8 @@ def install(patch: Path, game_path: Path, installed: Mapping[str, str]) -> Insta
         for name in _installed_scripts(installed):
             if name not in new:
                 changes += _removal(game_path, names, name, installed)
-    except ImportFailed as error:
-        raise InstallConflict(str(error)) from error
+    except (ImportFailed, OSError) as error:
+        raise _conflict(error) from error
     _apply(changes)
     return InstallResult(f"{len(new)} files", _manifest(files), False, files)
 
@@ -68,9 +69,15 @@ def uninstall(game_path: Path, installed: Mapping[str, str]) -> None:
         names = _listing(game_path)
         changes = [change for name in sorted(_installed_scripts(installed), key=lambda n: (n == _SYSTEM, n))
                    for change in _removal(game_path, names, name, installed)]
-    except ImportFailed as error:
-        raise InstallConflict(str(error)) from error
+    except (ImportFailed, OSError) as error:
+        raise _conflict(error) from error
     _apply(changes)
+
+
+def _conflict(error: ImportFailed | OSError) -> InstallConflict:
+    """`read_game_files` wraps a read that failed in `ImportFailed`, whose text would be the system's own."""
+    unreadable = isinstance(error, OSError) or isinstance(error.__cause__, OSError)
+    return InstallConflict(UNREADABLE if unreadable else str(error))
 
 
 def _recorded_state(meta: Path) -> dict:
@@ -133,8 +140,8 @@ def _apply(changes: list[_Change]) -> None:
             lost = _put_back(done)
             if lost:
                 raise InstallConflict(f"could not change {path.name}, and could not put back {', '.join(lost)}; "
-                                      "close the game, then restore any .tsumugi-orig file and delete the other "
-                                      "files Tsumugi added") from error
+                                      "close the game and try again. If that is refused, restore any .tsumugi-orig "
+                                      "file and delete the other files Tsumugi added") from error
             if isinstance(error, OSError):
                 raise InstallConflict(f"could not change {path.name}: close the game and try again") from error
             raise

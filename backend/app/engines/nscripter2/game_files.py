@@ -25,8 +25,8 @@ _ARCHIVE_NAME = re.compile(r"[0-9]{2}\.ns2")
 _SCRIPT_NAME = re.compile(r"root\.lua|system\.lua|[0-9]{2}\.txt")
 _NOT_OURS = ("this game folder holds a Tsumugi patch that this project did not install; uninstall it in that project "
              "first, or delete the loose files it added and restore any .tsumugi-orig file")
-_CHANGED = ("Tsumugi installed this file and it has been changed since; put the game's own file back, or delete it if "
-            "the game had none, then try again")
+_CHANGED = ("Tsumugi installed this file and it has been changed since; put the .tsumugi-orig copy beside it back in "
+            "its place, or delete it if there is no such copy, then try again")
 _NO_BACKUP = "the backup of the game's own file is missing or has been changed; restore the game's file, then try again"
 
 

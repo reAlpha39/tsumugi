@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,9 @@ BASE = {"root.lua": ROOT, "system.lua": SYSTEM, "00.txt": UI, "02.txt": SCRIPT}
 LOOSE = {"root.lua": ROOT, "System.lua": SYSTEM, "00.txt": UI, "02.txt": SCRIPT}
 BACKUP = ".tsumugi-orig"
 CHANGED = "the game's files changed; import the game again, then build"
+EDITED = ("02.txt: Tsumugi installed this file and it has been changed since; put the .tsumugi-orig copy beside it "
+          "back in its place, or delete it if there is no such copy, then try again")
+UNREADABLE = "could not read the game's files: close the game and try again"
 
 
 class Game:
@@ -187,7 +191,28 @@ def test_an_installed_script_edited_by_hand_stops_both(tmp_path, action):
     game = Game(tmp_path)
     game.install()
     (game.folder / "02.txt").write_bytes(b"mine")
-    game.refused(r"02\.txt: Tsumugi installed", action)
+    game.refused(f"^{re.escape(EDITED)}$", action)
+
+
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+def test_a_game_file_that_cannot_be_read_is_said_plainly(tmp_path, monkeypatch, action):
+    game = Game(tmp_path, loose=LOOSE)
+    if action == "uninstall":
+        game.install()
+    before = game.listing()
+    real = Path.read_bytes
+
+    def held(path):
+        if path == game.folder / "02.txt":  # the patch's own 02.txt stays readable
+            raise PermissionError("in use")
+        return real(path)
+
+    monkeypatch.setattr(Path, "read_bytes", held)
+    with pytest.raises(InstallConflict) as failure:
+        game.install() if action == "install" else game.uninstall()
+    monkeypatch.undo()
+    assert str(failure.value) == UNREADABLE
+    assert game.listing() == before
 
 
 @pytest.mark.parametrize("backup", [None, b"other"], ids=["deleted", "edited"])
@@ -253,8 +278,11 @@ def test_every_file_that_cannot_be_put_back_is_named(tmp_path, monkeypatch):
     game = Game(tmp_path, {**BASE, "03.txt": SCRIPT})
     fail_once(monkeypatch, os, "replace", "03.txt")
     fail_once(monkeypatch, Path, "unlink", "02.txt")
-    with pytest.raises(InstallConflict, match="could not change 03.txt, and could not put back 02.txt"):
+    with pytest.raises(InstallConflict) as failure:
         game.install()
+    assert str(failure.value) == (
+        "could not change 03.txt, and could not put back 02.txt, system.lua; close the game and try again. "
+        "If that is refused, restore any .tsumugi-orig file and delete the other files Tsumugi added")
     assert sorted(game.listing()) == ["00.ns2", "02.txt", "game.exe", "system.lua"]  # ours stays beside English
     with pytest.raises(ImportFailed, match="did not install"):
         read_game_files(game.folder, {})

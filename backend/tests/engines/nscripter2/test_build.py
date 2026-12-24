@@ -17,7 +17,8 @@ from tests.engines.nscripter2.test_adapter import make_game
 # exports by (scene, ordinal): body, speaker
 ENGLISH = {("02_s00", 0): ("Morning.", None), ("02_s00", 1): ('"Good\\nmorning."', "Nurse/A"),
            ("02_s01", 0): ("Go", None), ("02_s01", 1): ("Stop", None), ("02_s01", 3): ("…Night.", None)}
-TOO_BIG = ("does not fit the game's text box of 59 characters by 5 rows. Set that size in Settings > Text box.")
+TOO_BIG = ("does not fit the game's text box of 59 characters by 5 rows. "
+           "Set that size in Settings > Text box, or shorten the line.")
 LONG_NAME = ("1 line has a speaker name wider than the 55 characters the game's backlog holds. "
              "Shorten the name on Reference > Characters.")
 NO_BOX = "the game's 00.txt does not say how big its text box is, so Build cannot tell whether a line is safe"
@@ -138,7 +139,8 @@ def test_a_line_that_does_not_fit_is_refused(project, body):
 def test_two_lines_that_do_not_fit(project):
     exports = {("02_s00", 0): (rows(6), None), ("02_s00", 1): (rows(1, 60), None)}
     assert project.refused(ValueError, exports) == (
-        "2 lines do not fit the game's text box of 59 characters by 5 rows. Set that size in Settings > Text box."
+        "2 lines do not fit the game's text box of 59 characters by 5 rows. "
+        "Set that size in Settings > Text box, or shorten the lines."
         "\n02_s00:0\n02_s00:1")
 
 
