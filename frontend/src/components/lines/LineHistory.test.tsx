@@ -175,11 +175,11 @@ describe('LineHistory', () => {
     const group0 = within(items[0]).getByRole('group', { name: 'Changes' })
     const markDel = group0.querySelector('mark.bg-del-strong')
     expect(markDel).not.toBeNull()
-    expect(markDel).toHaveTextContent('back!"')
+    expect(markDel?.textContent).toBe('back')
 
     const markAdd = group0.querySelector('mark.bg-add-strong')
     expect(markAdd).not.toBeNull()
-    expect(markAdd).toHaveTextContent('out!"')
+    expect(markAdd?.textContent).toBe('out')
 
     expect(within(group0).getAllByText('[[T0]]')).toHaveLength(2)
     expect(within(items[0]).getByText('+1')).toBeInTheDocument()

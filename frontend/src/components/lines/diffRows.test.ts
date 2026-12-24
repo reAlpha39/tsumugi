@@ -29,7 +29,8 @@ describe('diffRows', () => {
         text: 'Get back!',
         words: [
           { kind: 'same', text: 'Get ' },
-          { kind: 'del', text: 'back!' },
+          { kind: 'del', text: 'back' },
+          { kind: 'same', text: '!' },
         ],
       },
       {
@@ -37,7 +38,8 @@ describe('diffRows', () => {
         text: 'Get out!',
         words: [
           { kind: 'same', text: 'Get ' },
-          { kind: 'ins', text: 'out!' },
+          { kind: 'ins', text: 'out' },
+          { kind: 'same', text: '!' },
         ],
       },
     ]);

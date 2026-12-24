@@ -36,8 +36,9 @@ describe('diffWords', () => {
     const parts = diffWords('Get back!', 'Get out!');
     expect(parts).toEqual([
       { kind: 'same', text: 'Get ' },
-      { kind: 'del', text: 'back!' },
-      { kind: 'ins', text: 'out!' },
+      { kind: 'del', text: 'back' },
+      { kind: 'ins', text: 'out' },
+      { kind: 'same', text: '!' },
     ]);
   });
 
@@ -45,8 +46,9 @@ describe('diffWords', () => {
     const parts1 = diffWords('[[T0]]"Get back!"', '[[T0]]"Get out!"');
     expect(parts1).toEqual([
       { kind: 'same', text: '[[T0]]"Get ' },
-      { kind: 'del', text: 'back!"' },
-      { kind: 'ins', text: 'out!"' },
+      { kind: 'del', text: 'back' },
+      { kind: 'ins', text: 'out' },
+      { kind: 'same', text: '!"' },
     ]);
 
     const parts2 = diffWords('[[T0]]a', '[[T1]]a');
@@ -70,15 +72,51 @@ describe('diffWords', () => {
     const after = "\"Lemme see... 'Warrior Slayer'... Looks like it's pronounced Tsuwamono-goroshi. It came up";
     const parts = diffWords(before, after);
     expect(parts).toEqual([
-      { kind: 'del', text: "\"What's this? Oh, 'Heikoroshi'... Apparently" },
-      { kind: 'ins', text: "\"Lemme see... 'Warrior Slayer'... Looks like" },
+      { kind: 'same', text: '"' },
+      { kind: 'del', text: "What's this? Oh, 'Heikoroshi'... Apparently" },
+      { kind: 'ins', text: "Lemme see... 'Warrior Slayer'... Looks like" },
       { kind: 'same', text: " it's " },
-      { kind: 'del', text: "read 'Tsuwamono-goroshi.' Since it" },
-      { kind: 'ins', text: 'pronounced Tsuwamono-goroshi. It' },
+      { kind: 'del', text: "read '" },
+      { kind: 'ins', text: 'pronounced ' },
+      { kind: 'same', text: 'Tsuwamono-goroshi.' },
+      { kind: 'del', text: "' Since it" },
+      { kind: 'ins', text: ' It' },
       { kind: 'same', text: ' came up' },
     ]);
     expect(join(parts, ['same', 'del'])).toBe(before);
     expect(join(parts, ['same', 'ins'])).toBe(after);
+  });
+
+  it('leaves a word unmarked when only the punctuation around it changed', () => {
+    expect(diffWords('"there for me, Tsuki-nee."', '"there for me."')).toEqual([
+      { kind: 'same', text: '"there for me' },
+      { kind: 'del', text: ', Tsuki-nee' },
+      { kind: 'same', text: '."' },
+    ]);
+    expect(diffWords(`like, 'I get hot over you, Tsuki-nee~'?"`, 'like, I get hot over you~?"')).toEqual([
+      { kind: 'same', text: 'like, ' },
+      { kind: 'del', text: "'" },
+      { kind: 'same', text: 'I get hot over you' },
+      { kind: 'del', text: ", Tsuki-nee~'" },
+      { kind: 'ins', text: '~' },
+      { kind: 'same', text: '?"' },
+    ]);
+  });
+
+  it('keeps contractions, hyphenated names and repeated marks whole', () => {
+    expect(diffWords("it's Tsuki-nee...", "it'll Tsuki-chan.")).toEqual([
+      { kind: 'del', text: "it's Tsuki-nee..." },
+      { kind: 'ins', text: "it'll Tsuki-chan." },
+    ]);
+  });
+
+  it('keeps a placeholder whole after a bracket', () => {
+    expect(diffWords('[[[T0]]a', '[[[T1]]a')).toEqual([
+      { kind: 'same', text: '[' },
+      { kind: 'del', text: '[[T0]]' },
+      { kind: 'ins', text: '[[T1]]' },
+      { kind: 'same', text: 'a' },
+    ]);
   });
 
   it('handles empty strings', () => {

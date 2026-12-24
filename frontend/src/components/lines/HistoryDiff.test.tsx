@@ -21,7 +21,7 @@ describe('HistoryDiff', () => {
     expect(delGutter).toHaveClass('text-crimson')
     const delMark = delRow.querySelector('mark')
     expect(delMark).toBeInTheDocument()
-    expect(delMark?.textContent).toBe('back!')
+    expect(delMark?.textContent).toBe('back')
     expect(delMark).toHaveClass('bg-del-strong')
     const delTextCell = delRow.lastElementChild as HTMLElement
     expect(delTextCell.textContent).toBe('Get back!')
@@ -33,7 +33,7 @@ describe('HistoryDiff', () => {
     expect(addGutter).toHaveClass('text-moss-ink')
     const addMark = addRow.querySelector('mark')
     expect(addMark).toBeInTheDocument()
-    expect(addMark?.textContent).toBe('out!')
+    expect(addMark?.textContent).toBe('out')
     expect(addMark).toHaveClass('bg-add-strong')
   })
 
