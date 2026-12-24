@@ -187,6 +187,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Adds:** exact-match prefill (source of 6 or more characters, from approved lines), revision stage `tm`, sent to the runner as context only.
 - **Needs:** M1.
 - **Done when:** a line whose source equals an approved line's source arrives prefilled as `drafted`.
+- **Built 2026-12-25, the part inside one project:** repeated scenes (10 or more lines in a row) are translated once and copied. Spec `specs/2026-12-24-repeated-scenes-design.md`. The rest of M2g, across projects and single lines, stays parked.
 
 ### M3d Prompt Studio
 

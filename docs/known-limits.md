@@ -511,3 +511,20 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - If the server is stopped in the middle of an Install, the folder can hold new files that no record names. Import, Install and Uninstall then refuse; restore any `.tsumugi-orig` file and delete the other files Tsumugi added.
 - A file marked read-only in Windows gives "close the game and try again", which does not help. Clear the mark. None of the five test games has one.
 - A save made before the patch was installed is untested.
+
+## Repeated scenes
+
+A scene of 10 or more lines that a game stores twice is translated once, and the other places get a copy when the run ends.
+
+- A first copy still in Triage is copied as it stands, as `drafted`, so a build made before the next run has no Japanese hole. A flag or QC issue then shows once per copy, and a later run can spend Review, Auto-fix or Escalate calls on a copy, after which the two can differ.
+- A later edit to the first copy does not reach the others.
+- "Review accepted lines", "Polish accepted lines" and a redraft treat a copy as its own line. They cost calls for both, and the two can drift apart.
+- A discarded copy gets the same English back on the next run, as long as its first copy has English. To change it, type over it.
+- The first copy is first by file id, not by story order.
+- A scene stored three or more times can mix sources, because the first copy is picked per line. This needs copies that were partly translated or approved before the run.
+- The first copy is translated in its own surroundings, so a pronoun or a "you" at the edge of a scene can fit one place better than the other.
+- Review and Fluency see no English for a held scene next to the lines they work on: Review shows it in Japanese, Fluency leaves it out. This touches up to 10 lines (Review) or 15 (Fluency) at each edge.
+- Held lines stay `untranslated` until the run ends, unlike the other lines of the run. This is on purpose: the counts by status show them as waiting, and a Build made then ships them in Japanese.
+- Short replays, under 10 lines in a row, are still translated twice.
+- The assistant's run card still counts held lines.
+
