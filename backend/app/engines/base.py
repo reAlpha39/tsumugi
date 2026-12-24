@@ -135,6 +135,11 @@ class EngineAdapter(ABC):
         engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""
         return None
 
+    def starting_values(self, game_path: Path) -> dict:
+        """The `Project` columns a new project on this game starts with where they differ from the column defaults. It
+        must not raise over a game file it cannot read: the project is still created."""
+        return {}
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
 

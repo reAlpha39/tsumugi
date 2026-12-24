@@ -7,18 +7,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.db.models import Project, PromptTemplate
 from app.db.session import open_db
-from app.engines import detect
+from app.engines import BY_ENGINE, detect
+from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.prompt import DEFAULT_TEMPLATES
 
 DB_NAME = "project.db"
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _SUFFIX_ROOM = 8  # keeps "<slug>-<n>" within the 64-char slug limit
-# Engines whose new projects do not start from the column defaults. CatSystem2 shows text at two sizes: the box is the
-# small one, `cs2_normal_chars` the width of the normal one.
-_STARTING_VALUES = {
-    "catsystem2": {"chars_per_line": 80, "lines_per_box": 2, "parser_config": {"cs2_normal_chars": 68}},
-}
 
 
 @dataclass(frozen=True)
@@ -56,6 +52,8 @@ def create_project(
     check_inputs(game_path, extracted_dir, game_exe)
     if engine is None:  # the route passes what it detected; a direct caller gets the same answer here
         engine = (detected := detect(settings, game_path)) and detected.engine_name() or "kirikiri"
+    # Read before the folder and its database exist, so an unexpected error leaves no half-made project behind.
+    starting = BY_ENGINE.get(engine, KirikiriAdapter)(settings).starting_values(game_path)
     root = settings.workspace_root
     root.mkdir(parents=True, exist_ok=True)
     base = slugify(title)
@@ -79,7 +77,7 @@ def create_project(
                 game_exe=game_exe,
                 extracted_dir=str(extracted_dir) if extracted_dir else None,
                 engine=engine,
-                **_STARTING_VALUES.get(engine, {}),
+                **starting,
             )
         )
         db.add(

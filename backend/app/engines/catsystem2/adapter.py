@@ -263,6 +263,10 @@ class CatSystem2Adapter(EngineAdapter):
     def patch_filename(self) -> str:
         return "patch.int"
 
+    def starting_values(self, game_path: Path) -> dict:
+        # CatSystem2 shows text at two sizes: the box is the small one, `cs2_normal_chars` the width of the normal one.
+        return {"chars_per_line": 80, "lines_per_box": 2, "parser_config": {"cs2_normal_chars": 68}}
+
     def identify(self, game_path: Path) -> bool:
         """A `scene.int` in the folder root that is a `KIF` archive. A missing key is the import's to report."""
         try:

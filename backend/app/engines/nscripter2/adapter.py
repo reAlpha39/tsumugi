@@ -34,6 +34,7 @@ NOTHING_TO_EXTRACT = (
     "folder and archives"
 )
 LEFT_OUT_SHOWN = 20  # left-out lines named in the log message; the event's data holds them all
+SMALLEST_BOX = (25, 5)  # full-width cells by rows: the smallest measured, for a game that does not say its own
 _SCRIPT = re.compile(r"[0-9]{2}\.txt")
 _HEART_RULE = re.compile('"〓"\\s*,\\s*"[❤♥♡]"')
 _UTF8_FLAG = re.compile(r"^basic\.utf8_flag[ \t]*=[ \t]*1", re.MULTILINE)
@@ -68,6 +69,16 @@ class NScripter2Adapter(EngineAdapter):
 
     def patch_filename(self) -> str:
         return ""  # the patch is loose files
+
+    def starting_values(self, game_path: Path) -> dict:
+        """The game's own text box. A character takes a full cell, and a row filled exactly breaks itself, so a row
+        holds one half-width character less than twice the box."""
+        try:
+            box = _read_ui_box(read_game_files(game_path, {}))
+        except ImportFailed:
+            box = None
+        width, rows = box or SMALLEST_BOX
+        return {"chars_per_line": width * 2 - 1, "lines_per_box": rows}
 
     def identify(self, game_path: Path) -> bool:
         return is_game_folder(game_path)
@@ -246,12 +257,16 @@ def _report(log: EventLog, unreadable: dict[str, str], left_out: list[str]) -> N
                 data={"left_out": left_out})
 
 
-def _box(game: GameFiles, log: EventLog) -> tuple[int, int] | None:
+def _read_ui_box(game: GameFiles) -> tuple[int, int] | None:
     ui = game.files.get("00.txt")
     try:
-        box = read_box(ui.data.decode("cp932")) if ui else None
+        return read_box(ui.data.decode("cp932")) if ui else None
     except UnicodeDecodeError:
-        box = None
+        return None
+
+
+def _box(game: GameFiles, log: EventLog) -> tuple[int, int] | None:
+    box = _read_ui_box(game)
     if box is None:
         log.add("guard", "Build will refuse: the game's 00.txt does not say how big its text box is")
     return box
