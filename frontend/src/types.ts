@@ -375,7 +375,6 @@ export interface RunScope {
 
 export type ErrorLine = { id: number; file: string; label: string }
 
-// error_lines holds at most 20 lines; `errors` is the full count.
 export interface PatchShips {
   english: number
   accepted: number
@@ -405,12 +404,12 @@ export interface PatchInstall {
   exe: string | null
 }
 
+// error_lines holds at most 20 lines; `errors` is the full count.
 export type Readiness = Progress & { error_lines: ErrorLine[]; ships: PatchShips; build: PatchBuild; install: PatchInstall }
 
 export interface PatchBuilt {
   patch: string
   readiness: Readiness
-  font_lowered?: number // BGI: messages drawn at a smaller font; absent for a build made before this existed
 }
 
 export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'

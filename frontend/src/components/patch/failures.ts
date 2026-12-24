@@ -17,7 +17,8 @@ const TOOL_FAILED = /^([^\n]*? failed(?: on [^\n:]+)?): ?([\s\S]*)$/
 
 function fromMessage(message: string): PatchFailure {
   const [, title, output] = TOOL_FAILED.exec(message) ?? /^([^\n]*)\n?([\s\S]*)$/.exec(message)!
-  return output.trim() ? { title, output } : { title }
+  const text = output.trim()
+  return text ? { title, output: text } : { title }
 }
 
 export function actionFailure(err: unknown, fallback: string): PatchFailure {

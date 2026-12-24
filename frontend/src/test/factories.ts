@@ -405,7 +405,7 @@ export function readiness(
     errors,
     warnings: 0,
     error_lines: over.error_lines ?? [],
-    ships: { english: 6, accepted: 4, approved: 1, edited: 1, triage: 0, drafted: 0, errors, untranslated: 1, ...over.ships },
+    ships: { english: 6 - errors, accepted: 4 - errors, approved: 1, edited: 1, triage: 0, drafted: 0, errors, untranslated: 1, ...over.ships },
     build: {
       state: 'current',
       installable: true,
