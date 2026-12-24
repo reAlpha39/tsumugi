@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react'
 import { useContext } from 'react'
 import { Link } from 'react-router'
 import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
@@ -71,7 +72,10 @@ export function GameCard({ slug, readiness, failure, busy, filled, onInstall, on
       </dl>
       <div className="mt-auto flex flex-col gap-4">
         {!hostActions && (
-          <p className="text-muted">Install and uninstall work only on the machine that runs the server. {LAN_HINT}</p>
+          <div role="note" className="flex gap-2 rounded-control border border-rule bg-paper px-3 py-2.5 text-muted">
+            <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <p>Install and uninstall work only on the machine that runs the server. {LAN_HINT}</p>
+          </div>
         )}
         {failure && <FailureBox failure={failure} />}
         <div className="flex flex-wrap gap-2">

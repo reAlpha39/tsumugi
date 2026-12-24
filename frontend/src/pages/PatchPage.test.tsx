@@ -310,8 +310,9 @@ test('LAN client cannot install but can build, and sees no Launch', async () => 
     expect(button(name)).toHaveAttribute('title', 'host only')
   }
   expect(button('Build')).toBeEnabled()
-  expect(screen.getByText(/^Install and uninstall work only on the machine that runs the server\./)).toBeInTheDocument()
-  expect(screen.getByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toBeInTheDocument()
+  const notice = within(gameCard()).getByRole('note')
+  expect(notice).toHaveTextContent(/^Install and uninstall work only on the machine that runs the server\./)
+  expect(notice).toHaveTextContent('Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here.')
   expect(filled()).toEqual([])
 })
 
