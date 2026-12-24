@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { NoticeBox } from '../components/common/NoticeBox'
 import { secondaryButton } from '../components/common/buttons'
 import { Card } from '../components/common/Card'
 import { ListDetail } from '../components/common/ListDetail'
@@ -45,14 +46,9 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
       <h1 className={`whitespace-nowrap text-page font-semibold ${open ? 'max-[720px]:hidden' : ''}`}>Logs</h1>
 
       {status === 'loading' && runs.length === 0 ? null : status === 'failed' && runs.length === 0 ? (
-        <div>
-          <p role="alert" className="text-body text-crimson">
-            Could not load the runs.
-          </p>
-          <button type="button" onClick={reload} className={`mt-2 ${secondaryButton}`}>
-            Try again
-          </button>
-        </div>
+        <NoticeBox tone="error" action={<button type="button" onClick={reload} className={secondaryButton}>Try again</button>}>
+          Could not load the runs.
+        </NoticeBox>
       ) : runs.length === 0 ? (
         <Card className="flex flex-col items-start gap-2 p-6">
           <p className="text-body text-muted">No runs yet.</p>

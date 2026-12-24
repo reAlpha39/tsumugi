@@ -3,6 +3,7 @@ import { ApiError, approveLine, autofixLine, editLine, getLineDetail, getLineHis
 import { dropRead, historyKey, primeRead } from '../../services/primedReads'
 import type { LineDetail, LineOut } from '../../types'
 import { ButtonSpinner } from '../common/ButtonSpinner'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
@@ -220,7 +221,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     if (bodyRef.current) bodyRef.current.scrollTop = 0
   }, [shownId])
 
-  if (loadFailed && !ready) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
+  if (loadFailed && !ready) return <div className="p-6"><NoticeBox tone="error">Could not load the line.</NoticeBox></div>
   if (!loaded) return null
   const { line, before, after, reasons } = loaded.detail
   const title = orphaned ? line.file_path : `${line.file_path}, line ${line.ordinal}`
@@ -313,11 +314,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       </ScrollRegion>
 
       <div className="flex flex-col gap-2 border-t border-rule bg-surface px-5 py-3">
-        {error && (
-          <p role="alert" className="text-body text-crimson">
-            {error}
-          </p>
-        )}
+        {error && <NoticeBox tone="error">{error}</NoticeBox>}
         {message && (
           <p role="status" className="text-body text-muted">
             {message}

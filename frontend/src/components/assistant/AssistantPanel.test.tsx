@@ -151,14 +151,13 @@ test('the second message is refused while running with the server\'s text', asyn
   expect(alert.textContent).toBe('The assistant is still answering.')
 })
 
-test('a failed read shows its error in crimson while the chat stays', async () => {
+test('a failed read shows its error while the chat stays', async () => {
   mount(chat([msg(1, { text: 'still here' })]))
   await panel()
   vi.spyOn(api, 'getChat').mockRejectedValue(new api.ApiError(500, { detail: 'The server is down.' }))
   await userEvent.click(screen.getByRole('button', { name: 'reload' }))
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toBe('The server is down.')
-  expect(alert.className).toContain('text-crimson')
   expect(screen.getByText('still here')).toBeTruthy()
 })
 

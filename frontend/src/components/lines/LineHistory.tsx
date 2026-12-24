@@ -4,6 +4,7 @@ import { historyKey, takeRead } from '../../services/primedReads'
 import type { HistoryEntry } from '../../types'
 import { HistoryEntryItem } from './HistoryEntryItem'
 import { describeHistory } from './historyModel'
+import { NoticeBox } from '../common/NoticeBox'
 
 export function LineHistory({
   slug,
@@ -62,7 +63,7 @@ export function LineHistory({
   }, [slug, lineId, scope, refresh])
 
   if (failedScope === scope) {
-    return <p className="text-body text-crimson">Could not load the history.</p>
+    return <NoticeBox tone="error">Could not load the history.</NoticeBox>
   }
 
   if (entries === null) {

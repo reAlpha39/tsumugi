@@ -14,6 +14,7 @@ import {
 import { EngineContext, HostActionsContext, IsHostContext, importsDirectly } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage, importErrorMessage } from '../common/errors'
 import { DUMP_HOST_ONLY, LAN_HINT } from '../common/hostActions'
@@ -142,13 +143,9 @@ function DumpByPlaying({
           </div>
         </>
       )}
-      {status && !isHost && <p className="text-muted">{DUMP_HOST_ONLY}</p>}
+      {status && !isHost && <NoticeBox>{DUMP_HOST_ONLY}</NoticeBox>}
       {result && <ImportResult summary={result} />}
-      {error && (
-        <p role="alert" className="text-crimson">
-          {error}
-        </p>
-      )}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
     </div>
   )
 }
@@ -167,9 +164,7 @@ function Outcome({ status, events, summary, failureText, showNotes }: { status: 
     <>
       {status === 'cancelled' && <p role="status">Stopped. Nothing was imported.</p>}
       {(status === 'done_with_errors' || status === 'failed') && (
-        <p role="alert" className="text-crimson">
-          {failure ?? failureText}
-        </p>
+        <NoticeBox tone="error">{failure ?? failureText}</NoticeBox>
       )}
       {showNotes && typeof note === 'string' && (
         <section aria-labelledby="agent-notes">
@@ -330,7 +325,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
           </BusyButton>
         )}
       </div>
-      {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
+      {!hostActions && <NoticeBox>{LAN_HINT}</NoticeBox>}
       {running && <p role="status">{workingText}</p>}
       {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current.add(`${slug}:${activeId}:${approval.id}`); setPending((current) => current?.slug === slug && current.jobId === activeId && current.card.id === approval.id ? null : current) }} />}
       {jobId !== null && (
@@ -339,11 +334,7 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
         </div>
       )}
       {job?.finished_at && <Outcome status={job.status} events={events} summary={summary} failureText={failureText} showNotes={showNotes} />}
-      {error && (
-        <p role="alert" className="text-crimson">
-          {error}
-        </p>
-      )}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
     </div>
   )
 }
@@ -393,7 +384,7 @@ function JobWays({ slug, onImported, onFailed, autoStart, intro, buttonLabel = '
       {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && idle}
         intro={intro}
         buttonLabel={buttonLabel} workingText={workingText} failureText={failureText} showNotes={false} />}
-      {error && <p role="alert" className="text-crimson">{error}</p>}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
     </div>
   )
 }
@@ -440,7 +431,7 @@ function KirikiriWays({ slug, onImported, onFailed, autoStart }: { slug: string;
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
-      {error && <p role="alert" className="text-crimson">{error}</p>}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
     </div>
   )
 }

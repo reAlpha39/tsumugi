@@ -48,7 +48,7 @@ test('is a card with a primary Run button, secondary buttons and the shared cont
   expect(screen.getByRole('button', { name: 'Random lines' })).not.toHaveClass('bg-indigo-solid')
   expect(screen.getByLabelText('Lines to try')).toHaveClass('h-8', 'bg-input')
   expect(screen.getByLabelText('Runner')).toHaveClass('h-8', 'bg-input')
-  expect(screen.getByRole('alert')).toHaveClass('text-crimson')
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not start try.')
 })
 
 test('the Stop button is secondary while a try runs', () => {

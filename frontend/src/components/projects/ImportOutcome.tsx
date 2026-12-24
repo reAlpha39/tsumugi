@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { getFiles, getProject } from '../../services/api'
 import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
+import { NoticeBox } from '../common/NoticeBox'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { DeleteDialog } from './DeleteDialog'
 
@@ -38,7 +39,7 @@ function Imported({ slug }: { slug: string }): JSX.Element {
 
   return (
     <Card className="flex flex-col gap-3 p-4">
-      {loaded === 'error' && <p className="text-crimson">Could not load the project.</p>}
+      {loaded === 'error' && <NoticeBox tone="error">Could not load the project.</NoticeBox>}
       {loaded && loaded !== 'error' && (
         <p className="flex flex-wrap items-baseline gap-x-3">
           <span className="text-page font-semibold">{`${loaded.lines.toLocaleString('en-GB')} lines`}</span>

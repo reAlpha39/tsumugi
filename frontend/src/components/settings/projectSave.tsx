@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ButtonSpinner } from '../common/ButtonSpinner'
+import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import type { ProjectOut } from '../../types'
@@ -58,11 +59,7 @@ export function SaveRow({ label, state, onSave, note, disabled = false }: SaveRo
         </button>
         {state.saved && <span role="status" className="text-muted">{note ? `Saved. ${note}` : 'Saved'}</span>}
       </div>
-      {state.error && (
-        <p role="alert" className="mt-2 text-crimson">
-          {state.error}
-        </p>
-      )}
+      {state.error && <NoticeBox tone="error" className="mt-2">{state.error}</NoticeBox>}
     </div>
   )
 }

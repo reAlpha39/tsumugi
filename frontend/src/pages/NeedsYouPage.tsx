@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { Chip } from '../components/common/FilterChips'
 import { ListDetail } from '../components/common/ListDetail'
+import { NoticeBox } from '../components/common/NoticeBox'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
@@ -179,7 +180,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     setProjectReads((n) => n + 1)
   }
 
-  if (failed && !queue) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the queue.</p>
+  if (failed && !queue) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the queue.</NoticeBox></div>
   if (!queue) return null
   const select = (id: number) => {
     setQueue((prev) => prev && { ...prev, selected: id })

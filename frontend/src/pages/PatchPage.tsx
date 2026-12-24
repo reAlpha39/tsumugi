@@ -9,15 +9,7 @@ import { useLatestReply } from '../components/reference/useLatestReply'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
-
-const LOOSE_NOTE = 'The patch is installed as loose script files. Check in the game that the translated text shows.'
-/** What an install did to the game folder, for the engines where it is more than adding an archive. */
-const INSTALL_NOTES: Record<string, string> = {
-  bgi: LOOSE_NOTE,
-  artemis: LOOSE_NOTE,
-  siglus: "The game's Scene.pck was replaced. The original is kept beside it as Scene.pck.tsumugi-orig; Uninstall puts it back.",
-  advhd: "The game's script archives were replaced. Each original is kept beside it as <name>.tsumugi-orig; Uninstall puts them back.",
-}
+import { NoticeBox } from '../components/common/NoticeBox'
 
 type Action = 'build' | 'install' | 'uninstall' | 'launch'
 type Failure = PatchFailure & { action: Action }
@@ -30,7 +22,6 @@ function PatchScreen({ slug }: { slug: string }) {
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
-  const [note, setNote] = useState<string | null>(null)
 
   const shownBuild = useRef<string | null>(null)
   const [issue] = useLatestReply(slug)
@@ -58,10 +49,9 @@ function PatchScreen({ slug }: { slug: string }) {
   useAssistantChanges(() => void read().catch(() => {}))
 
   /** Runs one action and reads the state after it; `run` returns the state when its reply already carries it. */
-  const act = async (action: Action, run: () => Promise<Readiness | void>, fail: (err: unknown) => PatchFailure, done?: string) => {
+  const act = async (action: Action, run: () => Promise<Readiness | void>, fail: (err: unknown) => PatchFailure) => {
     setBusy(true)
     setFailure(null)
-    setNote(null)
     let next: Readiness | void = undefined
     let failed: Failure | null = null
     try {
@@ -77,11 +67,10 @@ function PatchScreen({ slug }: { slug: string }) {
       await read().catch(() => {})
     }
     setFailure(failed)
-    setNote(failed ? null : (done ?? null))
     setBusy(false)
   }
 
-  if (loadFailed && !readiness) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the patch readiness.</p>
+  if (loadFailed && !readiness) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the patch readiness.</NoticeBox></div>
   if (!readiness) return null
 
   const { build, install, errors } = readiness
@@ -118,7 +107,6 @@ function PatchScreen({ slug }: { slug: string }) {
             slug={slug}
             readiness={readiness}
             failure={buildFailed ? null : failure}
-            note={note}
             busy={busy}
             filled={filled}
             onInstall={() =>
@@ -126,7 +114,6 @@ function PatchScreen({ slug }: { slug: string }) {
                 'install',
                 async () => void (await installPatch(slug)),
                 (err) => actionFailure(err, 'The install failed.'),
-                INSTALL_NOTES[engine],
               )
             }
             onUninstall={() =>
@@ -134,7 +121,6 @@ function PatchScreen({ slug }: { slug: string }) {
                 'uninstall',
                 async () => void (await uninstallPatch(slug)),
                 (err) => actionFailure(err, 'The uninstall failed.'),
-                'Patch removed from the game folder.',
               )
             }
             onLaunch={() =>
@@ -142,7 +128,6 @@ function PatchScreen({ slug }: { slug: string }) {
                 'launch',
                 async () => void (await launchGame(slug)),
                 (err) => actionFailure(err, 'The game did not start.'),
-                'Game launched.',
               )
             }
           />

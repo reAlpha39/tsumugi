@@ -3,6 +3,7 @@ import { HostActionsContext } from '../../context'
 import { putExtractMode, putExtractRunner } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { ModeSwitch } from '../assistant/ModeSwitch'
+import { NoticeBox } from '../common/NoticeBox'
 import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
@@ -49,6 +50,6 @@ export function ExtractAgentControls({ slug, runners, runner, mode, disabled, on
         {type && <RunnerTypeTag id={tagId} type={type} disabled={disabled || saving || !runnersLoaded} />}
       </span>
     </label>
-    {selected?.type === 'api' && <><ModeSwitch mode={mode} onChange={(next) => void saveMode(next)} disabled={disabled || saving || !hostActions} />{!hostActions && <p className="text-muted">{LAN_HINT}</p>}</>}
+    {selected?.type === 'api' && <><ModeSwitch mode={mode} onChange={(next) => void saveMode(next)} disabled={disabled || saving || !hostActions} />{!hostActions && <NoticeBox>{LAN_HINT}</NoticeBox>}</>}
   </div>
 }

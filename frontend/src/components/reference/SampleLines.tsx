@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { getLines } from '../../services/api'
 import type { LineOut, LinesParams } from '../../types'
 import { LineLink } from '../common/LineLink'
+import { NoticeBox } from '../common/NoticeBox'
 import { detailMessage } from '../common/errors'
 import { markTerms } from './markTerms'
 
@@ -51,7 +52,7 @@ export function SampleLines({ slug, params, mark }: SampleLinesProps): JSX.Eleme
     }
   }
 
-  if (error && items.length === 0) return <p role="alert" className="mt-7 text-meta text-crimson">{error}</p>
+  if (error && items.length === 0) return <NoticeBox tone="error" className="mt-7">{error}</NoticeBox>
   if (!total) return null
   return (
     <section className="mt-7">
@@ -67,7 +68,7 @@ export function SampleLines({ slug, params, mark }: SampleLinesProps): JSX.Eleme
           </li>
         ))}
       </ul>
-      {error && <p role="alert" className="text-meta text-crimson">{error}</p>}
+      {error && <NoticeBox tone="error">{error}</NoticeBox>}
       {items.length < total && (
         <button
           type="button"

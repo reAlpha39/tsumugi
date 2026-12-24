@@ -118,7 +118,7 @@ test('checkboxes show only with picked, and onPick gets the spelling', async () 
 test('a failed fetch shows Could not load lines.', async () => {
   vi.spyOn(api, 'getLines').mockRejectedValue(new Error('boom'))
   show(two)
-  expect(await screen.findByText('Could not load lines.')).toHaveClass('text-crimson')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load lines.')
   expect(screen.getAllByText('Could not load lines.')).toHaveLength(1)
 })
 

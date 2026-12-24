@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { NoticeBox } from '../common/NoticeBox'
 import { ScrollRegion } from '../common/ScrollRegion'
 
 export function SectionPage({
@@ -21,9 +22,7 @@ export function SectionPage({
         {help && <p className="text-muted">{help}</p>}
       </div>
       {failed ? (
-        <p role="alert" className="text-crimson">
-          Could not load the settings.
-        </p>
+        <NoticeBox tone="error">Could not load the settings.</NoticeBox>
       ) : scroll ? (
         <ScrollRegion label={title} className="relative flex flex-1 flex-col gap-3.5 pr-1">
           {children}

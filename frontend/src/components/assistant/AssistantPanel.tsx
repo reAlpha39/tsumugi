@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { BusyButton } from '../common/BusyButton'
+import { NoticeBox } from '../common/NoticeBox'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { ActionCard } from './ActionCard'
 import { useAssistant } from './assistantContext'
@@ -110,7 +111,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
         )}
       />
       <div className="flex flex-col gap-2 border-t border-rule p-3">
-        {loadError && <p role="alert" className="text-meta text-crimson">{loadError}</p>}
+        {loadError && <NoticeBox tone="error">{loadError}</NoticeBox>}
         <textarea
           ref={composer}
           aria-label="Message"

@@ -12,6 +12,7 @@ import { useScriptsUrl } from '../components/lines/useScriptsUrl'
 import { useShellRefresh } from '../context'
 import { ApiError, getFiles, getLineCounts, getLineDetail } from '../services/api'
 import type { FileOut, LineOut } from '../types'
+import { NoticeBox } from '../components/common/NoticeBox'
 
 interface AllLinesPageProps {
   slug: string
@@ -282,7 +283,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           className="w-[380px] max-xl:w-[360px] max-[720px]:w-full!"
         />
       </header>
-      {notice && <p role="alert" className="text-body text-crimson">{notice}</p>}
+      {notice && <NoticeBox tone="error">{notice}</NoticeBox>}
       <div className={`grid min-h-[480px] flex-1 gap-4 ${cards} max-[720px]:grid-cols-1!`}>
         <div className={`flex min-h-0 flex-col *:flex-1 ${open ? 'max-xl:hidden' : ''} ${phoneOnly('scenes')}`}>
           <SceneList

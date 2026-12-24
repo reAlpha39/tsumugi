@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
+import { NoticeBox } from '../common/NoticeBox'
 import { LAN_HINT } from '../common/hostActions'
 import { GetScriptsPanel } from './GetScriptsPanel'
 import { ImportOutcome } from './ImportOutcome'
@@ -29,7 +30,7 @@ export function NewProjectFlow() {
   }, [project])
 
   if (!hostActions) {
-    return <p className="text-muted">Creating projects works only on the PC running Game Translator. {LAN_HINT}</p>
+    return <NoticeBox onPage>Creating projects works only on the PC running Game Translator. {LAN_HINT}</NoticeBox>
   }
 
   const byJob = project ? extractsByJob(project.engine) || (project.engine === 'kirikiri' && !project.extracted_dir) : false

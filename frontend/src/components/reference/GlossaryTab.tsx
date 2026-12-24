@@ -1,5 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useRef, useState, type JSX } from 'react'
+import { NoticeBox } from '../common/NoticeBox'
 import { secondaryButton } from '../common/buttons'
 import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
@@ -131,10 +132,9 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   }
 
   const loadError = failed && (
-    <div role="alert" className="flex items-center gap-3 text-body text-crimson">
+    <NoticeBox tone="error" action={<button type="button" onClick={retry} className={secondaryButton}>Retry</button>}>
       Could not load the glossary.
-      <button type="button" onClick={retry} className={secondaryButton}>Retry</button>
-    </div>
+    </NoticeBox>
   )
   const entryRow = shownRow && rows && sources ? entryRowOf(shownRow, rows) : null
   if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
@@ -163,7 +163,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
           <button type="button" aria-label="Back to list" onClick={() => (edit ? setEdit(null) : url.setItem(null))} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
-          {editGone && <p role="alert" className="mb-3 text-body text-crimson">This entry was deleted.</p>}
+          {editGone && <NoticeBox tone="error" className="mb-3">This entry was deleted.</NoticeBox>}
           {edit && !editGone ? (
             <EntryEdit
               key={edit.id ?? 'new'}

@@ -5,6 +5,7 @@ import { ApiError, approveLine, editLine, previewLine, retranslateLine } from '.
 import type { LineOut, LineStatus, Preview } from '../../types'
 import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
+import { NoticeBox } from '../common/NoticeBox'
 import { Pill, type PillTone } from '../common/Pill'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import type { AutofixNote } from './autofixMessage'
@@ -228,7 +229,7 @@ export function LineCard({
           />
           {autofixPending && <p className="text-meta text-muted">Waiting for the auto-fix runner</p>}
           {autofixNote?.kind === 'kept' && <p role="status" className="text-body text-muted">{autofixNote.text}</p>}
-          {autofixNote?.kind === 'failed' && <p role="alert" className="text-body text-crimson">{autofixNote.text}</p>}
+          {autofixNote?.kind === 'failed' && <NoticeBox tone="error">{autofixNote.text}</NoticeBox>}
           {line.speaker_raw && !line.speaker_en && (
             <p className="text-meta text-ochre-ink">
               The game will show {line.speaker_raw} in the name box.{' '}

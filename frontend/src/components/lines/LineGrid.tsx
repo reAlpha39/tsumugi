@@ -9,6 +9,7 @@ import { MaskedText } from '../common/MaskedText'
 import { agentNote, isEditable } from './scriptsModel'
 import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
+import { NoticeBox } from '../common/NoticeBox'
 import { showError } from '../common/toast'
 
 const ROW_HEIGHT = 64
@@ -239,14 +240,12 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     }
   }
 
-  if (failed && !loaded) return <p className="p-6 text-body text-crimson">Could not load the lines.</p>
+  if (failed && !loaded) return <div className="p-6"><NoticeBox tone="error">Could not load the lines.</NoticeBox></div>
   if (loaded && total === 0) return <p className="p-6 text-body text-muted">No lines match these filters.</p>
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {error && (
-        <p role="alert" className="border-b border-rule px-4 py-2 text-body text-crimson">
-          {error}
-        </p>
+        <div className="border-b border-rule px-4 py-2"><NoticeBox tone="error">{error}</NoticeBox></div>
       )}
       {notice && (
         <p role="status" className="border-b border-rule px-4 py-2 text-body text-muted">

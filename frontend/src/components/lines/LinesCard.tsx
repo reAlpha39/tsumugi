@@ -4,6 +4,7 @@ import { getLineCounts } from '../../services/api'
 import type { LineCounts } from '../../types'
 import { FilterChips, type Chip } from '../common/FilterChips'
 import type { LineFilters } from './useLinePages'
+import { NoticeBox } from '../common/NoticeBox'
 
 interface LinesCardProps {
   slug: string
@@ -86,7 +87,7 @@ export function LinesCard({ slug, scope, title, subtitle, onClearSearch, initial
         {counts ? <div data-layout-scroll aria-busy={countsBusy || undefined} className={`mt-4 ${countsBusy ? 'opacity-55' : ''} flex flex-col gap-4 max-[720px]:-mx-4 max-[720px]:flex-row max-[720px]:gap-3 max-[720px]:overflow-x-auto max-[720px]:px-4`}>
           <FilterChips className="max-[720px]:flex-nowrap" label="Status" chips={statuses} active={selected.status} disableEmpty onChange={status => setSelection({ ...selected, status: selected.status === status ? '' : status })} />
           <FilterChips className="max-[720px]:flex-nowrap" label="Problems" chips={problems} active={selected.problem} disableEmpty onChange={problem => setSelection({ ...selected, problem: selected.problem === problem ? '' : problem })} />
-        </div> : <p className="mt-4 text-meta text-muted">{failed ? 'Could not load filter counts.' : 'Loading filter counts…'}</p>}
+        </div> : failed ? <NoticeBox tone="error" className="mt-4">Could not load filter counts.</NoticeBox> : <p className="mt-4 text-meta text-muted">Loading filter counts…</p>}
       </header>
       <div aria-hidden="true" className="grid grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)_20px] gap-6 border-b border-rule px-5 py-3 text-meta text-muted max-[720px]:hidden"><span>Line</span><span>Japanese</span><span>English</span><span /></div>
       {/* oxlint-disable-next-line react/refs -- reportTotal reads the ref only when the grid calls it */}

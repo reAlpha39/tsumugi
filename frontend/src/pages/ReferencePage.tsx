@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { NoticeBox } from '../components/common/NoticeBox'
 import { revealTab } from '../components/common/revealTab'
 import { useBlocker } from 'react-router'
 import { useAssistantChanges } from '../components/assistant/assistantContext'
@@ -160,7 +161,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         onRejectAll={() => act(async () => void (await rejectRemaining(slug)), 'Could not reject all proposals.')}
       />
 
-      {loadFailed && !state && <p role="alert" className="text-body text-crimson">Could not load Reference.</p>}
+      {loadFailed && !state && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
       {statusMessage && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>
       )}

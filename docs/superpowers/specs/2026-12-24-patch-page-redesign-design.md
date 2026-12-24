@@ -38,7 +38,7 @@ Title "Patch", then two cards of equal height, side by side from a content width
 1. Heading "Game" and a pill: `Not installed`, `Installed` (moss), `Older build` (ochre) or `Install failed` (crimson).
 2. Rows: **Folder**, **Executable** (the file name; "Not set", linking to Game settings, when there is none), **Engine**, **Installed as**.
 3. **Install**, **Launch**, and a quiet **Uninstall** that shows only when there is something to remove.
-4. Grey text above the buttons: today's LAN sentences, the engine notes after an install (loose scripts, Siglus, AdvHD), "Patch removed from the game folder." and "Game launched."
+4. No text after an action: the pill and the "Installed as" row say what happened (owner, 2026-12-24, after seeing it live). One notice stays, in a neutral box with an info icon, on a LAN device while host actions are off, because it says how to turn them on.
 
 The project title is not used: the owner typed it, and the nav rail already shows it.
 
@@ -46,7 +46,7 @@ The project title is not used: the owner typed it, and the nav rail already show
 
 One button, the next step: Build when there is no current patch, then Install when it is not installed or an older build is, then Launch. After a failed build it is the fix, when there is one.
 
-Launch is off when no executable is set. When the next step's button is off (that case, or a LAN device), no other button is filled. The `host only` tooltip stays. Install is on only when the server says the patch can be installed (`installable` below).
+Launch shows only on the machine that runs the server, and is off when no executable is set. When the next step's button is off (that case, or a LAN device), no other button is filled. The `host only` tooltip stays. Install is on only when the server says the patch can be installed (`installable` below).
 
 The pills sit in `role="status"` regions, so a finished build or install is still announced; the lines "Installed as …" and the built path under the buttons go, because the rows show them.
 
@@ -131,7 +131,7 @@ Counts per script, a build history, the size of the patch, and any change to wha
 ## Tests
 
 - Backend: every `build.state` and `install.state`; a failed and a killed build on a loose-script engine; stale after a renamed character, a new box width, a re-import that changes a line and an edit, and still current after a Review keep and, outside Artemis, a new glossary term; a record without a digest; an install from before the column, then a build; `ships` adding up with an accepted line in error, a drafted line in error and a failed line without a translation; `english` equal to the lines `collect_exports` takes; `removable` with only a DLL; the column's absence on an older database; each build error's code; the assistant's answers without paths. Overview's tests pass, apart from the new cases.
-- Frontend: pills and the filled button per state, each error in its card with its button, a failed build with the old patch gone and still there, no executable, Uninstall hidden, LAN rules, engine notes, the QC errors card.
+- Frontend: pills and the filled button per state, each error in its card with its button, a failed build with the old patch gone and still there, no executable, Uninstall hidden, LAN rules, no text after an action, the QC errors card.
 - e2e smoke: its two sentences and the path on this page are replaced by the new text.
 - e2e layout: the page at 390, 896 and 1440 px in both themes, normal, with a long error, and with 20 error lines (replies faked; the seed has none).
 
