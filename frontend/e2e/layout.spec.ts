@@ -1693,6 +1693,26 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('the CatSystem2 text box fits', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      const body = await response.json()
+      await route.fulfill({ response, json: { ...body, engine: 'catsystem2', parser_config: { ...body.parser_config, cs2_normal_chars: 68 } } })
+    })
+    for (const theme of ['light', 'dark']) {
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/settings/text-box')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await expect(page.getByRole('spinbutton', { name: 'Characters at normal size' })).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+      }
+    }
+    await page.unroute('**/api/projects/layout')
+  })
+
   test('the rail is 208 px at 1440 and 56 px at 896; the Projects theme switch stays segmented at 1440', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const rail = page.getByRole('navigation', { name: 'Project' })
