@@ -74,6 +74,14 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "flag": what you cannot settle alone; for a line with "earlier", only if the earlier English is wrong as well. A short note explaining the issue is required.
 ```
 
+## Small end-to-end check, 2026-12-22
+
+Real pipeline code on throwaway copies of `one-night-after`, 13 Codex calls (`.superpowers/small-field/run.py`). One reader (Claude), not blind.
+
+- **Resumed run, 30 Fluency lines, new Review prompt on Sol.** The first run restored 15 of them. This run kept 29 and restored 1 (#28119, "black gyaru"); Verify was asked once, in the first Review, and agreed. Review 16,370 input tokens, Verify 11,705.
+- **Auto-fix, the same 30 lines from 6 files on `gpt-6-luna` high.** Packed: 2 calls, 28,278 input tokens. Per file, as before: 9 calls, 102,391. Both cleared all 30 lines in QC.
+- **Reading the fixes.** Packed: #363 drops a clause, #1257 moves narration to the past tense, #1557 turns "you" into "her", #1584 adds a detail not in the line. Per file: seven lines speak of the listener in the third person, and #674 is garbled by it. Both are wrong on #1579, where the glossary form "Auntie" is forced on someone's parents.
+
 ## Live run on `dc5fl-test`, 2026-12-22
 
 The same 99-line file (`5fd_aik19610329b`) through Fluency (`codex-gpt-6-luna-high`) and re-review (`codex-gpt-6.2-sol`), Verify on `vertex-deepseek-4.1-flash`. Job 46 used the default Review prompt, job 47 the material-only one. The second run started from the first run's text, so the rewrites differ. One reader (Claude), not blind. Prompt and runners were put back.
