@@ -12,6 +12,7 @@ from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
+from app.engines.yuris.adapter import YurisAdapter
 from app.patching import collect_exports
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 from tests.engines.advhd.helpers import advhd_game
@@ -305,6 +306,21 @@ def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slu
         raise subprocess.CalledProcessError(1, n, "", "no files")
 
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
+
+
+def test_an_empty_yuris_build_is_nothing_to_export(client, project_slug, db_for, monkeypatch):
+    # Yu-ris says it with a RuntimeError, not the ValueError the other engines raise. Its real export wants an
+    # imported Yu-ris game before it gets that far, so the raise is patched in.
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "yuris"
+        db.commit()
+
+    def refuses(self, workdir, config, messages, out_dir, names=None):
+        raise RuntimeError("nothing to export")
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", refuses)
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
 

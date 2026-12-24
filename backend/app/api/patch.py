@@ -40,12 +40,10 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
     except UnencodableText as e:  # `lines` for the page; `detail` is what the assistant's tool reports
         lines = [f"{rel}:{ordinal}" for rel, ordinal in e.lines[:MAX_NAMED]]
         return JSONResponse({"detail": str(e), "lines": lines, "total": len(e.lines)}, status_code=422)
-    except ValueError as e:
-        if str(e) != "nothing to export":
-            raise HTTPException(status_code=409, detail=str(e)) from None
-        return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
-    except (ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
-        raise HTTPException(status_code=424, detail=str(e)) from None
+    except (ValueError, ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
+        if str(e) == "nothing to export":  # a ValueError or a RuntimeError, depending on the engine
+            return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
+        raise HTTPException(status_code=409 if isinstance(e, ValueError) else 424, detail=str(e)) from None
     except OSError as e:  # the workspace could not be read or written
         raise HTTPException(status_code=422, detail=str(e)) from None
     reply = {"patch": str(patch), "readiness": _readiness(ctx, request.app.state.settings)}

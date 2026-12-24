@@ -92,7 +92,7 @@ def _apply(env, args):
 
 def _build_patch(env, args):
     data = call_route(patch.build, request=AppRequest(env.app), ctx=env.ctx)
-    if isinstance(data, JSONResponse):  # the route answers a stale export or an empty one itself, not by raising
+    if isinstance(data, JSONResponse):  # the route answers stale, empty and Shift-JIS refusals itself, not by raising
         body = json.loads(data.body)
         detail = f"{body['detail']} ({body['file']})" if body.get('file') else body['detail']
         raise ToolError(f'{data.status_code}: {detail}')
