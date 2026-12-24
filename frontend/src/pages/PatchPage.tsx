@@ -1,9 +1,11 @@
-import { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useAssistantChanges } from '../components/assistant/assistantContext'
 import { BuildCard } from '../components/patch/BuildCard'
 import { GameCard } from '../components/patch/GameCard'
 import { QcErrorsCard } from '../components/patch/QcErrorsCard'
 import { actionFailure, buildFailure, type PatchFailure } from '../components/patch/failures'
 import { nextStep, type Step } from '../components/patch/nextStep'
+import { useLatestReply } from '../components/reference/useLatestReply'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
@@ -30,16 +32,30 @@ function PatchScreen({ slug }: { slug: string }) {
   const [failure, setFailure] = useState<Failure | null>(null)
   const [note, setNote] = useState<string | null>(null)
 
+  const shownBuild = useRef<string | null>(null)
+  const [issue] = useLatestReply(slug)
+
+  const show = useCallback((next: Readiness) => {
+    // another build than the one on screen (the assistant's) answers a failed one
+    if (next.build.built_at !== shownBuild.current) setFailure((last) => (last?.action === 'build' ? null : last))
+    shownBuild.current = next.build.built_at
+    setReadiness(next)
+  }, [])
+
+  /** Every read goes through here, so an older reply never replaces a newer one. */
+  const read = useCallback(() => {
+    const apply = issue()
+    return getReadiness(slug).then((loaded) => {
+      if (apply()) show(loaded)
+    })
+  }, [slug, issue, show])
+
   useEffect(() => {
-    let current = true
-    getReadiness(slug).then(
-      (loaded) => current && setReadiness(loaded),
-      () => current && setLoadFailed(true),
-    )
-    return () => {
-      current = false
-    }
-  }, [slug])
+    read().catch(() => setLoadFailed(true))
+  }, [read])
+
+  // a read that fails keeps the last state
+  useAssistantChanges(() => void read().catch(() => {}))
 
   /** Runs one action and reads the state after it; `run` returns the state when its reply already carries it. */
   const act = async (action: Action, run: () => Promise<Readiness | void>, fail: (err: unknown) => PatchFailure, done?: string) => {
@@ -53,15 +69,19 @@ function PatchScreen({ slug }: { slug: string }) {
     } catch (err) {
       failed = { ...fail(err), action }
     }
-    // a read that fails too keeps the last state, and the action's own error is enough
-    next ??= await getReadiness(slug).catch(() => undefined)
-    if (next) setReadiness(next)
+    if (next) {
+      issue()() // the reply's state counts as a read issued now
+      show(next)
+    } else {
+      // a read that fails too keeps the last state, and the action's own error is enough
+      await read().catch(() => {})
+    }
     setFailure(failed)
     setNote(failed ? null : (done ?? null))
     setBusy(false)
   }
 
-  if (loadFailed) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the patch readiness.</p>
+  if (loadFailed && !readiness) return <p className="p-5 text-body text-crimson max-[720px]:p-4">Could not load the patch readiness.</p>
   if (!readiness) return null
 
   const { build, install, errors } = readiness

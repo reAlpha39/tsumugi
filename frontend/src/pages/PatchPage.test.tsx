@@ -1,25 +1,40 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
+import type { ReactNode } from 'react'
+import { AssistantContext, useAssistant } from '../components/assistant/assistantContext'
 import { formatStarted } from '../components/logs/format'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
+import { deferred } from '../test/deferred'
 import { readiness } from '../test/factories'
 import type { PatchBuild, PatchInstall, Readiness } from '../types'
 import { PatchPage } from './PatchPage'
 
+/** The assistant as the page sees it, with its count of changes to the project. */
+function Assistant({ changes, children }: { changes: number; children: ReactNode }) {
+  const outside = useAssistant()
+  return <AssistantContext.Provider value={{ ...outside, changes }}>{children}</AssistantContext.Provider>
+}
+
+/** Returns what tells the page that the assistant changed the project. */
 function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri') {
-  return render(
-    <IsHostContext.Provider value={isHost}>
-      <HostActionsContext.Provider value={hostActions}>
-        <EngineContext.Provider value={engine}>
-          <MemoryRouter>
-            <PatchPage slug="s" />
-          </MemoryRouter>
-        </EngineContext.Provider>
-      </HostActionsContext.Provider>
-    </IsHostContext.Provider>,
+  const tree = (changes: number) => (
+    <Assistant changes={changes}>
+      <IsHostContext.Provider value={isHost}>
+        <HostActionsContext.Provider value={hostActions}>
+          <EngineContext.Provider value={engine}>
+            <MemoryRouter>
+              <PatchPage slug="s" />
+            </MemoryRouter>
+          </EngineContext.Provider>
+        </HostActionsContext.Provider>
+      </IsHostContext.Provider>
+    </Assistant>
   )
+  let changes = 0
+  const { rerender } = render(tree(changes))
+  return () => act(async () => rerender(tree(++changes)))
 }
 
 const NOT_BUILT: Partial<PatchBuild> = { state: 'not_built', installable: false, built_at: null, file: null, errors_left_out: null }
@@ -28,9 +43,9 @@ const STALE: Partial<PatchBuild> = { state: 'stale', changed_lines: 41 }
 
 async function open(state: Readiness = readiness(), isHost = true, hostActions = isHost, engine = 'kirikiri') {
   const get = vi.spyOn(api, 'getReadiness').mockResolvedValue(state)
-  renderPatch(isHost, hostActions, engine)
+  const assistantChange = renderPatch(isHost, hostActions, engine)
   await screen.findByRole('heading', { name: 'Game' })
-  return get
+  return Object.assign(get, { assistantChange })
 }
 
 const button = (name: string) => screen.getByRole('button', { name })
@@ -383,4 +398,56 @@ test('the page title is outside the cards', async () => {
   expect(gameCard()).toHaveClass('rounded-card')
   expect(buildCard()).toHaveClass('rounded-card')
   expect(screen.getByRole('heading', { name: 'Patch', level: 2 }).closest('.rounded-card')).toBeNull()
+})
+
+test('an assistant build shows without a reload', async () => {
+  const get = await open(readiness({ build: NOT_BUILT }))
+  get.mockResolvedValue(readiness())
+  await get.assistantChange()
+  expect(pill(buildCard())).toHaveTextContent('Up to date')
+  expect(button('Install')).toBeEnabled()
+  expect(filled()).toEqual(['Install'])
+})
+
+test('a failed read after an assistant change keeps the state', async () => {
+  const get = await open()
+  get.mockRejectedValue(new TypeError('fetch failed'))
+  await get.assistantChange()
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(pill(buildCard())).toHaveTextContent('Up to date')
+})
+
+test('an assistant build clears a failed build', async () => {
+  const get = await open(readiness({ build: STALE }))
+  reject('buildPatch', 424, { detail: 'broke' })
+  await click('Build')
+  expect(await screen.findByRole('alert')).toHaveTextContent('broke')
+  get.mockResolvedValue(readiness({ build: { built_at: '2026-12-24T11:00:00Z' } }))
+  await get.assistantChange()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(pill(buildCard())).toHaveTextContent('Up to date')
+})
+
+test("an assistant edit keeps the failed build's lines", async () => {
+  const get = await open()
+  reject('buildPatch', 422, { detail: 'x', lines: ['a.bgi:3'], total: 1 })
+  await click('Build')
+  expect(await screen.findByRole('alert')).toHaveTextContent('a.bgi:3')
+  get.mockResolvedValue(readiness({ build: STALE }))
+  await get.assistantChange()
+  expect(get).toHaveBeenCalledTimes(3)
+  expect(screen.getByRole('alert')).toHaveTextContent('a.bgi:3')
+})
+
+test('an older read never replaces a newer one', async () => {
+  const get = await open(readiness({ build: NOT_BUILT }))
+  const older = deferred<Readiness>()
+  const newer = deferred<Readiness>()
+  get.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+  await get.assistantChange()
+  await get.assistantChange()
+  await act(async () => newer.resolve(readiness()))
+  await act(async () => older.resolve(readiness({ build: STALE })))
+  expect(pill(buildCard())).toHaveTextContent('Up to date')
 })
