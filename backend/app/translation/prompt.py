@@ -18,6 +18,7 @@ STAGE_VARIABLES = {
     "escalate": frozenset(_TRANSLATING | {"term_rule"}),
     "escalate_group": frozenset(_TRANSLATING | {"term_rule", "span"}),
     "rereview_check": frozenset({"characters", "glossary", "recall", "scene", "lines"}),
+    "rereview_check_group": frozenset({"characters", "glossary", "recall", "scene", "lines"}),
     "judge": frozenset({"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
 CHIP_VARIABLES = {
@@ -565,6 +566,47 @@ Scene (Japanese, with the current English of the other lines; ">>" marks the lin
 
 Reply with only a JSON object mapping the line id to {"action": "keep" | "restore" | "flag", "note": "..."}. For restore and flag, the note names the material error in one sentence."""
 
+# The grouped re-review check wording as measured: the one-line template with these edits.
+_SCENE_RULE = ("You see the whole scene in Japanese, with the current English of the other lines, and the line under review: "
+               "its Japanese, its earlier English and the Fluency rewrite. Earlier lines of the story that share words with "
+               "the line are also shown; use them to resolve callbacks and who or what the line refers to when the scene "
+               "alone does not say.")
+_CHECK_GROUP_SYSTEM_EDITS = (
+    ("A Fluency editor rewrote one line of the English. You decide whether the rewrite stays.",
+     "A Fluency editor rewrote several lines of the English. You decide for each of them, on its own, whether the "
+     "rewrite stays."),
+    (_SCENE_RULE,
+     "You see the scenes in Japanese, with the current English of the other lines, and the lines under review: for each, "
+     "its Japanese, its earlier English and the Fluency rewrite. Earlier lines of the story that share words with them "
+     "are also shown; use them to resolve callbacks and who or what a line refers to when the scene alone does not say."),
+)
+_CHECK_GROUP_USER_EDITS = (
+    ("share words with the line under review (", "share words with the lines under review ("),
+    ('Scene (Japanese, with the current English of the other lines; ">>" marks the line under review):',
+     'Scenes (Japanese, with the current English of the other lines; ">> [#id]" marks a line under review, "..." marks '
+     'lines left out):'),
+    ("Reply with only a JSON object mapping the line id to",
+     "Reply with only a JSON object mapping each line id under review to"),
+)
+
+
+def _anchored(text: str, edits: tuple[tuple[str, str], ...]) -> str:
+    """The text with each (old, new) edit applied; ValueError names an anchor not found exactly once."""
+    for old, _ in edits:
+        if text.count(old) != 1:
+            raise ValueError(f"anchor not found exactly once: {old[:60]!r}")
+    for old, new in edits:
+        text = text.replace(old, new)
+    return text
+
+
+def grouped_check_templates(system: str, user: str) -> tuple[str, str]:
+    """The re-review check template pair reworded for several lines per call."""
+    return _anchored(system, _CHECK_GROUP_SYSTEM_EDITS), _anchored(user, _CHECK_GROUP_USER_EDITS)
+
+
+REREVIEW_CHECK_GROUP_SYSTEM, REREVIEW_CHECK_GROUP_USER = grouped_check_templates(REREVIEW_CHECK_SYSTEM, REREVIEW_CHECK_USER)
+
 # The grouped Escalate wording the 2026-12-20 pilot measured: today's escalate template with these edits
 # (old text, new text); each old text must occur exactly once.
 _ESCALATE_GROUP_SYSTEM_EDITS = (
@@ -586,15 +628,7 @@ _ESCALATE_GROUP_USER_EDITS = (
 
 def grouped_escalate_templates(system: str, user: str) -> tuple[str, str]:
     """The escalate template pair reworded for several lines per call; ValueError names an anchor not found once."""
-    parts = []
-    for text, edits in ((system, _ESCALATE_GROUP_SYSTEM_EDITS), (user, _ESCALATE_GROUP_USER_EDITS)):
-        for old, _ in edits:
-            if text.count(old) != 1:
-                raise ValueError(f"anchor not found exactly once: {old[:60]!r}")
-        for old, new in edits:
-            text = text.replace(old, new)
-        parts.append(text)
-    return parts[0], parts[1]
+    return _anchored(system, _ESCALATE_GROUP_SYSTEM_EDITS), _anchored(user, _ESCALATE_GROUP_USER_EDITS)
 
 
 ESCALATE_GROUP_SYSTEM, ESCALATE_GROUP_USER = grouped_escalate_templates(ESCALATE_SYSTEM, ESCALATE_USER)
@@ -609,4 +643,5 @@ DEFAULT_TEMPLATES = {
     "escalate_group": ("Default escalate (grouped)", ESCALATE_GROUP_SYSTEM, ESCALATE_GROUP_USER),
     "judge": ("Default judge", JUDGE_SYSTEM, JUDGE_USER),
     "rereview_check": ("Default re-review check", REREVIEW_CHECK_SYSTEM, REREVIEW_CHECK_USER),
+    "rereview_check_group": ("Default re-review check (grouped)", REREVIEW_CHECK_GROUP_SYSTEM, REREVIEW_CHECK_GROUP_USER),
 }
