@@ -27,6 +27,7 @@ example `HIBIKI_REAL_GAME`, which runs `tests/engines/hibiki/test_real_game.py` 
 
 ```
 VNTRANSLATIONTOOLS_DIR=path/to/VNTranslationTools
+CATSYSTEM2_REAL_GAME=path/to/first game;path/to/second game
 ```
 
 The product itself never reads `local.env`; the server's own settings live in `settings.json` under `GT_CONFIG_DIR`.

@@ -38,7 +38,7 @@ def _runner_name(env, stage, args):
         return name
     with env.ctx.Session() as db:
         stage_runners = db.get(Project, env.ctx.slug).stage_runners or {}
-    name = stage_runners.get('escalate' if stage == 'escalate_group' else stage) or (stage_runners.get('draft') if stage == 'autofix' else None)
+    name = stage_runners.get('escalate' if stage in ('escalate_group', 'rereview_check', 'rereview_check_group') else stage) or (stage_runners.get('draft') if stage == 'autofix' else None)
     if not name:
         raise ToolError(f'409: no runner set for {stage} stage')
     return name

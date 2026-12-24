@@ -31,6 +31,7 @@ export const ENGINE_LABELS: Record<string, string> = {
   siglus: 'Siglus',
   hibiki: 'Hibiki',
   advhd: 'AdvHD',
+  catsystem2: 'CatSystem2',
 }
 
 const RUNNING_STATUSES = ['running', 'queued', 'paused']

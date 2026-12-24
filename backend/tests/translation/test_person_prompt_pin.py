@@ -4,7 +4,7 @@ from app.db.models import Character, GlossaryEntry
 from app.translation.prompt import active_template
 from app.translation.studio import STUDIO_STAGES, build_studio_request
 
-STAGES = [s for s in STUDIO_STAGES if s not in ("rereview_check", "escalate_group")]  # the grouped tab needs a group of 2+
+STAGES = [s for s in STUDIO_STAGES if s not in ("rereview_check", "rereview_check_group", "escalate_group")]  # grouped tabs need 2+
 
 
 def _render(db, project, line):

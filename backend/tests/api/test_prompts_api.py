@@ -5,7 +5,7 @@ from app.db.models import Job, Line, Project
 def test_read_save_validation(client, project_slug):
     url = f"/api/projects/{project_slug}/prompts"
     stages = client.get(url).json()["stages"]
-    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check"}
+    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "escalate_group", "judge", "rereview_check", "rereview_check_group"}
     assert all(x["is_default"] for x in stages.values())
     body = {"system": "edited", "user": "{{lines}}"}
     assert not client.put(f"{url}/review", json=body).json()["is_default"]
@@ -111,6 +111,27 @@ def test_studio_lists_and_renders_rereview_check(client, project_slug, db_for):
     refused = client.post(f"{url}/rereview_check/render", json={**body, "line_id": plain_id})
     assert refused.status_code == 422 and "Fluency-changed line" in refused.json()["detail"]
     assert client.get(f"{url}/rereview_check/random-lines").json() == {"line_ids": [changed_id]}
+
+
+def test_studio_lists_and_renders_grouped_rereview_check(client, project_slug, db_for):
+    from app.db.models import Revision
+
+    url = f"/api/projects/{project_slug}/prompts"
+    stage = client.get(url).json()["stages"]["rereview_check_group"]
+    assert stage["variables"] == ["characters", "glossary", "recall", "scene", "lines"]
+    with db_for(project_slug) as db:
+        first, second = db.query(Line).order_by(Line.id).limit(2).all()
+        for line, before, after in ((first, "Aunt came.", "My aunt arrived."), (second, "He left.", "He took off.")):
+            line.translation = after
+            db.add_all([Revision(line_id=line.id, stage="draft", author="test", text=before),
+                        Revision(line_id=line.id, stage="fluency", author="test", text=after)])
+        db.commit()
+        ids = [first.id, second.id]
+    body = {"system": stage["system"], "user": stage["user"], "runner": None}
+    ok = client.post(f"{url}/rereview_check_group/render", json={**body, "line_id": ids[0]})
+    assert ok.status_code == 200
+    assert "Earlier English: Aunt came." in ok.json()["user"] and "Earlier English: He left." in ok.json()["user"]
+    assert sorted(client.get(f"{url}/rereview_check_group/random-lines").json()["line_ids"]) == ids
 
 
 def test_prompts_api_lists_escalate_group(client, project_slug):

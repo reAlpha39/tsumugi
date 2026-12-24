@@ -11,7 +11,7 @@ import {
   startExtract,
   stopJob,
 } from '../../services/api'
-import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
+import { EngineContext, HostActionsContext, IsHostContext, importsDirectly } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -359,7 +359,7 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
   if (engine === 'artemis') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ARTEMIS_INTRO} />
   if (engine === 'siglus') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={SIGLUS_INTRO} />
   if (engine === 'advhd') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ADVHD_INTRO} />
-  if (engine === 'hibiki') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={HIBIKI_INTRO} buttonLabel="Import raw scripts" workingText="Reading and importing the scripts. Stop ends it without importing anything." failureText="No story script could be imported." />
+  if (importsDirectly(engine)) return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={engine === 'hibiki' ? HIBIKI_INTRO : CATSYSTEM2_INTRO} buttonLabel="Import raw scripts" workingText="Reading and importing the scripts. Stop ends it without importing anything." failureText="No story script could be imported." />
   if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} />
 }
@@ -370,6 +370,7 @@ const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each
 const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
 const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives with VNTextPatch and saves each one for import, without running the game. The game folder is not changed."
 const HIBIKI_INTRO = "Reads the game's executable and .dat archives directly and imports each .ks script, without running or changing the game."
+const CATSYSTEM2_INTRO = "Reads the game's executable and .int archives directly and imports each .cst script, without running or changing the game."
 
 /** A BGI, Yu-ris, Artemis or Siglus game's scripts are read out of its archives by the bundled tools as a job. It needs
  * no host: nothing runs the game, and the game folder is not changed. */

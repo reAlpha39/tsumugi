@@ -9,7 +9,7 @@ import re
 import threading
 import time
 import traceback
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
@@ -94,7 +94,16 @@ from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdict
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block, glossary_entries
 from app.translation.quota import Hit, QuotaGate
-from app.translation.rereview_check import CHECK_STAGE, build_check_request, check_cases, check_decision
+from app.translation.rereview_check import (
+    CHECK_GROUP_STAGE,
+    CHECK_STAGE,
+    CheckCase,
+    build_check_group_request,
+    build_check_request,
+    check_cases,
+    check_decision,
+    group_cases,
+)
 from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
@@ -1459,12 +1468,25 @@ def _without(results: list[RunnerResult], line_ids: set[int]) -> list[RunnerResu
     return [replace(r, replies={lid: reply for lid, reply in r.replies.items() if lid not in line_ids}) for r in results]
 
 
+def _check_request(
+    db: Session, project: Project, by_id: dict[int, Line], group: list[CheckCase], hidden: frozenset[int],
+    templates: dict[str, TemplateText],
+) -> ChunkRequest:
+    """A group of one is the one-line request on its own template; only two or more use the grouped one."""
+    if len(group) == 1:
+        [case] = group
+        return build_check_request(db, project, by_id[case.line_id], case, hidden, templates[CHECK_STAGE])
+    lines = [by_id[case.line_id] for case in group]
+    return build_check_group_request(db, project, lines, group, hidden, templates[CHECK_GROUP_STAGE])
+
+
 def _check_restores(
     db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], results: list[RunnerResult],
     *, calls: bool = True,
 ) -> tuple[list[RunnerResult], Checks]:
-    """Any review, after its reply and before the save holds any write lock: one check call per line it wants to
-    restore or flag that only Fluency changed (a resumed run's first Review has such lines too). A failed call is
+    """Any review, after its reply and before the save holds any write lock: one check call per group of the lines it
+    wants to restore or flag that only Fluency changed (a resumed run's first Review has such lines too). A line its
+    group does not settle is asked again alone, and a failed call for one line is
     (None, None), so the review's answer applies. A line whose check could not be asked (a Stop, no quota, or
     `calls` False) loses its reply: it keeps Fluency's text and waits for the next run, never an unchecked restore."""
     if run.check is None or run.stage != "review":
@@ -1478,15 +1500,17 @@ def _check_restores(
         return _without(results, asked), {}
     reviewer = "Re-review" if run.repairs_only else "Review"
     hidden = frozenset(case.line_id for case in cases)
-    template = active_template(db, CHECK_STAGE)
+    templates = {stage: active_template(db, stage) for stage in (CHECK_STAGE, CHECK_GROUP_STAGE)}
     by_id = {line.id: line for line in chunk}
     checks: Checks = {}
-    for case in cases:  # ponytail: one call at a time per chunk; the gate bounds files in parallel
+    queue = deque(group_cases(cases, by_id))
+    while queue:  # ponytail: one group at a time per chunk; the gate bounds files in parallel
+        group = queue.popleft()
         with run.check_gate or nullcontext():
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
                 return _without(results, asked), {}
-            request = build_check_request(db, project, by_id[case.line_id], case, hidden, template)
+            request = _check_request(db, project, by_id, group, hidden, templates)
             try:
                 result, error = _check_call(db, run, job, request)
             except _Stopped:
@@ -1500,16 +1524,28 @@ def _check_restores(
                 return _without(results, waiting), checks
         if result is not None:
             _record_reply(db, run, result, CHECK_STAGE)
-        decision, note = check_decision(result, case.line_id)
-        checks[case.line_id] = (decision, note)
-        if decision is None:
-            why = error or f"{run.check.name} answered no valid entry for the line"
-            record(db, run.job_id, CHECK_STAGE, "fallback", f"Check failed for #{case.line_id}: {why[:200]}. "
-                   f"{reviewer}'s answer applies", line_ids=[case.line_id], data={"note": why}, chunk_index=run.chunk_index)
-        else:
-            verb = "kept Fluency's rewrite of" if decision == "keep" else f"confirmed {reviewer.lower()} on"
-            record(db, run.job_id, CHECK_STAGE, "settled", f"Check {verb} #{case.line_id}: {note}",
-                   line_ids=[case.line_id], data={"decision": decision, "note": note}, chunk_index=run.chunk_index)
+        lost = []
+        for case in group:
+            decision, note = check_decision(result, case.line_id)
+            if decision is None and len(group) > 1:
+                lost.append(case)
+                continue
+            checks[case.line_id] = (decision, note)
+            if decision is None:
+                why = error or f"{run.check.name} answered no valid entry for the line"
+                record(db, run.job_id, CHECK_STAGE, "fallback", f"Check failed for #{case.line_id}: {why[:200]}. "
+                       f"{reviewer}'s answer applies", line_ids=[case.line_id], data={"note": why},
+                       chunk_index=run.chunk_index)
+            else:
+                verb = "kept Fluency's rewrite of" if decision == "keep" else f"confirmed {reviewer.lower()} on"
+                record(db, run.job_id, CHECK_STAGE, "settled", f"Check {verb} #{case.line_id}: {note}",
+                       line_ids=[case.line_id], data={"decision": decision, "note": note}, chunk_index=run.chunk_index)
+        if lost:
+            why = error[:200].rstrip(".") or "no valid answer for these lines"
+            record(db, run.job_id, CHECK_STAGE, "info", f"Verify could not settle {len(lost)} of {len(group)} lines "
+                   f"together: {why}. Asking them one at a time.", line_ids=[case.line_id for case in lost],
+                   chunk_index=run.chunk_index)
+            queue.extendleft([case] for case in reversed(lost))
         db.commit()
     return results, checks
 

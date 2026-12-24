@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
-from app import advhd_extract, artemis_extract, bgi_extract, cxdec_extract, extracting, hibiki_extract, siglus_extract, yuris_extract
+from app import advhd_extract, artemis_extract, bgi_extract, cxdec_extract, extracting, siglus_extract, stream_import, yuris_extract
 from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
@@ -98,8 +98,8 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
         return {'job_id': _host_action(siglus_extract.start_siglus_extract, ctx, request)}
     if engine == 'advhd':
         return {'job_id': _host_action(advhd_extract.start_advhd_extract, ctx, request)}
-    if engine == 'hibiki':  # its own import job, with no host-action gate: nothing but the project folder is touched
-        return {'job_id': _host_action(hibiki_extract.start_hibiki_extract, ctx, request)}
+    if engine in ('hibiki', 'catsystem2'):  # the streamed import job, with no host-action gate: nothing but the project folder is touched
+        return {'job_id': _host_action(stream_import.start_stream_import, ctx, request)}
     if reason := extraction_refusal(engine):  # an engine with no bundled-tool chain has nothing to extract
         raise HTTPException(status_code=409, detail=reason)
     require_host_action(request)

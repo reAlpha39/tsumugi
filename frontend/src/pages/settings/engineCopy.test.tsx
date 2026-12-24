@@ -53,6 +53,11 @@ describe('engine-aware settings copy', () => {
     expect(screen.getByText('Not used for Hibiki: scripts are read directly from the game folder.')).toBeInTheDocument()
   })
 
+  it('tells a catsystem2 project the raw scripts folder is not used', () => {
+    withEngine('catsystem2', true, <GameSection project={{ ...project(), engine: 'catsystem2' }} />)
+    expect(screen.getByText('Not used for CatSystem2: scripts are read directly from the game folder.')).toBeInTheDocument()
+  })
+
   it('keeps the Re-import card for kirikiri', () => {
     withEngine('kirikiri', true, <ReimportSection slug="s" onImported={() => {}} />)
     expect(screen.getByRole('button', { name: /import raw scripts/i })).toBeInTheDocument()

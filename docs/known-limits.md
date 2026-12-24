@@ -278,13 +278,19 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - Safety was tested on 40 blatant and 40 subtle planted errors, and every one was caught where neon answered. Real subtle errors outside those classes are untested.
 - Recall is lexical: the check's help from earlier lines needs shared kanji or katakana. A callback with no shared kanji or katakana gets no help.
-- agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. A blocked, failed or unreadable check applies the review's reply, with a `fallback` line in the log. A check with no quota and no wait allowed is not a failure: the line keeps Fluency's text and waits for the next run.
+- agy's prompt filter blocked 2 of 301 calls in the test, on a nudity scene. When a group of lines fails, is blocked or cannot be read, or its reply leaves lines out, those lines are first asked again one at a time. Only a line that also fails alone takes the review's reply, with a `fallback` line in the log. A check with no quota and no wait allowed is not a failure: the line keeps Fluency's text and waits for the next run.
 - Since 2026-12-22 the default Review prompt holds the material-only rule too, so re-review sends far fewer restores to the check. It was measured on `codex-gpt-6.2-sol`, `vertex-gemini-3.8-flash` and `vertex-deepseek-4.1-flash`, and on `gemini-helium-medium` for 44 of 68 calls. Gemini 4 Hydrogen, GPT-6 Luna and h-scenes were not tested. A project with an edited Review prompt keeps its own text.
 - A dropped hedge or a softened line is no longer restored. DeepSeek missed one planted dropped word ("continuously") in one of two tries.
-- Checks run one at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
-- A check prompt over the runner's limit (agy refuses prompts over 30,000 characters) fails once and falls back to re-review's answer.
+- Checks run one group at a time within a chunk (files still run in parallel), so a chunk with many restores waits for each call in turn.
+- A group's prompt over the runner's limit (agy refuses prompts over 30,000 characters) is split into one-line calls, with no call spent on the group. A one-line prompt over the limit fails once and falls back to re-review's answer.
 - Pause is not honoured between checks within a chunk (only Stop is), so a chunk with many restores keeps calling after Pause. A Stop saves the chunk's answers that need no check; the lines whose restore was not checked keep Fluency's text and are reviewed and checked on the next run.
-- First Review carries the check too, because a run that stopped after Fluency hands its rewrites to the next run's first Review. Before 2026-12-22 it did not, so those restores applied unchecked (7,900 lines on `one-night-after`). A resumed run can therefore make thousands of one-line check calls.
+- First Review carries the check too, because a run that stopped after Fluency hands its rewrites to the next run's first Review. Before 2026-12-22 it did not, so those restores applied unchecked (7,900 lines on `one-night-after`). A resumed run can therefore make many check calls, each grouped and covering up to eight lines.
+- A Stop drops the check's decisions for the whole chunk, including lines an earlier call already settled. The log can therefore show "Check confirmed ..." for a line that was not restored. That line is checked again on the next run. A call that completes although Stop was pressed is still applied only when no further check call was needed. When its reply leaves a line out, or another group is queued, the next step sees the Stop and drops every decision of the chunk.
+- The grouped check was tested on one game, with one run per arm, 10 real errors, `gpt-6.2-sol` only and no h-scenes. A difference of one line would be noise. Every runner groups all the same.
+- The two group limits (8 lines, 80 lines of story from the group's first line) are taken from what the test happened to hold. Larger groups were not tried.
+- A failed group costs one extra call before its lines are asked alone.
+- One blocked or guarded word anywhere in the wider scene stops the group, so such scenes save nothing.
+- An owner who edited the Verify prompt must edit the "Verify (grouped)" prompt too.
 - Auto-fix calls hold lines of several files, so their log line names a file count instead of a file. Lines with explicit words, or shown after such a line, are packed apart; the glossary and style guide of a packed call can still trip the content guard.
 
 ## Person names on Characters (part 1)
@@ -452,3 +458,15 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
 - The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
 - The assistant can resume a paused run, not a stopped or failed one.
+
+## CatSystem2 (import)
+
+- Build and Install are not there yet. A CatSystem2 project can be imported and translated, but no patch comes out of it.
+- The player's name stays as typed in the game. `$str20` and `$str10` show the name the player enters, and both アマカノ test games ask for it on a screen that starts with 須賀川 勇希. A player who keeps the default sees a Japanese name in the name box and in the text.
+- The box check counts a `$str` code as no characters, so a long player name can push a full line over.
+- The box check ignores the new row that a second voice (`\n\w0;`) starts (14 messages in the test games).
+- `\fl` and `\fll` lines hold fewer characters than the box check assumes.
+- The starting box values (80 characters by 2 lines, 68 at normal size) come from one game. The box differs by game, so check them in Settings > Text box.
+- "Characters at normal size" is saved but nothing uses it until Build exists. The box check uses Characters per line and Lines per box, which are for small text.
+- Scene titles and menu text are not imported.
+- A row that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so its text is missing from what the models see. No line in the four test games has one.

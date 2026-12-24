@@ -1,4 +1,4 @@
-import { extractsByJob } from '../../context'
+import { extractsByJob, importsDirectly } from '../../context'
 import { ApiError } from '../../services/api'
 import { detailMessage } from '../common/errors'
 
@@ -29,13 +29,13 @@ export function buildFailure(err: unknown, slug: string, engine: string): PatchF
   if (!(err instanceof ApiError)) return actionFailure(err, 'The build failed.')
   const body = (err.body ?? {}) as { file?: unknown; lines?: unknown; total?: unknown }
   if (err.detail === 'stale') {
-    // a BGI, Yu-ris or Hibiki game has no Re-import: its extraction job reads the scripts again and imports them
+    // a game whose scripts come from a job has no Re-import: its extraction job reads the scripts again and imports them
     const byJob = extractsByJob(engine)
     return {
       title: 'Settings changed since import',
       ...(typeof body.file === 'string' && { detail: `Changed file: ${body.file}` }),
       fix: {
-        label: byJob && engine !== 'hibiki' ? 'Extract again' : 'Import again',
+        label: byJob && !importsDirectly(engine) ? 'Extract again' : 'Import again',
         to: `/p/${slug}/settings/game#${byJob ? 'get-scripts' : 'reimport'}`,
       },
     }

@@ -1,4 +1,4 @@
-import { extractsByJob } from './context'
+import { extractsByJob, importsDirectly } from './context'
 
 test('an artemis project gets its raw scripts from an extraction job', () => {
   expect(extractsByJob('artemis')).toBe(true)
@@ -14,4 +14,11 @@ test('bgi, yu-ris, siglus, artemis and hibiki get theirs from a job too', () => 
 test('a kirikiri project does not, and neither does an engine it does not know', () => {
   expect(extractsByJob('kirikiri')).toBe(false)
   expect(extractsByJob('')).toBe(false)
+})
+
+test('catsystem2 gets its raw scripts from a job that reads the game folder, as hibiki does', () => {
+  expect(extractsByJob('catsystem2')).toBe(true)
+  expect(importsDirectly('catsystem2')).toBe(true)
+  expect(importsDirectly('hibiki')).toBe(true)
+  expect(importsDirectly('bgi')).toBe(false)
 })

@@ -8,6 +8,7 @@ test.each([
   ['bgi', 'Extract again', 'get-scripts'],
   ['yuris', 'Extract again', 'get-scripts'],
   ['hibiki', 'Import again', 'get-scripts'],
+  ['catsystem2', 'Import again', 'get-scripts'],
 ])('a stale %s build offers %s', (engine, label, anchor) => {
   expect(fail(409, { detail: 'stale', file: 'scenario/first.ks' }, engine)).toEqual({
     title: 'Settings changed since import',
