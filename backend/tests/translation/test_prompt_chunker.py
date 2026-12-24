@@ -178,3 +178,24 @@ def test_build_context_defaults_stay_ten_and_three(db, many_lines):
 ])
 def test_chunks_phrase(count, size, text):
     assert chunks_phrase(count, size) == text
+
+
+def _without(lines, held):
+    return [line for line in lines if (line.file_id, line.ordinal) not in held]
+
+
+@pytest.mark.parametrize("count, sizes", [(9, [21]), (10, [5, 15])])
+def test_ten_held_lines_end_a_chunk(many_lines, count, sizes):
+    held = {(many_lines[0].file_id, n) for n in range(5, 5 + count)}
+    assert [len(c) for c in make_chunks(_without(many_lines[:30], held), 30, held)] == sizes
+
+
+def test_a_chunk_after_a_held_scene_fills_up_again(many_lines):
+    held = {(many_lines[0].file_id, n) for n in range(10, 20)}
+    chunks = make_chunks(_without(many_lines, held), 30, held)
+    assert [(c[0].ordinal, c[-1].ordinal) for c in chunks] == [(0, 9), (20, 49), (50, 74)]
+
+
+def test_held_lines_of_another_file_do_not_count(many_lines):
+    held = {(many_lines[0].file_id + 1, n) for n in range(75)}
+    assert make_chunks(many_lines, 30, held) == make_chunks(many_lines, 30)

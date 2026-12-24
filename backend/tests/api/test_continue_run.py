@@ -11,6 +11,7 @@ from app.queries import review_failed_line_ids
 from app.translation.pipeline import run_pipeline
 from app.translation.runners import RunnerError
 from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner, FakeRunner
+from tests.repeat_helpers import SCENE, add_script
 
 SLOTS = {"draft": "d", "autofix": "a", "review": "r", "fluency": "f", "escalate": "e"}
 
@@ -368,3 +369,24 @@ def test_a_run_stopped_in_the_rereview_goes_on_there(run):
     assert run.asked("fluency") == run.asked("autofix") == []
     done, total = _strip(run.job(jid))["rereview"]
     assert done == total == len(first) + len(second)
+
+
+def test_a_resumed_run_copies_the_repeated_scene(run):
+    with run.ctx.Session() as db:
+        a, b = add_script(db, "a.ks", SCENE), add_script(db, "b.ks", SCENE)
+    run.use(fluency=Fluency())
+    run.runners["fluency"].after = 1
+    jid = run.start()
+    assert run.job(jid)["status"] == "cancelled"
+    with run.ctx.Session() as db:
+        assert {db.get(Line, i).status for i in b} == {"untranslated"}
+    first = {i for stage in SLOTS for i in run.asked(stage)}
+
+    run.use()
+    assert run.go_on(jid).status_code == 200
+
+    assert not set(b) & (first | {i for stage in SLOTS for i in run.asked(stage)})
+    with run.ctx.Session() as db:
+        copies = [db.get(Line, i) for i in b]
+        assert {line.status for line in copies} == {"accepted"}
+        assert [line.translation for line in copies] == [db.get(Line, i).translation for i in a]

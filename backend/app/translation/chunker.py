@@ -1,6 +1,7 @@
 """Line selection for a job, chunking, and the history/preview context around a chunk."""
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from itertools import groupby
 
@@ -13,6 +14,7 @@ from app.importer import ORPHANED
 from app.projects import parser_config
 
 CHUNK_SIZE = 30
+HELD_GAP = 10  # this many held lines between two selected ones end a chunk: the model would not see the gap
 HISTORY_LINES = 10
 PREVIEW_LINES = 3
 # Fluency since the stacked pilot (docs/superpowers/specs/2026-11-30-stack-defaults-design.md): a capped number of lines
@@ -76,12 +78,24 @@ def chunks_phrase(count: int, size: int) -> str:
     return f"{count} chunks of up to {size} lines"
 
 
-def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
+def make_chunks(
+    lines: list[Line], size: int = CHUNK_SIZE, held: Collection[tuple[int, int]] = ()
+) -> list[list[Line]]:
+    """Chunks of one file each, up to `size` lines. `held` is the (file_id, ordinal) of the lines a run holds back."""
+    spots = set(held)
     ordered = sorted(lines, key=lambda line: (line.file_id, line.ordinal))
-    chunks = []
-    for _, group in groupby(ordered, key=lambda line: line.file_id):
-        file_lines = list(group)
-        chunks += [file_lines[i : i + size] for i in range(0, len(file_lines), size)]
+    chunks: list[list[Line]] = []
+    for file_id, group in groupby(ordered, key=lambda line: line.file_id):
+        chunk: list[Line] = []
+        for line in group:
+            if chunk and (
+                len(chunk) == size
+                or sum((file_id, n) in spots for n in range(chunk[-1].ordinal + 1, line.ordinal)) >= HELD_GAP
+            ):
+                chunks.append(chunk)
+                chunk = []
+            chunk.append(line)
+        chunks.append(chunk)
     return chunks
 
 
