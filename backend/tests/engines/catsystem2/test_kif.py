@@ -135,3 +135,14 @@ def test_a_file_that_is_not_an_exe_is_ignored(game):
     (game / "x.exe").write_bytes(b"not an exe")
     (game / "y.exe").write_bytes(make_exe())
     assert _seed_of(game) == (toc_seed(PASSPHRASE), "y.exe")
+
+
+def test_a_wrong_key_that_scrambles_names_out_of_cp932_is_passed_over(tmp_path):
+    # Fullwidth digits have a letter as their second byte, so another key's shift can leave no cp932 character.
+    names = [f"{a}{b}.cst" for a in "０１２３４５６７８９" for b in "０１２３４５６７８９"]
+    write_archive(tmp_path / "scene.int", {name: b"x" for name in names})
+    (tmp_path / "a.exe").write_bytes(make_exe(b"OTHER-000000"))
+    (tmp_path / "b.exe").write_bytes(make_exe())
+    with pytest.raises(KifError, match="cp932"):
+        open_archive(tmp_path / "scene.int", toc_seed(b"OTHER-000000"))
+    assert _seed_of(tmp_path) == (toc_seed(PASSPHRASE), "b.exe")

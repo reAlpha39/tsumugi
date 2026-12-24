@@ -163,9 +163,16 @@ def _exe_seed(image: bytes) -> int | None:
 
 
 def _opens(scene: Path, seed: int) -> bool:
-    """Whether `seed` reads the scene archive's names: a wrong one scrambles the `.cst` endings."""
-    entries = open_archive(scene, seed).entries
-    return 2 * sum(entry.name.lower().endswith(".cst") for entry in entries) > len(entries)
+    """Whether `seed` reads the scene archive's names: a wrong one scrambles the `.cst` endings.
+
+    The names stay bytes: under a wrong seed a multibyte name can stop being cp932, and that only means try the next key.
+    """
+    names = [
+        _shift_name(raw, seed + i, encode=False)
+        for i, (raw, _, _) in enumerate(_read_table(scene)[0])
+        if raw != KEY_ENTRY.encode()
+    ]
+    return 2 * sum(name.lower().endswith(b".cst") for name in names) > len(names)
 
 
 def find_seed(game_path: Path, scene: Path) -> tuple[int, str]:
