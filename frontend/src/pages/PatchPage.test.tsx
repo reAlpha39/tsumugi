@@ -354,7 +354,7 @@ test('QC errors card lists the lines', async () => {
 
 test('the QC errors card says how many more there are', async () => {
   const error_lines = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, file: 'a.bgi', label: 'Encoding' }))
-  await open(readiness({ errors: 25, error_lines }))
+  await open(readiness({ errors: 25, error_lines, ships: { english: 6, accepted: 4 } }))
   expect(screen.getByText('and 5 more')).toBeInTheDocument()
 })
 
