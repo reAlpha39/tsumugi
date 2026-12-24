@@ -2005,6 +2005,7 @@ def _start(
                 skipped=skipped,
                 build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
                 repairs_only=repairs_only,
+                chunks=None if repairs_only else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
             )
         elif stage == "fluency":
@@ -2024,6 +2025,7 @@ def _start(
                 lines=lines,
                 skipped=skipped,
                 build_request=_build_fluency_request,
+                chunks=make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
                 standalone_honorifics=bool(db.get(Project, ctx.slug).fluency_guard_standalone_honorifics),
             )
@@ -2058,7 +2060,14 @@ def _start(
             lines = [line for line in lines if not blank_source(line.source_raw)]
             continued = _continued(db, job, "draft")
             lines = _left_to_do(job, stage, lines, continued)
-            chunks = make_chunks(lines, chunk_size)
+            # after _left_to_do, so a held line's failure from the stopped half leaves the log
+            held = _held(db, job)
+            lines = [line for line in lines if line.id not in held]
+            chunks = make_chunks(lines, chunk_size, _held_spots(held))
+            if held:
+                lines_word = "1 line of repeated scenes; it gets" if len(held) == 1 else (
+                    f"{len(held)} lines of repeated scenes; they get")
+                record(db, job_id, job.stage, "info", f"Held {lines_word} the first copy's English when the run ends")
             start_index = (job.chunks_total or 0) + 1
             job.chunks_total = (job.chunks_total or 0) + len(chunks)
             stage_files = _stage_files(db, job, "draft", lines, paths, continued)
@@ -2359,6 +2368,10 @@ def accept_clean(
 def _held(db: Session, job: Job) -> dict[int, HeldLine]:
     """The copies of repeated scenes this run leaves to its end; only a pipeline run has any."""
     return held_lines(db, job.scope or {}) if job.options.get("pipeline") else {}
+
+
+def _held_spots(held: dict[int, HeldLine]) -> set[tuple[int, int]]:
+    return {(line.file_id, line.ordinal) for line in held.values()}
 
 
 def _copy_held(db: Session, job: Job) -> tuple[Copied, dict[str, int]]:
