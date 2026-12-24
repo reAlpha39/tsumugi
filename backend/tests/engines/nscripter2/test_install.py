@@ -27,8 +27,8 @@ BASE = {"root.lua": ROOT, "system.lua": SYSTEM, "00.txt": UI, "02.txt": SCRIPT}
 LOOSE = {"root.lua": ROOT, "System.lua": SYSTEM, "00.txt": UI, "02.txt": SCRIPT}
 BACKUP = ".tsumugi-orig"
 CHANGED = "the game's files changed; import the game again, then build"
-EDITED = ("02.txt: Tsumugi installed this file and it has been changed since; put the .tsumugi-orig copy beside it "
-          "back in its place, or delete it if there is no such copy, then try again")
+EDITED = ("02.txt: Tsumugi installed this file and it has been changed since; move it out of the game folder and put "
+          "the .tsumugi-orig copy, if there is one, in its place, then try again")
 UNREADABLE = "could not read the game's files: close the game and try again"
 
 
@@ -192,6 +192,21 @@ def test_an_installed_script_edited_by_hand_stops_both(tmp_path, action):
     game.install()
     (game.folder / "02.txt").write_bytes(b"mine")
     game.refused(f"^{re.escape(EDITED)}$", action)
+
+
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+def test_a_newer_games_own_script_is_never_said_to_be_deleted(tmp_path, action):
+    """A clean reinstall of a newer version: the game's own file, and no backup."""
+    game = Game(tmp_path, loose=LOOSE)
+    game.install()
+    (game.folder / "02.txt").write_bytes(b"newer")
+    (game.folder / ("02.txt" + BACKUP)).unlink()
+    before = game.listing()
+    with pytest.raises(InstallConflict) as failure:
+        getattr(game, action)()
+    assert str(failure.value) == EDITED
+    assert "delete" not in str(failure.value)
+    assert game.listing() == before
 
 
 @pytest.mark.parametrize("action", ["install", "uninstall"])
