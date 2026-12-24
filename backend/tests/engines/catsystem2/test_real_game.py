@@ -58,6 +58,12 @@ def test_the_view_check_notices_lost_text():
     assert not _view_loses_text("あ\nい[T0]")
 
 
+def test_the_string_check_notices_a_changed_command():
+    data = make_cst([(0x30, "wait 10")])
+    changed = make_cst([(0x30, "wait 99")])
+    assert _compare_script("a.cst", data, changed, {0: "wait 99"}) == [("a.cst", 0, "other string changed")]
+
+
 @needs_game
 @pytest.mark.parametrize("game", GAMES, ids=lambda game: game.name)
 def test_every_script_imports_and_masks(tmp_path, game):
@@ -210,7 +216,12 @@ def _compare_script(rel: str, data: bytes, built: bytes, changes: dict[int, str]
     if got != expected:
         problems.append((rel, next(i for i, (a, b) in enumerate(zip(got, expected)) if a != b), "string differs"))
     texts_before, texts_after = [s.text for s in before], [s.text for s in after]
-    for message in read_messages(data):  # never the built script: its word groups are not the game's markup
+    messages = read_messages(data)
+    # A command, or anything else no message, choice or speaker holds, is the game's own whatever the export meant.
+    owned = {index for message in messages for index, _ in message.pieces} | {m.speaker_index for m in messages}
+    problems.extend((rel, i, "other string changed")
+                    for i, (old, new) in enumerate(zip(texts_before, texts_after)) if i not in owned and new != old)
+    for message in messages:  # never the built script: its word groups are not the game's markup
         faults = _line_faults(message, texts_before, texts_after)
         problems.extend((rel, message.pieces[0][0], fault) for fault in faults)
     return problems

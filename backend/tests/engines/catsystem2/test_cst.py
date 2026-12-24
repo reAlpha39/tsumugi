@@ -151,7 +151,9 @@ SCRIPT = make_cst([(N, "聖"), (T, "ああ"), (W, ""), (C, "fselect"), (C, "0 a 
 @pytest.mark.parametrize("compress", [True, False])
 def test_an_unchanged_script_writes_back_to_the_same_body(compress):
     data = make_cst([(s.type, s.text) for s in read_strings(SCRIPT)], compress=compress)
-    assert cst._body(write_strings(data, {})) == cst._body(data)
+    written = write_strings(data, {})
+    assert cst._body(written) == cst._body(data)
+    assert struct.unpack_from("<I", written, 8)[0] != 0  # packed, whichever way the original was stored
 
 
 def test_only_the_chosen_strings_change():

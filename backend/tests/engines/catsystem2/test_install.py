@@ -25,11 +25,11 @@ class Game:
         self.shipped = self.listing()
         self.build()
 
-    def build(self) -> None:
+    def build(self, english: str = "Snow.") -> None:
         result = self.adapter.import_scripts(self.folder, None, self.workdir, {}, frozenset(), None)
         promote_source(self.workdir)
         file = result.files[0]
-        messages = {file.relative_path: [ExportMessage(0, file.messages[0].source_hash, None, "Snow.")]}
+        messages = {file.relative_path: [ExportMessage(0, file.messages[0].source_hash, None, english)]}
         scripts = self.workdir / "build" / "scripts"
         self.adapter.export_scripts(self.workdir, {}, messages, scripts, names={})
         self.adapter.build_patch(scripts, self.workdir / "build", self.workdir)
@@ -144,6 +144,38 @@ def test_an_import_alone_does_not_lift_the_refusal_but_a_new_build_does(tmp_path
     game.build()
     assert game.install().name == "update03.int"
     assert game.added() == {"update03.int"}
+
+
+def test_a_makers_archive_under_our_recorded_name_is_kept_byte_for_byte(tmp_path):
+    game = Game(tmp_path)
+    first = game.install()
+    write_archive(game.folder / first.name, {"a.cst": SCRIPT})  # a game update reusing the number we had taken
+    game.shipped = game.listing()
+    with pytest.raises(InstallConflict, match=CHANGED):
+        game.install(first)
+    assert game.added() == set()
+    game.build()  # imports the game again
+    assert game.install(first).name == "update02.int"
+    assert game.added() == {"update02.int"}
+
+
+def test_a_recorded_name_in_another_case_is_still_ours(tmp_path):
+    game = Game(tmp_path)
+    first = game.install()
+    shouted = InstallResult(first.name.upper(), first.sha256, False)
+    assert game.install(shouted).name == first.name
+    assert game.added() == {first.name}
+    game.uninstall(shouted.name, shouted.sha256)
+    assert game.added() == set()
+
+
+def test_install_rebuild_install_keeps_the_number(tmp_path):
+    game = Game(tmp_path, ("UPDATE01.INT",))
+    first = game.install()
+    game.build("Snow again.")  # with our patch in the folder
+    second = game.install(first)
+    assert (second.name, second.sha256 != first.sha256) == (first.name, True)
+    assert game.added() == {first.name}
 
 
 def test_update99_leaves_no_number(tmp_path):
