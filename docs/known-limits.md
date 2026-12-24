@@ -486,12 +486,25 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Scene titles and menu text are not imported.
 - A row that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so its text is missing from what the models see. No line in the four test games has one.
 
-## NScripter2 (import)
+## NScripter2
 
-- Build and Install are not there yet. Until they are, do not run a pipeline on an NScripter2 project: QC counts characters where the game counts cells, treats a line that is too long as a warning although the game stops on it, and calls a `♥` an encoding error.
 - Older NScripter games (`nscript.dat`), encrypted archives and UTF-8 scripts cannot be read.
 - Menus, yes/no boxes, the window title and text in images are not imported.
 - Scenes are listed by name, not in story order, and the pipeline takes them in the same order.
 - A message with a `\` code, `《`, `》` or an unfinished `{` is left out and named in the import log. The five test games have none.
 - Text that starts with a half-width `*`, `;` or `@` is read as a Kirikiri label, comment or tag, so it is missing from what the models see. No line in the five test games has one.
 - If somebody deletes only the `system.lua` of a patch that another project installed, an import cannot tell that the scripts beside it are English.
+- QC does not check the width of a choice's answer. The bar it is drawn on differs by game. The Scripts preview shows an answer as one row, so a long one reads "Fits in 1 of 5 lines, longest row 80 of 59".
+- A choice translated as nothing but a heart stays Japanese, and neither QC nor the preview says so. Hearts are left out of answers, because only message text is sure to be turned back into one.
+- A speaker name longer than the name tab runs over the window's edge. Build refuses one wider than the backlog holds (55 cells at a box width of 30, 45 in `ndnl2`).
+- A speaker name with a heart fails the Build as text Shift-JIS cannot store.
+- The letter spacing applies to every font with square letters, so digits and letters on 絶頂工場's extra screen (`11.txt`) also move closer together.
+- In 絶頂学園, 絶頂病棟 and 絶頂病棟2 all rows in the backlog sit slightly closer together, Japanese ones too.
+- Six Japanese lines in 絶頂病棟 and `ndnl2` hold half-width characters, which now take half a cell. Some of their rows break one character later.
+- In the simulation, one Japanese line of 絶頂病棟2 with ruby stops the unpatched game when the backlog shows it. The patch does not fix that line while it is untranslated.
+- A line that is already approved and becomes too long, for example after the box is made smaller, ships as Japanese and shows only on the Patch page, not in Triage. Every QC error on an approved line behaves this way.
+- The numbers in the prompts and in the line card's header say "characters" where this engine counts cells: a letter is one, `…`, `♥` and Japanese are two.
+- A game update that writes over a script Tsumugi replaced stops Import, Install and Uninstall. Put the `.tsumugi-orig` copy back, uninstall, update the game again and import. After a clean reinstall of a newer version there is no such copy, and the project stays refused until the old version's own script is back in the folder. Uninstall before you update or reinstall a game.
+- If the server is stopped in the middle of an Install, the folder can hold new files that no record names. Import, Install and Uninstall then refuse; restore any `.tsumugi-orig` file and delete the other files Tsumugi added.
+- A file marked read-only in Windows gives "close the game and try again", which does not help. Clear the mark. None of the five test games has one.
+- A save made before the patch was installed is untested.

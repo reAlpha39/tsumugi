@@ -596,7 +596,11 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 ### NScripter2 as a ninth engine, Part 1: import (2026-12-24)
 
-**Status: merged to local `main` from `feat/nscripter2-import`, not pushed or deployed.** Spec `specs/2026-12-24-nscripter2-engine-design.md`; plan `plans/2026-12-24-nscripter2-part1-import.md`. Built: detection, the `.ns2` and script readers, one file per scene, the streamed import job, the starting box from the game and the app's wording. Checked on the five readable owned games on Windows from a temp folder (see AGENTS.md). Field check after deploy: the plan's "After the plan". Next: a plan for Part 2, build and install as loose files.
+**Status: merged to `main` `0f8cb83f` from `feat/nscripter2-import`, pushed, deployed on Windows and field-checked 2026-12-24 on 絶頂病棟2 and 絶頂学園 (see AGENTS.md).** Spec `specs/2026-12-24-nscripter2-engine-design.md`; plan `plans/2026-12-24-nscripter2-part1-import.md`. Built: detection, the `.ns2` and script readers, one file per scene, the streamed import job, the starting box from the game and the app's wording. Checked on the five readable owned games on Windows from a temp folder.
+
+### NScripter2, Part 2: text checks, build and install (2026-12-24)
+
+**Status: merged to local `main` from `feat/nscripter2-build`, not pushed or deployed.** Spec as above; plan `plans/2026-12-24-nscripter2-part2-build.md`. Built: English measured in the game's cells by QC, the preview and Build, a line that is too long as an error, scripts written back and read back, the `system.lua` edits, Install as loose files with backups, and Uninstall. Checked on the five owned games on Windows from a temp folder and drawn line by line in the simulator (see AGENTS.md). Field check after deploy: the spec's five steps.
 
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
