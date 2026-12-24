@@ -6,7 +6,7 @@ import pytest
 
 from app.db.models import AiResponse, GlossaryEntry, Revision
 from app.translation.prompt import TemplateText
-from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_request, random_line_ids
+from app.translation.studio import STUDIO_STAGES, NeedsFluencyChange, NotRenderable, build_studio_request, random_line_ids
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def template():
     return TemplateText('system', '{{lines}}')
 
 
-@pytest.mark.parametrize('stage', [s for s in STUDIO_STAGES[:-1] if s != 'escalate_group'])  # the grouped tab needs a group
+@pytest.mark.parametrize('stage', [s for s in STUDIO_STAGES if s not in ('escalate_group', 'rereview_check', 'rereview_check_group')])  # grouped and Verify tabs need more
 def test_one_line_and_no_pending_changes(stage, db, project, imported_lines, template):
     line = imported_lines[0]
     line.translation = 'Hello'
@@ -275,3 +275,58 @@ def test_grouped_random_pool_picks_grouped_lines(db):
     ids = random_line_ids(db, 'escalate_group', count=20, rng=random.Random(1))
     assert set(ids) == {pair[10].id, pair[15].id}
     assert alone[10].id not in ids
+
+
+def _file(db, n, name='v.ks'):
+    from app.db.models import Line, ScriptFile
+    script = ScriptFile(relative_path=name, source_sha256='x')
+    db.add(script)
+    db.flush()
+    lines = [Line(file_id=script.id, ordinal=i, line_type='narration', source_raw=f'行{i:03d}', source_hash=f'h{name}{i}',
+                  status='drafted', translation=f'T{i:03d}') for i in range(n)]
+    db.add_all(lines)
+    db.flush()
+    return lines
+
+
+def _grouped_verify(db, project, changed, chosen=30):
+    lines = _file(db, 100)
+    for i in changed:
+        _fluency_changed(db, lines[i])
+    request = build_studio_request(db, project, 'rereview_check_group', lines[chosen], TemplateText('s', '{{lines}}'))
+    return request, lines
+
+
+def test_grouped_verify_renders_the_nearest_three(db, project):
+    request, lines = _grouped_verify(db, project, (10, 20, 30, 40, 90))
+    assert request.line_ids == tuple(lines[i].id for i in (10, 20, 30, 40))
+    assert not db.dirty and not db.new
+
+
+def test_grouped_verify_takes_the_earlier_line_on_a_tie(db, project):
+    request, lines = _grouped_verify(db, project, (10, 20, 30, 40, 50))
+    assert request.line_ids == tuple(lines[i].id for i in (10, 20, 30, 40))
+
+
+def test_grouped_verify_renders_two_when_one_neighbour_exists(db, project):
+    request, _ = _grouped_verify(db, project, (10, 30))
+    assert len(request.line_ids) == 2
+
+
+def test_grouped_verify_refuses_a_lone_line(db, project):
+    with pytest.raises(NotRenderable, match='No other line Fluency changed within 80 lines.'):
+        _grouped_verify(db, project, (10, 91), chosen=10)
+
+
+def test_grouped_verify_refuses_a_line_fluency_did_not_change(db, project):
+    with pytest.raises(NeedsFluencyChange):
+        _grouped_verify(db, project, (10, 40))
+
+
+def test_grouped_verify_random_pool_holds_only_lines_that_render(db):
+    pair, alone, orphaned = (_file(db, 30, name) for name in ('a.ks', 'b.ks', 'c.ks'))
+    for line in (pair[10], pair[20], alone[10], orphaned[10], orphaned[20]):
+        _fluency_changed(db, line)
+    orphaned[20].status = 'orphaned'
+    db.flush()
+    assert set(random_line_ids(db, 'rereview_check_group', count=20)) == {pair[10].id, pair[20].id}

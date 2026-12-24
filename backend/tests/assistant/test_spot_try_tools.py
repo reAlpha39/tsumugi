@@ -1,4 +1,5 @@
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -6,6 +7,7 @@ from sqlalchemy import inspect
 
 from app.assistant.registry import default_registry
 from app.assistant.store import pending_card
+from app.assistant.tools.try_prompt import _runner_name
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision, SpotCheckSample
 from tests.assistant.fakes import invoke
 from tests.fakes import FakeRunner
@@ -227,3 +229,12 @@ def test_get_try_at_the_tools_maximum_fits_the_result_budget(setup, monkeypatch)
     assert 'truncated' not in done and len(done['cells']) == 40
     assert all(cell['status'] == 'done' and cell['text'] for cell in done['cells'])
     assert len(json.dumps(done)) <= MAX_RESULT_CHARS
+
+
+@pytest.mark.parametrize('stage', ['rereview_check', 'rereview_check_group'])
+def test_try_runs_both_verify_stages_on_the_escalate_runner(setup, stage):
+    app, ctx = setup
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).stage_runners = {'escalate': 'esc'}
+        db.commit()
+    assert _runner_name(SimpleNamespace(ctx=ctx), stage, {}) == 'esc'
