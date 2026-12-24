@@ -24,6 +24,7 @@ describe('entryTitle', () => {
     expect(entryTitle('picked')).toBe('Picked an option');
     expect(entryTitle('baseline')).toBe('Kept the baseline');
     expect(entryTitle('failed')).toBe('Failed');
+    expect(entryTitle('copied')).toBe('Copied');
     expect(entryTitle('')).toBe('');
     expect(entryTitle('custom_action')).toBe('Custom_action');
   });

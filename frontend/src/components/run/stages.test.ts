@@ -7,6 +7,10 @@ describe('stageOf', () => {
     expect(stageOf('rereview_check').label).toBe('Verify')
   })
 
+  test('a copy of a repeated scene is named for what it is', () => {
+    expect(stageOf('tm')).toEqual({ label: 'Repeated scene', text: 'text-indigo', bar: 'border-indigo' })
+  })
+
   test('an unknown key with an underscore reads as words', () => {
     expect(stageOf('some_stage').label).toBe('Some stage')
   })
