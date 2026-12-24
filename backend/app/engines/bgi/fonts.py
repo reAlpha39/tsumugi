@@ -12,15 +12,11 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.engines.bgi.script import MAGIC, SIZES, SPECIALIZED, TABLE
 from app.wrap import box_for, wrap_lines
 
 logger = logging.getLogger(__name__)
 
-MAGIC = b"BurikoCompiledScriptVer1.00\0"
-_TABLE_JSON = json.loads(Path(__file__).with_name("opcodes_table.json").read_text("utf-8"))
-TABLE = {int(op, 16): template for op, template in _TABLE_JSON.items()}
-SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
-SIZES = {"h": 2, "i": 4, "c": 4, "m": 4}
 PUSH_INT, PUSH_STRING, CALL, MESSAGE_OPS = 0x0000, 0x0003, 0x001C, (0x0140, 0x0143)
 CHOICES, END_OPS, CLEAR_OPS = 0x0160, (0x001B, 0x00F4), (0x007E, 0x007F, 0x00FE)
 FONT_CALL_TAIL = 6  # n, _, _, 1, 0x0021, "_Font": the instructions a recognised call spans before its 0x001C
