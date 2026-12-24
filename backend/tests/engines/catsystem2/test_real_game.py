@@ -35,7 +35,7 @@ _NOT_COMPARED = ("\\@", "\\n", "\r", "\n")  # VNTextPatch and our reader treat b
 _ENGLISH = '"Test line, isn\'t it?"'
 _CLICK = "\\@"
 # What `_ENGLISH` must look like in a built message (its last group is left open for a player's name) and in a choice.
-_GROUPED = '["Test] [line,] [isn\'t] [it?"'
+_GROUPED = r'["Test] [line,] [isn\'t] [it?"'
 _SPACED = '"Test\u3000line,\u3000isn\'t\u3000it?"'
 
 needs_game = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")

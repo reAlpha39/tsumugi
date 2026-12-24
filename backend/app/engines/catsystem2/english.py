@@ -16,7 +16,9 @@ from app.engines.catsystem2.markup import to_plain
 
 _TOKEN = re.compile(r"(\[T[0-9]+\])")
 _RUBY_READING = re.compile(r"《[^《》]*》")
-_BY_NUMBER = str.maketrans({c: f"\\${ord(c)};" for c in "/[]\\$"})
+# Some games read two `'` in a message as a pair of quotes and draw each one twice, so `'` is escaped. Not `"`: those
+# games pair it too, but draw it right, and an escaped one gets an extra `"` at the end of the line.
+_ESCAPED = str.maketrans({c: f"\\${ord(c)};" for c in "/[]\\$"} | {"'": "\\'"})
 # A newline would cut the choice's `number target text` string, so it counts as a space.
 _FULL_WIDTH = str.maketrans(" \n[]$\\", "　　［］＄＼")
 _PLAYER_VARIABLE = "$str"
@@ -79,9 +81,11 @@ def _word(word: str, tokens: tuple[str, ...]) -> str:
             group, after_name = "", False
             continue
         if not is_code:
-            escaped = part.translate(_BY_NUMBER)
+            escaped = part.translate(_ESCAPED)
             if after_name and part[0] in "0123456789":  # else it reads as part of the variable's number
                 escaped = f"\\${ord(part[0])};{escaped[1:]}"
+            elif after_name and part[0] == ".":  # `$str20.` in one group shows as those letters, not as the name
+                out, group = f"{out}[{group}]", ""
             part = escaped
         group, after_name = group + part, is_code
     return out + (f"[{group}]" if group else "")
