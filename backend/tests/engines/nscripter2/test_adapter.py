@@ -9,7 +9,7 @@ from app.engines import ADAPTERS, detect
 from app.engines.base import ImportFailed
 from app.engines.catsystem2.adapter import CatSystem2Adapter
 from app.engines.import_log import ImportCancelled
-from app.engines.nscripter2.adapter import META_FILE, NOT_BUILT, NScripter2Adapter
+from app.engines.nscripter2.adapter import META_FILE, NScripter2Adapter
 from tests.engines.nscripter2.helpers import ROOT, SYSTEM, UI, script, write_game
 
 SCENES = script("@s00", "　朝だ。", "[鮎/10000]「おはよう」", "@s01", 'select "行く",@a,"やめる",@b', "あ\\nい", "　夜だ。")
@@ -184,10 +184,3 @@ def test_a_stage_that_cannot_be_written_says_why(tmp_path, monkeypatch):
         run(game, tmp_path)
     assert failure.value.reason == "cannot stage the import: disk full"
     assert not (tmp_path / "source.new").exists()
-
-
-def test_install_is_not_there_yet(tmp_path):
-    adapter = NScripter2Adapter(load_settings())
-    with pytest.raises(RuntimeError, match=NOT_BUILT):
-        adapter.install_patch(tmp_path, tmp_path, False, None, None)
-    assert adapter.uninstall_patch(tmp_path, None, None, False) is None

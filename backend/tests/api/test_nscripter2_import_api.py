@@ -9,7 +9,7 @@ import pytest
 from app.db.models import Job, JobEvent, Line, Project
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
-from tests.engines.nscripter2.helpers import UI, script
+from tests.engines.nscripter2.helpers import ROOT, UI, script
 from tests.engines.nscripter2.test_adapter import make_game
 
 
@@ -122,3 +122,53 @@ def test_build_writes_the_patch_folder(nscripter2, client, ctx_for, db_for, app)
     assert r.status_code == 200, r.text
     scripts = ctx_for(nscripter2).dir / "build" / "scripts"
     assert sorted(path.name for path in scripts.iterdir()) == ["02.txt", "system.lua"]
+
+
+def test_build_install_reimport_and_uninstall(nscripter2, client, ctx_for, db_for, app, tmp_path):
+    ctx, settings = ctx_for(nscripter2), app.state.settings
+    game = tmp_path / "game"
+    url = f"/api/projects/{nscripter2}/patch"
+
+    def listing() -> dict[str, str]:
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in game.iterdir()}
+
+    shipped = listing()
+    import_once(ctx, settings)
+    with db_for(nscripter2) as db:
+        lines = db.query(Line).order_by(Line.id).all()
+        for line, english in ((lines[0], "Morning \u2665"), (next(x for x in lines if x.line_type == "choice"), "Go")):
+            line.translation, line.status = english, "accepted"
+        db.commit()
+
+    r = client.post(f"{url}/build")
+    assert r.status_code == 200, r.text
+    r = client.post(f"{url}/install")
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "2 files"
+    assert "Morning \u3013".encode("cp932") in (game / "02.txt").read_bytes()
+
+    job_id = import_once(ctx, settings)
+    with db_for(nscripter2) as db:
+        summary = db.get_one(Job, job_id).summary["import"]
+        assert (summary["kept"], summary["new"], summary["orphaned"]) == (5, 0, 0)
+    assert client.get(f"{url}/readiness").json()["build"]["state"] == "current"
+
+    r = client.post(f"{url}/uninstall")
+    assert r.status_code == 204, r.text
+    assert listing() == shipped
+
+    (game / "root.lua").write_bytes(ROOT + b"-- new\r\n")
+    r = client.post(f"{url}/install")
+    assert (r.status_code, r.json()["detail"]) == (409, "the game's files changed; import the game again, then build")
+
+
+def test_build_refuses_a_row_that_does_not_fit(nscripter2, client, ctx_for, db_for, app):
+    import_once(ctx_for(nscripter2), app.state.settings)
+    with db_for(nscripter2) as db:
+        db.get_one(Project, nscripter2).chars_per_line = 80
+        line = db.query(Line).order_by(Line.id).first()
+        line.translation, line.status = "a" * 70, "accepted"
+        db.commit()
+    r = client.post(f"/api/projects/{nscripter2}/patch/build")
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"].startswith("1 line does not fit")

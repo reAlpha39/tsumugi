@@ -23,12 +23,11 @@ from app.engines.base import (
     InstallResult,
 )
 from app.engines.import_log import EventLog, ImportCancelled
-from app.engines.nscripter2 import build
-from app.engines.nscripter2.game_files import META_FILE, GameFiles, is_game_folder, read_game_files
+from app.engines.nscripter2 import build, install
+from app.engines.nscripter2.game_files import META_FILE, GameFiles, game_state, is_game_folder, read_game_files
 from app.engines.nscripter2.markup import UnknownMarkup, to_plain
 from app.engines.nscripter2.script import Scene, ScriptError, Text, read_box, read_scenes
 
-NOT_BUILT = "Build does not support NScripter2 games yet."
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an NScripter2 game's scripts are read directly from its "
     "folder and archives"
@@ -151,7 +150,7 @@ class NScripter2Adapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise RuntimeError(NOT_BUILT)
+        return install.install(patch, game_path, installed_files or {})
 
     def uninstall_patch(
         self,
@@ -161,7 +160,7 @@ class NScripter2Adapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        """Nothing is ever installed yet, and the Uninstall route does not catch a `RuntimeError`."""
+        install.uninstall(game_path, installed_files or {})
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -293,9 +292,7 @@ def _write_stage(stage: Path, game: GameFiles, staged: list[str], box: tuple[int
         (stage / name).write_bytes(game.files[name].data)
     record = {
         "box": box,
-        "archives": [{"name": path.name, "size": path.stat().st_size} for path in game.archives],
-        "loose": {name: hashlib.sha256(file.data).hexdigest()
-                  for name, file in game.files.items() if file.origin == "loose"},
+        **game_state(game),
         "origins": {name: game.files[name].origin for name in staged},
     }
     (stage / META_FILE).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
