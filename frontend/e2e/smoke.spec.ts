@@ -85,12 +85,14 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   // the page does not scroll; the run list and the entries do
   expect(await page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
   await page.getByRole('link', { name: 'Patch' }).click()
-  await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
-  await expect(page.getByText('1 approved by you')).toBeVisible() // the line fixed in Triage
+  const legend = page.getByRole('region', { name: /in English$/ }).getByRole('listitem')
+  await expect(legend.filter({ hasText: 'Accepted' })).toHaveText(/^Accepted\s*5$/)
+  await expect(legend.filter({ hasText: 'Approved' })).toHaveText(/^Approved\s*1$/) // the line fixed in Triage
   // Building needs Xp3Pack.exe from tools/, which only runs on Windows.
   if (process.platform === 'win32') {
     await page.getByRole('button', { name: 'Build' }).click()
     await expect(page.getByText(/patch\.xp3/)).toBeVisible()
+    await expect(page.getByText('Up to date')).toBeVisible()
   }
   await page.goto('/p/smoke/overview')
   await expect(page.getByText(/\d+ of \d+ lines/)).toBeVisible()
