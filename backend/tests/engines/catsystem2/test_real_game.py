@@ -17,11 +17,11 @@ import pytest
 
 from app.core.config import load_settings
 from app.engines import detect
-from app.engines.base import ExportMessage, promote_source
+from app.engines.base import ExportMessage, ExtractedFile, promote_source
 from app.engines.catsystem2.adapter import CatSystem2Adapter, _open_archives, _read_import_record, _winners
-from app.engines.catsystem2.cst import CstError, _body, read_messages, read_strings, write_strings
+from app.engines.catsystem2.cst import CstError, Message, _body, read_messages, read_strings, shown_name, write_strings
 from app.engines.catsystem2.english import changes_for
-from app.engines.catsystem2.kif import open_archive
+from app.engines.catsystem2.kif import Archive, open_archive
 from app.engines.catsystem2.markup import to_plain
 from app.engines.import_log import EventLog
 from app.engines.kirikiri import scn
@@ -34,6 +34,9 @@ GAMES = [Path(p) for p in os.environ.get("CATSYSTEM2_REAL_GAME", "").split(";") 
 _NOT_COMPARED = ("\\@", "\\n", "\r", "\n")  # VNTextPatch and our reader treat breaks differently
 _ENGLISH = '"Test line, isn\'t it?"'
 _CLICK = "\\@"
+# What `_ENGLISH` must look like in a built message (its last group is left open for a player's name) and in a choice.
+_GROUPED = '["Test] [line,] [isn\'t] [it?"'
+_SPACED = '"Test\u3000line,\u3000isn\'t\u3000it?"'
 
 needs_game = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")
 
@@ -102,24 +105,32 @@ def test_every_script_reads_the_same_text_as_vntextpatch(tmp_path, game):
 
 
 def _made_up_game(folder: Path) -> Path:
-    """Each thing the two checks below walk over: clicks, codes, ruby, a speaker, a choice, no lines, an update."""
+    """Each thing the two checks below walk over: clicks, codes, ruby, every speaker form, narration, lines of only a
+    space or a code, a choice, a script with no lines and an update."""
     text, speaker, click, command = 0x20, 0x21, 0x02, 0x30
-    split = make_cst([
+    main = make_cst([
         (speaker, "りんか"), (text, "雪だ。\\@"), (command, "wait 10"), (text, "[雨/あめ]だ。\\@"), (click, ""),
+        (speaker, "$str20"), (text, "俺だ。"), (click, ""),
         (text, "$str20さん\\n\\w0;\\fs小声"), (click, ""),
+        (text, "朝だ。"), (click, ""),
+        (text, "　"), (text, "風だ。"), (click, ""),
+        (text, "　"), (click, ""),
+        (text, "\\fn"), (click, ""),
         (command, "fselect"), (command, "1 a01 帰る"),
     ])
     return write_game(
         folder,
-        {"a.cst": split, "b.cst": make_cst([(text, "古い。"), (click, "")]), "empty.cst": make_cst([(command, "end")])},
+        {"a.cst": main, "b.cst": make_cst([(text, "古い。"), (click, "")]), "empty.cst": make_cst([(command, "end")])},
         {"update01.int": {"b.cst": make_cst([(speaker, "涼太＠巫女"), (text, "新しい。"), (click, "")])}},
     )
 
 
 def _check_write_back(game: Path) -> None:
     archives, _, _ = _open_archives(game, frozenset(), EventLog())
+    winners = _winners(archives)
+    assert winners, "no script to check"
     problems = []
-    for name, archive, entry in _winners(archives).values():
+    for name, archive, entry in winners.values():
         data = archive.read(entry)
         try:
             if _body(write_strings(data, {})) != _body(data):
@@ -129,48 +140,127 @@ def _check_write_back(game: Path) -> None:
     assert problems == []
 
 
+def _exports(file: ExtractedFile, messages: list[Message]) -> list[ExportMessage]:
+    """Each line in English: the test sentence, then the line's codes in order."""
+    exports = []
+    for line, message in zip(file.messages, messages, strict=True):
+        tokens = "".join(f"[T{i}]" for i in range(len(to_plain(message.raw)[1])))
+        exports.append(ExportMessage(line.ordinal, line.source_hash, "Speaker", _ENGLISH + tokens))
+    return exports
+
+
+def _speaker_after(speaker: str) -> str:
+    """What a speaker string must read in the patch, with "Shown" as the English of every shown name."""
+    identity, separator, shown = speaker.partition("＠")
+    if "$str" in speaker or (separator and not shown):
+        return speaker
+    return f"{identity}＠Shown" if separator else "Speaker"
+
+
+def _has_codes(text: str, codes: tuple[str, ...]) -> bool:
+    """Whether every code is in the text, in order."""
+    position = 0
+    for code in codes:
+        position = text.find(code, position)
+        if position < 0:
+            return False
+        position += len(code)
+    return True
+
+
+def _line_faults(message: Message, before: list[str], after: list[str]) -> list[str]:
+    """What is wrong with one built line, judged from the original script and not from the export's own rules."""
+    faults = []
+    texts = [after[index] for index, _ in message.pieces]
+    words = _GROUPED
+    if message.kind == "choice":
+        index, piece = message.pieces[0]
+        target = before[index].removesuffix(piece)  # `number target `
+        if not texts[0].startswith(target):
+            faults.append("choice target changed")
+        texts, words = [texts[0].removeprefix(target)], _SPACED
+    english = "".join(texts)
+    if words not in english:
+        faults.append("no English")
+    if not _has_codes(english, to_plain(message.raw)[1]):
+        faults.append("code lost")
+    # The test sentence and the codes are ASCII, so anything else but a space is the game's own text.
+    if any(not (char.isascii() or char.isspace()) for char in english):
+        faults.append("Japanese left")
+    for index, piece in message.pieces:
+        clicks = int(piece.endswith(_CLICK))
+        if piece.count(_CLICK) != clicks:
+            faults.append("click not only at the end")
+        elif after[index].count(_CLICK) != clicks or after[index].endswith(_CLICK) != bool(clicks):
+            faults.append("click moved or lost")
+    speaker = message.speaker_index
+    if speaker is not None and after[speaker] != _speaker_after(before[speaker]):
+        faults.append("wrong speaker")
+    return faults
+
+
+def _compare_script(rel: str, data: bytes, built: bytes, changes: dict[int, str]) -> list[tuple]:
+    """Every string is what the export meant to write, and every line passes its own checks."""
+    before, after = read_strings(data), read_strings(built)
+    got = [(s.type, s.text) for s in after]
+    expected = [(s.type, changes.get(i, s.text)) for i, s in enumerate(before)]
+    if len(got) != len(expected):
+        return [(rel, "string count differs")]
+    problems: list[tuple] = []
+    if got != expected:
+        problems.append((rel, next(i for i, (a, b) in enumerate(zip(got, expected)) if a != b), "string differs"))
+    texts_before, texts_after = [s.text for s in before], [s.text for s in after]
+    for message in read_messages(data):  # never the built script: its word groups are not the game's markup
+        faults = _line_faults(message, texts_before, texts_after)
+        problems.extend((rel, message.pieces[0][0], fault) for fault in faults)
+    return problems
+
+
+def _export_each(
+    adapter: CatSystem2Adapter, files: list[ExtractedFile], workdir: Path, scripts: Path
+) -> tuple[dict[str, tuple[bytes, dict[int, str]]], list[tuple]]:
+    """Export the scripts into `scripts`; each one's original and meant changes, and the ones refused."""
+    one = workdir / "one"
+    exported, problems = {}, []
+    for file in files:
+        rel = file.relative_path
+        data = (workdir / "source" / rel).read_bytes()
+        messages = read_messages(data)
+        exports = _exports(file, messages)
+        names = {name: "Shown" for message in messages if (name := shown_name(message.speaker))}
+        # One script a call, so a refused script does not hide the rest.
+        try:
+            adapter.export_scripts(workdir, {}, {rel: exports}, one, names=names)
+            (one / rel).replace(scripts / rel)
+            exported[rel] = data, changes_for(rel, data, exports, names)
+        except Exception as error:
+            problems.append((rel, f"{type(error).__name__}: {error}"[:80]))
+    return exported, problems
+
+
+def _compare_archive(archive: Archive, exported: dict[str, tuple[bytes, dict[int, str]]]) -> list[tuple]:
+    built = {entry.name: entry for entry in archive.entries}
+    problems: list[tuple] = []
+    for rel, (data, changes) in exported.items():
+        if rel in built:
+            problems.extend(_compare_script(rel, data, archive.read(built[rel]), changes))
+        else:
+            problems.append((rel, "not in the patch"))
+    return problems
+
+
 def _check_english_build(game: Path, workdir: Path) -> None:
-    """Import, translate every line, build `patch.int`, and compare what it holds with the staged originals."""
+    """Import, translate every line, build `patch.int`, and check what it holds against the staged originals."""
     adapter = CatSystem2Adapter(load_settings())
     result = adapter.import_scripts(game, None, workdir, {}, frozenset(), None)
     promote_source(workdir)
-    scripts, one = workdir / "scripts", workdir / "one"
+    scripts = workdir / "scripts"
     scripts.mkdir()
-    problems: list[tuple] = [(name, "unreadable") for name in result.unreadable]
-    expected = {}
-    for file in result.files:
-        rel = file.relative_path
-        data = (workdir / "source" / rel).read_bytes()
-        exports = []
-        for line, message in zip(file.messages, read_messages(data), strict=True):
-            body = _ENGLISH + "".join(f"[T{i}]" for i in range(len(to_plain(message.raw)[1])))
-            exports.append(ExportMessage(line.ordinal, line.source_hash, "Speaker", body))
-            for index, piece in message.pieces:
-                if message.kind == "message" and _CLICK in piece:
-                    if not piece.endswith(_CLICK) or piece.count(_CLICK) != 1:
-                        problems.append((rel, index, "click not only at the end"))
-        # One script a call, so a refused script does not hide the rest.
-        try:
-            adapter.export_scripts(workdir, {}, {rel: exports}, one, names={})
-            (one / rel).replace(scripts / rel)
-            changes = changes_for(rel, data, exports, {})
-        except Exception as error:
-            problems.append((rel, f"{type(error).__name__}: {error}"[:80]))
-            continue
-        expected[rel] = [(s.type, changes.get(i, s.text)) for i, s in enumerate(read_strings(data))]
-    assert expected, problems  # nothing to build would hide why
-
+    exported, problems = _export_each(adapter, result.files, workdir, scripts)
+    problems += [(name, "unreadable") for name in result.unreadable]
+    assert exported, problems  # nothing to build would hide why
     patch = adapter.build_patch(scripts, workdir / "build", workdir)
-    archive = open_archive(patch, _read_import_record(workdir)[1])
-    built = {entry.name: entry for entry in archive.entries}
-    for rel, strings in expected.items():
-        if rel not in built:
-            problems.append((rel, "not in the patch"))
-            continue
-        got = [(s.type, s.text) for s in read_strings(archive.read(built[rel]))]
-        if got != strings:
-            differs = next((i for i, (a, b) in enumerate(zip(got, strings)) if a != b), min(len(got), len(strings)))
-            problems.append((rel, differs, "string differs"))
+    problems += _compare_archive(open_archive(patch, _read_import_record(workdir)[1]), exported)
     assert problems == []
 
 
