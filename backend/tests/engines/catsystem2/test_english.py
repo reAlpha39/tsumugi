@@ -8,10 +8,12 @@ from tests.engines.catsystem2.helpers import make_cst
 
 
 @pytest.mark.parametrize(("text", "tokens", "written"), [
-    ('"It\'s fine."', (), '["It\'s] [fine."]'),
+    ('"It\'s fine."', (), r'["It\'s] [fine."]'),
+    ("I'm sure it's ok", (), r"[I\'m] [sure] [it\'s] [ok]"),
     ("A/B [note] C\\D $5", (), r"[A\$47;B] [\$91;note\$93;] [C\$92;D] [\$36;5]"),
     ("[T0]-san, hi", ("$str20",), "[$str20-san,] [hi]"),
-    ("[T0]5 [T0]'s", ("$str20",), r"[$str20\$53;] [$str20's]"),
+    ("[T0]5 [T0]'s", ("$str20",), r"[$str20\$53;] [$str20\'s]"),
+    ('"[T0]." [T0]... [T0], [T0].5', ("$str20",), '["$str20][."] [$str20][...] [$str20,] [$str20][.5]'),
     ("Wait[T0]what[T1]!", (r"\fl", r"\fn"), r"[Wait]\fl[what]\fn[!]"),
     ('"Go!"[T0]"No!"', (r"\n\w0;",), r'["Go!"]\n\w0;["No!"]'),
     ("Nagisa《なぎさ》 ran", (), "[Nagisa] [ran]"),
