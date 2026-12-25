@@ -495,7 +495,7 @@ running job. Run the games side by side, up to six at a time.
 
 ## Merge and field check
 
-- [ ] Whole-branch review, then merge to local `main`. Ask the owner before pushing; they pull and restart on Windows.
-- [ ] The spec's "Field check" with the owner: `dc5`, then `dc5t4lm`, `dc5fl` and a few test lines in `jktm`. Install and
+- [x] Whole-branch review, then merge to local `main`. Ask the owner before pushing; they pull and restart on Windows.
+- [x] The spec's "Field check" with the owner: `dc5`, then `dc5t4lm`, `dc5fl` and a few test lines in `jktm`. Install and
   Uninstall only with their OK.
-- [ ] Record the results in `AGENTS.md` and the spec's status line.
+- [x] Record the results in `AGENTS.md` and the spec's status line.
