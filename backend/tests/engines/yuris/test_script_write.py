@@ -378,7 +378,6 @@ def test_a_spelled_mark_with_an_unknown_code_is_left_alone():
     ((var(), "「やあ」"), "「Hi.」", "「Hi.」"),
     ((var(), "『やあ』"), "『Hi.』", "『Hi.』"),
     ((var(), "（やあ）"), "(Hi.)", "（Hi.）"),
-    ((var(), "「「え」と言った」"), "I said 'huh'.", "「I said 'huh'.」"),
 ])
 def test_a_variable_before_the_marks_is_the_speaker(pieces, english, expected):
     done, values = written(read(line(*pieces)), {0: english}, listed=("【脩平】",))
@@ -392,8 +391,9 @@ def test_a_variable_before_a_quote_that_ends_early_is_in_the_sentence():
     assert done.dropped == (0,)
 
 
-@pytest.mark.parametrize("shown", [var()[1], const("Yui")[1], const("？？？")[1], const("BGM\\name")[1]],
-                         ids=["a variable", "plain English", "marks", "a path"])
+@pytest.mark.parametrize("shown", [var()[1], const("Yui")[1], const("？？？")[1], const("BGM\\name")[1],
+                                   const("立ち絵\\脩平.png")[1]],
+                         ids=["a variable", "plain English", "marks", "a path", "a Japanese path"])
 def test_a_shown_name_that_is_no_japanese_constant_is_not_written(shown):
     source = read([("GOSUB", [const("ES.CHAR.NAME"), const("【脩平】"), (3, shown)])])
     done = write(source, {}, {"脩平": "Shuhei"}, ())
@@ -413,3 +413,47 @@ def test_a_file_name_or_a_font_is_a_setting(value):
 def test_a_sentence_that_looks_like_a_setting_is_written(value):
     _, values = written(read([("LET", [var(), const(value)])]), {0: "Early."})
     assert values[1] == const("Early.")[1]
+
+
+@pytest.mark.parametrize("original,expected", [
+    ("「彼は『夢』を見た」", "「彼は『X」"),
+    ("「あ「い」」", "「あ「X」"),
+    ("（あ（い））", "（あ（X）"),
+    ("「「え」と言った」", "「「X」"),
+])
+@pytest.mark.parametrize("listed", [(), ("【脩平】",)], ids=["no name list", "name list"])
+def test_a_variable_speakers_line_keeps_the_text_around_its_inner_marks(original, expected, listed):
+    done, values = written(read(line(var(), original)), {0: "X"}, listed=listed)
+    assert values[:2] == [var()[1], text(expected)]
+    assert (done.dropped, done.skipped) == ((), ())
+    assert done.kept == ((0,) if listed else ())
+
+
+@pytest.mark.parametrize("commands", [
+    line("朝だ。"), line("脩平「うん」"), line("【脩平】「うん」"), line("【脩平】『うん』"), line("【脩平】（うん）"),
+    line("（朝か。）"), line("【脩平】「「え」と言った」"), line("【脩平】「彼は『夢』を見た」"), line("【脩平】「「え」」"),
+    line("通行人「こんにちは」"), line("【脩平】（ため息）「はい」"), line("【脩平】「え」（笑）"), line("　「うん」"),
+    line(f"{CODE_00}【脩平】「うん」"), line(f"{CODE_00}「うん」"), line(CODE_00, "【脩平】「うん」"),
+    line(f"{CODE_00}朝だ。"), line("【", var(), "】「うん」"), line("【脩平】「一", rowbreak(), "二」"),
+    line(var(), "「やあ」"), line(var(), "『やあ』"), line(var(), "（やあ）"), line(var(), f"{CODE_00}「やあ」"),
+    line(CODE_00, var(), "「やあ」"), line(var(), "「「え」と言った」"), line(var(), "「彼は『夢』を見た」"),
+    line(var(), "「あ「い」」"), line(var(), "（あ（い））"), line(var(), "「あ」と「い」"), line(var(), "は席に着いた"),
+    [gosub("ES.SEL.SET", "はい")], [gosub("ES.SEL.SET", "一緒に帰る（好感度が上がる）")],
+    [("LET", [var(), const("確認")])], [("LET", [var(), const("削除しますか「はい」")])],
+])
+def test_only_what_the_entry_shows_is_replaced(commands):
+    """What the translator saw is what goes: the message, apart from a voice code and the line's own outer marks."""
+    source = read(commands)
+    (entry,) = script.entries(source)
+
+    def whole(values):
+        return "".join(script.shown_text(source.attrs[i]._replace(value=values[i])) or "" for i in entry.slots)
+
+    old = whole([a.value for a in source.attrs])
+    seen = entry.message.removeprefix(CODE_00)
+    done, values = written(source, {0: "X"}, listed=("【脩平】",))
+    assert done.skipped == ()
+    before, after = whole(values).split("X")
+    replaced = old[len(before):len(old) - len(after)]
+    assert before + replaced + after == old
+    assert replaced == seen or seen[:1] in ("「", "『", "（") and replaced == seen[1:-1]  # the marks may stay

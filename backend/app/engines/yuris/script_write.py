@@ -153,15 +153,16 @@ def _follows_variable(slots: list[_Slot], start: int) -> bool:
 
 
 def _sentence(slots: list[_Slot]) -> _Sentence:
-    """Where the sentence stands: inside the line's marks, else after a leading voice code. What stands in front of the
-    marks is never replaced, whatever it is: nobody was shown it to translate."""
+    """Where the sentence stands: inside the line's marks, else after a leading voice code. Only what the entry's message
+    shows is replaced: whatever stands around it, nobody was shown to translate."""
     whole = "".join(slot.text for slot in slots)
     code = CODE.match(whole)
     start = code.end() if code else 0
-    if _follows_variable(slots, start) and _closes_at_end(whole[start:]):
+    named = NAMED.match(whole)
+    split = named is not None and named["name"][start:]  # inner marks cut the message short
+    if not split and _follows_variable(slots, start) and _closes_at_end(whole[start:]):
         mark = whole[start]
         return _Sentence(start + 1, len(whole) - 1, paren=mark in "（(", quoted=mark in "「『", spoken=mark)
-    named = NAMED.match(whole)
     if named is None:
         return _Sentence(start, len(whole))
     if named["text"] is not None:
@@ -303,11 +304,13 @@ def name_english(name: str, shown: Mapping[str, str]) -> str | None:
 
 def name_writes(script: Script, shown: Mapping[str, str]) -> Iterator[tuple[str, int, str]]:
     """Each shown name that gets English: the name looked for, the attribute and the English. Only a constant string
-    holding Japanese or a `【…】` is a name to write over; a variable, say, stays."""
+    holding Japanese or a `【…】` is a name to write over; a variable or a file name stays."""
     for name, second in name_calls(script):
         english = name_english(name, shown)
         old = shown_text(script.attrs[second])
-        if english and old is not None and (_JAPANESE.search(old) or old.startswith("【") and old.endswith("】")):
+        if not english or old is None or _SETTING_FILE.search(old):
+            continue
+        if _JAPANESE.search(old) or old.startswith("【") and old.endswith("】"):
             yield name, second, english
 
 
