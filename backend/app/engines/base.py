@@ -32,6 +32,9 @@ class ImportResult:
     parser_note: str | None = None
     # Scripts the import could not read: skipped, never fatal, and reported so nothing is dropped silently.
     unreadable: list[str] = field(default_factory=list)
+    # Relative path to reason, in the order of `unreadable`. A script listed here must not be imported past when the
+    # project has lines from it: the import is refused. Only Kirikiri fills it.
+    unreadable_reasons: dict[str, str] = field(default_factory=dict)
     # Structured import-step log for engines that record one (Hibiki, CatSystem2, NScripter2, TyranoScript); empty for
     # the others.
     events: list[dict] = field(default_factory=list)

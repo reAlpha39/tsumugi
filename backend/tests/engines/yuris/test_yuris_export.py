@@ -28,7 +28,7 @@ ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え
 TRAILER = b"\x00\x04\x00\x00\x01\x00\x00\x00" + b"\xaa" * 16
 SCENARIO = "ysbin/yst00001.ybn"
 
-pytestmark = pytest.mark.usefixtures("vntextpatch")  # the fake VNTextPatch, as the `.scn` tests use
+pytestmark = pytest.mark.usefixtures("vntextpatch")  # the fake VNTextPatch
 
 
 def adapter():

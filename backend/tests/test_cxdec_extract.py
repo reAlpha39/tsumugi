@@ -8,7 +8,7 @@ import pytest
 
 from app import xp3brute
 from app.db.models import Job, Project
-from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from tests.fakes import fake_scn
 
 
 UNPACK_COMMAND = xp3brute.unpack_command  # the real one; `fake_tools` replaces it
@@ -59,11 +59,17 @@ def test_start_needs_a_data_archive(ready, client, sample_game):
     assert (r.status_code, r.json()['detail']) == (409, 'no data*.xp3 in the game folder')
 
 
-@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'])
+@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'KirikiriDescrambler.exe'])
 def test_start_needs_every_bundled_tool(ready, client, app, tool):
     url, _ = ready
     (app.state.settings.tool_dir / tool).unlink()
     assert client.post(url + '/cxdec').status_code == 424
+
+
+def test_start_works_without_vntextpatch(ready, client, app):
+    url, _ = ready
+    (app.state.settings.tool_dir / 'VNTextPatch/VNTextPatch.exe').unlink()
+    assert client.post(url + '/cxdec').status_code == 201
 
 
 def test_start_without_the_tool_is_424(ready, client, tmp_path, app):
@@ -147,7 +153,6 @@ def test_stub_preserves_stop(ready, client, project_slug, db_for):
     with db_for(project_slug) as db:
         assert db.get_one(Job, job_id).status == 'cancelled'
 
-FAKE_VNTEXTPATCH = Path(__file__).parent / 'fake_vntextpatch.py'
 FAKE_CXDEC = Path(__file__).parent / 'fake_cxdec.py'
 FAKE_GARBRO = Path(__file__).parent / 'fake_garbro.py'
 
@@ -168,8 +173,7 @@ def fake_cxdec_command(settings, work, mode='recover'):
 
 @pytest.fixture
 def fake_tools(tmp_path, monkeypatch):
-    """GARbro, Cxdec_Tools and VNTextPatch replaced by fakes; returns a setter for GARbro's plan (default: unknown format)."""
-    from app import script_check
+    """GARbro, Cxdec_Tools and xp3-brute replaced by fakes; returns a setter for GARbro's plan (default: unknown format)."""
     garbro_plan = tmp_path / 'garbro-plan.json'
     garbro_plan.write_text('{}')
     monkeypatch.setenv('FAKE_GARBRO_PLAN', str(garbro_plan))
@@ -179,15 +183,12 @@ def fake_tools(tmp_path, monkeypatch):
     brute_plan.write_text('{}')
     monkeypatch.setenv('FAKE_XP3BRUTE_PLAN', str(brute_plan))
     monkeypatch.setattr('app.xp3brute.unpack_command', lambda settings, archive, out, exe, modules: [sys.executable, str(Path(__file__).parent / 'fake_xp3brute.py'), 'unpack', str(archive), str(out), '--exe', str(exe), '--filter-exe', str(modules), '--no-hx-name-bootstrap', '--no-progress'])
-    monkeypatch.setattr(script_check, 'PSB_MAGICS', (*script_check.PSB_MAGICS, FAKE_SCN_MAGIC[:4]))
-    monkeypatch.setattr(script_check, 'vntextpatch_command',
-                        lambda settings, scn, js: [sys.executable, str(FAKE_VNTEXTPATCH), 'extractlocal', str(scn), str(js)])
     monkeypatch.setattr('app.cxdec_extract.POLL_S', 0.02)
     return lambda plan: garbro_plan.write_text(json.dumps(plan))
 
 
 @pytest.fixture
-def worker(sample_game, tmp_path, monkeypatch, fake_tools, vntextpatch):
+def worker(sample_game, tmp_path, monkeypatch, fake_tools):
     from app.core.config import load_settings
     from app.projects import create_project
     from app.cxdec_extract import run_cxdec
@@ -950,30 +951,23 @@ def test_disk_check_before_cxdec(worker, sample_game, monkeypatch):
     assert not messages(events, 'Copied') and not messages(events, 'Trying Cxdec_Tools')
 
 
-def test_stop_during_the_vntextpatch_check(worker, fake_tools, monkeypatch):
-    import threading
-    import time
-    import app.cxdec_extract as cx
+def test_stop_during_the_check(worker, fake_tools, monkeypatch):
+    from app import script_check
     from app.dumping import dump_dir
     ctx, job_id, run, result = worker
     fake_tools({'data.xp3': {'entries': {'a.scn': SCN}}})
-    monkeypatch.setenv('FAKE_VNTEXTPATCH_SLEEP', '30')
-    original, started = cx._run_tool, threading.Event()
-    def tool(*args, **kw):
-        if kw['label'] == 'VNTextPatch':
-            started.set()
-        return original(*args, **kw)
-    monkeypatch.setattr(cx, '_run_tool', tool)
-    monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    assert started.wait(10)
-    time.sleep(0.1)
-    with ctx.Session() as db:
-        db.get_one(Job, job_id).status = 'cancelled'
-        db.commit()
-    thread.join(10)
-    assert not thread.is_alive()
+    original = script_check.check_scripts
+    checks = []
+    def stop_then_check(*args):
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        checks.append(original(*args))
+        return checks[-1]
+    monkeypatch.setattr(script_check, 'check_scripts', stop_then_check)
+    monkeypatch.setattr('app.cxdec_extract._import_dump', lambda *a: pytest.fail('imported'))
+    run()
+    assert [check.passed for check in checks] == [True]
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists() and not dump_dir(ctx).exists()
 

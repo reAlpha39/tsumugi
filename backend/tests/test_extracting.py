@@ -197,6 +197,7 @@ def test_instructions_content(ctx, settings, sample_game):
     assert "dump <input_dir> <output_dir>" in text
     assert "## Bundled tools: how to use" in text
     assert "VNTextPatch.exe extractlocal" in text and "KirikiriDescrambler.exe" in text and "Xp3Pack.exe" in text
+    assert "the importer reads `.scn` itself" in text and "Used by the importer itself" not in text
     assert KNOWN_TOOLS.splitlines()[2].startswith("| Cxdec_Tools")
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
     # The app later runs what is in these folders, so the agent must not change them.
@@ -226,7 +227,7 @@ def test_snapshot_diff(sample_game):
     ]
 
 
-def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch):
+def test_run_extract_success(ctx, settings, sample_game, agy, start):
     def work():
         scn = fake_scn([{"message": "あ"}, {"name": "少女", "message": "「え？」"}])
         (dump_dir(ctx) / "a.ks.scn").write_bytes(scn)
@@ -263,7 +264,7 @@ def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch
     assert not any(e.kind in ("guard", "failed") for e in events)
 
 
-def test_run_extract_imports_a_game_whose_archive_index_is_unreadable(ctx, settings, sample_game, agy, start, vntextpatch):
+def test_run_extract_imports_a_game_whose_archive_index_is_unreadable(ctx, settings, sample_game, agy, start):
     (sample_game / "broken.xp3").write_bytes(b"junk" * 20)  # scripts from an agent mean the game is protected
     agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
     job_id = start(ctx, settings)
@@ -274,7 +275,7 @@ def test_run_extract_imports_a_game_whose_archive_index_is_unreadable(ctx, setti
         assert db.get_one(Project, ctx.slug).needs_unencrypted_dll is True
 
 
-def test_run_extract_keeps_the_scripts_only_in_the_previous_extracted_folder(ctx, settings, tmp_path, agy, start, vntextpatch):
+def test_run_extract_keeps_the_scripts_only_in_the_previous_extracted_folder(ctx, settings, tmp_path, agy, start):
     (tmp_path / "garbro").mkdir()  # a partial extraction the user set before letting the agent extract
     (tmp_path / "garbro/b.ks.scn").write_bytes(fake_scn([{"message": "い"}]))
     with ctx.Session() as db:
@@ -518,7 +519,7 @@ def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch
         assert latest_pipeline_job(db) is None  # not a pipeline run: the project's last run stays as it was
 
 
-def test_checks_run_after_a_run_and_remove_the_leftovers(ctx, settings, agy, start, vntextpatch):
+def test_checks_run_after_a_run_and_remove_the_leftovers(ctx, settings, agy, start):
     def work():
         (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}]))
         output = ctx.dir / "agent-extract" / "cxdec-out" / "data.xp3"
@@ -565,7 +566,7 @@ def test_checks_run_on_a_stopped_run(case, ctx, settings, agy, start, kills, mon
 
 
 @pytest.mark.parametrize("case", ["normal", "stop", "timeout"])
-def test_checks_failure_preserves_outcome_and_import(case, ctx, settings, agy, start, monkeypatch, caplog, vntextpatch):
+def test_checks_failure_preserves_outcome_and_import(case, ctx, settings, agy, start, monkeypatch, caplog):
     job_id = start(ctx, settings)
 
     def work():
@@ -590,7 +591,7 @@ def test_checks_failure_preserves_outcome_and_import(case, ctx, settings, agy, s
     assert "check broke" in caplog.text
 
 
-def test_checks_failure_event_is_best_effort(ctx, settings, agy, start, monkeypatch, vntextpatch):
+def test_checks_failure_event_is_best_effort(ctx, settings, agy, start, monkeypatch):
     agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
     job_id = start(ctx, settings)
 
@@ -657,7 +658,7 @@ def test_api_runner_does_not_need_agy(ctx, settings, start):
     assert _job(ctx, job_id)[0].runner == {'name': 'extractor', 'type': 'api'}
 
 
-def test_api_run_reports_imports_and_keeps_the_guard(ctx, settings, sample_game, start, monkeypatch, vntextpatch):
+def test_api_run_reports_imports_and_keeps_the_guard(ctx, settings, sample_game, start, monkeypatch):
     from tests.assistant.fakes import ScriptedChat, calls, text
     settings = _extract_runner(ctx, settings)
     (sample_game / 'a.ks.scn').write_bytes(fake_scn([{'message': 'あ'}]))

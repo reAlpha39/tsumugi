@@ -228,7 +228,7 @@ def test_a_kirikiri_escape_is_still_undone_by_its_own_path(db, project):
                 translation="[[laughs] He said", status="accepted"))
     db.flush()
     (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
-    assert message.body == "[[laughs] He said"  # Kirikiri's _scn_entries applies from_kag on export
+    assert message.body == "[[laughs] He said"  # Kirikiri's _scn_texts applies from_kag on export
 
 
 def test_a_cue_survives_the_pipeline_and_the_export(db, project):

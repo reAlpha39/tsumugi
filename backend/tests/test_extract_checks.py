@@ -4,6 +4,7 @@ import pytest
 
 from app import extract_checks
 from app.dumping import count_scripts
+from tests.helpers.psb import build_psb
 
 
 def test_counts_scripts_in_the_dump(tmp_path):
@@ -206,21 +207,14 @@ def test_public_remove_leftover(tmp_path):
 
 
 def test_name_unnamed_scenes_reads_psb_and_mdf_root_dict(tmp_path):
-    import struct
-    import zlib
-    # Minimal PSB v3 with root dict {key 0: string 0 ("s01_オープニング.txt")}
-    str_offs = b"\x0d\x01\x0d\x00"
-    str_data = "s01_オープニング.txt\x00".encode("utf-8")
-    entries = b"\x21\x0d\x01\x0d\x00\x0d\x01\x0d\x00\x15\x00"
-    hdr_len = 44
-    off_str_offs = hdr_len
-    off_str_data = off_str_offs + len(str_offs)
-    off_entries = off_str_data + len(str_data)
-    raw = struct.pack("<4s10I", b"PSB\0", 3, hdr_len, hdr_len, off_str_offs, off_str_data, off_entries, off_entries, off_entries, off_entries, 0) + str_offs + str_data + entries
-    mdf = b"mdf\0" + struct.pack("<I", len(raw)) + zlib.compress(raw)
+    mdf = build_psb({"name": "s01_オープニング.txt"}, mdf=True)
     (tmp_path / "hash1").write_bytes(mdf)
     (tmp_path / "hash2").write_bytes(b"PSB\0not-a-scene")
     assert extract_checks.name_unnamed_scenes(tmp_path) == 1
     assert (tmp_path / "s01_オープニング.txt.scn").is_file()
     assert not (tmp_path / "hash1").exists()
     assert (tmp_path / "hash2").is_file()
+
+
+def test_an_unsafe_scene_name_in_a_psb_gives_no_name():
+    assert extract_checks.psb_scene_name(build_psb({"name": "..:x.ks"})) is None

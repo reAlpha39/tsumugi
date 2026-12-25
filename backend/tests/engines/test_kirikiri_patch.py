@@ -1,19 +1,22 @@
-import json
-import os
 import shutil
 import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
-from app.core.config import Settings, load_settings
+from app.core.config import load_settings
 from app.engines.base import ExportMessage, InstallConflict, StaleExport, promote_source
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
-from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash, extract
-from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from app.engines.kirikiri.psb import PsbError
+from app.engines.kirikiri.scn import entry_hash
+from tests.fakes import fake_scn
 from tests.fixtures import SAMPLE_CONFIG, ks_bytes
+
+
+@pytest.fixture(autouse=True)
+def no_vntextpatch(monkeypatch):
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda *args, **kwargs: pytest.fail("VNTextPatch ran"))
 
 
 def test_export_writes_only_changed_files_flat(tmp_path, imported_workdir):
@@ -57,7 +60,7 @@ SCN_ENTRIES = [{"message": "　花[はな]が\r\n舞う"}, {"name": "少女", "m
 
 
 @pytest.fixture
-def scn_workdir(tmp_path, vntextpatch):
+def scn_workdir(tmp_path):
     """A project folder holding a two-entry `a.ks.scn` and a one-entry `scenario/b.ks.scn`, imported."""
     game, ext = tmp_path / "g", tmp_path / "ext"
     game.mkdir()
@@ -75,19 +78,19 @@ def export_scn(workdir, out, messages):
 
 
 def scn_entries(path):
-    return json.loads(path.read_bytes().removeprefix(FAKE_SCN_MAGIC))
+    return [(e.name, e.message) for e in scn.read(path.read_bytes())]
 
 
 def test_export_scn_replaces_only_translated_messages(tmp_path, scn_workdir):
+    source = (scn_workdir / "source/a.ks.scn").read_bytes()
     out = tmp_path / "patch"
     msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "“Huh?”[r]Who")
     assert export_scn(scn_workdir, out, {"a.ks.scn": [msg]}) == [out / "a.ks.scn"]
-    assert scn_entries(out / "a.ks.scn") == [
-        {"message": "　花[はな]が\\n舞う"}, {"name": "少女", "message": "“Huh?”\\nWho"}
-    ]
+    assert scn_entries(out / "a.ks.scn") == [(None, "　花[はな]が\r\n舞う"), ("少女", "“Huh?”\r\nWho")]
+    assert (scn_workdir / "source/a.ks.scn").read_bytes() == source
 
 
-def test_scn_export_replaces_the_name_and_still_checks_the_original_hash(tmp_path, vntextpatch):
+def test_scn_export_replaces_the_name_and_still_checks_the_original_hash(tmp_path):
     entry = {"name": "杉並", "message": "「え？」"}
     game, ext, workdir = tmp_path / "g", tmp_path / "ext", tmp_path / "w"
     game.mkdir()
@@ -99,28 +102,33 @@ def test_scn_export_replaces_the_name_and_still_checks_the_original_hash(tmp_pat
 
     export_scn(workdir, tmp_path / "patch", {"a.ks.scn": [msg]})
 
-    assert scn_entries(tmp_path / "patch/a.ks.scn") == [{"name": "Suginami", "message": "Huh?"}]
-    sidecar = workdir / "source/a.ks.scn.json"
-    sidecar.write_text(json.dumps([{**entry, "message": "「ええ？」"}], ensure_ascii=False), encoding="utf-8")
-    with pytest.raises(StaleExport):  # the sidecar moved on since the import: a speaker does not excuse that
+    assert scn_entries(tmp_path / "patch/a.ks.scn") == [("Suginami", "Huh?")]
+    (workdir / "source/a.ks.scn").write_bytes(fake_scn([{**entry, "message": "「ええ？」"}]))
+    with pytest.raises(StaleExport):  # the source moved on since the import: a speaker does not excuse that
         export_scn(workdir, tmp_path / "again", {"a.ks.scn": [msg]})
 
 
-def test_export_scn_writes_the_psb_escape_for_an_untranslated_break_and_keeps_the_sidecar(tmp_path, scn_workdir):
+def test_an_old_sidecar_is_ignored(tmp_path, scn_workdir):  # an earlier import left one beside each script
     sidecar = scn_workdir / "source/a.ks.scn.json"
-    before = sidecar.read_bytes()  # VNTextPatch's raw extract: its CR LF is what the import hash covers
-    msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "Hi")  # entry 0, with its break, is left alone
-    out = tmp_path / "patch"
-    export_scn(scn_workdir, out, {"a.ks.scn": [msg]})
-    assert scn_entries(out / "a.ks.scn")[0] == {"message": "　花[はな]が\\n舞う"}
-    assert sidecar.read_bytes() == before and json.loads(before)[0] == SCN_ENTRIES[0]  # still CR LF
+    sidecar.write_bytes(b"not json")
+    msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "Hi")
+    export_scn(scn_workdir, tmp_path / "patch", {"a.ks.scn": [msg]})
+    assert scn_entries(tmp_path / "patch/a.ks.scn")[1] == ("少女", "Hi")
+    assert sidecar.read_bytes() == b"not json"
+
+
+def test_a_staged_scn_that_cannot_be_read_is_stale(tmp_path, scn_workdir):
+    (scn_workdir / "source/a.ks.scn").write_bytes(b"PSB\0junk")
+    msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "Hi")
+    with pytest.raises(StaleExport):
+        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
 
 
 def test_export_scn_writes_only_the_scripts_with_translations_flat(tmp_path, scn_workdir):
     out = tmp_path / "patch"  # a.ks.scn has none: it must not leak into the patch as an untouched copy
     files = export_scn(scn_workdir, out, {"scenario/b.ks.scn": [ExportMessage(0, entry_hash(None, "B"), None, "b")]})
     assert files == [out / "b.ks.scn"] and [p.name for p in out.iterdir()] == ["b.ks.scn"]
-    assert scn_entries(out / "b.ks.scn") == [{"message": "b"}]
+    assert scn_entries(out / "b.ks.scn") == [(None, "b")]
     assert export_scn(scn_workdir, out, {"a.ks.scn": []}) == [] and list(out.iterdir()) == []
 
 
@@ -135,48 +143,21 @@ def test_export_scn_stale_source(tmp_path, scn_workdir, ordinal, source_hash):
     assert e.value.relative_path == "a.ks.scn"
 
 
-def test_export_scn_vntextpatch_failure_is_a_runtime_error(tmp_path, scn_workdir, monkeypatch):
-    def failing(settings, name, args, cwd=None):
-        raise subprocess.CalledProcessError(1, [name], "", "bad json")
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", failing)
-    msg = ExportMessage(0, entry_hash(None, SCN_ENTRIES[0]["message"]), None, "x")
-    with pytest.raises(RuntimeError, match="VNTextPatch failed: bad json"):
-        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
-
-
-def test_export_scn_without_vntextpatch_output_is_a_runtime_error(tmp_path, scn_workdir, monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
-    msg = ExportMessage(0, entry_hash(None, SCN_ENTRIES[0]["message"]), None, "x")
-    with pytest.raises(RuntimeError, match=r"VNTextPatch wrote no a\.ks\.scn"):  # a patch without the translation
-        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
-
-
-GT_REAL_SCN = os.environ.get("GT_REAL_SCN")  # a dumped scene on the owner's machine; never copied into the repo
-
-
-@pytest.mark.skipif(
-    sys.platform != "win32" or not GT_REAL_SCN or not (Settings().tool_dir / VNTEXTPATCH).is_file(),
-    reason="needs Windows, tools/VNTextPatch/VNTextPatch.exe and GT_REAL_SCN pointing at a dumped .scn",
-)
-def test_real_vntextpatch_writes_the_break_as_the_psbs_backslash_n(tmp_path):
-    """The game draws a CR LF as an empty box: the break in the written .scn must be bytes 5C 6E, not 0D 0A."""
-    name, scn_dir, json_dir = Path(GT_REAL_SCN).name, tmp_path / "scn", tmp_path / "json"
-    source = tmp_path / "w/source"
-    scn_dir.mkdir()
-    source.mkdir(parents=True)
-    shutil.copyfile(GT_REAL_SCN, scn_dir / name)
-    extract(load_settings(), scn_dir, json_dir)
-    shutil.copyfile(scn_dir / name, source / name)
-    shutil.copyfile(json_dir / f"{Path(name).stem}.json", source / f"{name}.json")
-    entries = json.loads((source / f"{name}.json").read_bytes().decode("utf-8-sig"))
-    i = next((i for i, e in enumerate(entries) if "\r\n" in e["message"]), None)
-    if i is None:
-        pytest.skip("this scene has no line break")
-    msg = ExportMessage(i, entry_hash(entries[i].get("name"), entries[i]["message"]), None, "ZZQone[r]ZZQtwo")
-    out = tmp_path / "patch"
-    export_scn(tmp_path / "w", out, {name: [msg]})
-    written = (out / name).read_bytes()
-    assert b"ZZQone\\nZZQtwo" in written and b"ZZQone\r\nZZQtwo" not in written
+def test_a_refused_scn_leaves_no_script_behind(tmp_path, scn_workdir, monkeypatch):
+    written = []
+    def refuses_the_second(data, texts, real=scn.write):
+        written.append(data)
+        if len(written) == 2:
+            raise PsbError("x")
+        return real(data, texts)
+    monkeypatch.setattr(scn, "write", refuses_the_second)
+    messages = {
+        "a.ks.scn": [ExportMessage(1, entry_hash("少女", "「え？」"), None, "Hi")],
+        "scenario/b.ks.scn": [ExportMessage(0, entry_hash(None, "B"), None, "b")],
+    }
+    with pytest.raises(RuntimeError, match="scenario/b.ks.scn: x"):
+        export_scn(scn_workdir, tmp_path / "p", messages)
+    assert list((tmp_path / "p").iterdir()) == []
 
 
 def test_install_never_overwrites_official_patch(tmp_path, fake_tools):

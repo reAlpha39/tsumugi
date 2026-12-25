@@ -41,8 +41,10 @@ The product itself never reads `local.env`; the server's own settings live in `s
 [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools), release tag `v0.0.41`
 (<https://github.com/arcusmaximus/VNTranslationTools/releases/tag/v0.0.41>), MIT license: see `LICENSE-VNTranslationTools.txt`.
 It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
-`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them);
+`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap messages (the app wraps them);
 and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
+The app uses it for Yu-ris, Artemis and AdvHD. BGI and Kirikiri `.scn` scripts are read and written by our own Python
+(`engines/bgi/script.py`, `engines/kirikiri/psb.py` and `scn.py`).
 The license comes from the repository's `v0.0.41` tag. `FreeMote.dll` and `FreeMote.Psb.dll` are CC BY-NC-SA 4.0,
 non-commercial: see `VNTextPatch/FreeMote.LICENSE.txt`.
 

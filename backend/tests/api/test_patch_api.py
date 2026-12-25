@@ -10,11 +10,13 @@ from app.core.config import load_settings
 from app.db.models import Character, Line, Project, ScriptFile
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
+from app.engines.kirikiri.psb import PsbError
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import collect_exports
-from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from tests.fakes import fake_scn
 from tests.engines.advhd.helpers import advhd_game
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
@@ -259,19 +261,23 @@ def _translated_scn_project(client, tmp_path, db_for, monkeypatch) -> str:
     return slug
 
 
-def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fake_tools):
     slug = _translated_scn_project(client, tmp_path, db_for, monkeypatch)
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert r.status_code == 200 and r.json()["readiness"]["translated"] == 1
     script = (Path(r.json()["patch"]).parent / "scripts/a.ks.scn").read_bytes()
-    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [SCN_ENTRIES[0], {"name": "少女", "message": "Huh?\\nWho"}]
+    assert [(e.name, e.message) for e in scn.read(script)] == [(None, "あ"), ("少女", "Huh?\r\nWho")]
 
 
-def test_build_without_vntextpatch_output_is_424(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+def test_build_with_a_script_that_fails_its_check_is_424(client, tmp_path, db_for, monkeypatch, fake_tools):
     slug = _translated_scn_project(client, tmp_path, db_for, monkeypatch)
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
+
+    def refuses(data, texts):
+        raise PsbError("x")
+
+    monkeypatch.setattr("app.engines.kirikiri.scn.write", refuses)
     r = client.post(f"/api/projects/{slug}/patch/build")
-    assert (r.status_code, r.json()) == (424, {"detail": "VNTextPatch wrote no a.ks.scn"})
+    assert (r.status_code, r.json()) == (424, {"detail": "a.ks.scn: x"})
 
 
 def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, project_slug, db_for, fake_tools):
