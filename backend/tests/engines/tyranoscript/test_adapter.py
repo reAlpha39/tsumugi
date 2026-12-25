@@ -14,7 +14,7 @@ from app.engines.base import ExportMessage, ImportFailed, StaleExport, promote_s
 from app.engines.import_log import ImportCancelled
 from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.tyranoscript import build, english
-from app.engines.tyranoscript.adapter import META_FILE, NOT_BUILT, TyranoScriptAdapter
+from app.engines.tyranoscript.adapter import META_FILE, TyranoScriptAdapter
 from app.engines.tyranoscript.game_files import MARKER
 from tests.engines.tyranoscript.helpers import write_game
 from tests.engines.tyranoscript.test_game_files import patched
@@ -331,14 +331,6 @@ def test_each_line_keeps_the_font_size_it_is_drawn_at(tmp_path):
 def test_detection(tmp_path):
     assert isinstance(detect(load_settings(), make_game(tmp_path / "game")), TyranoScriptAdapter)
     assert ADAPTERS.index(NScripter2Adapter) < ADAPTERS.index(TyranoScriptAdapter) < ADAPTERS.index(AdvhdAdapter)
-
-
-def test_part_one_does_not_build(tmp_path):
-    adapter = TyranoScriptAdapter(load_settings())
-    with pytest.raises(RuntimeError) as refused:
-        adapter.install_patch(tmp_path, tmp_path, False, None, None)
-    assert str(refused.value) == NOT_BUILT == "Build does not support TyranoScript games yet."
-    assert adapter.uninstall_patch(tmp_path, None, None, False) is None
 
 
 def imported_game(tmp_path: Path) -> dict[str, list[ExportMessage]]:

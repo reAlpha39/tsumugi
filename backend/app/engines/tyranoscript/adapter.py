@@ -2,7 +2,7 @@
 
 The import makes one file per script with Japanese text and stages in `source.new/`, byte for byte, every script it
 could read, beside `META_FILE`: the archive's size and hash, the game's normal font size and where each staged script
-came from. The game folder is only read.
+came from. An import only reads the game folder.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from app.engines.base import (
 from app.engines.hibiki.adapter import _stage_script
 from app.engines.import_log import EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, tokenize
-from app.engines.tyranoscript import build
+from app.engines.tyranoscript import build, install
 from app.engines.tyranoscript.asar import Archive, AsarError
 from app.engines.tyranoscript.game_files import META_FILE, is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
@@ -46,7 +46,6 @@ from app.engines.tyranoscript.script import (
     tag_name,
 )
 
-NOT_BUILT = "Build does not support TyranoScript games yet."
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a TyranoScript game's scripts are read directly from its "
     "app.asar"
@@ -181,7 +180,7 @@ class TyranoScriptAdapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise RuntimeError(NOT_BUILT)
+        return install.install(patch, Path(game_path))  # our marker says what is installed, so no record is needed
 
     def uninstall_patch(
         self,
@@ -191,7 +190,7 @@ class TyranoScriptAdapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        """Nothing was installed. The Uninstall route calls this anyway and does not catch a `RuntimeError`."""
+        install.uninstall(Path(game_path), installed_sha, installed_files or {})
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
