@@ -19,8 +19,8 @@ _CHECK = 4  # the place of the archive check in them
 
 
 def checks_archive(folder: Path) -> bool:
-    """Looks at every exe directly in `folder`: only Electron's own has the switches."""
-    return any(_checks(path.read_bytes()) for path in folder.iterdir()
+    """Looks at every exe directly in `folder`: only Electron's own has the switches. A missing folder has none."""
+    return any(_checks(path.read_bytes()) for path in folder.glob("*")
                if path.suffix.lower() == ".exe" and path.is_file())
 
 

@@ -286,6 +286,14 @@ def test_a_game_that_now_checks_its_archive_is_refused(tmp_path):
     game.refused(CHECKED)
 
 
+def test_a_game_folder_that_is_gone_is_refused(tmp_path):
+    game = Game(tmp_path)
+    game.folder.rename(tmp_path / "moved")
+    with pytest.raises(InstallConflict) as refused:
+        game.install()
+    assert refused.value.message.endswith(PUT_BACK)
+
+
 def test_an_archive_that_cannot_be_rewritten_is_refused_with_the_reason(tmp_path, monkeypatch):
     game = Game(tmp_path)
 

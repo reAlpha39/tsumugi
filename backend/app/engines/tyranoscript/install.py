@@ -32,11 +32,11 @@ _STAGING = ".tsumugi-new"
 def install(patch: Path, game_path: Path) -> InstallResult:
     """Always made from the game's own archive, so a second install holds nothing of the first."""
     original, files = _read_patch(patch)
-    if checks_archive(game_path):  # the import asks too, but the exe may have been replaced since
-        raise InstallConflict(CHECKED)
     target = game_path / ARCHIVE
     staged = target.with_name(target.name + _STAGING)
     try:
+        if checks_archive(game_path):  # the import asks too, but the exe may have been replaced since
+            raise InstallConflict(CHECKED)
         source = _own_archive(target, original, patch.parents[1].name)
         try:
             staged.unlink(missing_ok=True)  # before the space is looked at
