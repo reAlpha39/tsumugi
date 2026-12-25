@@ -21,12 +21,13 @@ A path that differs per machine (a checkout, a toolchain) goes in `local.env` at
 
 ```
 cp local.env.example local.env
-``` `tools/bgi_opcodes.py --update` reads `VNTRANSLATIONTOOLS_DIR` from it when
-`--source` is not given, so no machine path belongs in this file. The backend tests read the same file (for
-example `HIBIKI_REAL_GAME`, which runs `tests/engines/hibiki/test_real_game.py` against an installed game):
+```
+
+The backend tests read it (for example `HIBIKI_REAL_GAME`, which runs `tests/engines/hibiki/test_real_game.py` against
+an installed game):
 
 ```
-VNTRANSLATIONTOOLS_DIR=path/to/VNTranslationTools
+BGI_REAL_SCRIPTS=path/to/a BGI project/dump
 CATSYSTEM2_REAL_GAME=path/to/first game;path/to/second game
 NSCRIPTER2_REAL_GAME=path/to/first game;path/to/second game
 ```
@@ -71,6 +72,10 @@ git am --keep-cr <tsumugi>/tools/VNTextPatch/patches/*.patch
 
 `--keep-cr` matters: the sources are CRLF. Checked 2026-11-06: applying the then four patches gives the tree `bd2d8b52…`
 of `52784d4`, the pinned-reader commit. Then build with the rebuild steps below.
+
+**BGI no longer runs this tool.** Since 2026-12-25 the server reads and writes BGI scripts itself
+(`backend/app/engines/bgi/script.py`, with its opcode table in `opcodes_table.json` beside it). The BGI changes below are
+still in the DLL we ship, but nothing uses them. To add an opcode, see "Adding a BGI opcode" below.
 
 ### Our change: six BGI opcodes (2026-11-01)
 
@@ -227,29 +232,11 @@ scenes (and `setup`) after Build/Install is the check that settles it.
 
 Read back with `extractlocal` (`setup` 0 strings, the three scenes 247, 242 and 261) and `insertlocal` (text identical
 on read-back; the string pool is rewritten, so the bytes are not). All 115 previously readable scripts give
-byte-identical JSON with the new DLL. The bundled test `backend/tests/engines/bgi/test_bundled_opcodes.py` only proves
-the DLL no longer throws on a script holding the three opcodes; it does not test their operand counts.
+byte-identical JSON with the new DLL. `backend/tests/engines/bgi/test_script.py` covers a script holding the three
+opcodes with our own reader; it does not prove their operand counts.
 
 The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes, not text) come back as `?` from
 `insertlocal`; they are translated anyway, and no other script in this game has them.
-
-`tools/bgi_opcodes.py` is for the steps the import cannot do for you. The import log already names the opcode a game
-is missing (`patches/0007`), so reach for this when you want the operand shapes (`--solve`, a lead rather than proof)
-or a sweep of a whole dump without running an extraction. It walks `.bgi` scripts and prints the first opcode the table
-lacks with its offset. It reports all 118 scripts of
-this game clean, and the four above as unknown against the table before this change.
-
-It walks with `backend/app/engines/bgi/opcodes_table.json`, which is the table the shipped `VNTextPatch.Shared.dll` was built
-from, so no VNTranslationTools checkout is needed to use it (only `--update` reads the C# source):
-
-    python tools/bgi_opcodes.py <script or dump folder> [--solve]
-    python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
-
-The second line needs a checkout of [reAlpha39/VNTranslationTools](https://github.com/reAlpha39/VNTranslationTools)
-(its `main` carries the patches); `--source` also takes the `EthornellV1Disassembler.cs` file itself.
-
-Run the `--update` line after editing the table, or the tool reports opcodes the DLL already reads;
-`backend/tests/test_bgi_opcodes_tool.py` pins the nine opcodes we added.
 
 A rebuild trap: the fork checkout `tsumugi/advhd-pinned-reader` did not contain the `0x30` change below (the branch
 ends at `52784d4`), so a plain rebuild silently drops it. It was applied from `patches/0005` before this build; the
@@ -271,22 +258,30 @@ threw `The given key was not present in the dictionary.` — naming neither the 
 normal way this throws for a new game. It now throws
 `Opcode 0x020D at 0x724 is not in the operand table`, and the offset is counted from the start of the code.
 
-That message is what makes the failure self-explaining: `extract_scripts` logs VNTextPatch's own last output line, so
-the BGI extraction job now reads
-
-```
-VNTextPatch could not read setup: Opcode 0x020D at 0x724 is not in the operand table
-```
-
-for any game, with no extra tooling. Adding the opcode to the table, rebuilding this DLL and re-extracting is the whole
-fix. Worked example: `git log` on the fork's `tsumugi/bgi-opcodes-ona` branch (four commits on top of
-`tsumugi/advhd-pinned-reader`).
-
 SHA-256:
 
 ```
 e2388d5384706cac1be8ff8b87dcd5ead21cad72b2508539feac1a7bce1644b8  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
+
+## Adding a BGI opcode
+
+The extraction log names the first opcode a new game's script has and the table lacks, with its offset from the start of
+the code:
+
+```
+Could not read setup: Opcode 0x020D at 0x724 is not in the operand table
+```
+
+Add the opcode and its operands to `backend/app/engines/bgi/opcodes_table.json`, restart the server, then extract the
+game again. The extraction job writes only readable scripts into `dump/`, so to run the tool on the script the log names,
+unpack that entry from the game's archive with GARbro.
+`tools/bgi_opcodes.py` walks a script or a whole dump folder with that table and prints the first opcode each script
+lacks; `--solve` also suggests operand shapes (a lead, not proof):
+
+    python tools/bgi_opcodes.py <script or dump folder> [--solve]
+
+`backend/tests/test_bgi_opcodes_tool.py` pins the nine opcodes we added.
 
 ## Cxdec_Tools
 

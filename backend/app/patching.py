@@ -249,10 +249,10 @@ def readiness(db: Session) -> dict:
 
 def validate_encoding(messages: dict[str, list[ExportMessage]]) -> None:
     """Refuse text the engine's script encoding cannot store, for an engine whose scripts are cp932 (see
-    `EngineAdapter.writes_cp932`). VNTextPatch writes an invalid byte pair or a `?` for such a character and exits 0,
-    so a patch would ship corrupted text with nothing saying so. `bgi.encoding` does the check: it round-trips each
-    character through cp932, because 2,262 codepoints cp932 accepts still come back as `?`. The body and the speaker
-    are both script text, so both are checked."""
+    `EngineAdapter.writes_cp932`). VNTextPatch, which some of them write through, writes an invalid byte pair or a `?`
+    for such a character and exits 0, so a patch would ship corrupted text with nothing saying so. `bgi.encoding` does
+    the check: it round-trips each character through cp932, and refuses the 2,262 codepoints that VNTextPatch turns
+    into `?` although cp932 accepts them. The body and the speaker are both script text, so both are checked."""
     if lines := unencodable(messages):
         raise UnencodableText(lines)
 

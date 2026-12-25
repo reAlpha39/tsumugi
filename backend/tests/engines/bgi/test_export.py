@@ -1,4 +1,4 @@
-"""`BgiAdapter.export_scripts`: the sidecar's entries with the translated ones replaced, the break a real newline.
+"""`BgiAdapter.export_scripts`: each script with its translated messages written in, the break a real newline.
 
 BGI's break is a newline; `[r]` and the PSB's `\\n` are Kirikiri conventions and must never be written here.
 """

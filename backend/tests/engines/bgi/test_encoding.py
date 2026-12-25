@@ -25,7 +25,7 @@ def test_an_en_dash_fails_the_export(tmp_path, bgi_workdir):
 
 
 def test_a_speaker_shift_jis_cannot_store_is_rejected():
-    # the name is script text too: `insertlocal` writes it into the entry's `name`
+    # the name is script text too: the build writes it into the script like a message
     assert unencodable({"scene_a.bgi": [ExportMessage(1, "h", "Nasuka 👋", "Huh?")]}) == [("scene_a.bgi", 1)]
 
 

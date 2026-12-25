@@ -1,6 +1,6 @@
 # BGI scripts read and written in our own Python
 
-Date: 2026-12-25. Status: approved by the owner 2026-12-25, after a self-review (see "Review"). Not built yet.
+Date: 2026-12-25. Status: approved by the owner 2026-12-25, after a self-review (see "Review"). Built the same day on `feat/bgi-python-scripts`; the gate passed, the field check is outstanding.
 
 ## Problem
 

@@ -4,7 +4,8 @@ A script holding an opcode the table lacks cannot be read, so it goes untranslat
 such opcode (`Opcode 0x020D at 0x724 is not in the operand table`). This sweeps a whole folder for them and, with
 `--solve`, suggests operand shapes.
 
-The table is `backend/app/engines/bgi/opcodes_table.json`. To add an opcode, edit that file and extract the game again.
+The table is `backend/app/engines/bgi/opcodes_table.json`. To add an opcode, edit that file,
+restart the server, then extract the game again.
 
 Usage (from the repo root):
 
@@ -13,8 +14,8 @@ Usage (from the repo root):
     python tools/bgi_opcodes.py path/to/script.bgi --solve
 
 `--solve` searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
-terminator. That is a lead, not proof: several shapes often walk clean, so pick one, add it to the table, extract the
-game again and check the scene in game.
+terminator. That is a lead, not proof: several shapes often walk clean, so pick one, add it to the table, restart the
+server, then extract the game again and check the scene in game.
 """
 
 import argparse
