@@ -1,8 +1,8 @@
 """TyranoScript: scripts read straight from the game's `resources/app.asar`.
 
-The import makes one file per script with Japanese text and stages in `source.new/`, byte for byte, each of those and
-each script that declares a shown name, beside `META_FILE`: the archive's size and hash, the game's normal font size and
-where each staged script came from. The game folder is only read.
+The import makes one file per script with Japanese text and stages in `source.new/`, byte for byte, every script it
+could read, beside `META_FILE`: the archive's size and hash, the game's normal font size and where each staged script
+came from. The game folder is only read.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from app.engines.hibiki.adapter import _stage_script
 from app.engines.import_log import EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, tokenize
 from app.engines.tyranoscript.asar import Archive, AsarError
-from app.engines.tyranoscript.game_files import is_game_folder, open_game
+from app.engines.tyranoscript.game_files import META_FILE, is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
 from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names
 from app.engines.tyranoscript.script import (
@@ -45,7 +45,6 @@ from app.engines.tyranoscript.script import (
     tag_name,
 )
 
-META_FILE = "tyranoscript-import.json"
 NOT_BUILT = "Build does not support TyranoScript games yet."
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a TyranoScript game's scripts are read directly from its "
@@ -197,15 +196,15 @@ def _import(game_path: Path, workdir: Path, log: EventLog, cancelled: Callable[[
         stage.mkdir(parents=True)
         previous = previous_names(workdir / "source" / META_FILE)
         scripts, unreadable = _read_scripts(archive, cancelled, previous)
-        files, staged = _script_files(scripts, log, unreadable)
+        files = _script_files(scripts, log, unreadable)
         if not files:
             raise ImportFailed("", 0, "no script with any Japanese text found")
         box = _read_box(archive, scripts)
         if box is None:
             log.add("guard", _NO_BOX)
-        record = _record(archive, box, staged)
+        record = _record(archive, box, scripts)
         _check_cancelled(cancelled)
-        for script in staged:
+        for script in scripts:  # Build writes speaker names into any of them
             _stage_script(stage, script.name, script.data)
         (stage / META_FILE).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except (OSError, ValueError) as e:  # a `UnicodeError` or a NUL from an odd name is a `ValueError`
@@ -261,8 +260,7 @@ def _message(ordinal: int, message: Message, names: Mapping[str, str]) -> Extrac
     shown = names.get(message.name, message.name)
     speaker = shown if shown.strip() and message.kind == "message" else None
     line_type = "choice" if message.kind == "choice" else "dialogue" if speaker else "narration"
-    digest = hashlib.sha256(f"{message.name}\0{message.raw}".encode()).hexdigest()
-    return ExtractedMessage(ordinal, line_type, speaker, message.raw, digest, message.font_size)
+    return ExtractedMessage(ordinal, line_type, speaker, message.raw, message.source_hash, message.font_size)
 
 
 def _script_file(
@@ -282,8 +280,8 @@ def _script_file(
 
 def _script_files(
     scripts: Sequence[_Script], log: EventLog, unreadable: Mapping[str, str]
-) -> tuple[list[ExtractedFile], list[_Script]]:
-    """The files of the project and the scripts to stage, with what was not imported logged."""
+) -> list[ExtractedFile]:
+    """The files of the project, with what was not imported logged."""
     # Macros are global to the game and often stand in a file of their own.
     macros = read_macros([token for script in scripts for token in script.tokens])
     declared = {script.name: declarations(script.tokens) for script in scripts}
@@ -291,18 +289,15 @@ def _script_files(
     for _, shown in reversed(declared.values()):  # so the first script by name that declares an id wins
         shared.update(shown)
     files: list[ExtractedFile] = []
-    staged: list[_Script] = []
     left_out: list[str] = []
     for script in scripts:
         own = declared[script.name][1]
         file = _script_file(script, macros, {**shared, **own}, left_out)
         if file:
             files.append(file)
-        if file or own:
-            staged.append(script)
     _report(log, unreadable, left_out)
     _report_japanese(log, scripts, declared)
-    return files, staged
+    return files
 
 
 def _report(log: EventLog, unreadable: Mapping[str, str], left_out: list[str]) -> None:
@@ -355,12 +350,12 @@ def _read_box(archive: Archive, scripts: Sequence[_Script]) -> Box | None:
     return read_box((script.tokens for script in scripts), config)
 
 
-def _record(archive: Archive, box: Box | None, staged: Sequence[_Script]) -> dict:
+def _record(archive: Archive, box: Box | None, scripts: Sequence[_Script]) -> dict:
     with archive.path.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     return {
         "size": archive.path.stat().st_size,
         "sha256": digest,
         "font_size": box.font_size if box else None,
-        "scripts": {script.name: script.path for script in staged},
+        "scripts": {script.name: script.path for script in scripts},
     }

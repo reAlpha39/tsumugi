@@ -1,0 +1,141 @@
+"""Build: each translation written back into its own script and read back."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from app.engines.base import ExportMessage, StaleExport, promote_source
+from app.engines.tyranoscript import build, english
+from app.engines.tyranoscript.game_files import META_FILE
+from tests.engines.tyranoscript.test_adapter import FILES, make_game, run
+
+PAD = '[eval exp="0"]'
+NO_RECORD = "the import record is missing; import the game again"
+ScriptBytes = Mapping[str, str | bytes]
+
+
+@dataclass(frozen=True)
+class Project:
+    source: Path
+    hashes: dict[tuple[str, int], str]
+
+    def messages(self, lines: Mapping[tuple[str, int], str]) -> dict[str, list[ExportMessage]]:
+        out: dict[str, list[ExportMessage]] = {}
+        for (script, ordinal), body in lines.items():
+            source_hash = self.hashes.get((script, ordinal), "0")
+            out.setdefault(script, []).append(ExportMessage(ordinal, source_hash, None, body))
+        return out
+
+    def patch(self, lines: Mapping[tuple[str, int], str]) -> dict[str, bytes]:
+        return build.patch_files(self.source, self.messages(lines))
+
+
+def import_game(tmp_path: Path, scripts: ScriptBytes) -> Project:
+    """A made-up game of only these scripts, imported."""
+    change = dict.fromkeys(FILES)
+    for name, text in scripts.items():
+        change[f"data/scenario/{name}"] = text.encode() if isinstance(text, str) else text
+    result = run(make_game(tmp_path / "game", change), tmp_path / "work")
+    promote_source(tmp_path / "work")
+    hashes = {(f.relative_path, m.ordinal): m.source_hash for f in result.files for m in f.messages}
+    return Project(tmp_path / "work" / "source", hashes)
+
+
+def write(tmp_path: Path, scripts: ScriptBytes, lines: Mapping[tuple[str, int], str]) -> dict[str, str]:
+    patch = import_game(tmp_path, scripts).patch(lines)
+    return {name: data.decode() for name, data in patch.items()}
+
+
+@pytest.fixture
+def project(tmp_path) -> Project:
+    return import_game(tmp_path, {"a.ks": "あ[l]\nい[l]\n", "b.ks": "う[l]\n"})
+
+
+@pytest.mark.parametrize(("before", "english", "after"), [
+    ("あ[l]\n", ["Hi"], "Hi[l]\n"),
+    ("#zi\n「あ」[r]\u3000い\n[l][cm]\n", ["Hi there"], f"#zi\nHi there{PAD}{PAD}\n[l][cm]\n"),
+    ("\u3000あ\n; 注\n\u3000い[l]\n", ["Hi"], f"\u3000Hi{PAD}\n; 注\n\u3000[l]\n"),
+    ("あ[l]\nい[l]\n", ["*thud*", "[[a]"], "_*thud*[l]\n［a］[l]\n"),
+    ("_#あ[l]\n[font size=30]い[l]\n", ["#1", "@2"], "_#1[l]\n[font size=30]@2[l]\n"),
+    ('あ[emb exp="f.a[0]"]い[wait time=1]う[l]\n', ['A [wait time=1]B[emb exp="f.a[0]"]'],
+     f'A [wait time=1]B[emb exp="f.a[0]"]{PAD}[l]\n'),
+    ('@emb exp="f.n"\nです[l]\n', ['*It* is [emb exp="f.n"]'], '_*It* is [emb exp="f.n"]\n[l]\n'),
+    ('[ruby text="か"]漢字[l]\n漢[ruby text="じ"]字[l]\n', ["Kanji", "Kanji"], f"Kanji{PAD}[l]\nKanji{PAD}{PAD}[l]\n"),
+    ('[emb exp="f.n"]は[l]\n', ['Hey, [emb exp="f.n"]!'], 'Hey, [emb exp="f.n"]![l]\n'),
+    ("[link target=*a]はい[r]そう[endlink]\n[link target=*b]いや[endlink][s]\n", ["[[Yes]", "No"],
+     f"[link target=*a]［Yes］{PAD}{PAD}[endlink]\n[link target=*b]No[endlink][s]\n"),
+    ("[glink text=はい x=1][glink x=1 text='いや'][glink text=\"多分\"]\n@glink text=\"また\" x=1\n",
+     ["a b", "don't", "=", "&"],
+     "[glink text=\"a&Tab;b\" x=1][glink x=1 text=\"don't\"][glink text=\"=\"]\n@glink text=\"＆\" x=1\n"),
+    ("あ[l]\nい[l]\n", [" ", "B"], "あ[l]\nB[l]\n"),
+], ids=["one", "rows", "comment", "signs", "guarded", "tags", "value", "ruby", "value first", "link", "glink",
+        "blank"])
+def test_lines_are_written_where_they_were(tmp_path, before, english, after):
+    lines = {("a.ks", n): text for n, text in enumerate(english)}
+    assert write(tmp_path, {"a.ks": before}, lines) == {"a.ks": after}
+
+
+@pytest.mark.parametrize("sign", ";#*@_/")
+def test_a_sign_at_the_start_of_a_line_is_protected(tmp_path, sign):
+    assert write(tmp_path, {"a.ks": "あ[l]\n"}, {("a.ks", 0): sign}) == {"a.ks": f"_{sign}[l]\n"}
+
+
+def test_a_macro_of_another_script_ends_a_message(tmp_path):
+    scripts = {"a.ks": "あ[click]い[l]\n", "m.ks": "[macro name=click]\n[l][cm]\n[endmacro]\n"}
+    assert write(tmp_path, scripts, {("a.ks", 1): "B"}) == {"a.ks": "あ[click]B[l]\n"}
+
+
+@pytest.mark.parametrize(("mark", "encoding"), [(b"", "utf-8"), (b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe", "utf-16-le")],
+                         ids=["utf-8", "utf-8 with a mark", "utf-16"])
+def test_only_the_changed_text_differs(tmp_path, mark, encoding):
+    before = mark + "#zi\r\nあ[l]\r\n  い[l]\r\n".encode(encoding)
+    project = import_game(tmp_path, {"a.ks": before})
+    after = mark + "#zi\r\nあ[l]\r\n  Hi[l]\r\n".encode(encoding)
+    assert project.patch({("a.ks", 1): "Hi"}) == {"a.ks": after}
+
+
+@pytest.mark.parametrize("lines", [{}, {("a.ks", 0): " ", ("b.ks", 0): ""}], ids=["none", "blank"])
+def test_nothing_to_write_is_no_patch(project, lines):
+    assert project.patch(lines) == {}
+
+
+def test_a_script_with_no_changed_line_is_left_out(project):
+    assert list(project.patch({("a.ks", 0): "A", ("b.ks", 0): " "})) == ["a.ks"]
+
+
+@pytest.mark.parametrize(("script", "ordinal"), [("a.ks", 0), ("a.ks", 2), ("z.ks", 1)],
+                         ids=["hash", "ordinal", "script"])
+def test_a_line_that_is_not_the_imported_one_is_stale(project, script, ordinal):
+    other = project.hashes["a.ks", 1]
+    with pytest.raises(StaleExport) as stale:  # even with nothing to write
+        build.patch_files(project.source, {script: [ExportMessage(ordinal, other, None, " ")]})
+    assert stale.value.relative_path == script
+
+
+@pytest.mark.parametrize("saved", [None, b"not json", b"{}"], ids=["missing", "not json", "no scripts"])
+def test_without_the_record_nothing_is_written(project, saved):
+    record = project.source / META_FILE
+    if saved is None:
+        record.unlink()
+    else:
+        record.write_bytes(saved)
+    with pytest.raises(RuntimeError) as refused:
+        project.patch({("a.ks", 0): "A"})
+    assert str(refused.value) == NO_RECORD
+
+
+def test_a_script_that_reads_back_differently_is_refused(project, monkeypatch):
+    monkeypatch.setattr(english, "message", lambda stored: (("text", "a[b"),))
+    with pytest.raises(RuntimeError) as refused:
+        project.patch({("a.ks", 0): "A"})
+    assert str(refused.value) == "a.ks: the written script does not read back"
+
+
+def test_a_translation_with_a_broken_tag_names_its_line(project):
+    with pytest.raises(ValueError) as refused:
+        project.patch({("a.ks", 1): "oh [no"})
+    assert str(refused.value) == "a.ks line 2: the translation has a broken tag"

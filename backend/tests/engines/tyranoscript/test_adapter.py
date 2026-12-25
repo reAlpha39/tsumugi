@@ -71,16 +71,17 @@ def test_the_import(tmp_path):
     assert result.needs_unencrypted_dll is False
 
     stage = tmp_path / "source.new"
-    assert sorted(p.name for p in stage.iterdir()) == ["a.ks", "sub_a.ks", "title.ks", META_FILE]
-    for name, path in (("a.ks", "a.ks"), ("sub_a.ks", "sub/a.ks"), ("title.ks", "title.ks")):
-        assert (stage / name).read_bytes() == FILES[f"data/scenario/{path}"]
+    staged = {"a.ks": "a.ks", "first.ks": "first.ks", "menu.ks": "menu.ks", "sub_a.ks": "sub/a.ks",
+              "title.ks": "title.ks"}
+    assert sorted(p.name for p in stage.iterdir()) == [*staged, META_FILE]
+    for name, path in staged.items():  # `first.ks` is the made-up engine's own
+        assert (stage / name).read_bytes() == FILES.get(f"data/scenario/{path}", b"[s]\n")
     archive = (game / "resources/app.asar").read_bytes()
     assert record(tmp_path) == {
         "size": len(archive),
         "sha256": hashlib.sha256(archive).hexdigest(),
         "font_size": 24,
-        "scripts": {"a.ks": "data/scenario/a.ks", "sub_a.ks": "data/scenario/sub/a.ks",
-                    "title.ks": "data/scenario/title.ks"},
+        "scripts": {name: f"data/scenario/{path}" for name, path in staged.items()},
     }
 
     assert result.events[0]["message"] == "reading resources/app.asar"
@@ -197,6 +198,8 @@ def test_the_scripts_own_declaration_of_a_name_wins(tmp_path):
 def test_one_bad_script_does_not_stop_the_rest(tmp_path):
     result = run(make_game(tmp_path / "game", {"data/scenario/b.ks": "あ[l]\n".encode("cp932")}), tmp_path)
     assert result.unreadable == ["b.ks"]
+    assert not (tmp_path / "source.new" / "b.ks").exists()
+    assert "b.ks" not in record(tmp_path)["scripts"]
     assert any("b.ks" in message for message in guards(result))
     assert sorted(lines(result)) == ["a.ks", "sub_a.ks"]
 

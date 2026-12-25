@@ -16,6 +16,7 @@ from app.engines.tyranoscript.asar import Archive, AsarError, open_archive
 from app.engines.yuris.adapter import _is_ours
 
 ARCHIVE = "resources/app.asar"
+META_FILE = "tyranoscript-import.json"  # the import record, in `source/`
 MARKER = "tsumugi.json"  # in our patched archive only: {"project": ..., "original_sha256": ...}
 
 _FIRST_SCENE = "data/scenario/first.ks"
