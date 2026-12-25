@@ -33,7 +33,7 @@ from app.engines.tyranoscript import build
 from app.engines.tyranoscript.asar import Archive, AsarError
 from app.engines.tyranoscript.game_files import META_FILE, is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
-from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names, shared_names
+from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names
 from app.engines.tyranoscript.script import (
     Message,
     ScriptError,
@@ -298,7 +298,9 @@ def _script_files(
     # Macros are global to the game and often stand in a file of their own.
     macros = read_macros([token for script in scripts for token in script.tokens])
     declared = {script.name: declarations(script.tokens) for script in scripts}
-    shared = shared_names(list(declared.values()))
+    shared: dict[str, str] = {}
+    for _, shown in reversed(declared.values()):  # so the first script by name that declares an id wins
+        shared.update(shown)
     files: list[ExtractedFile] = []
     left_out: list[str] = []
     for script in scripts:

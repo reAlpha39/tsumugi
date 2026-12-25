@@ -14,7 +14,6 @@ from app.engines.base import ExportMessage, StaleExport
 from app.engines.kirikiri.ks_parser import ParseError, encode_utf16
 from app.engines.tyranoscript import english
 from app.engines.tyranoscript.game_files import META_FILE
-from app.engines.tyranoscript.names import declarations, shared_names
 from app.engines.tyranoscript.script import (
     _SPACE,
     Message,
@@ -29,7 +28,7 @@ from app.engines.tyranoscript.script import (
 
 _SIGNS = tuple(";#*@_/")  # at the start of a line each of these says what the line is, so `_` goes in front
 _FILL: english.Piece = ("tag", 'eval exp="0"')  # does nothing, and holds the number of a tag or text
-_UNLIKE = "\u200b"  # not seen in a name box, and keeps an English name from being read as another character's id
+_UNLIKE = "\u200b"  # not seen in a name box; keeps an English name from matching another id or a name that stays
 
 # token number -> (its new source, the (kind, value) of each token that source must read back as)
 _Edits = dict[int, tuple[str, Sequence[tuple[str, str]]]]
@@ -64,32 +63,43 @@ def patch_files(
 
 
 def _named(texts: Mapping[str, str], tokens: Mapping[str, Sequence[Token]], names: Mapping[str, str]) -> dict[str, str]:
-    declared = {script: declarations(found) for script, found in tokens.items()}
-    shared = shared_names(list(declared.values()))
-    ids = {_unspaced(one) for found, _ in declared.values() for one in found}
-    out = {}
-    for script, text in texts.items():
-        # The script's own declarations go over the shared ones only once both are turned around: a name may have two
-        # ids.
-        id_of = _ids_by_shown(shared, names) | _ids_by_shown(declared[script][1], names)
-        out[script] = _rewrite(text, _name_edits(text, ids, id_of, names), script)
-    return out
+    declared = {script: _declared(found) for script, found in tokens.items()}
+    every = [pair for pairs in declared.values() for pair in pairs]
+    ids = {_unspaced(one) for one, _ in every}
+    kept = {_unspaced(shown) for _, shown in every if shown and not _english(shown, names)}
+    # The engine keeps every shown name an id ever had, so each one that changes is turned around to its id.
+    id_of = {
+        script: {_unspaced(shown): _unspaced(one) for one, shown in pairs if _english(shown, names)}
+        for script, pairs in declared.items()
+    }
+    shared: dict[str, str] = {}
+    for found in reversed(list(id_of.values())):  # the first script in the record's order wins
+        shared |= found
+    return {
+        script: _rewrite(text, _name_edits(text, ids, kept, shared | id_of[script], names), script)
+        for script, text in texts.items()
+    }
+
+
+def _declared(tokens: Sequence[Token]) -> list[tuple[str, str]]:
+    """The id and shown name (`""` without one) of every `[chara_new]`, in order."""
+    found = (tag_attrs(token) for token in tokens if token.kind == "tag" and tag_name(token) == "chara_new")
+    return [(a["name"].value, a["jname"].value if "jname" in a else "") for a in found if "name" in a]
 
 
 def _english(shown: str, names: Mapping[str, str]) -> str:
-    return english.name(names.get(shown.strip(), ""))
+    """`""` for a shown name that stays."""
+    new = english.name(names.get(shown.strip(), ""))
+    return "" if new == shown else new
 
 
 def _unspaced(value: str) -> str:
     return value.replace(" ", "")  # as the engine reads a quoted value
 
 
-def _ids_by_shown(shown_by_id: Mapping[str, str], names: Mapping[str, str]) -> dict[str, str]:
-    """Only the shown names that will change."""
-    return {_unspaced(shown): _unspaced(one) for one, shown in shown_by_id.items() if _english(shown, names)}
-
-
-def _name_edits(text: str, ids: set[str], id_of: Mapping[str, str], names: Mapping[str, str]) -> _Edits:
+def _name_edits(
+    text: str, ids: set[str], kept: set[str], id_of: Mapping[str, str], names: Mapping[str, str]
+) -> _Edits:
     """Each `[chara_new]` gets its English name. A `#` line with the old shown name gets the id, or the game would not
     find the character."""
     edits: _Edits = {}
@@ -101,8 +111,9 @@ def _name_edits(text: str, ids: set[str], id_of: Mapping[str, str], names: Mappi
         elif token.kind == "tag" and tag_name(token) == "chara_new":
             attrs = tag_attrs(token)
             if "name" in attrs and "jname" in attrs and (shown := _english(attrs["jname"].value, names)):
-                # The engine looks a `#` line up among the shown names first, so this one would take another's lines.
-                if shown in ids - {_unspaced(attrs["name"].value)}:
+                # The engine looks a `#` line up among the shown names first, so one spelled like another id, or like
+                # a name that stays, would take that one's lines.
+                if shown in kept | (ids - {_unspaced(attrs["name"].value)}):
                     shown += _UNLIKE
                 edits[number] = _value_edit(text, token, "jname", shown)
     return edits

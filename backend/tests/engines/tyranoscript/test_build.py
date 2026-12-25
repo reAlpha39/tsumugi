@@ -184,6 +184,30 @@ def test_an_english_name_never_takes_the_place_of_another_id(tmp_path):
         "a.ks": f'[chara_new name="Orc" jname="Orc"]\n[chara_new name="orc2" jname="Orc{ZW}"]\n#Orc\nA[l]\n'}
 
 
+@pytest.mark.parametrize("scripts", [
+    {"a.ks": '[chara_new name="zi" jname="ジク"]\nあ[l]\n', "b.ks": '[chara_new name="zi" jname="謎"]\nい[l]\n',
+     "c.ks": "#ジク\nう[l]\n#謎\nえ[l]\n"},
+    {"a.ks": ('[chara_new name="zi" jname="ジク"]\n[chara_new name="zi" jname="謎"]\n'
+              "あ[l]\n#ジク\nい[l]\n#謎\nう[l]\n")},
+], ids=["two scripts", "one script"])
+def test_every_shown_name_an_id_had_becomes_the_id(tmp_path, scripts):
+    out = write(tmp_path, scripts, {("a.ks", 0): "A"}, {"ジク": "Zi", "謎": "Riddle"})
+
+    text = "".join(out.values())
+    assert text.count("#zi\n") == 2
+    assert 'jname="Zi"' in text and 'jname="Riddle"' in text
+
+
+@pytest.mark.parametrize("names", [{"ボス": "Boss"}, {"ボス": "Boss", "Boss": "Boss"}],
+                         ids=["no English", "the same"])
+def test_an_english_name_never_takes_the_place_of_a_name_that_stays(tmp_path, names):
+    scripts = {"a.ks": '[chara_new name="z1" jname="ボス"]\n[chara_new name="z2" jname="Boss"]\n#ボス\nあ[l]\n'}
+
+    out = write(tmp_path, scripts, {("a.ks", 0): "A"}, names)
+
+    assert out == {"a.ks": f'[chara_new name="z1" jname="Boss{ZW}"]\n[chara_new name="z2" jname="Boss"]\n#z1\nA[l]\n'}
+
+
 def test_a_shown_name_of_two_ids_goes_to_the_scripts_own(tmp_path):
     scripts = {"a.ks": '[chara_new name="z1" jname="ジク"]\n#ジク\nあ[l]\n',
                "b.ks": '[chara_new name="z2" jname="ジク"]\n#ジク\nい[l]\n', "c.ks": "#ジク\nう[l]\n"}
