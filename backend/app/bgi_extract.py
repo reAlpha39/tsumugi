@@ -1,9 +1,9 @@
-"""Extract with bundled tools for a BGI game: GARbro unpacks the story scripts, VNTextPatch reads each one, the
-pairs `<entry>.bgi` + `<entry>.bgi.json` land in dump/ and the shared import follows.
+"""Extract with bundled tools for a BGI game: GARbro unpacks the story scripts, `engines.bgi.script` reads each one,
+the pairs `<entry>.bgi` + `<entry>.bgi.json` land in dump/ and the shared import follows.
 
-The tools run as stop-aware calls (`cxdec_extract._run_tool`), so Stop kills them. Pairs are written to a staging folder
-first and move into dump/ only after the last call, so a Stop or a failure leaves dump/ and the extracted folder as
-they were. Nothing is written to the game folder. There is no job deadline: a call that hangs ends at its own 600 s.
+GARbro runs as stop-aware calls (`cxdec_extract._run_tool`), so Stop kills it. Pairs are written to a staging folder
+first and move into dump/ only after every script is read, so a Stop or a failure leaves dump/ and the extracted folder
+as they were. Nothing is written to the game folder. There is no job deadline: a call that hangs ends at its own 600 s.
 """
 
 import json
@@ -27,7 +27,6 @@ from app.engines.base import ImportFailed
 from app.engines.bgi import extract
 from app.engines.bgi.adapter import _nothing_read, bgi_archives, named
 from app.engines.kirikiri.adapter import _check_unique_basenames
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.extracting import _import_dump, _log
 from app.garbro import GARBRO
 from app.projects import ProjectContext, check_inputs
@@ -56,7 +55,7 @@ def job_runner(ctx: ProjectContext, job_id: int) -> extract.Run:
         if done.outcome == "cancelled":
             raise Stopped
         if done.outcome == "timed_out":
-            return -1, []  # that script is skipped, as `subprocess_run` does; the timeout is already logged
+            return -1, []  # a failed call, as `subprocess_run` reports it; the timeout is already logged
         return done.returncode, done.lines
 
     return run
@@ -71,8 +70,7 @@ def start_bgi_extract(ctx: ProjectContext, settings: Settings) -> int:
         check_inputs(game_path, None, None)
         if not bgi_archives(game_path):
             raise HTTPException(status_code=409, detail="no BGI archive in the game folder")
-        for tool in (GARBRO, VNTEXTPATCH):  # a missing tool must not surface mid-run
-            tool_path(settings, tool)
+        tool_path(settings, GARBRO)  # a missing tool must not surface mid-run
         job = Job(stage="extract", runner={"name": "cxdec"}, scope={}, options={"extract": True, "method": "cxdec"}, log=[])
         db.add(job)
         db.commit()

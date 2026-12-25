@@ -1,4 +1,4 @@
-"""`BgiAdapter.export_scripts`: the sidecar's entries with the translated ones replaced, the break a real newline.
+"""`BgiAdapter.export_scripts`: each script with its translated messages written in, the break a real newline.
 
 BGI's break is a newline; `[r]` and the PSB's `\\n` are Kirikiri conventions and must never be written here.
 """
@@ -17,37 +17,19 @@ from app.engines.base import ExportMessage, StaleExport
 from app.engines.bgi.adapter import BGI_BREAK, BgiAdapter, is_bgi, wrap_bgi
 from app.engines.bgi.fonts import script_fonts
 from app.engines.bgi.markup import CUE, from_plain, to_plain
+from app.engines.bgi.script import as_json, read_script
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash
+from app.engines.kirikiri.scn import entry_hash
 from app.engines.kirikiri.tags import mask, unmask
 from app.patching import _adapter, collect_exports
 
-from .helpers import bgi_script, font_call
+from .helpers import SAY, bgi_script, font_call, push
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
 
 SCENE_A = (FIXTURES / "scene_a.bgi").read_bytes()
 SCENE_A_JSON = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
-FAKE_MAGIC = b"FAKEBGI\n"  # what the fake writes before the JSON it was handed
-
-
-@pytest.fixture
-def bgi_vntextpatch(monkeypatch):
-    """`insertlocal` replaced: writes FAKE_MAGIC then the JSON it was given, so a test reads back exactly what the
-    tool would insert into the script."""
-    def fake(settings, name, args, cwd=None):
-        assert name == VNTEXTPATCH
-        command, scn_dir, json_dir, out_dir = args[0], Path(args[1]), Path(args[2]), Path(args[3])
-        assert command == "insertlocal"
-        for scn in sorted(scn_dir.glob("*.bgi")):
-            path = json_dir / f"{scn.stem}.json"
-            if path.is_file():
-                (out_dir / scn.name).write_bytes(FAKE_MAGIC + path.read_bytes())
-            else:
-                shutil.copyfile(scn, out_dir / scn.name)
-
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake)
 
 
 @pytest.fixture
@@ -61,7 +43,18 @@ def bgi_workdir(tmp_path):
 
 
 def entries(path: Path) -> list[dict]:
-    return json.loads(path.read_bytes().removeprefix(FAKE_MAGIC))
+    return as_json(read_script(path.read_bytes()))
+
+
+def stage(tmp_path: Path, **scripts: bytes) -> Path:
+    """Each `<name>.bgi` staged with the sidecar an import would have stored for it."""
+    source = tmp_path / "w/source"
+    source.mkdir(parents=True)
+    for name, data in scripts.items():
+        (source / f"{name}.bgi").write_bytes(data)
+        sidecar = json.dumps(as_json(read_script(data)), ensure_ascii=False)
+        (source / f"{name}.bgi.json").write_text(sidecar, "utf-8")
+    return source.parent
 
 
 def export(workdir: Path, out: Path, messages: dict[str, list[ExportMessage]]) -> list[Path]:
@@ -72,7 +65,7 @@ def hash_of(i: int) -> str:
     return entry_hash(SCENE_A_JSON[i].get("name"), SCENE_A_JSON[i]["message"])
 
 
-def test_export_replaces_only_translated_messages(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_export_replaces_only_translated_messages(tmp_path, bgi_workdir):
     msg = ExportMessage(1, hash_of(1), "Nasuka", "Huh?")
     out = tmp_path / "patch"
     assert export(bgi_workdir, out, {"scene_a.bgi": [msg]}) == [out / "scene_a.bgi"]
@@ -82,14 +75,22 @@ def test_export_replaces_only_translated_messages(tmp_path, bgi_workdir, bgi_vnt
     assert list(out.iterdir()) == [out / "scene_a.bgi"]  # nothing else leaks into the patch
 
 
-def test_an_untranslated_speaker_stays(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_an_untranslated_speaker_stays(tmp_path, bgi_workdir):
     msg = ExportMessage(1, hash_of(1), None, "Huh?")  # no English name yet: the entry's own name stays
     out = tmp_path / "patch"
     export(bgi_workdir, out, {"scene_a.bgi": [msg]})
     assert entries(out / "scene_a.bgi")[1] == {"name": SCENE_A_JSON[1]["name"], "message": "Huh?"}
 
 
-def test_a_wrapped_message_uses_a_real_newline_not_the_r_token(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_a_sidecar_written_the_way_vntextpatch_wrote_it_is_accepted(tmp_path, bgi_workdir):
+    sidecar = json.dumps(SCENE_A_JSON, ensure_ascii=False, indent=2)
+    (bgi_workdir / "source/scene_a.bgi.json").write_text(sidecar, encoding="utf-8-sig")
+    out = tmp_path / "patch"
+    export(bgi_workdir, out, {"scene_a.bgi": [ExportMessage(1, hash_of(1), "Nasuka", "Huh?")]})
+    assert entries(out / "scene_a.bgi")[1] == {"name": "Nasuka", "message": "Huh?"}
+
+
+def test_a_wrapped_message_uses_a_real_newline_not_the_r_token(tmp_path, bgi_workdir):
     text = "The Holy Grail War begins tonight. There is no turning back."
     assert wrap_bgi(text, 30) == f"The Holy Grail War begins{BGI_BREAK}tonight. There is no turning{BGI_BREAK}back."
     out = tmp_path / "patch"
@@ -99,15 +100,13 @@ def test_a_wrapped_message_uses_a_real_newline_not_the_r_token(tmp_path, bgi_wor
     assert "[r]" not in message and "\\n" not in message  # neither Kirikiri token: both would show as text
 
 
-def test_an_existing_newline_in_a_message_survives_a_round_trip(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_an_existing_newline_in_a_message_survives_a_round_trip(tmp_path):
     # two messages in the test games carry a real break; they must not be escaped or dropped
     text = "一行目\n二行目"
-    sidecar = bgi_workdir / "source/scene_a.bgi.json"
-    staged = [{**SCENE_A_JSON[0], "message": text}, *SCENE_A_JSON[1:]]
-    sidecar.write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    work = stage(tmp_path, scene=bgi_script(push(text), SAY, push("うん"), SAY))
     out = tmp_path / "patch"
-    export(bgi_workdir, out, {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, "one\r\ntwo")]})
-    got = entries(out / "scene_a.bgi")
+    export(work, out, {"scene.bgi": [ExportMessage(1, entry_hash(None, "うん"), None, "one\r\ntwo")]})
+    got = entries(out / "scene.bgi")
     assert got[0]["message"] == text  # left alone, break intact
     assert got[1]["message"] == "one\r\ntwo"  # written verbatim, not turned into `\\n` or `[r]`
 
@@ -117,13 +116,13 @@ def test_an_existing_newline_in_a_message_survives_a_round_trip(tmp_path, bgi_wo
     (len(SCENE_A_JSON), hash_of(1)),  # the entry is gone
     (-1, hash_of(1)),  # not an index, though the last entry matches it
 ])
-def test_a_stale_hash_fails_the_export(tmp_path, bgi_workdir, bgi_vntextpatch, ordinal, source_hash):
+def test_a_stale_hash_fails_the_export(tmp_path, bgi_workdir, ordinal, source_hash):
     with pytest.raises(StaleExport) as e:
         export(bgi_workdir, tmp_path / "patch", {"scene_a.bgi": [ExportMessage(ordinal, source_hash, None, "Hi")]})
     assert e.value.relative_path == "scene_a.bgi"
 
 
-def test_a_file_with_no_messages_is_not_exported(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_a_file_with_no_messages_is_not_exported(tmp_path, bgi_workdir):
     out = tmp_path / "patch"
     out.mkdir()
     (out / "stale.bgi").write_bytes(b"old")
@@ -131,10 +130,47 @@ def test_a_file_with_no_messages_is_not_exported(tmp_path, bgi_workdir, bgi_vnte
     assert list(out.iterdir()) == []
 
 
-def test_without_vntextpatch_output_is_a_runtime_error(tmp_path, bgi_workdir, monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
-    with pytest.raises(RuntimeError, match=r"VNTextPatch wrote no scene_a\.bgi"):  # a patch without the translation
-        export(bgi_workdir, tmp_path / "patch", {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, "Hi")]})
+def test_a_build_keeps_the_mark_in_translated_and_untranslated_lines(tmp_path):
+    data = bgi_script(push("あ@@"), SAY, push("い@@"), SAY).replace(b"@@", b"\xff\x01")
+    work, out = stage(tmp_path, scene=data), tmp_path / "patch"
+    export(work, out, {"scene.bgi": [ExportMessage(0, entry_hash(None, "あ" + CUE), None, "Ah [T0]")]})
+    assert entries(out / "scene.bgi") == [{"message": "Ah " + CUE}, {"message": "い" + CUE}]
+
+
+def test_a_speaker_is_written_only_where_the_script_has_one_name(tmp_path):
+    say = (push("やあ"), SAY)
+    data = bgi_script(push("なな"), *say, *say, push("なな"), push(""), SAY, push("リコ"), *say)
+    work, out = stage(tmp_path, scene=data), tmp_path / "patch"
+    export(work, out, {"scene.bgi": [
+        ExportMessage(0, entry_hash("なな", "やあ"), "Nana", "Hi"),
+        ExportMessage(1, entry_hash(None, "やあ"), "Nana", "Hi"),
+        ExportMessage(2, entry_hash(None, "やあ"), "Nana", "Hi"),
+    ]})
+    assert entries(out / "scene.bgi") == [
+        {"name": "Nana", "message": "Hi"}, {"message": "Hi"}, {"names": ["なな", "リコ"], "message": "Hi"}]
+
+
+def test_a_sidecar_that_differs_from_the_script_is_stale(tmp_path):
+    work = stage(tmp_path, scene=bgi_script(push("やあ"), SAY))
+    (work / "source/scene.bgi.json").write_text('[{"message": "うん"}]', "utf-8")
+    with pytest.raises(StaleExport):
+        export(work, tmp_path / "patch", {"scene.bgi": [ExportMessage(0, entry_hash(None, "うん"), None, "Hi")]})
+
+
+def test_a_script_that_can_no_longer_be_read_is_stale(tmp_path):
+    work = stage(tmp_path, scene=bgi_script(push("やあ"), SAY))
+    (work / "source/scene.bgi").write_bytes(b"not a script")
+    with pytest.raises(StaleExport):
+        export(work, tmp_path / "patch", {"scene.bgi": [ExportMessage(0, entry_hash(None, "やあ"), None, "Hi")]})
+
+
+def test_a_refused_build_leaves_no_script_behind(tmp_path):
+    data = bgi_script(push("やあ"), SAY)
+    work, out = stage(tmp_path, a=data, b=data), tmp_path / "patch"
+    good = ExportMessage(0, entry_hash(None, "やあ"), None, "Hi")
+    with pytest.raises(StaleExport):
+        export(work, out, {"a.bgi": [good], "b.bgi": [replace(good, source_hash="0" * 40)]})
+    assert list(out.iterdir()) == []
 
 
 def test_collect_exports_sends_bgi_lines_to_the_bgi_adapter(db, project):
@@ -232,23 +268,11 @@ def font_offset(work: Path) -> int:
     return script_fonts(work, "font.bgi").calls[0].offset
 
 
-def font_insertlocal(monkeypatch, rewrite=None):
-    """`insertlocal` that copies the staged script, `rewrite(bytes)` applied to what it writes."""
-    def fake(settings, name, args, cwd=None):
-        scn_dir, out_dir = Path(args[1]), Path(args[3])
-        for script in scn_dir.glob("*.bgi"):
-            data = script.read_bytes()
-            (out_dir / script.name).write_bytes(rewrite(data) if rewrite else data)
-
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake)
-
-
 def font_message(**fields) -> ExportMessage:
     return ExportMessage(0, entry_hash(None, FONT_MESSAGE), None, "Hi", **fields)
 
 
-def test_a_lowered_call_writes_its_new_size_into_the_script(tmp_path, font_workdir, monkeypatch, caplog):
-    font_insertlocal(monkeypatch)
+def test_a_lowered_call_writes_its_new_size_into_the_script(tmp_path, font_workdir, caplog):
     out = tmp_path / "patch"
     with caplog.at_level("INFO", logger="app.engines.bgi.adapter"):
         export(font_workdir, out, {"font.bgi": [font_message(font_size=54, font_from=65)]})
@@ -258,15 +282,14 @@ def test_a_lowered_call_writes_its_new_size_into_the_script(tmp_path, font_workd
     assert (font_workdir / "source/font.bgi").read_bytes() == FONT_SCRIPT  # the staged source is never touched
 
 
-def test_a_message_that_was_not_lowered_leaves_the_script_as_it_was(tmp_path, font_workdir, monkeypatch):
-    font_insertlocal(monkeypatch)
+def test_a_message_that_was_not_lowered_leaves_the_size_as_it_was(tmp_path, font_workdir):
     out = tmp_path / "patch"
     export(font_workdir, out, {"font.bgi": [font_message(font_size=65)]})
-    assert (out / "font.bgi").read_bytes() == FONT_SCRIPT
+    assert struct.unpack_from("<i", (out / "font.bgi").read_bytes(), font_offset(font_workdir)) == (65,)
+    assert entries(out / "font.bgi") == [{"message": "Hi"}]
 
 
-def test_an_operand_that_is_not_the_calls_size_refuses_the_build(tmp_path, font_workdir, monkeypatch):
-    font_insertlocal(monkeypatch)
+def test_an_operand_that_is_not_the_calls_size_refuses_the_build(tmp_path, font_workdir):
     data = bytearray(FONT_SCRIPT)
     struct.pack_into("<i", data, font_offset(font_workdir), 66)
     (font_workdir / "source/font.bgi").write_bytes(bytes(data))
@@ -274,23 +297,7 @@ def test_an_operand_that_is_not_the_calls_size_refuses_the_build(tmp_path, font_
         export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=65)]})
 
 
-def test_a_staged_copy_whose_operand_is_not_the_calls_size_refuses_the_build(
-    tmp_path, font_workdir, monkeypatch
-):
-    font_insertlocal(monkeypatch)
-    real = script_fonts(font_workdir, "font.bgi")
-    lying = replace(real, calls=(replace(real.calls[0], size=66),))  # the walk says 66, the file holds 65
-    monkeypatch.setattr("app.engines.bgi.adapter.script_fonts", lambda workdir, rel: lying)
-    with pytest.raises(RuntimeError, match="font.bgi.*not 66"):
-        export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=66)]})
-
-
-def test_a_written_script_that_lost_the_new_size_refuses_the_build(tmp_path, font_workdir, monkeypatch):
-    offset = font_offset(font_workdir)
-
-    def reset(data: bytes) -> bytes:
-        return data[:offset] + struct.pack("<i", 65) + data[offset + 4:]
-
-    font_insertlocal(monkeypatch, reset)
-    with pytest.raises(RuntimeError, match="font.bgi"):
+def test_a_script_that_fails_the_check_refuses_the_build(tmp_path, font_workdir, monkeypatch):
+    monkeypatch.setattr("app.engines.bgi.adapter.write_script", lambda data, texts, numbers=None: data)
+    with pytest.raises(RuntimeError, match="font.bgi: the written"):
         export(font_workdir, tmp_path / "patch", {"font.bgi": [font_message(font_size=54, font_from=65)]})

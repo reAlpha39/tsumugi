@@ -14,6 +14,7 @@ from app.db.models import Line
 from app.engines.base import ImportFailed, NeedsExtraction, promote_source
 from app.engines.bgi import adapter as bgi_adapter
 from app.engines.bgi.adapter import BgiAdapter
+from app.engines.bgi.script import as_json, read_script
 from app.engines.kirikiri.scn import entry_hash
 from app.importer import apply_import
 from app.projects import create_project
@@ -223,22 +224,9 @@ def test_a_real_import_then_export_round_trip_does_not_raise_stale(tmp_path, set
     # export every message unchanged: the stale check is what would fail if the two hashes disagreed
     messages = [ExportMessage(m.ordinal, m.source_hash, m.speaker_raw, m.source_raw) for m in file.messages]
 
-    def insertlocal(settings, name, args, cwd=None):
-        scn_dir, json_dir, out_dir = Path(args[1]), Path(args[2]), Path(args[3])
-        for scn in scn_dir.glob("*.bgi"):
-            (out_dir / scn.name).write_bytes((json_dir / f"{scn.stem}.json").read_bytes())
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    from app.engines.kirikiri import scn as scn_module
-
-    original = scn_module.run_tool
-    scn_module.run_tool = insertlocal
-    try:
-        written = BgiAdapter(settings).export_scripts(work, {}, {"scene_a.bgi": messages}, tmp_path / "o")
-    finally:
-        scn_module.run_tool = original
+    written = BgiAdapter(settings).export_scripts(work, {}, {"scene_a.bgi": messages}, tmp_path / "o")
     assert [p.name for p in written] == ["scene_a.bgi"]
-    exported = json.loads((tmp_path / "o" / "scene_a.bgi").read_text(encoding="utf-8"))
+    exported = as_json(read_script((tmp_path / "o" / "scene_a.bgi").read_bytes()))
     assert [e["message"] for e in exported] == [e["message"] for e in SCENE_A_JSON]
 
 

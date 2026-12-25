@@ -1,16 +1,11 @@
-"""Walk BGI (EthornellV1) scripts with VNTextPatch's opcode table and report what it cannot read.
+"""Walk BGI (EthornellV1) scripts with the server's opcode table and report what it cannot read.
 
-VNTextPatch's BGI disassembler throws `The given key was not present in the dictionary.` on the first opcode its
-`OperandTemplates` table lacks, and `extractlocal` then writes no JSON at all, so the whole script goes untranslated
-and the import reports it as unreadable. This says which opcode, and in which script, so the table can be extended
-(see the changelog in `tools/README.md` and the patches in `tools/VNTextPatch/patches/`).
+A script holding an opcode the table lacks cannot be read, so it goes untranslated: the extraction log names the first
+such opcode (`Opcode 0x020D at 0x724 is not in the operand table`). This sweeps a whole folder for them and, with
+`--solve`, suggests operand shapes.
 
-The table it walks with is `backend/app/engines/bgi/opcodes_table.json` (the backend's font-size walk reads the same
-copy): the opcodes the shipped `VNTextPatch.Shared.dll` was built from, so no VNTranslationTools checkout is
-needed. Regenerate it after changing a table (or after taking a newer VNTextPatch), from a checkout of
-https://github.com/reAlpha39/VNTranslationTools built the way `tools/README.md` describes:
-
-    python tools/bgi_opcodes.py --update --source path/to/VNTranslationTools
+The table is `backend/app/engines/bgi/opcodes_table.json`. To add an opcode, edit that file,
+restart the server, then extract the game again.
 
 Usage (from the repo root):
 
@@ -18,54 +13,35 @@ Usage (from the repo root):
     python tools/bgi_opcodes.py path/to/dump-folder
     python tools/bgi_opcodes.py path/to/script.bgi --solve
 
-`--update --source` needs a checkout of https://github.com/reAlpha39/VNTranslationTools (its `main` holds the
-patches), or the `EthornellV1Disassembler.cs` file itself. Without `--source` it uses VNTRANSLATIONTOOLS_DIR from the
-environment, else from `local.env` in the repo root (git-ignored, `VNTRANSLATIONTOOLS_DIR=...`), so no machine path
-belongs in this file or in the docs.
-
-`solve` also searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
-terminator. That is a lead, not proof: several shapes often walk clean, so pick one, extend the table, and read the
-script back with `extractlocal` and `insertlocal`.
+`--solve` searches operand shapes (none, and 0 to 4 of i/h/c/m, plus z) for the ones that walk the script to its
+terminator. That is a lead, not proof: several shapes often walk clean, so pick one, add it to the table, restart the
+server, then extract the game again and check the scene in game.
 """
 
 import argparse
 import itertools
 import json
-import os
-import re
 import struct
 import sys
 from pathlib import Path
 
 MAGIC = b"BurikoCompiledScriptVer1.00\0"
 TABLE_PATH = Path(__file__).resolve().parents[1] / "backend/app/engines/bgi/opcodes_table.json"
-DOTENV = Path(__file__).resolve().parents[1] / "local.env"  # git-ignored, one KEY=value per machine
-SOURCE_KEY = "VNTRANSLATIONTOOLS_DIR"
-TABLE = re.compile(r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*"([^"]*)"\s*\}')
 # opcodes with a reader of their own: 0x0003 reads a string address; the rest read nothing
 SPECIALIZED = {0x0003: "m", 0x001C: "", 0x0140: "", 0x0143: "", 0x0160: ""}
 SIZES = {"h": 2, "i": 4, "c": 4, "m": 4}
 
 
-def load_templates(source: Path) -> dict[int, str]:
-    """The table as a C# source tree's `EthornellV1Disassembler.cs` holds it."""
-    try:
-        text = source.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError as e:
-        raise SystemExit(f"cannot read the opcode table from {source}: {e}") from e
-    return {int(op, 16): template for op, template in TABLE.findall(text)}
-
-
 def load_snapshot(path: Path = TABLE_PATH) -> dict[int, str]:
-    """The committed table, so the tool needs no VNTranslationTools checkout."""
+    """The table the server reads scripts with."""
     try:
         return {int(op, 16): template for op, template in json.loads(path.read_text(encoding="utf-8")).items()}
     except (OSError, ValueError) as e:
-        raise SystemExit(f"cannot read {path}: {e}; run this tool with --update and --source once") from e
+        raise SystemExit(f"cannot read {path}: {e}") from e
 
 
 def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = None) -> dict:
-    """Walk the script the way `EthornellV1Disassembler.Disassemble` does.
+    """Walk the script the way `app.engines.bgi.script` does.
 
     Returns `status` ("clean", "unknown", "truncated", "bad", "not a script" or "loop"), the offending opcode and
     offset, and the code length; a clean walk also carries its jump targets, string operands and instruction starts.
@@ -121,35 +97,6 @@ def walk(data: bytes, templates: dict[int, str], extra: dict[int, str] | None = 
     return {"status": "loop", "opcode": None, "offset": pos - code, "code_length": None}
 
 
-def env_source(dotenv: Path | None = None) -> str | None:
-    """VNTRANSLATIONTOOLS_DIR from the environment, else from the git-ignored `local.env`."""
-    if value := os.environ.get(SOURCE_KEY):
-        return value
-    try:
-        text = (dotenv or DOTENV).read_text(encoding="utf-8")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep and key.strip() == SOURCE_KEY:
-            return value.strip().strip("'\"") or None
-    return None
-
-
-def resolve(source: str | Path) -> Path:
-    """The table's source file, from a path to it, to the checkout, or to the repo root of the checkout."""
-    path = Path(source)
-    if path.is_file():
-        return path
-    candidate = path / "VNTextPatch.Shared" / "Scripts" / "Ethornell" / "EthornellV1Disassembler.cs"
-    if candidate.is_file():
-        return candidate
-    candidate = path / "VNTextPatch" / "Shared" / "Scripts" / "Ethornell" / "EthornellV1Disassembler.cs"
-    if not candidate.is_file():
-        raise SystemExit(f"no EthornellV1Disassembler.cs under {source}")
-    return candidate
-
-
 def shapes():
     for size in range(0, 5):
         for combination in itertools.product("ichm", repeat=size):
@@ -202,26 +149,11 @@ def report(path: Path, templates: dict[int, str], search: bool) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Walk BGI scripts and report opcodes the VNTextPatch table lacks.")
-    parser.add_argument("scripts", type=Path, nargs="?", help="a .bgi script or a folder of them")
-    parser.add_argument("--source", default=None,
-                        help="EthornellV1Disassembler.cs, or the checkout holding it (only for --update)")
-    parser.add_argument("--update", action="store_true", help=f"rewrite {TABLE_PATH.name} from --source")
+    parser = argparse.ArgumentParser(description="Walk BGI scripts and report opcodes the table lacks.")
+    parser.add_argument("scripts", type=Path, help="a .bgi script or a folder of them")
     parser.add_argument("--solve", action="store_true", help="also search operand shapes for an unknown opcode")
     args = parser.parse_args(argv)
 
-    if args.update:
-        source = args.source or env_source()
-        if not source:
-            parser.error(f"--update needs --source <checkout or EthornellV1Disassembler.cs>, or {SOURCE_KEY} in the "
-                         "environment or local.env")
-        templates = load_templates(resolve(source))
-        TABLE_PATH.write_text(json.dumps({f"{code:#06x}": template for code, template in sorted(templates.items())},
-                                         indent=1) + "\n", encoding="utf-8")
-        print(f"wrote {len(templates)} opcodes to {TABLE_PATH}")
-        return 0
-    if args.scripts is None:
-        parser.error("a .bgi script or folder is needed (or --update)")
     templates = load_snapshot()
     paths = [args.scripts] if args.scripts.is_file() else sorted(args.scripts.glob("*.bgi"))
     if not paths:

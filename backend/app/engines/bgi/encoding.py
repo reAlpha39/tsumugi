@@ -1,14 +1,17 @@
-"""Shift-JIS is what a BGI script stores, and VNTextPatch corrupts what cp932 cannot hold without saying so.
+"""Shift-JIS is what a BGI script stores, so a build refuses text it cannot hold.
+
+The limit was measured on VNTextPatch, which corrupts such text without saying so. `script.py` writes BGI now, but QC and
+the other Shift-JIS engines share this one limit, and some of those engines still write through the tool.
 
 Measured on the real tool: `–` (en dash), `é` and any emoji raise `UnicodeEncodeError`; `…` and `“ ”` encode fine, as
 do plain ASCII and Japanese. `é` still cannot be stored, so the export writes `e` (`exportable`); a letter with no plain
 form (`ø`, `ß`) and an emoji still refuse the build. VNTextPatch is worse than an error — it writes `?` for some of them,
-and an emoji produced a script `extractlocal` could not read at all, both while exiting 0. So the build refuses here
+and an emoji produced a script it could not read back at all, both while exiting 0. So the build refuses here
 instead.
 
-Python's cp932 codec is not the same set as the JIS ranges VNTextPatch decodes. Measured with one `insertlocal` →
-`extractlocal` round trip per character over all 9,376 codepoints cp932 accepts, 2,262 of them survive the encoder and
-still come back as `?`: the 1,883 PUA codepoints, 373 in the NEC/IBM extension rows, and six in JIS row 1. The one
+Python's cp932 codec is not the same set as the JIS ranges VNTextPatch decodes. Measured with one write and read back
+per character over all 9,376 codepoints cp932 accepts, 2,262 of them survive the encoder and still
+come back as `?`: the 1,883 PUA codepoints, 373 in the NEC/IBM extension rows, and six in JIS row 1. The one
 that bites in practice is `〜` U+301C, which Japanese text round-tripped through EUC-JP produces instead of `～` U+FF5E.
 So a character must both round-trip through cp932 *and* use only lead bytes VNTextPatch decodes.
 """
@@ -67,7 +70,7 @@ def with_lookalikes(messages: dict[str, list[ExportMessage]]) -> dict[str, list[
 def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int]]:
     """Every `(relative_path, ordinal)` whose body or speaker cp932 cannot store, in export order.
 
-    The speaker counts: `insertlocal` writes it into the entry's `name`, which is script text like any message.
+    The speaker counts: it is written as the entry's `name`, which is script text like any message.
     """
     return [
         (rel, m.ordinal)

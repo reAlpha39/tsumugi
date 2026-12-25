@@ -8,15 +8,9 @@ from app.engines.bgi.adapter import BGI_MAGIC
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
 FAKE_GARBRO = Path(__file__).parents[2] / "fake_garbro.py"
-FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_bgi_vntextpatch.py"
 
 SCENE_A = (FIXTURES / "scene_a.bgi").read_bytes()
 SCENE_B = (FIXTURES / "scene_b.bgi").read_bytes()
-SCRIPT_MAGIC = b"BurikoCompiledScript"
-EMPTY_SCRIPT = SCRIPT_MAGIC + b"EMPTY"  # the fake reads this and finds no strings
-BROKEN_SCRIPT = SCRIPT_MAGIC + b"CRASH"  # the fake reports the disassembler crash the real tool reports
-# `read_one` renames its copy to `script.bgi`, so a call is identified by what it was given.
-BYTES = {SCENE_A: "scene_a", SCENE_B: "scene_b", EMPTY_SCRIPT: "empty", BROKEN_SCRIPT: "broken"}
 
 
 def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]) -> Path:
@@ -30,6 +24,13 @@ def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]
         plan[name] = {"entries": {e: d if isinstance(d, dict) else list(d) for e, d in entries.items()}}
     tools.plan.write_text(json.dumps(plan))
     return game
+
+
+SAY = (0x0140,)
+
+
+def push(text: str) -> tuple:
+    return (0x0003, text)
 
 
 def bgi_script(*ops: tuple) -> bytes:
@@ -52,6 +53,10 @@ def bgi_script(*ops: tuple) -> bytes:
     for at, address in fixups:
         struct.pack_into("<i", code, at, len(code) + address)
     return b"BurikoCompiledScriptVer1.00\0" + struct.pack("<ii", 8, 0) + bytes(code) + bytes(pool)
+
+
+EMPTY_SCRIPT = bgi_script()  # no strings
+BROKEN_SCRIPT = bgi_script((0x7FFF,))  # an opcode the table does not have
 
 
 def font_call(n: int) -> tuple:

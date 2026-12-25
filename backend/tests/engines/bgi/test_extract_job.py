@@ -1,5 +1,6 @@
-"""The BGI extraction job: GARbro and VNTextPatch run as stop-aware tool calls, the pairs are staged and moved into
-dump/ only after the last call, and the shared import follows. The tools are fakes run through the real `_run_tool`."""
+"""The BGI extraction job: GARbro runs as stop-aware tool calls, the scripts are read, the pairs are staged
+and moved into dump/ only at the end, and the shared import follows. GARbro is a fake run through the real
+`_run_tool`."""
 
 import hashlib
 import json
@@ -21,10 +22,8 @@ from app.engines.bgi import extract as bgi_read
 from app.projects import create_project
 from tests.engines.bgi.helpers import (
     BROKEN_SCRIPT,
-    BYTES,
     EMPTY_SCRIPT,
     FAKE_GARBRO,
-    FAKE_VNTEXTPATCH,
     SCENE_A,
     SCENE_B,
     bgi_game,
@@ -35,25 +34,17 @@ ARCHIVE = "data01000.arc"
 
 @pytest.fixture
 def faked_tools(tools, monkeypatch):
-    """`cx._run_tool` wrapped so the fake GARbro and fake VNTextPatch run through the real function. `kwargs` holds
-    every call's keyword arguments, `extract` the scripts each extractlocal call was given; `before(command)` runs at
-    the start of each call and `timeout_on` makes the extractlocal call for that script report a timeout."""
+    """`cx._run_tool` wrapped so the fake GARbro runs through the real function. `kwargs` holds every call's keyword
+    arguments; `before(command)` runs at the start of each call."""
     monkeypatch.setattr(cx, "POLL_S", 0.02)
-    spy = SimpleNamespace(kwargs=[], extract=[], before=None, timeout_on=None)
+    spy = SimpleNamespace(kwargs=[], before=None)
     real = cx._run_tool
 
     def wrapper(ctx, job_id, command, **kw):
         spy.kwargs.append(kw)
         if spy.before:
             spy.before(command)
-        is_read = "extractlocal" in command
-        if is_read:
-            given = [p.read_bytes() for p in Path(command[2]).glob("*.bgi")]
-            spy.extract.append([BYTES.get(data, "other") for data in given])
-            if spy.timeout_on is not None and given == [spy.timeout_on]:
-                return cx.ToolRun("timed_out", [], None, [])
-        fake = FAKE_VNTEXTPATCH if is_read else FAKE_GARBRO
-        return real(ctx, job_id, [sys.executable, str(fake), *command[1:]], **kw)
+        return real(ctx, job_id, [sys.executable, str(FAKE_GARBRO), *command[1:]], **kw)
 
     monkeypatch.setattr(cx, "_run_tool", wrapper)
     return spy
@@ -137,12 +128,6 @@ def test_a_run_writes_the_pairs_sets_extracted_dir_and_imports(make, run_job):
         assert db.query(Line).count() == 35
     assert imported(events).data["new"] == 35
     assert not (ctx.dir / bgi_extract.WORK).exists()
-
-
-def test_vntextpatch_is_called_once_per_script(make, run_job, faked_tools):
-    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "scene_b": SCENE_B}})
-    run_job(ctx)
-    assert faked_tools.extract == [["scene_a"], ["scene_b"]]
 
 
 def test_tool_output_is_not_logged(make, run_job):
@@ -231,6 +216,22 @@ def test_a_cancelled_job_spawns_no_further_tool(make, queue_job, faked_tools, tm
     assert faked_tools.kwargs == []
 
 
+def test_stop_while_the_scripts_are_read_leaves_dump_alone(make, queue_job, tools, monkeypatch):
+    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A}})
+    job_id = queue_job(ctx)
+    real = bgi_read.read_one
+
+    def stopping(data):
+        set_status(ctx, job_id, "cancelled")
+        return real(data)
+
+    monkeypatch.setattr(bgi_read, "read_one", stopping)
+    run_bgi_extract(ctx, tools.settings, job_id)
+    job, _ = job_of(ctx, job_id)
+    assert job.status == "cancelled"
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
+
+
 def test_the_game_folder_is_unchanged(make, run_job):
     ctx, game = make({ARCHIVE: {"scene_a": SCENE_A, "broken": BROKEN_SCRIPT}})
     before = snapshot(game)
@@ -247,15 +248,6 @@ def test_each_call_has_the_600_s_timeout_and_no_job_deadline(make, run_job, fake
         assert kw["quiet"] is True and kw["listing"] is True
         assert kw["decode"] is bgi_read._decode  # the tools print cp932 on a Japanese Windows
         assert kw["fails"](1, [], None) is False  # the exit code is read by extract_scripts, not the runner
-
-
-def test_a_timed_out_call_skips_that_script_and_the_job_continues(make, run_job, faked_tools):
-    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "scene_b": SCENE_B}})
-    faked_tools.timeout_on = SCENE_A
-    job, events = job_of(ctx, run_job(ctx))
-    assert job.status == "done"
-    assert imported(events).data["unreadable"] == ["scene_a"]
-    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ["scene_b.bgi", "scene_b.bgi.json"]
 
 
 def test_a_failed_kill_keeps_the_work_folder(make, queue_job, tools, monkeypatch):
@@ -311,10 +303,9 @@ def test_start_needs_a_bgi_archive(make, queue_job):
     assert (refused.value.status_code, refused.value.detail) == (409, "no BGI archive in the game folder")
 
 
-@pytest.mark.parametrize("tool", ["GARbro/GARbro.Console.exe", "VNTextPatch/VNTextPatch.exe"])
-def test_start_needs_both_bundled_tools(make, queue_job, tools, tool):
+def test_start_needs_garbro(make, queue_job, tools):
     ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A}})
-    (tools.settings.tool_dir / tool).unlink()
+    (tools.settings.tool_dir / "GARbro/GARbro.Console.exe").unlink()
     with pytest.raises(ToolMissing):
         queue_job(ctx)
 

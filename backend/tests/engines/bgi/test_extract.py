@@ -30,7 +30,7 @@ def test_system_archives_are_skipped_by_name(tmp_path, tools):
     # its first entry is a script, so only the name keeps it out
     game = bgi_game(tmp_path, tools, {"system.arc": {"main": SCENE_A}})
     scripts, unreadable, _ = run(tmp_path, tools, game)
-    assert (scripts, unreadable, tools.calls) == ({}, [], [])
+    assert (scripts, unreadable) == ({}, [])
     assert SYSTEM_ARCHIVES == frozenset({"system.arc", "sysprg.arc", "sysgrp.arc"})
 
 
@@ -45,26 +45,13 @@ def test_the_unreadable_names_are_reported(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"broken": BROKEN_SCRIPT, "scene_a": SCENE_A}})
     _, unreadable, log = run(tmp_path, tools, game)
     assert unreadable == ["broken"]
-    assert "VNTextPatch could not read broken: Opcode 0x020D at 0x724 is not in the operand table" in log
+    assert "Could not read broken: Opcode 0x7FFF at 0x0 is not in the operand table" in log
 
 
-def test_each_script_is_read_in_its_own_vntextpatch_call(tmp_path, tools):
-    # a batch aborts on the first script it cannot read and writes no JSON for any of them
-    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": SCENE_B}})
-    run(tmp_path, tools, game)
-    assert tools.calls == [["scene_a"], ["scene_b"]]
-
-
-def test_a_script_with_no_strings_returns_an_empty_list_not_none(tmp_path, tools):
-    assert read_one(tools.settings, EMPTY_SCRIPT, tmp_path / "work", tools.run) == ([], "")
-    assert read_one(tools.settings, BROKEN_SCRIPT, tmp_path / "work", tools.run) == (
-        None,
-        "Opcode 0x020D at 0x724 is not in the operand table",
-    )
-    assert read_one(tools.settings, SCENE_A, tmp_path / "work", tools.run) == (
-        json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8")),
-        "",
-    )
+def test_a_script_with_no_strings_returns_an_empty_list_not_none():
+    assert read_one(EMPTY_SCRIPT) == ([], "")
+    assert read_one(BROKEN_SCRIPT) == (None, "Opcode 0x7FFF at 0x0 is not in the operand table")
+    assert read_one(SCENE_A) == (json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8")), "")
 
 
 def test_a_script_with_no_strings_is_kept_and_is_not_unreadable(tmp_path, tools):
@@ -132,24 +119,6 @@ def test_is_script_archive_probes_only_the_first_entry(tmp_path, tools):
     work = tmp_path / "work"
     assert is_script_archive(tools.settings, game / "data01000.arc", work, tools.run) is True
     assert is_script_archive(tools.settings, game / "data02000.arc", work, tools.run) is False
-
-
-def test_a_malformed_sidecar_does_not_end_the_extraction(tmp_path, tools):
-    # a crash mid-write leaves a partial JSON; that script is unread, the others still import
-    def run(command, cwd):
-        if "extractlocal" in command:
-            given = [p.read_bytes() for p in Path(command[2]).glob("*.bgi")]
-            if given and given[0] == SCENE_A:
-                Path(command[3]).mkdir(parents=True, exist_ok=True)
-                (Path(command[3]) / "script.json").write_text('{"name": "trunc', encoding="utf-8")
-                return 0, []
-        return tools.run(command, cwd)
-
-    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": SCENE_B}})
-    log = []
-    scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", log.append, run)
-    assert sorted(scripts) == ["scene_b"]
-    assert unreadable == ["scene_a"]
 
 
 def test_a_failed_archive_is_reported_by_name_even_when_another_archive_supplies_the_same_entry(tmp_path, tools):
