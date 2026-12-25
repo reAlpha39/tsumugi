@@ -20,7 +20,8 @@ _SPACE = (
     "\u2028\u2029\u202f\u205f\u3000\ufeff"
 )
 # The engine splits at ASCII spaces only, so an unquoted value may hold a full-width one.
-_ATTR = re.compile(r"""([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|((?:[^ ]*\S)?))""")
+# A name has a limit, or a long run of junk in one tag would be tried again from every place in it.
+_ATTR = re.compile(r"""([^\s=]{1,64})\s*=\s*(?:"([^"]*)"|'([^']*)'|((?:[^ ]*\S)?))""")
 _ENDERS = frozenset(
     ("l", "p", "cm", "er", "ct", "s", "jump", "call", "return", "glink", "link", "endlink", "button")
 )
@@ -213,7 +214,7 @@ class _Reader:
 
     def _tag(self, number: int, token: Token) -> None:
         tag = tag_name(token)
-        names = {tag} | self.macros.get(tag, frozenset())
+        names = self._names(tag)
         if names & _ENDERS or tag in _SKIPPED:
             self._close()
         if names & _CLEARS:
@@ -230,20 +231,29 @@ class _Reader:
                 self.size = int(size.value) if size and _SIZE.fullmatch(size.value) else self.size
             self.run.append((number, self.size))
 
+    def _names(self, tag: str) -> frozenset[str]:
+        """The tag's name, and those of the tags in it when it is a macro."""
+        return frozenset((tag,)) | self.macros.get(tag, frozenset())
+
+    def _draws(self, number: int) -> Literal["text", "value", ""]:
+        """A blank piece is drawn, but it is neither a message's first text nor its last. An `[emb]` draws a value, such
+        as the player's name, so it can be either."""
+        token = self.tokens[number]
+        if token.kind == "text":
+            return "text" if token.value.strip(_SPACE) else ""
+        names = self._names(tag_name(token))
+        return "value" if "emb" in names and not names & _ENDERS else ""
+
     def _button(self, number: int, token: Token) -> None:
         text = tag_attrs(token).get("text")
         if text and text.value.strip():
             self.messages.append(Message("choice", "", text.value, (text.value,), None, token.line, number, number))
 
     def _close(self) -> None:
-        # A blank piece is drawn, but it is neither a message's first text nor its last.
-        texts = [
-            at
-            for at, (number, _) in enumerate(self.run)
-            if self.tokens[number].kind == "text" and self.tokens[number].value.strip(_SPACE)
-        ]
-        if texts:
-            first, last = texts[0], texts[-1]
+        draws = [self._draws(number) for number, _ in self.run]
+        if "text" in draws:  # a value alone is nothing to translate
+            edges = [at for at, what in enumerate(draws) if what]
+            first, last = edges[0], edges[-1]
             size = self.run[first][1]
             # Ruby belongs to the character after it, so it is part of the message that starts there.
             if first and tag_name(self.tokens[self.run[first - 1][0]]) == "ruby":

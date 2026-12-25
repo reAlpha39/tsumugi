@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app.engines.tyranoscript.script import (
@@ -193,3 +195,33 @@ def test_a_size_that_cannot_be_real_is_ignored(size):
 )
 def test_a_blank_piece_is_neither_first_nor_last(text, raw, size):
     assert [(m.raw, m.font_size) for m in read_messages(read_tokens(text), {})] == [(raw, size)]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ('[emb exp="f.name"]さん、おはよう[p]', ['[emb exp="f.name"]さん、おはよう']),
+        ('おはよう、[emb exp="f.name"][p]', ['おはよう、[emb exp="f.name"]']),
+        ('[r][emb exp="f.a"]と[emb exp="f.b"][r][l]', ['[emb exp="f.a"]と[emb exp="f.b"]']),
+        ('[macro name="pl"][emb exp="f.name"][endmacro][pl]さん[l]', ["[pl]さん"]),
+        ('[macro name="pl"][emb exp="f.name"][endmacro]やあ、[pl][l]', ["やあ、[pl]"]),
+        ('[emb exp="f.x"][p]', []),
+        ('[emb exp="f.x"]　[p]', []),
+        ('[macro name="el"][emb exp="f.x"][l][endmacro]あ[el]い[l]', ["あ", "い"]),
+    ],
+)
+def test_an_emb_at_the_edge_belongs_to_the_message(text, expected):
+    tokens = read_tokens(text)
+    assert [m.raw for m in read_messages(tokens, read_macros(tokens))] == expected
+
+
+def test_the_font_size_is_the_one_at_a_leading_emb():
+    text = '[emb exp="f.name"][font size=30]さん[l]'
+    assert [m.font_size for m in read_messages(read_tokens(text), {})] == [None]
+
+
+def test_a_long_run_of_junk_in_a_tag_is_read_quickly():
+    token_text = "[font " + "a" * 300_000 + " size=30]あ[l]"
+    start = time.perf_counter()
+    assert [m.font_size for m in read_messages(read_tokens(token_text), {})] == [30]
+    assert time.perf_counter() - start < 5

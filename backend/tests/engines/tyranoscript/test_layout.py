@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app.engines.tyranoscript.layout import Box, read_box
@@ -45,3 +47,9 @@ def test_a_box_that_cannot_be_read(script, config):
 
 def test_settings_may_be_quoted_and_spaced():
     assert box(FRAME + MARGINS, ';defaultFontSize = "24";\r\n;defaultLineSpacing="8" // gap\r\n') == BOX
+
+
+def test_a_long_run_of_spaces_in_the_config_is_read_quickly():
+    start = time.perf_counter()
+    assert box(FRAME + MARGINS, ";a=" + " " * 300_000 + "x\n" + CONFIG) == BOX
+    assert time.perf_counter() - start < 5

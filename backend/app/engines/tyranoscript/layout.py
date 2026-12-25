@@ -12,7 +12,7 @@ _LAYER = "message0"  # also the layer of a `[position]` that names none
 _MARGINS = ("margint", "marginl", "marginr", "marginb")
 _GLYPH = 0.52  # a half-width character's share of the font size, as measured in the test game
 # `;defaultFontSize=24 // size`: a setting is a line that starts with `;`.
-_SETTING = re.compile(r'^[ \t]*;[ \t]*(\w+)[ \t]*=[ \t]*"?[ \t]*([0-9]{1,5})(?![0-9])', re.MULTILINE)
+_SETTING = re.compile(r'^[ \t]*;[ \t]*(\w+)[ \t]*=[ \t]*(?:"[ \t]*)?([0-9]{1,5})(?![0-9])', re.MULTILINE)
 _NUMBER = re.compile(r"-?[0-9]{1,5}")
 
 

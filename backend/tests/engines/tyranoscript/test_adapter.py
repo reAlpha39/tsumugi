@@ -340,3 +340,16 @@ def test_part_one_does_not_build(tmp_path):
             call()
         assert str(refused.value) == NOT_BUILT == "Build does not support TyranoScript games yet."
     assert adapter.uninstall_patch(tmp_path, None, None, False) is None
+
+
+def test_a_line_that_starts_with_a_value_is_imported_with_it(tmp_path):
+    a = '[emb exp="f.name"]さん、おはよう[p]\n'.encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": a}), tmp_path)
+    assert [m.source_raw for m in result.files[0].messages] == ['[emb exp="f.name"]さん、おはよう']
+    assert guards(result) == []
+
+
+def test_only_names_with_japanese_are_said_to_stay_japanese(tmp_path):
+    a = "#box\nあ[l]\n#村人\nい[l]\n".encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": a, "data/scenario/sub/a.ks": None}), tmp_path)
+    assert [e["data"] for e in result.events if "[chara_new]" in e["message"]] == [{"names": ["村人"]}]

@@ -323,7 +323,7 @@ def _report_japanese(
     """Japanese that no translation will reach: names without a `[chara_new]`, and text drawn by tags or macros."""
     known = {name for ids, shown in declared.values() for name in (*ids, *shown.values())}
     used = (token.value for script in scripts for token in script.tokens if token.kind == "name")
-    names = [name for name in dict.fromkeys(used) if name.strip() and name not in known]
+    names = [name for name in dict.fromkeys(used) if _JAPANESE.search(name) and name not in known]
     if names:
         log.add("info", f"{len(names)} speaker name(s) have no [chara_new] and stay Japanese: {', '.join(names)}",
                 data={"names": names})
