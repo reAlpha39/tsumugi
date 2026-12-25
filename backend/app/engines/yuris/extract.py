@@ -1,55 +1,35 @@
-"""Yu-ris script extraction: the `.ypf` archives read with our own reader, then one VNTextPatch call per script.
+"""Yu-ris script extraction: the `.ypf` archives and each script in them, read with our own readers.
 
-`VNTextPatch`'s `YurisScenarioScript.Load` reads `<folder>/ysc.ybn` from the script's own folder and fails without
-it, so every script is extracted from a folder that holds a copy. One call per script, because a batch reports a
-single `Total lines` and a scene with no text cannot then be told from an unreadable one.
-
-Every subprocess goes through the `run` callback, which the caller supplies: the extraction job passes a stop-aware
-runner (Stop kills the tool), and `subprocess_run` is the plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
-Nothing is written to disk but a scratch folder under `work`; the caller decides where the result goes.
+Nothing is written to disk; the caller decides where the result goes.
 """
 
-import json
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core.config import Settings
-from app.core.tools import tool_path
 from app.engines.base import ImportFailed
-from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
-from app.engines.kirikiri.scn import VNTEXTPATCH
+from app.engines.yuris import script
 from app.engines.yuris.adapter import (
-    COMMAND_LIST,
-    _basename,
-    _is_engine_file,
-    _is_script,
-    _scripts,
-    _tool_message,
-    archive_order,
+    COMMAND_LIST, _basename, _command_names, _is_engine_file, _is_script, _scripts, archive_order,
 )
 from app.engines.yuris.ypf import YpfFormatError, read_names, read_ypf
 
-TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
-
-# `run(command, cwd)` returns (exit code, output lines). The caller wires this to its stop-aware runner.
-Run = Callable[[list[str], Path], "tuple[int, list[str]]"]
 Log = Callable[[str], None]
 
 
 @dataclass(frozen=True)
 class Extracted:
-    """What an extraction read. `scripts` and `entries` hold every story script VNTextPatch could parse, by entry
+    """What an extraction read. `scripts` and `entries` hold every story script that could be read, by entry
     name with its folder (`ysbin/yst00001.ybn`): the raw bytes, and its entries (`[]` for a script with no text).
     `command_list` is `ysc.ybn` at its own entry name. `archives` are the ones that held scripts, in read order, and
-    `unreadable` the story scripts the tool could not parse, sorted."""
+    `unreadable` the story scripts that could not be read, sorted, with their own bytes in `raw_unreadable`."""
     scripts: dict[str, bytes]
     entries: dict[str, list[dict]]
     command_list: tuple[str, bytes]
     archives: list[Path]
     unreadable: list[str]
+    raw_unreadable: dict[str, bytes]
 
 
 def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
@@ -93,45 +73,12 @@ def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
     return scripts, read
 
 
-def _read_one(settings: Settings, rel: str, data: bytes, command_data: bytes, work: Path, run: Run
-              ) -> tuple[list[dict] | None, str]:
-    """`extractlocal` on exactly one script, in a folder that holds `ysc.ybn`: its entries (`[]` when it parsed with
-    no text), or None with the tool's own message. The tool exits 0 even when it cannot read a script (a missing or
-    truncated `ysc.ybn`), writing no JSON, so its output is the only sign it parsed one."""
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
-        script_dir.mkdir()
-        json_dir.mkdir()  # VNTextPatch fails if its output folder is missing
-        target = (script_dir / _basename(rel)).resolve()
-        if not target.is_relative_to(script_dir.resolve()):
-            raise ImportFailed(rel, 0, "unsafe entry name")
-        target.write_bytes(data)
-        (script_dir / f"{COMMAND_LIST}.ybn").write_bytes(command_data)
-        command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(script_dir), str(json_dir)]
-        returncode, lines = run(command, Path(tmp))
-        output = "\n".join(lines)
-        names = {_basename(rel), f"{COMMAND_LIST}.ybn"}
-        if returncode != 0 or TOTAL_LINES not in output:
-            return None, _tool_message(output, names)
-        path = json_dir / f"{Path(rel).stem}.json"
-        if not path.is_file():
-            return [], ""
-        try:
-            entries = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-            return None, "VNTextPatch wrote a JSON that cannot be read"  # one bad sidecar must not end the run
-        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-            return None, "VNTextPatch wrote a JSON that is not a list of entries"
-        return entries, ""
+def extract_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log) -> Extracted:
+    """Read the game's archives and every story script in them.
 
-
-def extract_scripts(settings: Settings, game_path: Path, exclude_archives: frozenset[str], work: Path, log: Log,
-                    run: Run = subprocess_run) -> Extracted:
-    """Read the game's archives and extract every story script, one tool call each.
-
-    A script the tool could not read is skipped and named in `unreadable` (logged with the tool's message), because
-    one bad scene must not cost the whole run. Every script failing means the command list itself could not be read,
-    so that is an `ImportFailed` rather than an extraction of nothing. Archive and name problems raise it too.
+    A script that cannot be read is skipped and named in `unreadable` (logged with the reason), because one bad scene
+    must not cost the whole run. Every script failing, a command list that cannot be read, and archive and name
+    problems raise `ImportFailed`.
     """
     scripts, archives = _archive_scripts(game_path, exclude_archives, log)
     story = _scripts(scripts)
@@ -139,20 +86,19 @@ def extract_scripts(settings: Settings, game_path: Path, exclude_archives: froze
         raise ImportFailed("", 0, "no .ybn scripts found")
     command_rel = next((rel for rel in scripts
                         if _is_engine_file(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
-    if command_rel is None:  # VNTextPatch reads every scenario through it
+    if command_rel is None:  # a script's commands are only numbers without it
         raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-    work.mkdir(parents=True, exist_ok=True)
+    names = _command_names(command_rel, scripts[command_rel])
     entries: dict[str, list[dict]] = {}
     unreadable: dict[str, str] = {}
     for rel in story:
-        found, message = _read_one(settings, rel, scripts[rel], scripts[command_rel], work, run)
-        if found is None:
-            unreadable[rel] = message
-            log(f"VNTextPatch could not read {rel}: {message}")
-        else:
-            entries[rel] = found
-    if unreadable and len(unreadable) == len(story):  # the command list is the one thing every script reads
-        first = next(iter(unreadable))
-        raise ImportFailed(first, 0, f"no script could be read, so {command_rel} is unreadable: {unreadable[first]}")
+        try:
+            entries[rel] = script.as_json(script.entries(script.read(scripts[rel], names)))
+        except script.ScriptError as e:
+            unreadable[rel] = str(e)
+            log(f"Could not read {rel}: {e}")
+    if not entries:
+        first, reason = next(iter(unreadable.items()))
+        raise ImportFailed(first, 0, f"no script could be read: {reason}")
     return Extracted({rel: scripts[rel] for rel in entries}, entries, (command_rel, scripts[command_rel]), archives,
-                     sorted(unreadable))
+                     sorted(unreadable), {rel: scripts[rel] for rel in unreadable})

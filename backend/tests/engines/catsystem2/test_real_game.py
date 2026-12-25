@@ -11,11 +11,12 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from app.core.config import load_settings
+from app.core.config import Settings, load_settings
 from app.engines import detect
 from app.engines.base import ExportMessage, ExtractedFile, promote_source
 from app.engines.catsystem2.adapter import CatSystem2Adapter, _open_archives, _read_import_record, _winners
@@ -27,7 +28,6 @@ from app.engines.import_log import EventLog
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
-from app.engines.yuris.adapter import _nowrap_settings
 from tests.engines.catsystem2.helpers import make_cst, write_game
 
 GAMES = [Path(p) for p in os.environ.get("CATSYSTEM2_REAL_GAME", "").split(";") if p]
@@ -39,6 +39,26 @@ _GROUPED = r'["Test] [line,] [isn\'t] [it?"'
 _SPACED = '"Test\u3000line,\u3000isn\'t\u3000it?"'
 
 needs_game = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")
+
+
+_WRAP_SETTING = re.compile(r'(MonospaceCharactersPerLine"\s+value=")[^"\r\n]*(\")')
+
+
+def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
+    """Settings whose `tool_dir` is a copy of the bundled tools with VNTextPatch's re-wrapping turned off, and the
+    folder to delete afterwards: it re-wraps every message it writes, also the ones nobody asked it to change."""
+    stage = Path(tempfile.mkdtemp())
+    try:
+        shutil.copytree(settings.tool_dir, stage / "tools")
+        config = stage / "tools" / f"{scn.VNTEXTPATCH}.config"
+        text = config.read_text(encoding="utf-8-sig")
+        if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
+            raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
+        config.write_text(_WRAP_SETTING.sub(r"\g<1>1000000\g<2>", text), encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return settings.model_copy(update={"tool_dir": stage / "tools"}), stage
 
 
 def _bare(text: str) -> str:

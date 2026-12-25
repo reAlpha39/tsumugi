@@ -1,10 +1,9 @@
-"""Extract with bundled tools for a Yu-ris game: our own reader unpacks the `.ypf` archives, VNTextPatch reads each
-script, and the tree lands in dump/ for the shared import: `<entry>` and `<entry>.json` at the entry's own path
+"""Extract with bundled tools for a Yu-ris game: our own readers unpack the `.ypf` archives and read each script, and
+the tree lands in dump/ for the shared import: `<entry>` and `<entry>.json` at the entry's own path
 (`ysbin/yst00001.ybn`), the command list `ysc.ybn`, and `archives.json` naming the archives the build reads from.
 
-Same shape as the BGI job (`bgi_extract`): stop-aware tool calls, the tree staged first and copied into dump/ only after
-the last call, so a Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the
-game folder. There is no job deadline: a call that hangs ends at its own 600 s.
+The tree is staged first and copied into dump/ only after the last script, so a Stop or a failure leaves dump/ and the
+extracted folder as they were. Nothing is written to the game folder, and no program is run.
 """
 
 import json
@@ -18,15 +17,12 @@ from sqlalchemy import update
 
 from app import cxdec_extract as cx
 from app.api.projects import _project_lock
-from app.bgi_extract import Stopped, job_runner
 from app.core.config import Settings
-from app.core.tools import tool_path
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.engines.yuris import extract
 from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _is_ours
 from app.extracting import _import_dump, _log
@@ -46,7 +42,6 @@ def start_yuris_extract(ctx: ProjectContext, settings: Settings) -> int:
         check_inputs(game_path, None, None)
         if not YurisAdapter(settings).identify(game_path):
             raise HTTPException(status_code=409, detail="no .ypf archive in the game folder")
-        tool_path(settings, VNTEXTPATCH)  # a missing tool must not surface mid-run
         job = Job(stage="extract", runner={"name": "cxdec"}, scope={}, options={"extract": True, "method": "cxdec"}, log=[])
         db.add(job)
         db.commit()
@@ -64,8 +59,11 @@ def _excluded(ctx: ProjectContext, game_path: Path) -> frozenset[str]:
 
 
 def _write_stage(stage: Path, got: extract.Extracted) -> None:
-    """The job's folder layout, entry names being already validated and `/`-separated."""
-    files = {**got.scripts, got.command_list[0]: got.command_list[1]}
+    """The job's folder layout, entry names being already validated and `/`-separated.
+
+    A script that cannot be read is written too, without a JSON: the import then says why, and refuses when the
+    project has lines from it. Left out, its lines would be orphaned, or an older copy in dump/ would pass as it."""
+    files = {**got.scripts, **got.raw_unreadable, got.command_list[0]: got.command_list[1]}
     for rel, data in files.items():
         target = stage / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -91,20 +89,18 @@ def _copy_tree(stage: Path, dump: Path) -> None:
         shutil.copyfile(source, target)
 
 
-def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path) -> tuple[str, list[str]]:
-    """Runs the tool and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status, and the names
-    that could not be read."""
+def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> tuple[str, list[str]]:
+    """Reads the scripts and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status, and the
+    names that could not be read."""
     try:
-        got = extract.extract_scripts(
-            settings, game_path, _excluded(ctx, game_path), work / "tmp",
-            lambda message: _log(ctx, job_id, "info", message), job_runner(ctx, job_id),
-        )
+        got = extract.extract_scripts(game_path, _excluded(ctx, game_path),
+                                      lambda message: _log(ctx, job_id, "info", message))
     except ImportFailed as e:
         _log(ctx, job_id, "failed", f"{e.relative_path}: {e.reason}" if e.relative_path else e.reason)
         return "done_with_errors", []
     messages = sum(len(entries) for entries in got.entries.values())
     _log(ctx, job_id, "info", f"Read {messages} messages from {len(got.scripts)} scripts")
-    if got.unreadable:  # not written: a raw `.ybn` with no JSON beside it would be a script nobody can import
+    if got.unreadable:
         _log(ctx, job_id, "guard", f"{len(got.unreadable)} could not be read: {named(got.unreadable)}",
              {"unreadable": list(got.unreadable)})
     stage = work / "stage"
@@ -117,7 +113,7 @@ def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Pa
 
 def run_yuris_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
     with _fails_job_on_error(ctx, job_id):
-        cleanup, outcome, unreadable = True, "cancelled", []
+        outcome, unreadable = "cancelled", []
         try:
             with ctx.Session() as db:
                 db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running", started_at=datetime.now(UTC)))
@@ -129,18 +125,12 @@ def run_yuris_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> N
                     outcome = "failed"
                 else:
                     try:
-                        outcome, unreadable = _extract(ctx, settings, job_id, game_path, ctx.dir / WORK)
-                    except Stopped:
-                        outcome = "cancelled"
-                    except cx._ToolStillRunning:
-                        cleanup = False
-                        raise
+                        outcome, unreadable = _extract(ctx, job_id, game_path, ctx.dir / WORK)
                     except OSError as e:
-                        _log(ctx, job_id, "failed", f"The bundled tools could not run: {e}")
+                        _log(ctx, job_id, "failed", f"The scripts could not be read or saved: {e}")
                         outcome = "done_with_errors"
         finally:
-            if cleanup:
-                cx._cleanup(ctx, job_id, WORK)
+            cx._cleanup(ctx, job_id, WORK)
         if outcome == "import":
             outcome = "cancelled" if cx._status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id, unreadable=unreadable)
         with ctx.Session() as db:

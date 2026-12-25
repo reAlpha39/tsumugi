@@ -1,11 +1,11 @@
-"""The Yu-ris export and build: one `insertlocal` per script, then one `.ypf` holding the exported ones.
+"""The Yu-ris export and build: translations written into the staged scripts, then one `.ypf` holding them.
 
-The tool exits 0 whether or not it wrote anything (a missing `ysc.ybn`, a short JSON, a script it cannot read), so
-every check here is on what landed on disk, never on the exit code. The scripts are real-shaped `YSTB` files, so the
-export's own read-back of the attribute values is exercised rather than stubbed.
+The scripts are small real `.ybn` files (`tests/helpers/ybn.py`), so a build is checked by reading what it wrote.
 """
 
 import json
+import logging
+import struct
 import subprocess
 from pathlib import Path
 
@@ -16,19 +16,36 @@ from app.engines.base import ExportMessage, StaleExport, promote_source
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri import scn
 from app.engines.yuris import adapter as adapter_module
-from app.engines.yuris import ystb
+from app.engines.yuris import script
 from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _hash
 from app.engines.yuris.ypf import read_ypf
 from app.patching import validate_encoding
-from tests.fakes import COMMAND_LIST, _ystb_entries, fake_ystb, fake_vntextpatch
-from tests.helpers.ypf import build_ypf, extract_game, import_game
+from tests.helpers.ybn import NAMES, build_ybn, build_ysc, const, number, text, var
+from tests.helpers.ypf import build_ypf, extract_game
 
-YSC = b"YSCM" + b"\x00" * 8  # the command list every scenario needs beside it, both ways
-ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え？」"}]
+YSC = build_ysc()  # the command list every scenario is read with
 TRAILER = b"\x00\x04\x00\x00\x01\x00\x00\x00" + b"\xaa" * 16
 SCENARIO = "ysbin/yst00001.ybn"
+NAME_LIST = "ysbin/yst00002.ybn"
+CODE = "KOH_strt_010000000100_15"
 
-pytestmark = pytest.mark.usefixtures("vntextpatch")  # the fake VNTextPatch
+
+def line(*pieces):
+    """One story line stored in several attributes (a string is a `WORD`, else a `_`), then its `RETURNCODE`."""
+    commands = [("WORD", [text(p)]) if isinstance(p, str) else ("_", [p]) for p in pieces]
+    return [*commands, ("RETURNCODE", [number(1)])]
+
+
+def ybn(*commands):
+    return build_ybn([command for group in commands for command in group])
+
+
+def name_list(*names, extra=()):
+    calls = [("GOSUB", [const("ES.CHAR.NAME"), const(n), const(n)]) for n in names]
+    return ybn(calls, *extra)
+
+
+STORY_BLOB = ybn(line("こんにちは"), line("少女「え？」"))
 
 
 def adapter():
@@ -39,81 +56,78 @@ def game(tmp_path, files=None, **archive):
     g = tmp_path / "game"
     (g / "pac").mkdir(parents=True, exist_ok=True)
     (g / "game.exe").write_bytes(b"MZ")
-    build_ypf(g / "pac" / "data.ypf", files or {"ysbin/ysc.ybn": YSC, SCENARIO: fake_ystb(ENTRIES)}, **archive)
+    build_ypf(g / "pac" / "data.ypf", {"ysbin/ysc.ybn": YSC, **(files or {SCENARIO: STORY_BLOB})}, **archive)
     return g
 
 
 def imported(tmp_path, files=None, **archive):
-    """A game imported and promoted, so `workdir/source` is what the export reads."""
+    """A game extracted, imported and promoted, so `workdir/source` is what the export reads."""
     g = game(tmp_path, files, **archive)
-    import_game(adapter(), g, tmp_path)
+    folder = extract_game(g, tmp_path / "extracted")
+    adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")
     return g, tmp_path / "w"
 
 
-def exported(workdir, messages):
+def exported(workdir, messages, names=None):
     """Exports into the project's own build folder, as `patching.build` does."""
-    return adapter().export_scripts(workdir, {}, messages, workdir / "build/scripts")
+    return adapter().export_scripts(workdir, {}, messages, workdir / "build/scripts", names=names)
 
 
-def msg(ordinal, body, speaker=None):
-    entry = ENTRIES[ordinal]
+def msg(workdir, ordinal, body, rel=SCENARIO, speaker=None):
+    """The message the import's entry at `ordinal` would export."""
+    entry = json.loads((workdir / "source" / f"{rel}.json").read_text("utf-8-sig"))[ordinal]
     return ExportMessage(ordinal, _hash(entry.get("name"), entry["message"]), speaker, body)
 
 
-def entries_of(path):
-    """The entries the fake VNTextPatch wrote into a real-shaped script."""
-    return _ystb_entries(path.read_bytes())
+def values_of(source):
+    blob = source.read_bytes() if isinstance(source, Path) else source
+    return [a.value for a in script.read(blob, NAMES).attrs]
+
+
+def messages_of(path):
+    return [e.message for e in script.entries(script.read(path.read_bytes(), NAMES))]
 
 
 def test_export_writes_the_translation_at_its_ordinal(tmp_path):
     _, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(1, "Huh? Who", speaker="Yui")]})
+    (written,) = exported(w, {SCENARIO: [msg(w, 1, "Huh? Who", speaker="Yui")]})
     assert written.name == "yst00001.ybn"
-    assert [e["message"] for e in entries_of(written)] == ["こんにちは", "Huh? Who"]
+    assert values_of(written)[2] == text("少女「Huh? Who」")  # the speaker comes from the source, not the message
+    assert messages_of(written) == ["こんにちは", "Huh? Who"]
 
 
-def test_a_message_without_a_speaker_keeps_the_entrys_own_name(tmp_path):
-    """The sidecar's own `name` is not disturbed by an entry that carries no speaker."""
+def test_a_script_keeps_every_line_nobody_translated(tmp_path):
+    """What VNTextPatch damaged: 『』 became 「」, a nested quote lost the outer 「」, a variable speaker moved to the
+    end of the line and a path lost its backslashes."""
+    source = ybn(
+        line("こんにちは"), line("【脩平】『やだ』"), line("【脩平】「「え」と言った」"),
+        line("【", var(), "】「うん」"), [("LET", [var(), const("C:\\絵\\一.png")])],
+    )
+    _, w = imported(tmp_path, {SCENARIO: source})
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "Hello")]})
+    before, after = values_of(source), values_of(written)
+    assert after[0] == text("Hello")
+    assert len(after) == len(before)
+    assert [a for i, a in enumerate(after) if i] == [b for i, b in enumerate(before) if i]
+
+
+@pytest.mark.parametrize("body,value", [
+    ("One[r]Two", text("One\r\nTwo")),
+    ("a [[ b", text("a [ b")),
+    ("see [[r] here", text("see [r] here")),  # an escaped bracket is not a break
+])
+def test_the_body_becomes_game_text(tmp_path, body, value):
     _, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(1, "Huh?")]})
-    assert ystb.contains(written.read_bytes(), "Huh?")
-    assert entries_of(written)[0]["message"] == "こんにちは"
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, body)]})
+    assert values_of(written)[0] == value
 
 
-def test_an_untouched_entry_comes_back_byte_identical(tmp_path):
-    """The regression this part exists for. VNTextPatch rewrites every message it writes, so at its bundled 50-column
-    setting a single translated line comes back with eleven lines re-wrapped that nobody reviewed. The export turns
-    that off, and this asserts the long untouched message is in the script exactly as the sidecar had it."""
-    long_message = "あ" * 80  # far past the tool's 50, so the bundled setting would break it
-    entries = [{"message": "こんにちは"}, {"name": "少女", "message": long_message}]
-    files = {"ysbin/ysc.ybn": YSC, SCENARIO: fake_ystb(entries)}
-    _, w = imported(tmp_path, files)
-    (written,) = exported(w, {SCENARIO: [ExportMessage(0, _hash(None, "こんにちは"), None, "Hello")]})
-    written_entries = entries_of(written)
-    assert written_entries[0]["message"] == "Hello"
-    assert written_entries[1]["message"] == long_message  # not broken at 50 by the tool
-    assert ystb.BREAK not in ystb.values(written.read_bytes())
-
-
-def test_the_tools_own_wrapping_would_change_an_untouched_entry(tmp_path, monkeypatch):
-    """Pins why the export stages a no-wrap tool: at the bundled 50-column setting the same export re-wraps the long
-    untouched message, so the byte-identical test above would fail. This is the behaviour the fix turns off."""
-    long_message = "あ" * 80
-    entries = [{"message": "こんにちは"}, {"name": "少女", "message": long_message}]
-    _, w = imported(tmp_path, {"ysbin/ysc.ybn": YSC, SCENARIO: fake_ystb(entries)})
-    monkeypatch.setattr(adapter_module, "_nowrap_settings", lambda s: (s, tmp_path / "scratch"))
-    (written,) = exported(w, {SCENARIO: [ExportMessage(0, _hash(None, "こんにちは"), None, "Hello")]})
-    assert entries_of(written)[1]["message"] != long_message  # re-wrapped at 50, as the bundled config does
-    assert ystb.BREAK in ystb.values(written.read_bytes())
-
-
-def test_a_wrapped_body_breaks_where_the_wrapper_put_it(tmp_path):
-    """The shared export step wraps a sidecar body with `[r]`, which Kirikiri's `from_kag` turns into a break; Yu-ris
-    takes a CR LF, which is the break `insertlocal` writes into the scene."""
+@pytest.mark.parametrize("ordinal", [-1, 9])
+def test_an_ordinal_outside_the_entries_raises(tmp_path, ordinal):
     _, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(0, "One[r]Two")]})
-    assert entries_of(written)[0]["message"] == "One\r\nTwo"
+    with pytest.raises(StaleExport):
+        exported(w, {SCENARIO: [ExportMessage(ordinal, _hash(None, "こんにちは"), None, "past the end")]})
 
 
 def test_a_stale_source_hash_raises(tmp_path):
@@ -122,138 +136,188 @@ def test_a_stale_source_hash_raises(tmp_path):
         exported(w, {SCENARIO: [ExportMessage(0, "0" * 40, None, "changed since the import")]})
 
 
-def test_an_ordinal_past_the_end_of_the_sidecar_raises(tmp_path):
+def test_a_stale_json_is_refused(tmp_path):
     _, w = imported(tmp_path)
+    message = msg(w, 0, "Hello")
+    sidecar = w / "source" / f"{SCENARIO}.json"
+    entries = json.loads(sidecar.read_text("utf-8"))
+    entries[1]["message"] = "違う"
+    sidecar.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(StaleExport):
-        exported(w, {SCENARIO: [ExportMessage(9, _hash(None, "こんにちは"), None, "past the end")]})
+        exported(w, {SCENARIO: [message]})
 
 
-def test_a_translation_the_script_does_not_hold_raises(tmp_path, monkeypatch):
-    """The check that replaces trusting `Total lines:`. A script is read back and its own attribute values must carry
-    the translated text; one that does not is a real failure, named, rather than a patch that quietly lacks it."""
+@pytest.mark.parametrize("gone", [SCENARIO, f"{SCENARIO}.json"])
+def test_a_script_or_json_that_has_gone_is_stale(tmp_path, gone):
     _, w = imported(tmp_path)
-
-    def lies(settings, name, args, cwd=None):
-        target = Path(args[3]) / "yst00001.ybn"
-        target.write_bytes(fake_ystb(ENTRIES))  # a plausible script, holding none of our translation
-        return subprocess.CompletedProcess([name, *args], 0, "yst00001.ybn\n", "")
-
-    monkeypatch.setattr(scn, "run_tool", lies)
-    with pytest.raises(RuntimeError, match=r"wrote no translation into ysbin/yst00001\.ybn: line 0"):
-        exported(w, {SCENARIO: [msg(0, "One")]})
+    message = msg(w, 0, "Hello")
+    (w / "source" / gone).unlink()
+    with pytest.raises(StaleExport):
+        exported(w, {SCENARIO: [message]})
 
 
-def test_the_write_check_decodes_each_script_once(tmp_path, monkeypatch):
-    """Decoding the values XORs the whole section, about 12 ms a call on the real game: checking 11,190 messages
-    must not pay that per message."""
+def test_a_json_from_before_builds(tmp_path):
+    """VNTextPatch wrote its JSON indented and with a BOM: the entries are what is compared, not the bytes."""
     _, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(0, "One"), msg(1, "Two")]})
-    decoded, real = [], ystb.values
-
-    def counting(blob):
-        decoded.append(blob)
-        return real(blob)
-
-    monkeypatch.setattr(ystb, "values", counting)
-    adapter_module._check_written(written, SCENARIO, [msg(0, "One"), msg(1, "Two")])
-    assert len(decoded) == 1
+    sidecar = w / "source" / f"{SCENARIO}.json"
+    entries = json.loads(sidecar.read_text("utf-8"))
+    sidecar.write_text(json.dumps(entries, indent=2), encoding="utf-8-sig")
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "Hello")]})
+    assert messages_of(written)[0] == "Hello"
 
 
-def test_a_script_that_is_not_a_ystb_fails_as_a_build_error(tmp_path, monkeypatch):
-    """`YstbFormatError` is neither `RuntimeError` nor `ValueError`, so the route would answer 500 instead of the 424
-    every other build failure gets."""
+def test_the_name_list_is_written_though_none_of_its_lines_is_translated(tmp_path):
+    _, w = imported(tmp_path, {SCENARIO: ybn(line("こんにちは")), NAME_LIST: name_list("【脩平】", "【少女】")})
+    written = exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Shuhei"})
+    assert [p.name for p in written] == ["yst00001.ybn", "yst00002.ybn"]
+    assert values_of(written[1])[1:3] == [const("【脩平】")[1], const("【Shuhei】")[1]]
+
+
+def test_names_alone_are_no_patch(tmp_path):
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】")})
+    with pytest.raises(RuntimeError, match="^nothing to export$"):
+        exported(w, {}, names={"脩平": "Shuhei"})
+    assert not list((w / "build/scripts").iterdir())
+
+
+def test_a_translated_name_list_line_alone_is_no_patch(tmp_path):
+    """The name list's own lines are not used, so nothing of the translation would be in the patch."""
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】")})
+    with pytest.raises(RuntimeError, match="^nothing to export$"):
+        exported(w, {NAME_LIST: [msg(w, 0, "Shuhei", rel=NAME_LIST)]})
+
+
+def test_a_script_with_nothing_to_change_stays_out_of_the_patch(tmp_path):
+    files = {SCENARIO: ybn(line("こんにちは")), "ysbin/yst00003.ybn": ybn(line("　"))}
+    _, w = imported(tmp_path, files)
+    written = exported(w, {
+        SCENARIO: [msg(w, 0, "Hello")],
+        "ysbin/yst00003.ybn": [msg(w, 0, "Blank", rel="ysbin/yst00003.ybn")],
+    })
+    assert [p.name for p in written] == ["yst00001.ybn"]
+
+
+def test_a_name_shift_jis_cannot_store_refuses_the_build(tmp_path):
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】")})
+    with pytest.raises(RuntimeError) as error:
+        exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Søren"})
+    assert str(error.value) == 'the English name "Søren" for 【脩平】 has a letter Shift-JIS cannot store'
+    assert not list((w / "build/scripts").iterdir())
+
+
+def test_a_character_the_game_does_not_list_refuses_nothing(tmp_path):
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】")})
+    written = exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"別人": "Søren", "脩平": "Shuhei"})
+    assert len(written) == 2
+
+
+def test_a_name_loses_its_accent(tmp_path):
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【ゆうか】")})
+    written = exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"ゆうか": "Yūka"})
+    assert values_of(written[1])[2] == const("【Yuka】")[1]
+
+
+def test_a_refused_build_leaves_no_script(tmp_path):
+    """The second script fails while it is written, after the first one was built."""
+    files = {SCENARIO: ybn(line("こんにちは")), "ysbin/yst00003.ybn": ybn(line("二"))}
+    _, w = imported(tmp_path, files)
+    messages = {
+        SCENARIO: [msg(w, 0, "Hello")],
+        "ysbin/yst00003.ybn": [msg(w, 0, "Søren", rel="ysbin/yst00003.ybn")],
+    }
+    with pytest.raises(RuntimeError, match=r"^ysbin/yst00003\.ybn: the letter"):
+        exported(w, messages)
+    assert not list((w / "build/scripts").iterdir())
+
+
+def test_a_broken_script_is_named(tmp_path):
     _, w = imported(tmp_path)
-
-    def garbage(settings, name, args, cwd=None):
-        (Path(args[3]) / "yst00001.ybn").write_bytes(b"NOTAYSTB" + b"\x00" * 64)
-        return subprocess.CompletedProcess([name, *args], 0, "yst00001.ybn\n", "")
-
-    monkeypatch.setattr(scn, "run_tool", garbage)
-    with pytest.raises(RuntimeError, match="not a YSTB"):
-        exported(w, {SCENARIO: [msg(0, "One")]})
+    (w / "source" / SCENARIO).write_bytes(b"NOTAYSTB" + bytes(64))
+    with pytest.raises(RuntimeError, match=r"^ysbin/yst00001\.ybn: not a YSTB script$"):
+        exported(w, {})
 
 
-def test_a_failed_tool_copy_leaves_no_temp_directory(tmp_path, monkeypatch):
-    """A missing `tool_dir` or a full disk fails the copy, and an empty temp folder must not be left behind."""
-    stage = tmp_path / "stage"
-    monkeypatch.setattr(adapter_module.tempfile, "mkdtemp", lambda: stage.mkdir() or str(stage))
+def test_the_build_log_names_what_was_left(tmp_path, caplog):
+    """One line for each script and reason, at a level the server prints."""
+    files = {
+        SCENARIO: ybn(
+            line("こんにちは"), line("　"), line("【脩平】「あ", var(), "い」"), line("　"),
+            line("【脩平】「う", var(), "え」"),
+        ),
+        "ysbin/yst00003.ybn": ybn(line("　")),
+        NAME_LIST: name_list("【脩平】"),
+    }
+    _, w = imported(tmp_path, files)
+    other = "ysbin/yst00003.ybn"
+    messages = {
+        SCENARIO: [msg(w, i, body) for i, body in enumerate(["Hello", "Blank", "Ah", "Blank", "Uh"])],
+        other: [msg(w, 0, "Blank", rel=other)],
+        NAME_LIST: [msg(w, 0, "Shuhei", rel=NAME_LIST)],  # its English comes from Characters: not mentioned
+    }
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, messages, names={"脩平": "Shuhei"})
+    assert caplog.messages == [
+        f"{SCENARIO}: 2 translations left out, the game needs these lines as they are (entries 1, 3)",
+        f"{SCENARIO}: 2 lines written without the name variable in them (entries 2, 4)",
+        f"{other}: 1 translation left out, the game needs this line as it is (entry 0)",
+    ]
 
-    def full_disk(*args, **kwargs):
-        raise OSError("no space left on device")
 
-    monkeypatch.setattr(adapter_module.shutil, "copytree", full_disk)
-    with pytest.raises(OSError, match="no space"):
-        adapter_module._nowrap_settings(load_settings())
-    assert not stage.exists()
+@pytest.mark.parametrize("names,expected", [
+    ({}, "2 names in the game's name list stay Japanese: 【脩平】, 【少女】"),
+    ({"脩平": "Shuhei"}, "1 name in the game's name list stays Japanese: 【少女】"),
+])
+def test_names_left_in_japanese_are_logged_once(tmp_path, caplog, names, expected):
+    """Also when no name has English, so the script with the list is not written at all."""
+    _, w = imported(tmp_path, {
+        SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】", "【少女】", "【？？？】"),
+        "ysbin/yst00003.ybn": name_list("【少女】"),
+    })
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names=names)
+    assert caplog.messages == [expected]
+
+
+def test_a_line_the_writer_refuses_names_its_script(tmp_path):
+    _, w = imported(tmp_path)
+    with pytest.raises(RuntimeError, match=r"^ysbin/yst00001\.ybn: the letter .* cannot be stored in the game$"):
+        exported(w, {SCENARIO: [msg(w, 0, "Søren")]})
+
+
+@pytest.mark.parametrize("ysc,reason", [(None, "re-import"), (b"junk", "not a command list")])
+def test_a_command_list_that_cannot_be_used_fails_as_a_build_error(tmp_path, ysc, reason):
+    _, w = imported(tmp_path)
+    path = w / "source/ysbin/ysc.ybn"
+    path.write_bytes(ysc) if ysc else path.unlink()
+    with pytest.raises(RuntimeError, match=reason):
+        exported(w, {})
+
+
+def test_the_export_runs_no_program(tmp_path, monkeypatch):
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】")})
+
+    def never(*args, **kwargs):
+        raise AssertionError("a program was run")
+
+    monkeypatch.setattr(scn, "run_tool", never)
+    monkeypatch.setattr(subprocess, "Popen", never)
+    assert exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Shuhei"})
+
+
+def one(ordinal, body, speaker=None):
+    return ExportMessage(ordinal, "h", speaker, body)
 
 
 def test_a_character_cp932_cannot_hold_fails_naming_the_line(tmp_path):
-    """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so the build must
-    refuse it before any adapter's export runs. The error has to name the line, or the owner cannot find the text to
-    fix. The check is shared (`patching.validate_encoding`); this pins it over a Yu-ris message."""
+    """The build must refuse such a character before any adapter's export runs. The error has to name the line, or
+    the owner cannot find the text to fix. The check is shared (`patching.validate_encoding`); this pins it over a Yu-ris message."""
     with pytest.raises(UnencodableText, match=r"Shift-JIS cannot store.*ysbin/yst00001\.ybn:1"):
-        validate_encoding({SCENARIO: [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
+        validate_encoding({SCENARIO: [one(0, "Fine"), one(1, "An \u2014 em dash")]})
 
 
 def test_a_character_cp932_cannot_hold_in_a_speaker_fails_naming_the_line():
     with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
-        validate_encoding({SCENARIO: [msg(1, "Fine", speaker="C\u00e9line")]})
-
-
-def test_a_build_with_an_encodable_translation_still_succeeds(tmp_path):
-    _, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(1, "Huh? Who", speaker="Yui")]})  # ASCII and kana both encode
-    assert entries_of(written)[1]["message"] == "Huh? Who"
-
-
-def test_insertlocal_runs_once_per_script_with_the_command_list_beside_it(tmp_path, monkeypatch):
-    """A batch reports one result for every script in the folder, so a script it could not write could not be named."""
-    g = game(tmp_path, {
-        "ysbin/ysc.ybn": YSC,
-        SCENARIO: fake_ystb(ENTRIES),
-        "ysbin/yst00002.ybn": fake_ystb([{"message": "二"}]),
-    })
-    import_game(adapter(), g, tmp_path)
-    promote_source(tmp_path / "w")
-    calls, real = [], scn.run_tool
-
-    def spy(settings, name, args, cwd=None):
-        command, script_dir, json_dir, *_ = args
-        calls.append((command, sorted(p.name for p in Path(script_dir).iterdir()),
-                      [p.name for p in Path(json_dir).iterdir()]))
-        return real(settings, name, args, cwd)
-
-    monkeypatch.setattr(scn, "run_tool", spy)
-    written = exported(tmp_path / "w", {
-        SCENARIO: [msg(0, "One")],
-        "ysbin/yst00002.ybn": [ExportMessage(0, _hash(None, "二"), None, "Two")],
-    })
-    assert [p.name for p in written] == ["yst00001.ybn", "yst00002.ybn"]
-    assert calls == [
-        ("insertlocal", ["ysc.ybn", "yst00001.ybn"], ["yst00001.json"]),
-        ("insertlocal", ["ysc.ybn", "yst00002.ybn"], ["yst00002.json"]),
-    ]
-
-
-def test_a_failed_insertlocal_raises_instead_of_shipping_an_empty_script(tmp_path, monkeypatch):
-    """The real tool prints its reason and writes a 0-byte script, exiting 0, so the file is the only signal."""
-    _, w = imported(tmp_path)
-
-    def short(settings, name, args, cwd=None):
-        (Path(args[3]) / "yst00001.ybn").write_bytes(b"")
-        return subprocess.CompletedProcess([name, *args], 0, "yst00001.ybn\nNot enough lines in translated script\n", "")
-
-    monkeypatch.setattr(scn, "run_tool", short)
-    with pytest.raises(RuntimeError, match="Not enough lines in translated script"):
-        exported(w, {SCENARIO: [msg(0, "One")]})
-
-
-def test_an_insertlocal_that_writes_nothing_raises(tmp_path, monkeypatch):
-    _, w = imported(tmp_path)
-    monkeypatch.setattr(scn, "run_tool",
-                        lambda *a, **kw: subprocess.CompletedProcess(a, 0, "Could not find ysc.ybn\n", ""))
-    with pytest.raises(RuntimeError, match="wrote no yst00001.ybn"):
-        exported(w, {SCENARIO: [msg(0, "One")]})
+        validate_encoding({SCENARIO: [one(1, "Fine", speaker="C\u00e9line")]})
 
 
 def test_the_import_records_the_archives_the_build_reads(tmp_path):
@@ -263,7 +327,7 @@ def test_the_import_records_the_archives_the_build_reads(tmp_path):
 
 def test_build_writes_a_patch_ypf_holding_the_translated_script(tmp_path):
     g, w = imported(tmp_path, trailer=TRAILER)
-    (written,) = exported(w, {SCENARIO: [msg(0, "Hello")]})
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "Hello")]})
     patch = adapter().build_patch(written.parent, tmp_path / "build", w)
     assert patch == tmp_path / "build/patch.ypf"
     archive = read_ypf(patch)
@@ -271,7 +335,7 @@ def test_build_writes_a_patch_ypf_holding_the_translated_script(tmp_path):
     (entry,) = archive.entries
     original = next(e for e in read_ypf(g / "pac" / "data.ypf").entries if e.name == SCENARIO)
     assert entry.name == SCENARIO
-    assert entry.payload == written.read_bytes() != fake_ystb(ENTRIES)
+    assert entry.payload == written.read_bytes() != STORY_BLOB
     assert (entry.file_type, entry.name_hash, entry.checksum) == (
         original.file_type, original.name_hash, original.checksum)
     assert entry.packed is True
@@ -282,7 +346,7 @@ def test_build_takes_the_workdir_from_its_argument_not_the_scripts_folder(tmp_pa
     """The ABC promises nothing about where the scripts sit, so the workdir comes in as an argument rather than
     being walked to from `scripts_dir`. Scripts are placed somewhere the old `parent.parent` guess would miss."""
     g, w = imported(tmp_path, trailer=TRAILER)
-    (written,) = exported(w, {SCENARIO: [msg(0, "Hello")]})
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "Hello")]})
     elsewhere = tmp_path / "not/a/project/build/scripts"
     elsewhere.mkdir(parents=True)
     for script in written.parent.iterdir():
@@ -293,15 +357,15 @@ def test_build_takes_the_workdir_from_its_argument_not_the_scripts_folder(tmp_pa
 
 def test_build_carries_the_original_trailer_for_a_script_that_did_not_change(tmp_path):
     _, w = imported(tmp_path, trailer=TRAILER)
-    (written,) = exported(w, {SCENARIO: [msg(0, ENTRIES[0]["message"])]})  # translated to itself
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "こんにちは")]})  # translated to itself
     (entry,) = read_ypf(adapter().build_patch(written.parent, tmp_path / "build", w)).entries
     assert entry.trailer == TRAILER
-    assert entry.payload == fake_ystb(ENTRIES)
+    assert entry.payload == STORY_BLOB
 
 
 def test_build_says_so_when_the_archive_has_gone(tmp_path):
     g, w = imported(tmp_path)
-    (written,) = exported(w, {SCENARIO: [msg(0, "Hello")]})
+    (written,) = exported(w, {SCENARIO: [msg(w, 0, "Hello")]})
     (g / "pac" / "data.ypf").unlink()
     with pytest.raises(RuntimeError, match="re-import"):
         adapter().build_patch(written.parent, tmp_path / "build", w)
@@ -310,7 +374,7 @@ def test_build_says_so_when_the_archive_has_gone(tmp_path):
 def test_build_without_the_manifest_says_where_it_comes_from(tmp_path):
     scripts = tmp_path / "build/scripts"
     scripts.mkdir(parents=True)
-    (scripts / "yst00001.ybn").write_bytes(fake_ystb(ENTRIES))
+    (scripts / "yst00001.ybn").write_bytes(STORY_BLOB)
     with pytest.raises(RuntimeError, match="run Extract with bundled tools again"):
         adapter().build_patch(scripts, tmp_path / "build", tmp_path)
 
@@ -322,7 +386,7 @@ def test_an_export_from_a_folder_without_archives_json_cannot_be_built(tmp_path)
     (folder / MANIFEST).unlink()
     adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")
-    (written,) = exported(tmp_path / "w", {SCENARIO: [msg(0, "Hi")]})
+    (written,) = exported(tmp_path / "w", {SCENARIO: [msg(tmp_path / "w", 0, "Hi")]})
     with pytest.raises(RuntimeError, match="run Extract with bundled tools again"):
         adapter().build_patch(written.parent, tmp_path / "build", tmp_path / "w")
 
@@ -333,16 +397,65 @@ def test_export_with_no_messages_is_nothing_to_export(tmp_path):
         exported(w, {})
 
 
-def test_the_fake_writes_an_empty_script_when_the_json_is_short(tmp_path):
-    """Pins the fake's faithfulness to the real tool: exit 0, an error line, and a 0-byte output file."""
-    script_dir, json_dir, out = tmp_path / "script", tmp_path / "json", tmp_path / "out"
-    for folder in (script_dir, json_dir, out):
-        folder.mkdir()
-    (script_dir / "yst00001.ybn").write_bytes(fake_ystb(ENTRIES))
-    (script_dir / COMMAND_LIST).write_bytes(YSC)
-    (json_dir / "yst00001.json").write_text(json.dumps([ENTRIES[0]], ensure_ascii=False), encoding="utf-8")
-    result = fake_vntextpatch(
-        load_settings(), scn.VNTEXTPATCH, ["insertlocal", str(script_dir), str(json_dir), str(out)]
-    )
-    assert result.returncode == 0 and "Not enough lines in translated script" in result.stdout
-    assert (out / "yst00001.ybn").read_bytes() == b""
+def test_the_build_log_names_the_lines_that_keep_japanese_in_front(tmp_path, caplog):
+    files = {SCENARIO: ybn(line("通行人「やあ」"), line("こんにちは"), line("通行人「ね」")),
+             NAME_LIST: name_list("【脩平】")}
+    _, w = imported(tmp_path, files)
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, i, "Hi") for i in range(3)]}, names={"脩平": "Shuhei"})
+    assert caplog.messages == [f"{SCENARIO}: 2 lines keep the Japanese in front of their sentence (entries 0, 2)"]
+
+
+def test_a_variable_shown_name_takes_no_script_into_the_patch(tmp_path):
+    """Its English cannot be written, so a letter Shift-JIS cannot store refuses nothing either."""
+    calls = ybn([("GOSUB", [const("ES.CHAR.NAME"), const("【脩平】"), var()])])
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: calls})
+    written = exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Søren"})
+    assert [p.name for p in written] == ["yst00001.ybn"]
+
+
+@pytest.mark.parametrize("names,expected", [
+    ({"脩平": "Shuhei"}, ["The game has no list of names that we know, so the speakers' names stay Japanese"]),
+    ({}, []),
+])
+def test_a_game_with_no_name_list_is_said_once(tmp_path, caplog, names, expected):
+    files = {SCENARIO: ybn(line("こんにちは")), "ysbin/yst00003.ybn": ybn(line("二"))}
+    _, w = imported(tmp_path, files)
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names=names)
+    assert caplog.messages == expected
+
+
+OUT_OF_ORDER = "ysbin/yst00003.ybn"
+
+
+def unjoinable(blob):
+    """`blob` with a byte in its values that no attribute holds, so they cannot be joined again."""
+    end = 32 + sum(struct.unpack_from("<3I", blob, 12))  # header, commands, descriptors, values
+    size = struct.pack("<I", struct.unpack_from("<I", blob, 0x14)[0] + 1)
+    return blob[:0x14] + size + blob[0x18:end] + b"\0" + blob[end:]
+
+
+def test_a_script_that_cannot_be_written_back_says_what_to_do(tmp_path):
+    files = {SCENARIO: STORY_BLOB, OUT_OF_ORDER: unjoinable(ybn(line("一")))}
+    _, w = imported(tmp_path, files)
+    ours = {SCENARIO: [msg(w, 0, "Hello")]}
+    with pytest.raises(RuntimeError) as error:
+        exported(w, {**ours, OUT_OF_ORDER: [msg(w, 0, "One", rel=OUT_OF_ORDER)]})
+    assert str(error.value) == (
+        f"{OUT_OF_ORDER}: it cannot be written back unchanged, so its lines have to stay Japanese; "
+        "discard its translations to build the rest")
+    assert [p.name for p in exported(w, ours)] == ["yst00001.ybn"]
+
+
+@pytest.mark.parametrize("translated_list_line", [False, True])
+def test_a_name_list_that_cannot_be_written_back_stays_out(tmp_path, caplog, translated_list_line):
+    files = {SCENARIO: STORY_BLOB, NAME_LIST: unjoinable(name_list("【脩平】"))}
+    _, w = imported(tmp_path, files)
+    messages = {SCENARIO: [msg(w, 0, "Hello")]}
+    if translated_list_line:  # a name-list line is not used, so there is nothing to discard
+        messages[NAME_LIST] = [msg(w, 0, "Shuhei", rel=NAME_LIST)]
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        written = exported(w, messages, names={"脩平": "Shuhei"})
+    assert [p.name for p in written] == ["yst00001.ybn"]
+    assert caplog.messages == [f"{NAME_LIST}: it cannot be written back unchanged, so its names stay Japanese"]

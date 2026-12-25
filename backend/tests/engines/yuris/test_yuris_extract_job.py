@@ -1,29 +1,26 @@
-"""The Yu-ris extraction job: our own archive reader and VNTextPatch (a fake, run through the real `_run_tool`) feed a
-staged tree that moves into dump/ after the last call, and the shared import follows."""
+"""The Yu-ris extraction job: our own readers feed a staged tree that moves into dump/ after the last script, and the
+shared import follows."""
 
 import hashlib
 import json
-import sys
-import threading
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from app import cxdec_extract as cx, cxdec_process, yuris_extract
-from app.bgi_extract import Stopped
+from app import yuris_extract
 from app.core.config import Settings
-from app.core.tools import ToolMissing
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.projects import create_project
 from app.yuris_extract import run_yuris_extract, start_yuris_extract
-from tests.fakes import fake_ybn
+from tests.helpers.ybn import build_ysc, story
 from tests.helpers.ypf import build_ypf
 
-FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_yuris_vntextpatch.py"
-YSC = b"YSCM" + b"\x00" * 8  # the command list every scenario needs beside it
+YSC = build_ysc()  # the command list every scenario needs beside it
 ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え？」"}]
 OTHER = [{"message": "二"}]
 BROKEN = b"not a scenario"
@@ -31,28 +28,7 @@ BROKEN = b"not a scenario"
 
 @pytest.fixture
 def tools(tmp_path):
-    tool_dir = tmp_path / "tools"
-    (tool_dir / "VNTextPatch").mkdir(parents=True)
-    (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
-    return SimpleNamespace(settings=Settings(tool_dir=tool_dir))
-
-
-@pytest.fixture
-def faked_tools(tools, monkeypatch):
-    """`cx._run_tool` wrapped so the fake VNTextPatch runs through the real function. `kwargs` holds every call's
-    keyword arguments and `before(command)` runs at the start of each call."""
-    monkeypatch.setattr(cx, "POLL_S", 0.02)
-    spy = SimpleNamespace(kwargs=[], before=None)
-    real = cx._run_tool
-
-    def wrapper(ctx, job_id, command, **kw):
-        spy.kwargs.append(kw)
-        if spy.before:
-            spy.before(command)
-        return real(ctx, job_id, [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]], **kw)
-
-    monkeypatch.setattr(cx, "_run_tool", wrapper)
-    return spy
+    return SimpleNamespace(settings=Settings(tool_dir=tmp_path / "no-tools"))
 
 
 def yuris_game(tmp_path: Path, files: dict[str, bytes]) -> Path:
@@ -64,7 +40,7 @@ def yuris_game(tmp_path: Path, files: dict[str, bytes]) -> Path:
 
 
 @pytest.fixture
-def make(tmp_path, tools, faked_tools):
+def make(tmp_path, tools):
     def make(files):
         game = yuris_game(tmp_path, files)
         ctx = create_project(tools.settings, title="yuris", game_path=game, extracted_dir=None, game_exe="game.exe")
@@ -95,7 +71,7 @@ def run_job(tools, queue_job):
     return run
 
 
-STORY = {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn(ENTRIES)}
+STORY = {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)}
 
 
 def job_of(ctx, job_id) -> tuple[Job, list[JobEvent]]:
@@ -152,7 +128,7 @@ def test_a_run_writes_the_tree_sets_extracted_dir_and_imports(make, run_job):
 
 
 def test_a_script_with_no_text_keeps_an_empty_sidecar(make, run_job):
-    ctx, _ = make({**STORY, "ysbin/yst00002.ybn": fake_ybn([])})
+    ctx, _ = make({**STORY, "ysbin/yst00002.ybn": story([])})
     job, _ = job_of(ctx, run_job(ctx))
     assert job.status == "done"
     assert json.loads((dump_dir(ctx) / "ysbin/yst00002.ybn.json").read_text()) == []
@@ -165,7 +141,8 @@ def test_an_unreadable_script_is_logged_and_reported_by_the_import_and_not_writt
     [warning] = [e for e in events if e.kind == "guard"]
     assert "yst00002" in warning.message and warning.data == {"unreadable": ["ysbin/yst00002.ybn"]}
     assert imported(events).data["unreadable"] == ["ysbin/yst00002.ybn"]
-    assert not (dump_dir(ctx) / "ysbin/yst00002.ybn").exists()
+    assert (dump_dir(ctx) / "ysbin/yst00002.ybn").read_bytes() == BROKEN  # so the import can say why
+    assert not (dump_dir(ctx) / "ysbin/yst00002.ybn.json").exists()
 
 
 def test_nothing_readable_ends_done_with_errors_without_importing(make, run_job):
@@ -185,53 +162,35 @@ def test_an_archive_without_scripts_ends_done_with_errors(make, run_job):
     assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
 
 
-def test_each_script_is_one_stop_aware_call_with_the_600_s_timeout(make, run_job, faked_tools):
-    import math
+def test_the_job_runs_no_program(make, run_job, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the job must not start a process")
 
-    ctx, _ = make({**STORY, "ysbin/yst00002.ybn": fake_ybn(OTHER)})
-    run_job(ctx)
-    assert len(faked_tools.kwargs) == 2
-    for kw in faked_tools.kwargs:
-        assert kw["timeout_s"] == 600 and kw["deadline"] == math.inf
-        assert kw["quiet"] is True and kw["listing"] is True
-        assert kw["fails"](1, [], None) is False
-
-
-def test_stop_kills_the_tool_and_leaves_dump_and_extracted_dir(make, queue_job, tools, faked_tools, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
     ctx, _ = make(STORY)
-    monkeypatch.setenv("FAKE_VNTEXTPATCH_SLEEP", "30")
-    killed, original = [], cxdec_process.kill
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
 
-    def kill(proc, job):
-        killed.append(proc)
-        original(proc, job)
 
-    monkeypatch.setattr(cxdec_process, "kill", kill)
-    started = threading.Event()
-    faked_tools.before = lambda command: started.set()
-    job_id = queue_job(ctx)
-    thread = threading.Thread(target=run_yuris_extract, args=(ctx, tools.settings, job_id))
-    thread.start()
-    assert started.wait(10)
-    set_status(ctx, job_id, "cancelled")
-    thread.join(10)
-    assert not thread.is_alive() and killed and killed[0].poll() is not None
-    job, events = job_of(ctx, job_id)
+def test_stop_before_the_copy_leaves_dump(make, run_job, monkeypatch):
+    ctx, _ = make(STORY)
+    dump_dir(ctx).mkdir(parents=True, exist_ok=True)
+    (dump_dir(ctx) / "old.txt").write_text("keep")
+    real = yuris_extract.extract.extract_scripts
+
+    def stopped_while_reading(*args):
+        got = real(*args)
+        with ctx.Session() as db:
+            set_status(ctx, db.query(Job.id).scalar(), "cancelled")
+        return got
+
+    monkeypatch.setattr(yuris_extract.extract, "extract_scripts", stopped_while_reading)
+    job, events = job_of(ctx, run_job(ctx))
     assert job.status == "cancelled"
     assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
-    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
+    assert files_under(dump_dir(ctx)) == ["old.txt"] and extracted_dir(ctx) is None
     assert not (ctx.dir / yuris_extract.WORK).exists()
-
-
-def test_a_cancelled_job_spawns_no_further_tool(make, queue_job, faked_tools, tmp_path):
-    from app.bgi_extract import job_runner
-
-    ctx, _ = make(STORY)
-    job_id = queue_job(ctx)
-    set_status(ctx, job_id, "cancelled")
-    with pytest.raises(Stopped):
-        job_runner(ctx, job_id)(["tool.exe"], tmp_path)
-    assert faked_tools.kwargs == []
 
 
 def test_the_game_folder_is_unchanged(make, run_job):
@@ -253,7 +212,7 @@ def install_update(ctx, game, files, *, ours: bool):
 
 def test_our_installed_slot_is_not_read(make, run_job):
     ctx, game = make(STORY)
-    install_update(ctx, game, {"ysbin/yst00001.ybn": fake_ybn(OTHER)}, ours=True)
+    install_update(ctx, game, {"ysbin/yst00001.ybn": story(OTHER)}, ours=True)
     run_job(ctx)
     assert json.loads((dump_dir(ctx) / "ysbin/yst00001.ybn.json").read_text(encoding="utf-8")) == ENTRIES
     assert json.loads((dump_dir(ctx) / "archives.json").read_text())["archives"] == [str(game / "pac" / "data.ypf")]
@@ -261,7 +220,7 @@ def test_our_installed_slot_is_not_read(make, run_job):
 
 def test_a_slot_that_is_not_ours_is_read(make, run_job):
     ctx, game = make(STORY)
-    install_update(ctx, game, {"ysbin/yst00001.ybn": fake_ybn(OTHER)}, ours=False)
+    install_update(ctx, game, {"ysbin/yst00001.ybn": story(OTHER)}, ours=False)
     run_job(ctx)
     assert json.loads((dump_dir(ctx) / "ysbin/yst00001.ybn.json").read_text(encoding="utf-8")) == OTHER
 
@@ -319,13 +278,6 @@ def test_start_needs_a_real_ypf_not_a_file_with_the_name(make, queue_job):
     assert refused.value.status_code == 409
 
 
-def test_start_needs_the_bundled_vntextpatch(make, queue_job, tools):
-    ctx, _ = make(STORY)
-    (tools.settings.tool_dir / "VNTextPatch/VNTextPatch.exe").unlink()
-    with pytest.raises(ToolMissing):
-        queue_job(ctx)
-
-
 def test_start_creates_an_extract_job_and_its_thread(make, tools, monkeypatch):
     ctx, _ = make(STORY)
     started = []
@@ -335,3 +287,19 @@ def test_start_creates_an_extract_job_and_its_thread(make, tools, monkeypatch):
     assert started[0]["args"] == (ctx, tools.settings, job_id)
     job, _ = job_of(ctx, job_id)
     assert (job.stage, job.status, job.options) == ("extract", "queued", {"extract": True, "method": "cxdec"})
+
+
+@pytest.mark.parametrize("wiped", [False, True], ids=["old dump", "dump wiped"])
+def test_a_script_with_lines_that_can_no_longer_be_read_orphans_nothing(make, run_job, wiped):
+    ctx, game = make({**STORY, "ysbin/yst00002.ybn": story(OTHER)})
+    run_job(ctx)
+    with ctx.Session() as db:
+        before = [(x.id, x.status) for x in db.query(Line).order_by(Line.id)]
+    build_ypf(game / "pac" / "data.ypf", {**STORY, "ysbin/yst00002.ybn": BROKEN})
+    if wiped:
+        shutil.rmtree(dump_dir(ctx))
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert "nothing was imported" in [e for e in events if e.kind == "failed"][-1].message
+    with ctx.Session() as db:
+        assert [(x.id, x.status) for x in db.query(Line).order_by(Line.id)] == before

@@ -8,11 +8,12 @@ import pytest
 
 from app.core.config import load_settings
 from app.engines.base import ImportFailed, NeedsExtraction
-from app.engines.yuris.adapter import YurisAdapter
-from tests.fakes import fake_ybn
+from app.engines.yuris import script
+from app.engines.yuris.adapter import YurisAdapter, _hash
+from tests.helpers.ybn import NAMES, build_ybn, build_ysc, const, story, text, var
 from tests.helpers.ypf import build_ypf
 
-YSC = b"YSCM" + b"\x00" * 8  # the command list every scenario needs beside it
+YSC = build_ysc()  # the command list every scenario needs beside it
 ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え？」"}]
 
 
@@ -28,14 +29,15 @@ def game(tmp_path, files, *, name="data.ypf", subfolder="pac"):
     return g
 
 
-def pairs(tmp_path, scripts, *, command_list=YSC, archives=None):
+def pairs(tmp_path, scripts, *, command_list=YSC, archives=None, blobs=None):
     """The folder the extraction job writes: each script at its entry name with its JSON beside it (a value of
     None writes no JSON; a str writes that text as it is), then the command list and `archives.json`."""
     folder = tmp_path / "extracted"
     for rel, entries in scripts.items():
         target = folder / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(fake_ybn(entries if isinstance(entries, list) else []))
+        listed = isinstance(entries, list) and all("message" in e for e in entries)
+        target.write_bytes((blobs or {}).get(rel) or story(entries if listed else []))
         if isinstance(entries, str):
             target.with_name(target.name + ".json").write_text(entries, encoding="utf-8")
         elif entries is not None:
@@ -54,7 +56,7 @@ def import_folder(folder, tmp_path):
 
 
 def test_identify_finds_an_archive_in_a_subfolder(tmp_path):
-    assert adapter().identify(game(tmp_path, {"ysbin/yst00001.ybn": fake_ybn(ENTRIES)}))
+    assert adapter().identify(game(tmp_path, {"ysbin/yst00001.ybn": story(ENTRIES)}))
 
 
 def test_identify_needs_an_archive(tmp_path):
@@ -75,7 +77,7 @@ def test_identify_rejects_a_ypf_that_is_not_a_ypf(tmp_path):
 def test_identify_needs_an_exe(tmp_path):
     g = tmp_path / "g"
     (g / "pac").mkdir(parents=True)
-    build_ypf(g / "pac" / "data.ypf", {"ysbin/yst00001.ybn": fake_ybn(ENTRIES)})
+    build_ypf(g / "pac" / "data.ypf", {"ysbin/yst00001.ybn": story(ENTRIES)})
     assert not adapter().identify(g)
 
 
@@ -86,11 +88,11 @@ def test_imports_each_script_with_its_sidecar(tmp_path):
     res = import_folder(folder, tmp_path)
     assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn", "ysbin/yst00002.ybn"]
     assert [len(f.messages) for f in res.files] == [2, 1]
-    assert res.files[0].source_sha256 == hashlib.sha256(fake_ybn(ENTRIES)).hexdigest()
+    assert res.files[0].source_sha256 == hashlib.sha256(story(ENTRIES)).hexdigest()
     assert not res.needs_unencrypted_dll and res.parser_keys == {} and res.unreadable == []
     stage = tmp_path / "w/source.new"
     assert json.loads((stage / "ysbin/yst00001.ybn.json").read_text("utf-8")) == ENTRIES
-    assert (stage / "ysbin/yst00001.ybn").read_bytes() == fake_ybn(ENTRIES)
+    assert (stage / "ysbin/yst00001.ybn").read_bytes() == story(ENTRIES)
     assert (stage / "ysbin/ysc.ybn").read_bytes() == YSC
     assert not (stage / "ysbin/yst_list.ybn").exists()
 
@@ -197,7 +199,59 @@ def test_the_import_runs_no_subprocess(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", refuse)
     monkeypatch.setattr(subprocess, "Popen", refuse)
-    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn(ENTRIES)})
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)})
     res = adapter().import_scripts(g, pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES}), tmp_path / "w", {},
                                    frozenset(), None)
     assert len(res.files) == 1
+
+
+NAME_LIST = build_ybn([("GOSUB", [const("ES.CHAR.NAME"), const("【こはる】"), const("【こはる】")])])
+
+
+def spoken(tmp_path, name, message):
+    """The imported message of one script holding `name` + `message`, in a game with a name list."""
+    blobs = {"ysbin/yst00001.ybn": build_ybn([("WORD", [text(name + message)])]), "ysbin/yst00002.ybn": NAME_LIST}
+    said = script.as_json(script.entries(script.read(blobs["ysbin/yst00001.ybn"], NAMES)))
+    entries = {"ysbin/yst00001.ybn": said, "ysbin/yst00002.ybn": []}
+    (got,) = import_folder(pairs(tmp_path, entries, blobs=blobs), tmp_path).files[0].messages
+    return got
+
+
+def test_the_speaker_has_no_voice_code(tmp_path):
+    name = "KOH_strt_010000000100_00【こはる】"
+    got = spoken(tmp_path, name, "「え？」")
+    assert (got.speaker_raw, got.line_type, got.source_hash) == ("【こはる】", "dialogue", _hash(name, "え？"))
+
+
+def test_ordinary_text_before_a_bracket_is_no_speaker(tmp_path):
+    got = spoken(tmp_path, "よちよちよち", "（…）")
+    assert (got.speaker_raw, got.line_type, got.source_hash) == (None, "dialogue", _hash("よちよちよち", "（…）"))
+
+
+@pytest.mark.parametrize("broken", [b"junk", build_ybn([("GOSUB", []), ("LET", [var()])])],
+                         ids=["not a script", "a call with no target"])
+def test_a_script_that_cannot_be_read_is_unreadable_and_the_rest_import(tmp_path, broken):
+    folder = pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES, "ysbin/yst00002.ybn": []},
+                   blobs={"ysbin/yst00002.ybn": broken})
+    res = import_folder(folder, tmp_path)
+    assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn"]
+    assert res.unreadable == ["ysbin/yst00002.ybn"]
+
+
+def test_a_bad_command_list_is_an_import_failure_naming_it(tmp_path):
+    with pytest.raises(ImportFailed, match="not a command list") as e:
+        import_folder(pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES}, command_list=b"YSCM"), tmp_path)
+    assert e.value.relative_path == "ysbin/ysc.ybn"
+
+
+@pytest.mark.parametrize("broken,sidecar,reason", [
+    (b"junk", None, "not a YSTB script"),
+    (build_ybn([("WORD", [text("一")]), ("WORD", [])]), [], "a text command has no value"),
+    (None, None, "its JSON is missing or unusable; run Extract with bundled tools again"),
+], ids=["not a script", "no entries can be read", "no JSON"])
+def test_an_unreadable_script_has_a_reason(tmp_path, broken, sidecar, reason):
+    folder = pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES, "ysbin/yst00002.ybn": sidecar},
+                   blobs={"ysbin/yst00002.ybn": broken} if broken else None)
+    res = import_folder(folder, tmp_path)
+    assert res.unreadable_reasons == {"ysbin/yst00002.ybn": reason}
+    assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn"]

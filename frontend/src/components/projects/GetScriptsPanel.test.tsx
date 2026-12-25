@@ -427,7 +427,7 @@ test('a kirikiri project keeps all three ways, with no explainer lines', async (
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
 })
 
-const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+const YURIS_INTRO = "Reads the game's .ypf archives directly and saves each story script for import, without running the game. The game folder is not changed."
 
 test('a yu-ris project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
   const dump = vi.spyOn(api, 'getDump')
