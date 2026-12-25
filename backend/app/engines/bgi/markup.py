@@ -2,9 +2,9 @@
 
 Measured on the two real games (Triple Pairing, Happy Weekend):
 
-- `FF 01` appears inside messages 482 times and **is destroyed by a write**: `0xFF` decodes to `U+F8F3`, and
-  VNTextPatch's tunnel encoder refuses any byte `>= 0xF0` and re-encodes it as `?`. 261 messages in Triple Pairing
-  therefore cannot build at all. It is a game cue, so it is carried through untouched rather than encoded.
+- `FF 01` appears inside messages 482 times. It is a mark of the game's own, so the translator must keep it and it
+  is carried through untouched. `0xFF` decodes from cp932 to `U+F8F3`, and encodes back to `0xFF`. VNTextPatch wrote
+  it back as `81 01 01`, which is one reason BGI no longer uses it.
 - `<R reading>base</R>` is ruby. Ordinary furigana should not survive into English (the reading is only how to say the
   kanji), but some readings carry the joke or a name — 「女王様」read `クイーンビー`, the bar `Le colore`, a character's
   name. So the reading is handed over the way Kirikiri already hands one over, as `base《reading》`, and the prompt's

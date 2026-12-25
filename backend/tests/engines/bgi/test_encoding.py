@@ -9,7 +9,7 @@ import pytest
 from app.engines.base import ExportMessage
 from app.engines.bgi.adapter import wrap_bgi
 from app.engines.bgi.encoding import UnencodableText, exportable, unencodable, unstorable, with_lookalikes
-from tests.engines.bgi.test_export import bgi_vntextpatch, bgi_workdir, entries, export, hash_of
+from tests.engines.bgi.test_export import bgi_workdir, entries, export, hash_of
 
 
 @pytest.mark.parametrize("text", ["Wait – now.", "Café", "Hi 👋"], ids=["en_dash", "accent", "emoji"])
@@ -17,7 +17,7 @@ def test_a_character_shift_jis_cannot_store_is_rejected(text):
     assert unencodable({"scene_a.bgi": [ExportMessage(1, "h", None, text)]}) == [("scene_a.bgi", 1)]
 
 
-def test_an_en_dash_fails_the_export(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_an_en_dash_fails_the_export(tmp_path, bgi_workdir):
     msg = ExportMessage(1, hash_of(1), None, "Wait – now.")
     with pytest.raises(UnencodableText) as e:
         export(bgi_workdir, tmp_path / "patch", {"scene_a.bgi": [msg]})
@@ -29,7 +29,7 @@ def test_a_speaker_shift_jis_cannot_store_is_rejected():
     assert unencodable({"scene_a.bgi": [ExportMessage(1, "h", "Nasuka 👋", "Huh?")]}) == [("scene_a.bgi", 1)]
 
 
-def test_an_ellipsis_and_curly_quotes_are_accepted(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_an_ellipsis_and_curly_quotes_are_accepted(tmp_path, bgi_workdir):
     msg = ExportMessage(1, hash_of(1), "Nasuka", "“Wait…” she said.")
     assert unencodable({"scene_a.bgi": [msg]}) == []
     out = tmp_path / "patch"
@@ -48,7 +48,7 @@ def test_the_wrapped_text_is_what_is_validated():
     ]
 
 
-def test_the_error_names_every_offending_line(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_the_error_names_every_offending_line(tmp_path, bgi_workdir):
     msgs = [ExportMessage(1, hash_of(1), None, "Wait – now."), ExportMessage(2, hash_of(2), None, "Café 👋")]
     assert unencodable({"scene_a.bgi": msgs, "scene_b.bgi": [ExportMessage(7, "h", None, "fine")]}) == [
         ("scene_a.bgi", 1),
@@ -66,7 +66,7 @@ def test_a_long_list_of_offending_lines_is_shortened_but_counted():
     assert "25 lines" in text and "scene_a.bgi:0" in text and "5 more" in text
 
 
-def test_nothing_is_written_when_validation_fails(tmp_path, bgi_workdir, bgi_vntextpatch):
+def test_nothing_is_written_when_validation_fails(tmp_path, bgi_workdir):
     out = tmp_path / "patch"
     out.mkdir()
     (out / "old.bgi").write_bytes(b"kept")

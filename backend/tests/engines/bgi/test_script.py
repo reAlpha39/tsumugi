@@ -8,16 +8,9 @@ from pathlib import Path
 import pytest
 
 from app.engines.bgi.script import MAGIC, ScriptError, as_json, check_script, read_script, write_script
-from tests.engines.bgi.helpers import FIXTURES, SCENE_A, bgi_script, font_call
+from tests.engines.bgi.helpers import FIXTURES, SAY, SCENE_A, bgi_script, font_call, push
 
 CUE = b"\xff\x01"
-SAY = (0x0140,)
-
-
-def push(text):
-    return (0x0003, text)
-
-
 @pytest.mark.parametrize("name", ["scene_a", "scene_b"])
 def test_real_scripts_read_as_vntextpatch_read_them(name):
     entries = as_json(read_script((FIXTURES / f"{name}.bgi").read_bytes()))

@@ -3,9 +3,6 @@ import json
 import logging
 import os  # the install code moved to `loose_install`, and BGI's install tests patch `os.replace` here
 import shutil
-import struct
-import subprocess
-import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -23,8 +20,9 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
-from app.engines.bgi.fonts import FontCall, read_fonts, script_fonts
+from app.engines.bgi.fonts import read_fonts
 from app.engines.bgi.markup import from_plain, to_plain
+from app.engines.bgi.script import ScriptError, as_json, check_script, read_script, write_script
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
 from app.wrap import wrap_lines
@@ -149,14 +147,11 @@ class BgiAdapter(EngineAdapter):
         out_dir: Path,
         names: Mapping[str, str] | None = None,  # unused: BGI's speaker travels in the message, not in the script
     ) -> list[Path]:
-        """Each staged script's sidecar with its translated messages, then `insertlocal` writes the script.
+        """Each staged script with its translated messages, written by `app.engines.bgi.script`.
 
-        Not `KirikiriAdapter._export_scn`: that ends in `to_psb`, which writes the PSB's backslash-n break. BGI's
-        break is a real newline, so a message is handed over exactly as it stands. `insertlocal` copies every input
-        script it has no JSON for, so its input folder holds only the scripts exported here.
-
-        Shift-JIS is checked first, before anything is written: `insertlocal` writes `?` for what cp932 cannot store,
-        and an emoji produced a script `extractlocal` could not read at all, both while exiting 0.
+        A new string is appended and only its operand moves, so the game's own bytes stay, the `FF 01` mark included.
+        A body is handed over as it stands: BGI's break is a real newline. Shift-JIS is checked first, and every
+        script is built and checked in memory before any is written, so a refused build leaves no script behind.
         """
         messages = {rel: msgs for rel, msgs in messages.items() if msgs}
         if lines := unencodable(messages):
@@ -164,31 +159,12 @@ class BgiAdapter(EngineAdapter):
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True)
-        if not messages:
-            return []
-        with tempfile.TemporaryDirectory() as tmp:
-            scn_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
-            lowered: dict[str, list[tuple[FontCall, int]]] = {}
-            scn_dir.mkdir()
-            json_dir.mkdir()
-            for rel, msgs in messages.items():  # basenames are unique (the import checked)
-                entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
-                staged = scn_dir / rel.rsplit("/", 1)[-1]
-                shutil.copyfile(workdir / "source" / rel, staged)
-                lowered[rel] = _lower_fonts(workdir, rel, msgs, staged)
-                text = json.dumps(entries, ensure_ascii=False)
-                (json_dir / f"{Path(rel).stem}.json").write_text(text, encoding="utf-8")
-            try:
-                scn.insert(self.settings, scn_dir, json_dir, out_dir)
-            except subprocess.CalledProcessError as e:
-                raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
-        written = [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
-        for rel, path in zip(messages, written):
-            if path.is_file():
-                _check_fonts(path, rel, lowered[rel])
-        if missing := [p.name for p in written if not p.is_file()]:  # the patch would quietly lack the translation
-            raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
-        return written
+        built = {  # basenames are unique (the import checked)
+            out_dir / rel.rsplit("/", 1)[-1]: _build_script(workdir, rel, msgs) for rel, msgs in messages.items()
+        }
+        for path, data in built.items():
+            path.write_bytes(data)
+        return list(built)
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path | None = None) -> Path:
         """Nothing is packed: the engine reads a loose file in the game folder before the same entry in an archive, so the
@@ -248,45 +224,58 @@ def wrap_bgi(text: str, width: int) -> str:
     return BGI_BREAK.join(wrap_lines(text, width))
 
 
-def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
-    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
-    speaker. Nothing is escaped: BGI's break is a real newline, so a message leaves exactly as it stands. An ordinal
-    outside the entries or a hash that no longer matches (the check reads the sidecar's own entry, before any
-    replacing) means the source changed since the import.
+def _build_script(workdir: Path, rel: str, msgs: list[ExportMessage]) -> bytes:
+    """`source/<rel>` with the messages and lowered font sizes written in, checked against what was asked."""
+    data = (workdir / "source" / rel).read_bytes()
+    sidecar = json.loads((workdir / "source" / f"{rel}.json").read_bytes().decode("utf-8-sig"))
+    texts = _texts(data, sidecar, rel, msgs)
+    numbers = _lowered(data, len(sidecar), rel, msgs)
+    try:
+        written = write_script(data, texts, numbers)
+        check_script(data, written, texts, numbers)
+    except ScriptError as error:
+        raise RuntimeError(f"{rel}: {error}") from error
+    return written
+
+
+def _texts(data: bytes, sidecar: list[dict], rel: str, msgs: list[ExportMessage]) -> dict[int, bytes]:
+    """The new string of each operand to move. A script that no longer reads as its sidecar, an ordinal outside it or
+    a hash that no longer matches means the source changed since the import.
 
     The exported body is a masked view (`app.engines.bgi.markup`), so it goes back through `from_plain` with the
-    tokens of *this* entry: that restores the `FF 01` cue byte for byte and drops a ruby reading the translator left
-    in, which the engine would otherwise draw as furigana over English.
+    tokens of *this* entry: that restores the `FF 01` mark byte for byte and drops a ruby reading the translator left
+    in, which the engine would otherwise draw as furigana over English. A speaker replaces a single name only.
     """
-    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
-    replaced = {}
+    try:
+        entries = read_script(data)
+    except ScriptError as error:
+        raise StaleExport(rel) from error
+    if as_json(entries) != sidecar:
+        raise StaleExport(rel)
+    texts: dict[int, bytes] = {}
     for m in msgs:
-        entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
+        entry = sidecar[m.ordinal] if 0 <= m.ordinal < len(sidecar) else None
         if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
             raise StaleExport(rel)
-        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
+        names, message = entries[m.ordinal]
         _, tokens = to_plain(entry["message"])
-        replaced[m.ordinal] = {**entry, **speaker, "message": from_plain(m.body, tokens)}
-    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
+        texts[message.operand] = from_plain(m.body, tokens).encode("cp932")
+        if m.speaker is not None and len(names) == 1:
+            texts[names[0].operand] = m.speaker.encode("cp932")
+    return texts
 
 
-def _operand(data: bytes, offset: int) -> int | None:
-    return struct.unpack_from("<i", data, offset)[0] if offset + 4 <= len(data) else None
-
-
-def _lower_fonts(workdir: Path, rel: str, msgs: list[ExportMessage], staged: Path) -> list[tuple[FontCall, int]]:
-    """Write each lowered `_Font` size into the staged copy of `rel`; the `(call, new size)` pairs, for the read-back.
-
-    A message carrying `font_from` says its call is to be lowered to its `font_size`. The operand must still read the
-    call's own size first: the walk read the same file, so a mismatch means the file changed under us.
-    """
+def _lowered(data: bytes, entry_count: int, rel: str, msgs: list[ExportMessage]) -> dict[int, int]:
+    """The new size of each `_Font` operand to lower: a message carrying `font_from` says its call is to be lowered to
+    its `font_size`."""
     lowering = [m for m in msgs if m.font_from is not None]
     if not lowering:
-        return []
-    fonts = script_fonts(workdir, rel)
+        return {}
+    fonts = read_fonts(data, entry_count, rel)
     if fonts is None:
         raise RuntimeError(f"{rel}: cannot lower the font size, the script's font calls cannot be read")
-    data, done, covered = bytearray(staged.read_bytes()), [], set()
+    numbers: dict[int, int] = {}
+    covered = set()
     for call in fonts.calls:
         mine = [m for m in lowering if m.ordinal in call.entries]
         if not mine:
@@ -294,26 +283,13 @@ def _lower_fonts(workdir: Path, rel: str, msgs: list[ExportMessage], staged: Pat
         targets = {m.font_size for m in mine}
         if len(targets) != 1 or None in targets or {m.font_from for m in mine} != {call.size}:
             raise RuntimeError(f"{rel}: messages disagree on lowering the font call of size {call.size}")
-        (target,) = targets
-        if _operand(data, call.offset) != call.size:
-            raise RuntimeError(f"{rel}: the font size at offset {call.offset} is not {call.size}")
-        struct.pack_into("<i", data, call.offset, target)
-        done.append((call, target))
+        (numbers[call.offset],) = targets
         covered.update(m.ordinal for m in mine)
         logger.info("BGI font lowered in %s at offset %d: %d to %d for %d messages",
-                    rel, call.offset, call.size, target, len(mine))
+                    rel, call.offset, call.size, numbers[call.offset], len(mine))
     if stray := sorted(m.ordinal for m in lowering if m.ordinal not in covered):
         raise RuntimeError(f"{rel}: messages {stray} ask for a smaller font but no font call sizes them")
-    staged.write_bytes(bytes(data))
-    return done
-
-
-def _check_fonts(written: Path, rel: str, lowered: list[tuple[FontCall, int]]) -> None:
-    """Every lowered operand must read its new size in the script `insertlocal` wrote."""
-    data = written.read_bytes()
-    for call, target in lowered:
-        if _operand(data, call.offset) != target:
-            raise RuntimeError(f"{rel}: the written script does not hold font size {target} at offset {call.offset}")
+    return numbers
 
 
 def named(unreadable: list[str]) -> str:
@@ -344,8 +320,8 @@ def _read_entries(path: Path) -> list[dict] | None:
 def _messages(entries: list[dict], sizes: Sequence[int | None]) -> list[ExtractedMessage]:
     """One message per JSON entry, `ordinal` being its index.
 
-    `source_raw` is the masked view (`app.engines.bgi.markup`): the `FF 01` cue becomes a `[[Tn]]` placeholder because
-    a write would destroy it, ruby becomes a `base《reading》` hint, and a stray `<` goes. `source_hash` stays over the
+    `source_raw` is the masked view (`app.engines.bgi.markup`): the `FF 01` mark becomes a `[[Tn]]` placeholder that
+    the translation must keep, ruby becomes a `base《reading》` hint, and a stray `<` goes. `source_hash` stays over the
     raw message, so the export's stale check compares like with like. `to_kag` is not used: BGI text is plain, and it
     would turn a real `[` into `[[` that no export could undo.
     """

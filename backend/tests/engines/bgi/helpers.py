@@ -32,6 +32,13 @@ def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]
     return game
 
 
+SAY = (0x0140,)
+
+
+def push(text: str) -> tuple:
+    return (0x0003, text)
+
+
 def bgi_script(*ops: tuple) -> bytes:
     """A version 1 script from `(opcode,)` / `(opcode, operand)` ops, then `0x001B` and the string pool.
 
