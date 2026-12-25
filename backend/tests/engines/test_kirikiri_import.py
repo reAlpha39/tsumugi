@@ -1,4 +1,5 @@
 import hashlib
+import zlib
 from pathlib import Path
 
 import pytest
@@ -183,8 +184,23 @@ def test_import_scn_from_plain_archive(tmp_path):
     res = import_with(tmp_path, g)
     (f,) = res.files
     assert f.relative_path == "scenario/a.ks.scn" and messages(f) == SCN_MESSAGES
-    assert not res.needs_unencrypted_dll  # neither the .scn nor the .ks system script is checked for text
+    assert not res.needs_unencrypted_dll  # the .scn is plain, and the .ks system script is not looked at
     assert (tmp_path / "w/source.new/scenario/a.ks.scn").is_file()
+
+
+def test_encrypted_scn_in_the_archive_sets_flag(tmp_path):  # JK Trouble: names in the clear, every file encrypted
+    encrypted = bytes(b ^ 0x23 for b in fake_scn(SCN_ENTRIES))
+    g = game(tmp_path, {"main/system.ks": bytes(range(256)) * 4, "scn/a.txt.scn": encrypted})
+    ext = scn_folder(tmp_path, {"a.txt.scn": fake_scn(SCN_ENTRIES)})
+    res = import_with(tmp_path, g, ext)
+    assert res.needs_unencrypted_dll and messages(res.files[0]) == SCN_MESSAGES
+
+
+@pytest.mark.parametrize("wrap", [lambda d: d, lambda d: b"mdf\0" + len(d).to_bytes(4, "little") + zlib.compress(d)])
+def test_plain_scn_in_the_archive_beside_a_folder_sets_no_flag(tmp_path, wrap):
+    g = game(tmp_path, {"scn/a.txt.scn": wrap(fake_scn(SCN_ENTRIES))})
+    ext = scn_folder(tmp_path, {"a.txt.scn": fake_scn(SCN_ENTRIES)})
+    assert not import_with(tmp_path, g, ext).needs_unencrypted_dll
 
 
 def test_hidden_names_with_dump_folder_imports_scn(tmp_path):

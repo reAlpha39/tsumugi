@@ -37,7 +37,7 @@ from app.engines.kirikiri.ks_parser import (
     parse,
     render_script,
 )
-from app.engines.kirikiri.psb import PsbError
+from app.engines.kirikiri.psb import MAGICS, PsbError
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
 
 logger = logging.getLogger(__name__)
@@ -85,6 +85,14 @@ def _is_text(data: bytes) -> bool:
     except NotText:
         return False
     return True
+
+
+def _reads_as_encrypted(rel: str, data: bytes) -> bool:
+    """Whether a script read straight from the game's archive needs decrypting first. A game with .scn is judged by
+    those alone (`_prefer_scn` leaves its .ks out), so a .scn without its container's mark counts."""
+    if is_scn(rel):
+        return data[:4] not in MAGICS
+    return not data.startswith(_SCRAMBLED) and not _is_text(data)
 
 
 class KirikiriAdapter(EngineAdapter):
@@ -157,12 +165,9 @@ class KirikiriAdapter(EngineAdapter):
 
         # Encryption check always runs on the archives, even when a folder was given. A scrambled
         # file is not evidence of encryption; it is descrambled (and tested) only if it gets used.
-        # A .scn is binary by nature and says nothing about encryption.
         # ponytail: with a folder, scrambled archive files are not descrambled just for this check.
         encrypted_found = index_failed or (
-            extracted_dir is not None and any(
-                not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not is_scn(rel)
-            )
+            extracted_dir is not None and any(_reads_as_encrypted(rel, d) for rel, d in archive_scripts)
         )
         if extracted_dir is None and index_failed:
             raise EncryptedArchive("the archive index is encrypted; extract the scripts and pick the folder")
