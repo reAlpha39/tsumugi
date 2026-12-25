@@ -1,5 +1,6 @@
 import contextlib
 import struct
+import tracemalloc
 import zlib
 
 import pytest
@@ -55,6 +56,18 @@ def scrambled():
 def test_says_why_a_file_cannot_be_read(data, reason):
     with pytest.raises(PsbError, match=reason):
         Psb(data)
+
+
+def test_an_mdf_that_unpacks_to_more_than_it_claims_is_refused_without_unpacking_it_all():
+    data = b"mdf\0" + struct.pack("<I", 10) + zlib.compress(bytes(50_000_000), 9)
+    tracemalloc.start()
+    try:
+        with pytest.raises(PsbError, match="the compressed data is damaged"):
+            Psb(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1_000_000
 
 
 @pytest.mark.parametrize("resources", [(), (b"RES1",)])
@@ -160,6 +173,22 @@ def test_refuses_to_write_where_no_text_can_go(path):
         Psb(build_psb(SCENE)).write({path: "A"})
 
 
+@pytest.mark.parametrize("text", ["ab\0cd", "ab\ud800"], ids=["NUL", "lone surrogate"])
+def test_refuses_a_text_a_scn_cannot_hold(text):
+    with pytest.raises(PsbError, match="a text holds a character a .scn cannot hold"):
+        Psb(build_psb(SCENE)).write({FIRST + (2,): text})
+
+
+@pytest.mark.parametrize(
+    "old, new, resources",
+    [({"a": 5}, {"a": 6}, ()), ([b"R1"], [b"R2"], (b"R1", b"R2"))],
+    ids=["int", "resource index"],
+)
+def test_changed_paths_names_a_changed_value_that_is_no_string(old, new, resources):
+    source, other = (Psb(build_psb(root, resources=resources)) for root in (old, new))
+    assert source.changed_paths(other) == {(key,) for key in (old if isinstance(old, dict) else range(len(old)))}
+
+
 @pytest.mark.parametrize(
     "source, other",
     [
@@ -174,9 +203,10 @@ def test_changed_paths_refuses_other_names_old_strings_or_resources(source, othe
         Psb(source).changed_paths(Psb(other))
 
 
-def test_changed_paths_names_a_container_that_is_no_longer_the_same_kind_or_size():
+@pytest.mark.parametrize("first", [["x", "x"], {"a": "x"}], ids=["size", "kind"])
+def test_changed_paths_names_a_container_that_is_no_longer_the_same_kind_or_size(first):
     old = Psb(build_psb([["x"], {"a": "x"}]))
-    assert old.changed_paths(Psb(build_psb([["x", "x"], {"a": "x"}]))) == {(0,)}
+    assert old.changed_paths(Psb(build_psb([first, {"a": "x"}]))) == {(0,)}
 
 
 def test_a_name_table_that_loops_is_refused():

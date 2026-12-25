@@ -16,6 +16,7 @@ Path = tuple[str | int, ...]  # ("scenes", 0, "texts", 3, 1)
 HEADER_LENGTHS = {2: 40, 3: 44}  # per version; version 3 adds a checksum
 NULL, LIST, DICT = 0x01, 0x20, 0x21
 DAMAGED = "its data is damaged"
+UNHOLDABLE = "a text holds a character a .scn cannot hold"  # the new text's fault, not the file's
 
 
 class PsbError(ValueError):
@@ -109,7 +110,12 @@ class Psb:
         added = bytearray()
 
         def reference(text: str) -> bytes:
-            raw = text.encode("utf-8")
+            try:
+                raw = text.encode("utf-8")
+            except UnicodeEncodeError as error:  # a lone surrogate
+                raise PsbError(UNHOLDABLE) from error
+            if 0 in raw:  # would end the string early
+                raise PsbError(UNHOLDABLE)
             if raw not in known:
                 known[raw] = len(offsets)
                 offsets.append(len(old_strings) + len(added))
@@ -217,10 +223,11 @@ def _unpacked(data: bytes) -> bytes:
         return data
     try:
         size = struct.unpack_from("<I", data, 4)[0]
-        raw = zlib.decompress(data[8:])
+        stream = zlib.decompressobj()
+        raw = stream.decompress(data[8:], size + 1)  # never more than one byte past the claim
     except (struct.error, zlib.error) as error:
         raise PsbError("the compressed data is damaged") from error
-    if len(raw) != size:
+    if len(raw) != size or not stream.eof:
         raise PsbError("the compressed data is damaged")
     return raw
 

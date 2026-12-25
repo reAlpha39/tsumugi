@@ -214,3 +214,7 @@ def test_name_unnamed_scenes_reads_psb_and_mdf_root_dict(tmp_path):
     assert (tmp_path / "s01_オープニング.txt.scn").is_file()
     assert not (tmp_path / "hash1").exists()
     assert (tmp_path / "hash2").is_file()
+
+
+def test_an_unsafe_scene_name_in_a_psb_gives_no_name():
+    assert extract_checks.psb_scene_name(build_psb({"name": "..:x.ks"})) is None
