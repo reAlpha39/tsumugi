@@ -141,13 +141,35 @@ def test_a_script_keeps_its_name_when_another_is_added(tmp_path, old, new, name)
     b"not json", b"\xff", b"[" * 100_000, b"[]", b"{}", b'{"scripts": []}',
     b'{"scripts": {"zz.ks": "data/scenario/sub/a.ks", "q.ks": 1}}',
     b'{"scripts": {"../zz.ks": "data/scenario/sub/a.ks"}}',
-    b'{"scripts": {"a.ks": "data/scenario/sub/a.ks", "A.ks": "data/scenario/a.ks"}}',
+    b'{"scripts": {"sub_a_2.ks": "data/scenario/sub/a.ks", "SUB_A_2.ks": "data/scenario/sub_a.ks"}}',
+    *(json.dumps({"scripts": {name: "data/scenario/a.ks"}}).encode()  # names no import could have given
+      for name in ("\0.ks", "\ud800.ks", "x" * 300 + ".ks", "a_12345.ks", "A.ks")),
 ])
 def test_a_previous_record_that_makes_no_sense_counts_as_none(tmp_path, saved):
     (tmp_path / "source").mkdir()
     (tmp_path / "source" / META_FILE).write_bytes(saved)
     result = run(make_game(tmp_path / "game"), tmp_path)
     assert [f.relative_path for f in result.files] == ["a.ks", "sub_a.ks"]
+
+
+def test_a_name_the_last_import_gave_is_kept(tmp_path):
+    (tmp_path / "source").mkdir()
+    saved = json.dumps({"scripts": {"sub_a_2.ks": "data/scenario/sub/a.ks"}})
+    (tmp_path / "source" / META_FILE).write_text(saved, encoding="utf-8")
+    result = run(make_game(tmp_path / "game"), tmp_path)
+    assert [f.relative_path for f in result.files] == ["a.ks", "sub_a_2.ks"]
+
+
+def test_a_later_import_reads_the_scripts_in_the_order_a_first_one_does(tmp_path):
+    run(make_game(tmp_path / "game"), tmp_path)
+    promote_source(tmp_path)
+    game = make_game(tmp_path / "game", {"data/scenario/0.ks": '[chara_new name="zi" jname="NEW"]\nう[l]\n'.encode()})
+
+    again, fresh = run(game, tmp_path), run(game, tmp_path / "fresh")
+
+    assert [f.relative_path for f in again.files] == [f.relative_path for f in fresh.files]
+    assert lines(again) == lines(fresh)
+    assert lines(again)["a.ks"][0][1] == "NEW"
 
 
 def test_a_script_name_cannot_reach_another_folder_or_drive(tmp_path):

@@ -21,7 +21,7 @@ def previous_names(record: Path) -> dict[str, str]:
     """Each script's path to the name the last import gave it. A record that is missing or odd is no previous import."""
     try:
         scripts = json.loads(record.read_bytes())["scripts"]
-        if not all(isinstance(path, str) and _is_name(name) for name, path in scripts.items()):
+        if not all(isinstance(path, str) and _is_name_of(name, path) for name, path in scripts.items()):
             return {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
@@ -30,8 +30,15 @@ def previous_names(record: Path) -> dict[str, str]:
     return {path: name for name, path in scripts.items()}
 
 
-def _is_name(name: str) -> bool:
-    return name.lower().endswith(".ks") and not _SEPARATORS.search(name)
+def _flat(path: str) -> str:
+    return _SEPARATORS.sub("_", path[len(FOLDER):])
+
+
+def _is_name_of(name: str, path: str) -> bool:
+    """Only a name `project_names` could have given that path: a hand-edited one could fail the import."""
+    flat = _flat(path)
+    numbered = rf"{re.escape(flat[:-3])}(_[0-9]{{1,4}})?{re.escape(flat[-3:])}"
+    return path.startswith(FOLDER) and flat.lower().endswith(".ks") and re.fullmatch(numbered, name) is not None
 
 
 def project_names(paths: Sequence[str], previous: Mapping[str, str]) -> dict[str, str]:
@@ -42,14 +49,14 @@ def project_names(paths: Sequence[str], previous: Mapping[str, str]) -> dict[str
     for path in paths:
         if path in names:
             continue
-        flat = _SEPARATORS.sub("_", path[len(FOLDER):])
+        flat = _flat(path)
         name, number = flat, 1
         while name.casefold() in taken:
             number += 1
             name = f"{flat[:-3]}_{number}{flat[-3:]}"
         taken.add(name.casefold())
         names[path] = name
-    return names
+    return {path: names[path] for path in paths}  # in the order given: which script comes first matters
 
 
 def declarations(tokens: Sequence[Token]) -> tuple[set[str], dict[str, str]]:
