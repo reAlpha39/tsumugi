@@ -43,8 +43,9 @@ The product itself never reads `local.env`; the server's own settings live in `s
 It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
 `ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap messages (the app wraps them);
 and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
-The app uses it for Yu-ris, Artemis and AdvHD. BGI and Kirikiri `.scn` scripts are read and written by our own Python
-(`engines/bgi/script.py`, `engines/kirikiri/psb.py` and `scn.py`).
+The app uses it for Yu-ris and Artemis. BGI, AdvHD and Kirikiri `.scn` scripts are read and written by our own Python
+(`engines/bgi/script.py`, `engines/advhd/ws2.py`, `engines/kirikiri/psb.py` and `scn.py`).
+The AdvHD changes below are still in our DLL, which no longer reads AdvHD scripts for the app; their notes are history.
 The license comes from the repository's `v0.0.41` tag. `FreeMote.dll` and `FreeMote.Psb.dll` are CC BY-NC-SA 4.0,
 non-commercial: see `VNTextPatch/FreeMote.LICENSE.txt`.
 
@@ -243,9 +244,8 @@ The 12 message strings in those scenes holding `U+F8F3` + `0x01` (control bytes,
 
 A rebuild trap: the fork checkout `tsumugi/advhd-pinned-reader` did not contain the `0x30` change below (the branch
 ends at `52784d4`), so a plain rebuild silently drops it. It was applied from `patches/0005` before this build; the
-branch now carries it (`10e88c2`) and this change (`0926f07`). The AdvHD bundled test
-(`tests/engines/advhd/test_bundled_opcode.py`) is the check for it, and it fails with a DLL missing `0x30`
-("Failed to read file").
+branch now carries it (`10e88c2`) and this change (`0926f07`). The AdvHD bundled test that checked for `0x30` went
+with the app's use of the DLL for AdvHD (2026-12-25).
 
 SHA-256: superseded by the build below (it contains this change).
 
@@ -285,6 +285,31 @@ lacks; `--solve` also suggests operand shapes (a lead, not proof):
     python tools/bgi_opcodes.py <script or dump folder> [--solve]
 
 `backend/tests/test_bgi_opcodes_tool.py` pins the nine opcodes we added.
+
+## Adding an AdvHD opcode
+
+When a game uses an opcode our table lacks, the script cannot be read and the import log names it:
+
+```
+Opcode 0x8D at 0x724 is not in the operand table
+```
+
+The game's program holds the shape of every opcode it runs. This prints where its version 3 table differs from ours
+(it cannot read a packed program):
+
+```
+python tools/ws2_opcodes.py path/to/AdvHD.exe
+8D  ours: -  program: ?ssbbhs
+```
+
+Add the shape to the game's version in `backend/app/engines/advhd/opcodes_table.json`. The letters are `b` 1 byte, `h`
+2 bytes, `i` a 4-byte number, `a` a 4-byte address, `f` a float, `s` a string, and `x*` a 1-byte count with that many
+`x`. The program does not say whether a 4-byte number is an address, so the tool prints `?`. A `?` is an address only
+if it points at an instruction in every script that has it: write `a` then, else `i`. Restart the server and import the
+game again.
+
+Run the tool on every AdvHD game's program you have, and add a shape only when they agree: all games share the table.
+`8C`, `8D`, `8E`, `B5`, `B8`, `B9` and `BE` are left out because their shape differs between the owner's games.
 
 ## Cxdec_Tools
 
