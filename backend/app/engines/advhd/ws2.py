@@ -27,6 +27,8 @@ _CHOICE_SHAPE = "hsbh"  # followed by one whole instruction, its jump
 _TEXT_OPERAND = {_MESSAGE: 2, CHOICE: 1, _NAME: 0}
 _NUMBERS = {"b": struct.Struct("<B"), "h": struct.Struct("<H"), "i": struct.Struct("<I"), "a": struct.Struct("<I")}
 _NAME_CODES = ("%LC", "%LF", "%LR")
+_NAME_CODE = re.compile("|".join(_NAME_CODES))
+_LEADING_CODES = re.compile(rf"(?:{_NAME_CODE.pattern})*")
 _TRAILING_CODES = re.compile(r"(?:%\w+)+$")  # not `markup.CODE`, which finds codes inside a text
 _COUNTS_SIZE = 8
 _QUOTED = 60  # as much of a translation as an error shows, so the owner can find the line
@@ -35,7 +37,7 @@ Edits = Mapping[int, tuple[str | None, str]]  # entry index -> (new name or None
 
 
 class Ws2Error(ValueError):
-    """The script cannot be read; the text is the reason shown to the owner."""
+    """The script cannot be read or written, or fails the check; the text is the reason shown to the owner."""
 
 
 class Operand(NamedTuple):
@@ -53,7 +55,7 @@ class Op(NamedTuple):
 class Text(NamedTuple):
     op: int  # index in `Script.ops`
     operand: int  # index in that op's operands
-    before: str  # the code a name starts with, which the import hides
+    before: str  # the codes a name starts with, which the import hides
     shown: str
     after: str  # the codes a message ends with, which the import hides
 
@@ -87,6 +89,7 @@ def write(script: Script, edits: Edits) -> bytes:
     """The script with the edited strings replaced. Every address moves with its instruction; all other bytes, the
     counts at the end included, are copied."""
     wide, data = script.reader.startswith("utf16"), script.data
+    _check_edits(edits)
     changes = []  # (the operand replaced, its new bytes)
     for text, new in _replaced(script, edits):
         operand = script.ops[text.op].operands[text.operand]
@@ -124,15 +127,27 @@ def check(source: Script, written: bytes, edits: Edits) -> None:
     replaced = _replaced(source, edits)
     _check_operands(source, out, {(text.op, text.operand) for text, _ in replaced})
     for text, new in replaced:  # before the entries: a translation the import would not show takes its entry along
-        _check_text(out, text, new)
+        _check_text(source, out, text, new)
     if _layout(out) != _layout(source):
         raise Ws2Error("the written script has other entries than its source")
+
+
+def _check_edits(edits: Edits) -> None:
+    """Refused here, where the reason can be told: a blank message loses its entry, and a NUL ends its string."""
+    for index, (new_name, new_message) in edits.items():
+        if not new_message.strip():
+            raise Ws2Error(f"the translation of entry {index} is blank")
+        for new in (new_name, new_message):
+            if new and "\0" in new:
+                raise Ws2Error(f"the translation {_quoted(new)} holds a NUL character")
 
 
 def _replaced(script: Script, edits: Edits) -> list[tuple[Text, str]]:
     """Each string the edits replace, with its new text. A name for a line that has none is left out."""
     found: list[tuple[Text, str]] = []
     for index, (new_name, new_message) in edits.items():
+        if not 0 <= index < len(script.entries):
+            raise Ws2Error(f"there is no entry {index}; the script has {len(script.entries)}")
         entry = script.entries[index]
         if new_name is not None and entry.name:
             found.append((entry.name, new_name))
@@ -172,14 +187,16 @@ def _places(script: Script) -> dict[int, int]:
     return {op.at: index for index, op in enumerate(script.ops)} | {len(script.data) - _COUNTS_SIZE: len(script.ops)}
 
 
-def _check_text(out: Script, text: Text, new: str) -> None:
+def _check_text(source: Script, out: Script, text: Text, new: str) -> None:
     """The written string, split by the import's own rules, is `new` between the codes the source had."""
-    op = out.ops[text.op]
-    raw = _decode(op.operands[text.operand], out.reader.startswith("utf16"))
+    op, wide = out.ops[text.op], out.reader.startswith("utf16")
+    raw = _decode(op.operands[text.operand], wide)
     if "\r" in raw or "\n" in raw:
         raise Ws2Error(f"the translation {_quoted(new)} holds a line break the game does not read")
     before, shown, after = _split_name(raw) if op.code == _NAME else _split_message(raw)
-    if (before, after) != (text.before, text.after):
+    lost = op.code == _NAME and (
+        _NAME_CODE.findall(raw) != _NAME_CODE.findall(_decode(source.ops[text.op].operands[text.operand], wide)))
+    if lost or (before, after) != (text.before, text.after):
         raise Ws2Error(f"the translation {_quoted(new)} does not keep the game's codes apart from the text")
     wanted = new if op.code == _NAME else new.replace("\r\n", " \r\n")  # the space `write` adds before a break
     if shown != wanted:
@@ -299,7 +316,7 @@ def _decode(operand: Operand, wide: bool) -> str:
 
 
 def _split_name(raw: str) -> tuple[str, str, str]:
-    before = next((code for code in _NAME_CODES if raw.startswith(code)), "")
+    before = _LEADING_CODES.match(raw).group()
     for code in _NAME_CODES:
         raw = raw.replace(code, "")
     return before, raw, ""

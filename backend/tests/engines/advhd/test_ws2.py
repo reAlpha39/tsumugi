@@ -286,3 +286,46 @@ def test_check_shortens_a_long_translation():
     with pytest.raises(Ws2Error) as refused:
         check(source, write(source, edits), edits)
     assert "'long long" in str(refused.value) and len(str(refused.value)) < 150
+
+
+# --- name codes, and edits `write` refuses ---
+
+
+def test_every_leading_code_of_a_name_is_kept():
+    source = read(build_ws2(name("%LF%LCAnn"), message("a")), "cp932-3")
+    assert (source.entries[0].name.before, source.entries[0].name.shown) == ("%LF%LC", "Ann")
+    edits = {0: ("Bo", "b")}
+    out = write(source, edits)
+    assert out == build_ws2(name("%LF%LCBo"), message("b"))
+    check(source, out, edits)
+
+
+def test_check_refuses_a_name_code_that_write_would_lose():
+    source = read(build_ws2(name("%LFAnn%LC"), message("a")), "cp932-3")
+    edits = {0: ("Bo", "b")}
+    with pytest.raises(Ws2Error, match="'Bo'.*codes"):
+        check(source, write(source, edits), edits)
+
+
+def test_check_refuses_name_codes_that_were_added():
+    source = read(build_ws2(name("%LFAnn"), message("a")), "cp932-3")
+    with pytest.raises(Ws2Error, match="'Bo'.*codes"):
+        check(source, build_ws2(name("%LF%LFBo%LR"), message("b")), {0: ("Bo", "b")})
+
+
+@pytest.mark.parametrize("index", [1, -1])
+def test_an_edit_for_an_entry_that_is_not_there_is_refused(index):
+    with pytest.raises(Ws2Error, match=f"no entry {index}"):
+        write(read(build_ws2(message("a")), "cp932-3"), {index: (None, "b")})
+
+
+@pytest.mark.parametrize("blank", ["", " \r\n\u3000"])
+def test_a_blank_message_is_refused(blank):
+    with pytest.raises(Ws2Error, match="entry 0 is blank"):
+        write(read(build_ws2(message("a")), "cp932-3"), {0: (None, blank)})
+
+
+@pytest.mark.parametrize("edit", [("Bo", "b\0c"), ("B\0o", "b")], ids=["message", "name"])
+def test_a_nul_is_refused(edit):
+    with pytest.raises(Ws2Error, match=r"'(b\\x00c|B\\x00o)' holds a NUL"):
+        write(read(build_ws2(name("Ann"), message("a")), "cp932-3"), {0: edit})
