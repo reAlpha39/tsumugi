@@ -231,6 +231,7 @@ def test_a_patch_built_under_other_macro_settings_is_not_installable(db, project
     ("catsystem2", "catsystem2-meta.json", True), ("nscripter2", "nscripter2-import.json", True),
     ("catsystem2", "nscripter2-import.json", False), ("nscripter2", "catsystem2-meta.json", False),
     ("kirikiri", "catsystem2-meta.json", False), ("bgi", "nscripter2-import.json", False),
+    ("tyranoscript", "tyranoscript-import.json", True), ("nscripter2", "tyranoscript-import.json", False),
 ])
 def test_a_build_follows_only_its_engines_import_record(engine, name, counts, db, project, imported_lines):
     project.engine = engine

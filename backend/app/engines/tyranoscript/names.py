@@ -71,3 +71,11 @@ def declarations(tokens: Sequence[Token]) -> tuple[set[str], dict[str, str]]:
                 if "jname" in attrs:
                     shown[attrs["name"].value] = attrs["jname"].value
     return ids, shown
+
+
+def shared_names(declared: Sequence[tuple[set[str], dict[str, str]]]) -> dict[str, str]:
+    """Each id's shown name over all scripts: of the scripts that declare an id, the first one counts."""
+    shared: dict[str, str] = {}
+    for _, shown in reversed(declared):
+        shared.update(shown)
+    return shared

@@ -30,8 +30,8 @@ class Project:
             out.setdefault(script, []).append(ExportMessage(ordinal, source_hash, None, body))
         return out
 
-    def patch(self, lines: Mapping[tuple[str, int], str]) -> dict[str, bytes]:
-        return build.patch_files(self.source, self.messages(lines))
+    def patch(self, lines: Mapping[tuple[str, int], str], names: Mapping[str, str] = {}) -> dict[str, bytes]:
+        return build.patch_files(self.source, self.messages(lines), names)
 
 
 def import_game(tmp_path: Path, scripts: ScriptBytes) -> Project:
@@ -45,8 +45,10 @@ def import_game(tmp_path: Path, scripts: ScriptBytes) -> Project:
     return Project(tmp_path / "work" / "source", hashes)
 
 
-def write(tmp_path: Path, scripts: ScriptBytes, lines: Mapping[tuple[str, int], str]) -> dict[str, str]:
-    patch = import_game(tmp_path, scripts).patch(lines)
+def write(
+    tmp_path: Path, scripts: ScriptBytes, lines: Mapping[tuple[str, int], str], names: Mapping[str, str] = {}
+) -> dict[str, str]:
+    patch = import_game(tmp_path, scripts).patch(lines, names)
     return {name: data.decode() for name, data in patch.items()}
 
 
@@ -124,7 +126,7 @@ def test_a_script_with_no_changed_line_is_left_out(project):
 def test_a_line_that_is_not_the_imported_one_is_stale(project, script, ordinal):
     other = project.hashes["a.ks", 1]
     with pytest.raises(StaleExport) as stale:  # even with nothing to write
-        build.patch_files(project.source, {script: [ExportMessage(ordinal, other, None, " ")]})
+        build.patch_files(project.source, {script: [ExportMessage(ordinal, other, None, " ")]}, {})
     assert stale.value.relative_path == script
 
 
@@ -151,3 +153,45 @@ def test_a_translation_with_a_broken_tag_names_its_line(project):
     with pytest.raises(ValueError) as refused:
         project.patch({("a.ks", 1): "oh [no"})
     assert str(refused.value) == "a.ks line 2: the translation has a broken tag"
+
+
+NB, ZW = "\u00a0", "\u200b"
+DECLARED = ("[chara_new name=\"zi\" jname=\"ジク\"]\n@chara_new name='boss' jname='大 将' x=1\n"
+            "[chara_new name=t jname=\"  \"]\n")
+
+
+def test_names_change_in_every_script(tmp_path):
+    scripts = {"a.ks": "#zi\nあ[l]\n#ジク:happy\nい[l]\n# 大将\nう[l]\n#村人\nえ[l]\n#\nお[l]\n",
+               "names.ks": DECLARED, "z.ks": "#ジク\n……[l]\n"}
+    names = {"ジク": "Young Knight", "大 将": 'Big "B"', "村人": "Villager"}
+    assert write(tmp_path, scripts, {("a.ks", 0): "A"}, names) == {
+        "a.ks": "#zi\nA[l]\n#zi:happy\nい[l]\n# boss\nう[l]\n#村人\nえ[l]\n#\nお[l]\n",
+        "names.ks": (f"[chara_new name=\"zi\" jname=\"Young{NB}Knight\"]\n@chara_new name='boss' jname=\"Big{NB}”B”\" "
+                     "x=1\n[chara_new name=t jname=\"  \"]\n"),
+        "z.ks": "#zi\n……[l]\n",
+    }
+
+
+def test_a_name_without_english_stays_and_names_alone_are_no_patch(tmp_path):
+    scripts = {"a.ks": "#ジク\nあ[l]\n", "names.ks": DECLARED}
+    assert write(tmp_path / "1", scripts, {("a.ks", 0): "A"}) == {"a.ks": "#ジク\nA[l]\n"}
+    assert write(tmp_path / "2", scripts, {("a.ks", 0): " "}, {"ジク": "Jikrid"}) == {}
+
+
+def test_an_english_name_never_takes_the_place_of_another_id(tmp_path):
+    a = '[chara_new name="Orc" jname="オーク"]\n[chara_new name="orc2" jname="オーク"]\n#Orc\nあ[l]\n'
+    assert write(tmp_path, {"a.ks": a}, {("a.ks", 0): "A"}, {"オーク": "Orc"}) == {
+        "a.ks": f'[chara_new name="Orc" jname="Orc"]\n[chara_new name="orc2" jname="Orc{ZW}"]\n#Orc\nA[l]\n'}
+
+
+def test_a_shown_name_of_two_ids_goes_to_the_scripts_own(tmp_path):
+    scripts = {"a.ks": '[chara_new name="z1" jname="ジク"]\n#ジク\nあ[l]\n',
+               "b.ks": '[chara_new name="z2" jname="ジク"]\n#ジク\nい[l]\n', "c.ks": "#ジク\nう[l]\n"}
+    written = write(tmp_path, scripts, {("a.ks", 0): "A"}, {"ジク": "J"})
+    assert [text.split("#")[1].split("\n")[0] for _, text in sorted(written.items())] == ["z1", "z2", "z1"]
+
+
+def test_a_declaration_inside_a_message(tmp_path):
+    a = {"a.ks": 'あ[chara_new name=zi jname="ジク"]い[l]\n'}
+    english = {("a.ks", 0): 'A [chara_new name=zi jname="ジク"]B'}
+    assert write(tmp_path, a, english, {"ジク": "J"}) == {"a.ks": 'A [chara_new name=zi jname="J"]B[l]\n'}

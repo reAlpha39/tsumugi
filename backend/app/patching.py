@@ -31,6 +31,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_scri
 from app.engines.kirikiri.tags import macro_problems
 from app.engines.nscripter2 import english
 from app.engines.nscripter2.game_files import META_FILE as NSCRIPTER2_RECORD
+from app.engines.tyranoscript.game_files import META_FILE as TYRANOSCRIPT_RECORD
 from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
@@ -40,7 +41,9 @@ from app.wrap import box_for, visible_len, wrap_for_export, wrap_lines
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 _EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
 # Engines whose build follows the import record: a re-import after a game update changes that file and no line.
-_IMPORT_RECORDS = {"catsystem2": CATSYSTEM2_RECORD, "nscripter2": NSCRIPTER2_RECORD}
+_IMPORT_RECORDS = {
+    "catsystem2": CATSYSTEM2_RECORD, "nscripter2": NSCRIPTER2_RECORD, "tyranoscript": TYRANOSCRIPT_RECORD,
+}
 logger = logging.getLogger(__name__)
 
 

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.db.models import Job, JobEvent, Line, Project
+from app.db.models import Character, Job, JobEvent, Line, Project
 from app.stream_import import run_stream_import, start_stream_import
 from app.translation.events import record as real_record
 from tests.engines.tyranoscript.helpers import write_game
@@ -135,11 +135,21 @@ def test_a_larger_line_gets_a_smaller_box(client, ctx_for, db_for, app, tmp_path
     assert (len(preview["lines"]), preview["fits"]) == (2, False)
 
 
-def test_build_says_it_is_not_there_yet(tyrano, client, ctx_for, db_for, app):
-    import_once(ctx_for(tyrano), app.state.settings)
+def test_build_writes_the_patch_folder(tyrano, client, ctx_for, db_for, app):
+    ctx = ctx_for(tyrano)
+    import_once(ctx, app.state.settings)
+    url = f"/api/projects/{tyrano}/patch"
+    r = client.post(f"{url}/build")
+    assert (r.status_code, r.json()["detail"]) == (409, "nothing_to_export")
+
     with db_for(tyrano) as db:
         line = db.query(Line).order_by(Line.id).first()
         line.translation, line.status = "Morning.", "accepted"
+        db.add(Character(name_jp="ジク", speaker_en="Jikrid"))
         db.commit()
-    r = client.post(f"/api/projects/{tyrano}/patch/build")
-    assert (r.status_code, r.json()["detail"]) == (424, "Build does not support TyranoScript games yet.")
+
+    r = client.post(f"{url}/build")
+
+    assert r.status_code == 200, r.text
+    assert client.get(f"{url}/readiness").json()["build"]["state"] == "current"
+    assert 'jname="Jikrid"' in (ctx.dir / "build" / "scripts" / "title.ks").read_text(encoding="utf-8")

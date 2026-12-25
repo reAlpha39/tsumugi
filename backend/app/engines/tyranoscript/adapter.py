@@ -29,10 +29,11 @@ from app.engines.base import (
 from app.engines.hibiki.adapter import _stage_script
 from app.engines.import_log import EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, tokenize
+from app.engines.tyranoscript import build
 from app.engines.tyranoscript.asar import Archive, AsarError
 from app.engines.tyranoscript.game_files import META_FILE, is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
-from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names
+from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names, shared_names
 from app.engines.tyranoscript.script import (
     Message,
     ScriptError,
@@ -154,10 +155,22 @@ class TyranoScriptAdapter(EngineAdapter):
         out_dir: Path,
         names: Mapping[str, str] | None = None,
     ) -> list[Path]:
-        raise RuntimeError(NOT_BUILT)
+        """The files are written only when all of them are good, so a refused build leaves no folder."""
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        files = build.patch_files(workdir / "source", messages, names or {})
+        if files:
+            out_dir.mkdir(parents=True)
+        for name, data in files.items():
+            (out_dir / name).write_bytes(data)
+        return [out_dir / name for name in files]
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
-        raise RuntimeError(NOT_BUILT)
+        """The patch is the exported folder, beside a copy of the import record it was built from."""
+        if not scripts_dir.is_dir():
+            raise ValueError("nothing to export")
+        shutil.copyfile(workdir / "source" / META_FILE, out_dir / META_FILE)
+        return scripts_dir
 
     def install_patch(
         self,
@@ -285,9 +298,7 @@ def _script_files(
     # Macros are global to the game and often stand in a file of their own.
     macros = read_macros([token for script in scripts for token in script.tokens])
     declared = {script.name: declarations(script.tokens) for script in scripts}
-    shared: dict[str, str] = {}
-    for _, shown in reversed(declared.values()):  # so the first script by name that declares an id wins
-        shared.update(shown)
+    shared = shared_names(list(declared.values()))
     files: list[ExtractedFile] = []
     left_out: list[str] = []
     for script in scripts:

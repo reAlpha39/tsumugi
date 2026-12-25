@@ -1,4 +1,4 @@
-"""The patch: each translation written back into its own script, read back.
+"""The patch: each translation and each speaker's English name written back into the scripts, read back.
 
 A save holds the number of the tag or text it stopped at, counted from the script's start. So no line is added or
 removed, and a message never ends up with fewer tags and pieces of text than the Japanese one.
@@ -14,6 +14,7 @@ from app.engines.base import ExportMessage, StaleExport
 from app.engines.kirikiri.ks_parser import ParseError, encode_utf16
 from app.engines.tyranoscript import english
 from app.engines.tyranoscript.game_files import META_FILE
+from app.engines.tyranoscript.names import declarations, shared_names
 from app.engines.tyranoscript.script import (
     _SPACE,
     Message,
@@ -28,27 +29,83 @@ from app.engines.tyranoscript.script import (
 
 _SIGNS = tuple(";#*@_/")  # at the start of a line each of these says what the line is, so `_` goes in front
 _FILL: english.Piece = ("tag", 'eval exp="0"')  # does nothing, and holds the number of a tag or text
+_UNLIKE = "\u200b"  # not seen in a name box, and keeps an English name from being read as another character's id
 
 # token number -> (its new source, the (kind, value) of each token that source must read back as)
 _Edits = dict[int, tuple[str, Sequence[tuple[str, str]]]]
 
 
-def patch_files(source: Path, messages: Mapping[str, Sequence[ExportMessage]]) -> dict[str, bytes]:
-    """The changed scripts by project name, or `{}` when no line changes."""
+def patch_files(
+    source: Path, messages: Mapping[str, Sequence[ExportMessage]], names: Mapping[str, str]
+) -> dict[str, bytes]:
+    """The changed scripts by project name, or `{}` when no line changes: names alone are no patch.
+
+    `names` is Japanese to English.
+    """
     scripts = {name: decode(data) for name, data in _staged(source).items()}
     tokens = {name: read_tokens(text) for name, (text, _) in scripts.items()}
     # In the record's order, as the import read them: a macro may run into the next script.
     macros = read_macros([token for script in tokens.values() for token in script])
-    out = {}
+    written = {name: text for name, (text, _) in scripts.items()}
     for name, lines in messages.items():
         if name not in scripts:
             raise StaleExport(name)
-        text, encoding = scripts[name]
         found = read_messages(tokens[name], macros)
-        new = _rewrite(text, _edits(name, text, tokens[name], found, lines), name)
-        if new != text:
-            out[name] = encode_utf16(new) if encoding == "utf-16" else new.encode(encoding)
+        written[name] = _rewrite(written[name], _edits(name, written[name], tokens[name], found, lines), name)
+    if all(written[name] == text for name, (text, _) in scripts.items()):
+        return {}
+    # A second pass over the text with the messages in it, so a name tag inside a message is changed where it now is.
+    written = _named(written, tokens, names)
+    return {
+        name: encode_utf16(written[name]) if encoding == "utf-16" else written[name].encode(encoding)
+        for name, (text, encoding) in scripts.items()
+        if written[name] != text
+    }
+
+
+def _named(texts: Mapping[str, str], tokens: Mapping[str, Sequence[Token]], names: Mapping[str, str]) -> dict[str, str]:
+    declared = {script: declarations(found) for script, found in tokens.items()}
+    shared = shared_names(list(declared.values()))
+    ids = {_unspaced(one) for found, _ in declared.values() for one in found}
+    out = {}
+    for script, text in texts.items():
+        # The script's own declarations go over the shared ones only once both are turned around: a name may have two
+        # ids.
+        id_of = _ids_by_shown(shared, names) | _ids_by_shown(declared[script][1], names)
+        out[script] = _rewrite(text, _name_edits(text, ids, id_of, names), script)
     return out
+
+
+def _english(shown: str, names: Mapping[str, str]) -> str:
+    return english.name(names.get(shown.strip(), ""))
+
+
+def _unspaced(value: str) -> str:
+    return value.replace(" ", "")  # as the engine reads a quoted value
+
+
+def _ids_by_shown(shown_by_id: Mapping[str, str], names: Mapping[str, str]) -> dict[str, str]:
+    """Only the shown names that will change."""
+    return {_unspaced(shown): _unspaced(one) for one, shown in shown_by_id.items() if _english(shown, names)}
+
+
+def _name_edits(text: str, ids: set[str], id_of: Mapping[str, str], names: Mapping[str, str]) -> _Edits:
+    """Each `[chara_new]` gets its English name. A `#` line with the old shown name gets the id, or the game would not
+    find the character."""
+    edits: _Edits = {}
+    for number, token in enumerate(read_tokens(text)):
+        if token.kind == "name" and token.value in id_of:
+            one = id_of[token.value]
+            at = text.index(token.value, token.start + 1)  # a face and the blanks around the name stay
+            edits[number] = (text[token.start : at] + one + text[at + len(token.value) : token.end], (("name", one),))
+        elif token.kind == "tag" and tag_name(token) == "chara_new":
+            attrs = tag_attrs(token)
+            if "name" in attrs and "jname" in attrs and (shown := _english(attrs["jname"].value, names)):
+                # The engine looks a `#` line up among the shown names first, so this one would take another's lines.
+                if shown in ids - {_unspaced(attrs["name"].value)}:
+                    shown += _UNLIKE
+                edits[number] = _value_edit(text, token, "jname", shown)
+    return edits
 
 
 def _staged(source: Path) -> dict[str, bytes]:

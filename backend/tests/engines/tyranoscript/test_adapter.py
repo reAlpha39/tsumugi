@@ -10,9 +10,10 @@ import pytest
 from app.core.config import load_settings
 from app.engines import ADAPTERS, detect
 from app.engines.advhd.adapter import AdvhdAdapter
-from app.engines.base import ImportFailed, promote_source
+from app.engines.base import ExportMessage, ImportFailed, StaleExport, promote_source
 from app.engines.import_log import ImportCancelled
 from app.engines.nscripter2.adapter import NScripter2Adapter
+from app.engines.tyranoscript import build, english
 from app.engines.tyranoscript.adapter import META_FILE, NOT_BUILT, TyranoScriptAdapter
 from app.engines.tyranoscript.game_files import MARKER
 from tests.engines.tyranoscript.helpers import write_game
@@ -334,15 +335,74 @@ def test_detection(tmp_path):
 
 def test_part_one_does_not_build(tmp_path):
     adapter = TyranoScriptAdapter(load_settings())
-    for call in (
-        lambda: adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out"),
-        lambda: adapter.build_patch(tmp_path, tmp_path, tmp_path),
-        lambda: adapter.install_patch(tmp_path, tmp_path, False, None, None),
-    ):
-        with pytest.raises(RuntimeError) as refused:
-            call()
-        assert str(refused.value) == NOT_BUILT == "Build does not support TyranoScript games yet."
+    with pytest.raises(RuntimeError) as refused:
+        adapter.install_patch(tmp_path, tmp_path, False, None, None)
+    assert str(refused.value) == NOT_BUILT == "Build does not support TyranoScript games yet."
     assert adapter.uninstall_patch(tmp_path, None, None, False) is None
+
+
+def imported_game(tmp_path: Path) -> dict[str, list[ExportMessage]]:
+    """The game of `FILES` imported into `tmp_path`, and one English line of `sub_a.ks`."""
+    result = run(make_game(tmp_path / "game"), tmp_path)
+    promote_source(tmp_path)
+    first = result.files[1].messages[0]
+    return {"sub_a.ks": [ExportMessage(first.ordinal, first.source_hash, None, "Which?")]}
+
+
+def export(tmp_path: Path, messages: dict[str, list[ExportMessage]]) -> Path:
+    scripts = tmp_path / "build" / "scripts"
+    TyranoScriptAdapter(load_settings()).export_scripts(tmp_path, {}, messages, scripts, names={"ジク": "Jikrid"})
+    return scripts
+
+
+def build_it(tmp_path: Path) -> Path:
+    build_dir = tmp_path / "build"
+    return TyranoScriptAdapter(load_settings()).build_patch(build_dir / "scripts", build_dir, tmp_path)
+
+
+def test_build_writes_the_changed_scripts_and_the_record(tmp_path):
+    messages = imported_game(tmp_path)
+    scripts = export(tmp_path, messages)
+
+    assert build_it(tmp_path) == scripts
+    want = build.patch_files(tmp_path / "source", messages, {"ジク": "Jikrid"})
+    assert sorted(want) == ["sub_a.ks", "title.ks"]
+    assert {p.name: p.read_bytes() for p in scripts.iterdir()} == want
+    assert (tmp_path / "build" / META_FILE).read_bytes() == (tmp_path / "source" / META_FILE).read_bytes()
+
+    export(tmp_path, {})  # over the folder the last build left
+    assert not scripts.exists()
+    with pytest.raises(ValueError, match="^nothing to export$"):
+        build_it(tmp_path)
+
+
+def _stale(tmp_path, messages, monkeypatch):
+    messages["sub_a.ks"] = [ExportMessage(0, "0", None, "Which?")]
+
+
+def _no_record(tmp_path, messages, monkeypatch):
+    (tmp_path / "source" / META_FILE).unlink()
+
+
+def _broken_tag(tmp_path, messages, monkeypatch):
+    messages["sub_a.ks"] = [ExportMessage(0, messages["sub_a.ks"][0].source_hash, None, "oh [no")]
+
+
+def _reads_differently(tmp_path, messages, monkeypatch):
+    monkeypatch.setattr(english, "message", lambda stored: (("text", "a[b"),))
+
+
+@pytest.mark.parametrize(("spoil", "error"), [
+    (_stale, StaleExport), (_no_record, RuntimeError), (_broken_tag, ValueError),
+    (_reads_differently, RuntimeError),
+], ids=["stale", "no record", "broken tag", "reads differently"])
+def test_a_refused_export_leaves_no_folder(tmp_path, monkeypatch, spoil, error):
+    messages = imported_game(tmp_path)
+    scripts = export(tmp_path, messages)  # what the last build left
+    spoil(tmp_path, messages, monkeypatch)
+    with pytest.raises(error):
+        export(tmp_path, messages)
+    assert not scripts.exists()
 
 
 def test_a_line_that_starts_with_a_value_is_imported_with_it(tmp_path):
