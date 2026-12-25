@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from app.core.config import load_settings
+from app.engines import ADAPTERS, detect
+from app.engines.advhd.adapter import AdvhdAdapter
+from app.engines.base import ImportFailed
+from app.engines.import_log import ImportCancelled
+from app.engines.nscripter2.adapter import NScripter2Adapter
+from app.engines.tyranoscript.adapter import META_FILE, NOT_BUILT, TyranoScriptAdapter
+from app.engines.tyranoscript.game_files import MARKER
+from tests.engines.tyranoscript.helpers import write_game
+
+CONFIG = ";defaultFontSize=24 // size\n;defaultLineSpacing=8\n".encode()
+CHARAS = '[chara_new name="zi" jname="ジク"]\n[chara_new name="t" jname="  "]\n'
+TITLE = (CHARAS + '[position layer="message0" left=20 top=500 width=1240 height=200]\n'
+         '[position layer=message0 margint="45" marginl="50" marginr="70" marginb="60"]\n').encode()
+FILES = {
+    "data/system/Config.tjs": CONFIG,
+    "data/scenario/title.ks": TITLE,
+    "data/scenario/a.ks": b"\xff\xfe" + '#zi\r\n「やあ」[r]　ねえ\r\n[l][cm]\r\n#t\r\n朝だ。\r\n[l][cm]\r\n'.encode("utf-16-le"),
+    "data/scenario/sub/a.ks": '#ジク\nどれ？[l]\n[glink text="はい" target=*x][s]\n#村人\n……[l]\n'.encode(),
+    "data/scenario/menu.ks": b"stray\n[s]\n",
+}
+BOX_GUARD = "the game does not say how big its text box is; check Settings > Text box"
+
+
+def make_game(folder: Path, change: Mapping[str, bytes | None] = {}) -> Path:
+    """`change` replaces files of the archive; None removes one."""
+    files = {**FILES, **change}
+    return write_game(folder, {name: data for name, data in files.items() if data is not None})
+
+
+def run(game: Path, workdir: Path, **kw):
+    return TyranoScriptAdapter(load_settings()).import_scripts(game, None, workdir, {}, frozenset(), None, **kw)
+
+
+def lines(result) -> dict[str, list[tuple[str, str | None, str]]]:
+    return {f.relative_path: [(m.line_type, m.speaker_raw, m.source_raw) for m in f.messages] for f in result.files}
+
+
+def record(workdir: Path) -> dict:
+    return json.loads((workdir / "source.new" / META_FILE).read_text(encoding="utf-8"))
+
+
+def guards(result) -> list[str]:
+    return [e["message"] for e in result.events if e["kind"] == "guard"]
+
+
+def test_the_import(tmp_path):
+    game = make_game(tmp_path / "game")
+    result = run(game, tmp_path)
+
+    assert [f.relative_path for f in result.files] == ["a.ks", "sub_a.ks"]
+    assert lines(result) == {
+        "a.ks": [("dialogue", "ジク", "「やあ」[r]　ねえ"), ("narration", None, "朝だ。")],
+        "sub_a.ks": [("dialogue", "ジク", "どれ？"), ("choice", None, "はい"), ("dialogue", "村人", "……")],
+    }
+    assert [m.ordinal for m in result.files[1].messages] == [0, 1, 2]
+    assert result.files[0].source_sha256 == hashlib.sha256(FILES["data/scenario/a.ks"]).hexdigest()
+    first = result.files[0].messages[0]
+    assert first.source_hash == hashlib.sha256("zi\0「やあ」[r]　ねえ".encode()).hexdigest()
+    assert result.unreadable == []
+    assert result.needs_unencrypted_dll is False
+
+    stage = tmp_path / "source.new"
+    assert sorted(p.name for p in stage.iterdir()) == ["a.ks", "sub_a.ks", "title.ks", META_FILE]
+    for name, path in (("a.ks", "a.ks"), ("sub_a.ks", "sub/a.ks"), ("title.ks", "title.ks")):
+        assert (stage / name).read_bytes() == FILES[f"data/scenario/{path}"]
+    archive = (game / "resources/app.asar").read_bytes()
+    assert record(tmp_path) == {
+        "size": len(archive),
+        "sha256": hashlib.sha256(archive).hexdigest(),
+        "font_size": 24,
+        "scripts": {"a.ks": "data/scenario/a.ks", "sub_a.ks": "data/scenario/sub/a.ks",
+                    "title.ks": "data/scenario/title.ks"},
+    }
+
+    assert result.events[0]["message"] == "reading resources/app.asar"
+    assert [e["message"] for e in result.events if e["kind"] == "info" and e["message"].endswith("村人")]
+    assert not any("ジク" in e["message"] for e in result.events)
+    assert result.events[-1]["message"] == "imported 2 script(s), 5 line(s)"
+    assert result.events[-1]["decision"] is True
+    assert guards(result) == []
+
+
+def test_events_are_streamed(tmp_path):
+    seen: list[dict] = []
+    result = run(make_game(tmp_path / "game"), tmp_path, on_event=seen.append)
+    assert seen == result.events
+
+
+def test_a_message_over_two_lines_is_one_line(tmp_path):
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": "あ\nい[l]\n".encode()}), tmp_path)
+    assert lines(result)["a.ks"] == [("narration", None, "あい")]
+    assert guards(result) == []
+
+
+def test_two_scripts_that_would_share_a_name(tmp_path):
+    result = run(make_game(tmp_path / "game", {"data/scenario/SUB_A.ks": "い[l]\n".encode()}), tmp_path)
+    got = lines(result)
+    assert sorted(got) == ["SUB_A.ks", "a.ks", "sub_a_2.ks"]
+    assert got["SUB_A.ks"] == [("narration", None, "い")]
+    assert len(got["sub_a_2.ks"]) == 3
+    assert record(tmp_path)["scripts"]["sub_a_2.ks"] == "data/scenario/sub/a.ks"
+
+
+def test_the_scripts_own_declaration_of_a_name_wins(tmp_path):
+    z = '[chara_new name="zi" jname="ジク改"]\n#zi\nう[l]\n'.encode()
+    got = lines(run(make_game(tmp_path / "game", {"data/scenario/z.ks": z}), tmp_path))
+    assert got["z.ks"] == [("dialogue", "ジク改", "う")]
+    assert got["a.ks"][0][1] == "ジク"
+
+
+def test_one_bad_script_does_not_stop_the_rest(tmp_path):
+    result = run(make_game(tmp_path / "game", {"data/scenario/b.ks": "あ[l]\n".encode("cp932")}), tmp_path)
+    assert result.unreadable == ["b.ks"]
+    assert any("b.ks" in message for message in guards(result))
+    assert sorted(lines(result)) == ["a.ks", "sub_a.ks"]
+
+
+def test_a_line_the_tag_code_would_misread_is_left_out(tmp_path):
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": "_;あ[l]い[[x]]う[l]え[l]\n".encode()}), tmp_path)
+    assert [(m.ordinal, m.source_raw) for m in result.files[0].messages] == [(2, "え")]
+    (guard,) = guards(result)
+    assert guard.count("a.ks line 1") == 2
+
+
+def test_text_the_engine_runs_as_code_is_left_out(tmp_path):
+    a = '&f.x[l]あ[r]%y[l][glink text="&f.あ"]い[l]\n'.encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": a}), tmp_path)
+    assert [(m.ordinal, m.source_raw) for m in result.files[0].messages] == [(3, "い")]
+    (guard,) = guards(result)
+    assert guard.count("a.ks line 1") == 3
+
+
+def test_text_that_is_not_imported_is_counted(tmp_path):
+    other = '[ptext text="題名"]\n[mtext text="章"]\n[macro name="m"]\nあ\n[endmacro]\n'.encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/other.ks": other}), tmp_path)
+    assert any(e["kind"] == "info" and e["message"].startswith("3 piece(s) of Japanese") for e in result.events)
+    assert "other.ks" not in lines(result)
+
+
+def test_a_reimport_gives_the_same_hashes_and_a_change_does_not(tmp_path):
+    def hashes(name: str, change: Mapping[str, bytes] = {}) -> list[str]:
+        result = run(make_game(tmp_path / name, change), tmp_path / f"{name}-work")
+        return [m.source_hash for m in result.files[0].messages]
+
+    a = '#zi\nあ[l]\n'
+    before = hashes("one", {"data/scenario/a.ks": a.encode()})
+    assert hashes("two", {"data/scenario/a.ks": a.encode()}) == before
+    assert hashes("three", {"data/scenario/a.ks": a.replace("あ", "い").encode()}) != before
+    assert hashes("four", {"data/scenario/a.ks": a.replace("#zi", "#t").encode()}) != before
+    jname = {"data/scenario/a.ks": a.encode(), "data/scenario/title.ks": TITLE.replace("ジク".encode(), "ジ".encode())}
+    assert hashes("five", jname) == before
+
+
+def test_a_game_without_a_box_says_so(tmp_path):
+    game = make_game(tmp_path / "game", {"data/scenario/title.ks": CHARAS.encode()})
+    result = run(game, tmp_path)
+    assert guards(result) == [BOX_GUARD]
+    assert record(tmp_path)["font_size"] is None
+    assert TyranoScriptAdapter(load_settings()).starting_values(game) == {}
+
+
+def test_starting_values(tmp_path):
+    adapter = TyranoScriptAdapter(load_settings())
+    game = make_game(tmp_path / "game", {"data/scenario/b.ks": "あ".encode("cp932")})
+    assert adapter.starting_values(game) == {
+        "chars_per_line": 90, "lines_per_box": 3, "parser_config": {"bgi_default_font_size": 24},
+    }
+    (game / "resources/app.asar").write_bytes(b"junk")
+    assert adapter.starting_values(game) == {}
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"data/scenario/a.ks": None, "data/scenario/sub/a.ks": None}, "no script with any Japanese text found"),
+    ({MARKER: b'{"original_sha256": "x"}'}, "is a Tsumugi patch"),
+])
+def test_an_import_that_cannot_work_says_why(tmp_path, change, reason):
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source/old.ks").write_bytes(b"old")
+    (tmp_path / "source.new").mkdir()
+    with pytest.raises(ImportFailed, match=reason) as failed:
+        run(make_game(tmp_path / "game", change), tmp_path)
+    assert [e["kind"] for e in failed.value.events].count("failed") == 1
+    assert failed.value.events[-1]["kind"] == "failed"
+    assert not (tmp_path / "source.new").exists()
+    assert [(p.name, p.read_bytes()) for p in (tmp_path / "source").iterdir()] == [("old.ks", b"old")]
+
+
+def test_a_script_that_cannot_be_staged_fails_the_import(tmp_path):
+    name = f"data/scenario/{'x' * 300}.ks"  # longer than a file name may be
+    with pytest.raises(ImportFailed, match="cannot stage the import"):
+        run(make_game(tmp_path / "game", {name: "あ[l]\n".encode()}), tmp_path)
+    assert not (tmp_path / "source.new").exists()
+
+
+def test_a_macro_defined_in_another_script_ends_a_message(tmp_path):
+    change = {
+        "data/scenario/title.ks": TITLE + b'[macro name="lr"][l][r][endmacro]\n',
+        "data/scenario/a.ks": "あ[lr]い[lr]\n".encode(),
+    }
+    result = run(make_game(tmp_path / "game", change), tmp_path)
+    assert [m.source_raw for m in result.files[0].messages] == ["あ", "い"]
+
+
+def test_stop_leaves_nothing(tmp_path):
+    with pytest.raises(ImportCancelled):
+        run(make_game(tmp_path / "game"), tmp_path, cancelled=lambda: True)
+    assert not (tmp_path / "source.new").exists()
+
+
+@pytest.mark.parametrize("after", [1, 2, 6])  # before a script, and before the record
+def test_stop_partway_leaves_nothing(tmp_path, after):
+    polls: list[int] = []
+
+    def cancelled() -> bool:
+        polls.append(1)
+        return len(polls) > after
+
+    with pytest.raises(ImportCancelled):
+        run(make_game(tmp_path / "game"), tmp_path, cancelled=cancelled)
+    assert not (tmp_path / "source.new").exists()
+
+
+def test_detection(tmp_path):
+    assert isinstance(detect(load_settings(), make_game(tmp_path / "game")), TyranoScriptAdapter)
+    assert ADAPTERS.index(NScripter2Adapter) < ADAPTERS.index(TyranoScriptAdapter) < ADAPTERS.index(AdvhdAdapter)
+
+
+def test_part_one_does_not_build(tmp_path):
+    adapter = TyranoScriptAdapter(load_settings())
+    for call in (
+        lambda: adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out"),
+        lambda: adapter.build_patch(tmp_path, tmp_path, tmp_path),
+        lambda: adapter.install_patch(tmp_path, tmp_path, False, None, None),
+    ):
+        with pytest.raises(RuntimeError) as refused:
+            call()
+        assert str(refused.value) == NOT_BUILT == "Build does not support TyranoScript games yet."
+    assert adapter.uninstall_patch(tmp_path, None, None, False) is None
