@@ -1,8 +1,8 @@
 # TyranoScript as a tenth engine
 
 **Date:** 2026-12-25
-**Status:** approved by the owner, 2026-12-25. Part 1 (import) is merged, deployed and field-checked;
-Part 2 (build and install) is built on `feat/tyranoscript-build` and waits for its field check.
+**Status:** approved by the owner, 2026-12-25. Part 1 (import) and Part 2 (build and install) are
+merged, deployed and field-checked.
 **Amended after approval, while writing the Part 1 plan (shown to the owner, who said go):** replay scripts are imported like
 any other, because "Repeated scenes" already covers them (the approved text imported each scene once); a macro that holds
 a click ends a message; which script's `jname` counts when two disagree; text that starts with `&` or `%` is left out.
