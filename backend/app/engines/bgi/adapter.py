@@ -94,8 +94,8 @@ class BgiAdapter(EngineAdapter):
     ) -> ImportResult:
         """Stage every readable script of the extracted folder as `<entry>.bgi` with its `<entry>.bgi.json` beside it.
 
-        The folder is what the extraction job (GARbro, then VNTextPatch) filled; this only reads it, so no tool runs.
-        A script whose JSON is missing or unusable is reported in `unreadable`, and one with no strings is skipped.
+        The folder is what the extraction job (GARbro, then `engines.bgi.script`) filled; this only reads it, so no tool
+        runs. A script whose JSON is missing or unusable is reported in `unreadable`; one with no strings is skipped.
         `game_path`, `exclude_archives` and `encrypted` do not apply: the install is loose files, never an archive
         of ours to skip.
         """

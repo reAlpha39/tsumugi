@@ -32,7 +32,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+const BGI_INTRO = "Reads the game's archives with GARbro and saves each story script for import, without running the game. The game folder is not changed."
 
 test('a bgi project is offered only Extract with bundled tools', async () => {
   const dump = vi.spyOn(api, 'getDump')

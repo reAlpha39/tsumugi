@@ -1,18 +1,14 @@
-"""BGI script extraction: which archives hold story scripts, and reading each script with VNTextPatch.
+"""BGI script extraction: which archives hold story scripts, and reading each script (`engines.bgi.script`).
 
 Every entry in a `BURIKO ARC20` archive is compressed, so the script magic is invisible until an entry is
 decompressed. Decompressing an archive's **first** entry is the cheap way to tell a script archive from a media
 one; size does not separate them.
-
-`extractlocal` is all-or-nothing: one script it cannot read aborts the call and writes no JSON for any file in it
-(measured: one bad script cost 24 of 29 scenes). So it is always called on exactly one file.
 
 Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with fakes:
 the extraction job passes a stop-aware runner (Stop and the job deadline kill the tool), and `subprocess_run` is the
 plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
 """
 
-import json
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -21,13 +17,12 @@ from pathlib import Path
 
 from app import garbro
 from app.core.config import Settings
-from app.core.tools import TOOL_TIMEOUT_S, tool_path
+from app.core.tools import TOOL_TIMEOUT_S
 from app.engines.bgi.adapter import bgi_archives
-from app.engines.kirikiri.scn import VNTEXTPATCH
+from app.engines.bgi.script import ScriptError, as_json, read_script
 
 SYSTEM_ARCHIVES = frozenset({"system.arc", "sysprg.arc", "sysgrp.arc"})
 SCRIPT_MAGIC = b"BurikoCompiledScript"
-TOTAL_LINES = "Total lines:"  # the only sign that VNTextPatch read a script and found nothing in it
 
 # `run(command, cwd)` returns (exit code, output lines). The caller wires this to its stop-aware runner.
 Run = Callable[[list[str], Path], "tuple[int, list[str]]"]
@@ -36,7 +31,7 @@ Log = Callable[[str], None]
 
 @dataclass(frozen=True)
 class Script:
-    """A readable story script: its bytes and what VNTextPatch read from it (`[]` when it found no strings)."""
+    """A readable story script: its bytes and the entries read from it (`[]` when it has no strings)."""
     data: bytes
     entries: list[dict]
 
@@ -112,38 +107,12 @@ def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = 
         return _is_script(settings, archive, names[0], folder, run)
 
 
-def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subprocess_run
-             ) -> tuple[list[dict] | None, str]:
-    """`extractlocal` on exactly one script, in its own folder.
-
-    The parsed JSON; `[]` when it read the script and found no strings; None with the reason when it could not read
-    it. VNTextPatch reports a disassembler crash by printing the message and still exiting 0, so the output is the
-    only signal — and since 2026-12-05 that message names the opcode and offset it choked on.
-    """
-    work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        folder = Path(tmp)
-        scn_dir, json_dir = folder / "script", folder / "json"
-        scn_dir.mkdir()
-        json_dir.mkdir()
-        (scn_dir / "script.bgi").write_bytes(bgi_bytes)  # extractlocal only reads the extensions it knows
-        command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(scn_dir), str(json_dir)]
-        returncode, lines = run(command, folder)
-        path = json_dir / "script.json"
-        if path.is_file():
-            try:
-                return json.loads(path.read_text(encoding="utf-8-sig")), ""
-            except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-                return None, "VNTextPatch wrote a JSON that cannot be read"  # must not end the whole extraction
-        if returncode != 0 or not any(TOTAL_LINES in line for line in lines):
-            return None, _message(lines)
-        return [], ""
-
-
-def _message(lines: list[str]) -> str:
-    """The tool's own last word on a failure: its output names the file before saying what went wrong."""
-    said = [line.strip() for line in lines if line.strip()]
-    return said[-1] if said else ""
+def read_one(data: bytes) -> tuple[list[dict] | None, str]:
+    """The script's entries (`[]` when it has no strings) and "", or None and why it cannot be read."""
+    try:
+        return as_json(read_script(data)), ""
+    except ScriptError as error:
+        return None, str(error)
 
 
 def extract_scripts(
@@ -209,10 +178,10 @@ def extract_scripts(
     readable: dict[str, Script] = {}
     unreadable: list[str] = []
     for name, data in taken.items():
-        entries, reason = read_one(settings, data, work, run)
+        entries, reason = read_one(data)
         if entries is None:
             unreadable.append(name)
-            log(f"VNTextPatch could not read {name}" + (f": {reason}" if reason else ""))
+            log(f"Could not read {name}: {reason}")
             continue
         readable[name] = Script(data, entries)
     # A failed archive's names are reported only when nothing else supplied them; a name is reported once.

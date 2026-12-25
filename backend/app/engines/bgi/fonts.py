@@ -1,6 +1,6 @@
 """The font size current at each BGI message, read from the script's code.
 
-VNTextPatch's sidecar lists the messages in the order `walk` shows them; this notes the `_Font(size)` call in force at
+The sidecar lists the messages in the order `walk` shows them; this notes the `_Font(size)` call in force at
 each. ponytail: execution order only, a jump into the middle of a `_Font` stretch is not followed
 (docs/known-limits.md).
 """
@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.engines.bgi.script import MAGIC, PUSH_STRING, Op, ScriptError, walk  # noqa: F401  (tests import MAGIC)
+from app.engines.bgi.script import PUSH_STRING, Op, ScriptError, walk
 from app.wrap import box_for, wrap_lines
 
 logger = logging.getLogger(__name__)

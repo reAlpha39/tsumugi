@@ -82,6 +82,14 @@ def test_an_untranslated_speaker_stays(tmp_path, bgi_workdir):
     assert entries(out / "scene_a.bgi")[1] == {"name": SCENE_A_JSON[1]["name"], "message": "Huh?"}
 
 
+def test_a_sidecar_written_the_way_vntextpatch_wrote_it_is_accepted(tmp_path, bgi_workdir):
+    sidecar = json.dumps(SCENE_A_JSON, ensure_ascii=False, indent=2)
+    (bgi_workdir / "source/scene_a.bgi.json").write_text(sidecar, encoding="utf-8-sig")
+    out = tmp_path / "patch"
+    export(bgi_workdir, out, {"scene_a.bgi": [ExportMessage(1, hash_of(1), "Nasuka", "Huh?")]})
+    assert entries(out / "scene_a.bgi")[1] == {"name": "Nasuka", "message": "Huh?"}
+
+
 def test_a_wrapped_message_uses_a_real_newline_not_the_r_token(tmp_path, bgi_workdir):
     text = "The Holy Grail War begins tonight. There is no turning back."
     assert wrap_bgi(text, 30) == f"The Holy Grail War begins{BGI_BREAK}tonight. There is no turning{BGI_BREAK}back."
