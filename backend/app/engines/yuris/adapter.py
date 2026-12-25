@@ -44,7 +44,7 @@ from app.engines.base import (
 from app.engines.bgi.encoding import exportable, unstorable
 from app.engines.kirikiri import scn
 from app.engines.yuris import script as ybn
-from app.engines.yuris.script_write import Written, name_calls, name_english, write
+from app.engines.yuris.script_write import Written, name_calls, name_english, unnamed_names, write
 from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
@@ -210,19 +210,39 @@ def _source_scripts(source: Path) -> tuple[dict[str, ybn.Script], frozenset[str]
     return scripts, listed
 
 
-def _uses_english(rel: str, script: ybn.Script, shown: Mapping[str, str]) -> bool:
+def _uses_english(script: ybn.Script, shown: Mapping[str, str]) -> bool:
     """Whether the script's name list asks for a name that has English; refuses one the game cannot store."""
-    try:
-        calls = list(name_calls(script))
-    except ybn.ScriptError as e:
-        raise RuntimeError(f"{rel}: {e}") from e
     used = False
-    for name, _ in calls:
+    for name, _ in name_calls(script):
         english = name_english(name, shown)
         if english and unstorable(english):
             raise RuntimeError(f'the English name "{english}" for {name} has a letter Shift-JIS cannot store')
         used = used or bool(english)
     return used
+
+
+def _log_unnamed(scripts: Iterable[ybn.Script], shown: Mapping[str, str]) -> None:
+    """One line for the whole build, from every name list, written or not."""
+    names = list(dict.fromkeys(name for script in scripts for name in unnamed_names(script, shown)))
+    if names:
+        logger.warning("%d %s no English: %s", len(names),
+                       "name in the game's name list has" if len(names) == 1 else "names in the game's name list have",
+                       ", ".join(names))
+
+
+def _log_lines(rel: str, script: ybn.Script, written: Written) -> None:
+    """One line for each reason. A name-list line is not mentioned: its English comes from Characters."""
+    entries = ybn.entries(script) if written.skipped else ()
+    left = [i for i in written.skipped if entries[i].kind != "name"]
+    for found, one, many in (
+        (left, "translation left out, the game needs this line as it is",
+         "translations left out, the game needs these lines as they are"),
+        (written.dropped, "line written without the name variable in it",
+         "lines written without the name variable in them"),
+    ):
+        if found:
+            logger.warning("%s: %d %s (%s %s)", rel, len(found), one if len(found) == 1 else many,
+                           "entry" if len(found) == 1 else "entries", ", ".join(map(str, found)))
 
 
 def _texts(source: Path, rel: str, script: ybn.Script, msgs: list[ExportMessage]) -> dict[int, str]:
@@ -248,12 +268,7 @@ def _write_script(source: Path, rel: str, script: ybn.Script, msgs: list[ExportM
         written = write(script, texts, shown, listed)
     except ybn.ScriptError as e:
         raise RuntimeError(f"{rel}: {e}") from e
-    for name in written.unnamed:
-        logger.info("left a name in Japanese: %s %s", rel, name)
-    for index in written.skipped:
-        logger.info("left a translation out: %s entry %d", rel, index)
-    for index in written.dropped:
-        logger.info("dropped the variable inside the sentence: %s entry %d", rel, index)
+    _log_lines(rel, script, written)
     return written, len(texts) - len(written.skipped)
 
 
@@ -396,10 +411,11 @@ class YurisAdapter(EngineAdapter):
         for rel, msgs in messages.items():
             if msgs and rel not in scripts:
                 raise StaleExport(rel)
+        _log_unnamed(scripts.values(), shown)
         built, total = {}, 0
         for rel, script in scripts.items():
             msgs = messages.get(rel, [])
-            if _uses_english(rel, script, shown) or msgs:
+            if _uses_english(script, shown) or msgs:
                 written, count = _write_script(source, rel, script, msgs, shown, listed)
                 total += count
                 if count or written.blob != script.blob:

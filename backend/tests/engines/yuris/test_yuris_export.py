@@ -216,31 +216,65 @@ def test_a_name_loses_its_accent(tmp_path):
     assert values_of(written[1])[2] == const("【Yuka】")[1]
 
 
-def test_the_build_log_names_what_was_left(tmp_path, caplog):
-    files = {
-        SCENARIO: ybn(line("こんにちは"), line("　"), line("【脩平】「あ", var(), "い」")),
-        NAME_LIST: name_list("【脩平】", "【少女】"),
-    }
-    _, w = imported(tmp_path, files)
-    messages = [msg(w, 0, "Hello"), msg(w, 1, "Blank"), msg(w, 2, "Ah")]
-    with caplog.at_level(logging.INFO, logger=adapter_module.__name__):
-        exported(w, {SCENARIO: messages}, names={"脩平": "Shuhei"})
-    assert f"left a translation out: {SCENARIO} entry 1" in caplog.messages
-    assert f"dropped the variable inside the sentence: {SCENARIO} entry 2" in caplog.messages
-    assert f"left a name in Japanese: {NAME_LIST} 【少女】" in caplog.messages
-
-
 def test_a_refused_build_leaves_no_script(tmp_path):
+    """The second script fails while it is written, after the first one was built."""
     files = {SCENARIO: ybn(line("こんにちは")), "ysbin/yst00003.ybn": ybn(line("二"))}
     _, w = imported(tmp_path, files)
     messages = {
         SCENARIO: [msg(w, 0, "Hello")],
-        "ysbin/yst00003.ybn": [msg(w, 0, "Two", rel="ysbin/yst00003.ybn")],
+        "ysbin/yst00003.ybn": [msg(w, 0, "Søren", rel="ysbin/yst00003.ybn")],
     }
-    (w / "source/ysbin/yst00003.ybn").write_bytes(b"NOTAYSTB" + bytes(64))
-    with pytest.raises(RuntimeError, match=r"^ysbin/yst00003\.ybn: not a YSTB script$"):
+    with pytest.raises(RuntimeError, match=r"^ysbin/yst00003\.ybn: the letter"):
         exported(w, messages)
     assert not list((w / "build/scripts").iterdir())
+
+
+def test_a_broken_script_is_named(tmp_path):
+    _, w = imported(tmp_path)
+    (w / "source" / SCENARIO).write_bytes(b"NOTAYSTB" + bytes(64))
+    with pytest.raises(RuntimeError, match=r"^ysbin/yst00001\.ybn: not a YSTB script$"):
+        exported(w, {})
+
+
+def test_the_build_log_names_what_was_left(tmp_path, caplog):
+    """One line for each script and reason, at a level the server prints."""
+    files = {
+        SCENARIO: ybn(
+            line("こんにちは"), line("　"), line("【脩平】「あ", var(), "い」"), line("　"),
+            line("【脩平】「う", var(), "え」"),
+        ),
+        "ysbin/yst00003.ybn": ybn(line("　")),
+        NAME_LIST: name_list("【脩平】"),
+    }
+    _, w = imported(tmp_path, files)
+    other = "ysbin/yst00003.ybn"
+    messages = {
+        SCENARIO: [msg(w, i, body) for i, body in enumerate(["Hello", "Blank", "Ah", "Blank", "Uh"])],
+        other: [msg(w, 0, "Blank", rel=other)],
+        NAME_LIST: [msg(w, 0, "Shuhei", rel=NAME_LIST)],  # its English comes from Characters: not mentioned
+    }
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, messages, names={"脩平": "Shuhei"})
+    assert caplog.messages == [
+        f"{SCENARIO}: 2 translations left out, the game needs these lines as they are (entries 1, 3)",
+        f"{SCENARIO}: 2 lines written without the name variable in them (entries 2, 4)",
+        f"{other}: 1 translation left out, the game needs this line as it is (entry 0)",
+    ]
+
+
+@pytest.mark.parametrize("names,expected", [
+    ({}, "2 names in the game's name list have no English: 【脩平】, 【少女】"),
+    ({"脩平": "Shuhei"}, "1 name in the game's name list has no English: 【少女】"),
+])
+def test_names_left_in_japanese_are_logged_once(tmp_path, caplog, names, expected):
+    """Also when no name has English, so the script with the list is not written at all."""
+    _, w = imported(tmp_path, {
+        SCENARIO: STORY_BLOB, NAME_LIST: name_list("【脩平】", "【少女】", "【？？？】"),
+        "ysbin/yst00003.ybn": name_list("【少女】"),
+    })
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names=names)
+    assert caplog.messages == [expected]
 
 
 def test_a_line_the_writer_refuses_names_its_script(tmp_path):

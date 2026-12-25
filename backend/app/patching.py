@@ -90,7 +90,8 @@ def export_digest(db: Session, project: Project) -> str:
     if project.engine == "yuris":  # the script with the name list is built too, and may have no translated line
         scripts = select(ScriptFile.relative_path, ScriptFile.source_sha256).order_by(ScriptFile.relative_path)
         add([list(row) for row in db.execute(scripts)])
-    speakers = _line_speakers(db)
+    # A Yu-ris message carries no speaker; its names are in the digest already.
+    speakers = {} if project.engine == "yuris" else _line_speakers(db)
     rows = db.execute(
         select(ScriptFile.relative_path, ScriptFile.source_sha256, Line.ordinal, Line.line_type, Line.source_hash,
                Line.translation, Line.font_size, Line.character_id)

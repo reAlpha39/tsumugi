@@ -27,7 +27,6 @@ _FONTS = ("ゴシック", "明朝")
 class Written(NamedTuple):
     blob: bytes
     skipped: tuple[int, ...]  # entries left as they are: blank, a setting, a name, a tag or mark that would be lost
-    unnamed: tuple[str, ...]  # name-list names left in Japanese
     dropped: tuple[int, ...]  # entries whose variable inside the sentence was dropped
 
 
@@ -258,9 +257,14 @@ def name_english(name: str, shown: Mapping[str, str]) -> str | None:
     return shown.get(name) or shown.get(name.removeprefix("【").removesuffix("】")) or None
 
 
-def _shown_names(script: Script, shown: Mapping[str, str]) -> tuple[dict[int, bytes], tuple[str, ...]]:
-    """The second argument of every `ES.CHAR.NAME` call in English, and the names that have none."""
-    changed, unnamed = {}, {}
+def unnamed_names(script: Script, shown: Mapping[str, str]) -> list[str]:
+    """The listed Japanese names that stay as they are, for want of English."""
+    return [n for n, _ in name_calls(script) if _JAPANESE.search(n) and not name_english(n, shown)]
+
+
+def _shown_names(script: Script, shown: Mapping[str, str]) -> dict[int, bytes]:
+    """The second argument of every `ES.CHAR.NAME` call in English."""
+    changed = {}
     for name, second in name_calls(script):
         english = name_english(name, shown)
         if english:
@@ -268,9 +272,7 @@ def _shown_names(script: Script, shown: Mapping[str, str]) -> tuple[dict[int, by
             if old.startswith("【") and old.endswith("】"):
                 english = f"【{english}】"
             changed[second] = _constant(_encoded(english, b" "))
-        elif _JAPANESE.search(name):
-            unnamed[name] = None
-    return changed, tuple(unnamed)
+    return changed
 
 
 def _rebuild(script: Script, changed: Mapping[int, bytes]) -> bytes:
@@ -309,7 +311,7 @@ def write(script: Script, texts: Mapping[int, str], shown: Mapping[str, str], li
     if _rebuild(script, {}) != script.blob:
         raise ScriptError(_UNCHANGEABLE)
     found = entries(script)
-    changed, unnamed = _shown_names(script, shown)
+    changed = _shown_names(script, shown)
     skipped, dropped = [], []
     for index, message in sorted(texts.items()):
         entry = found[index]
@@ -322,4 +324,4 @@ def write(script: Script, texts: Mapping[int, str], shown: Mapping[str, str], li
             dropped.append(index)
     blob = _rebuild(script, changed)
     check(script, blob, changed)
-    return Written(blob, tuple(skipped), unnamed, tuple(dropped))
+    return Written(blob, tuple(skipped), tuple(dropped))

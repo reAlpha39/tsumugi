@@ -260,6 +260,23 @@ def test_a_yuris_line_carries_no_speaker_so_no_character_refuses_the_build(tmp_p
     build(ctx, load_settings())
 
 
+def test_a_yuris_digest_ignores_which_character_a_line_belongs_to(tmp_path):
+    """Its messages carry no speaker, so nothing in the patch changes."""
+    ctx = yuris_project(tmp_path, "Fine")
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        rin, suzu = Character(name_jp="\u9234", given_en="Rin"), Character(name_jp="\u9aa8", given_en="Suzu")
+        db.add_all([rin, suzu])
+        db.flush()
+        line = db.scalars(select(Line)).one()
+        line.character_id = rin.id
+        db.flush()
+        before = export_digest(db, project)
+        line.character_id = suzu.id
+        db.flush()
+        assert export_digest(db, project) == before
+
+
 @pytest.mark.parametrize("change", ["character", "name_list"])
 def test_a_yuris_digest_follows_the_names_and_every_script(tmp_path, change):
     """The script with the name list may have no translated line."""

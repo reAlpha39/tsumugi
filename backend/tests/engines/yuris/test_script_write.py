@@ -5,7 +5,7 @@ import struct
 import pytest
 
 from app.engines.yuris import script
-from app.engines.yuris.script_write import check, write
+from app.engines.yuris.script_write import check, unnamed_names, write
 from tests.helpers.ybn import (
     KEY, NAMES, build_ybn, const, jump, number, own_jump, rowbreak, text, var, xor,
 )
@@ -41,7 +41,7 @@ def test_nothing_changed_gives_the_same_bytes():
         ("LOOP", [var(), number(0)]), gosub("ES.SEL.SET", "はい"), ("CG", [const("絵")]), ("RETURN", []),
     ])
     done = write(source, {}, {}, ())
-    assert done == (source.blob, (), (), ())
+    assert done == (source.blob, (), ())
 
 
 @pytest.mark.parametrize("original,english,listed,expected", [
@@ -164,7 +164,7 @@ def test_the_shown_name_is_english(key):
     done, values = written(source, {}, {key: "Shuhei", "こはる": "Koharu"})
     assert values[1:3] == [const("【脩平】")[1], const("【Shuhei】")[1]]
     assert values[9] == const("Koharu")[1]
-    assert done.unnamed == ("【男の子】",)
+    assert unnamed_names(source, {key: "Shuhei", "こはる": "Koharu"}) == ["【男の子】"]
 
 
 def test_the_first_value_can_be_translated():
