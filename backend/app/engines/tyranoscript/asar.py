@@ -23,7 +23,8 @@ from pathlib import Path
 _HEADER = struct.Struct("<IIII")
 _PICKLE = 4  # the first number is always the size of the second
 _PIECE = 1 << 20
-_MARKS = ("unpacked", "integrity", "link")  # the bytes are elsewhere, or the game checks them against a hash
+_MARKS = ("unpacked", "link")  # the bytes are elsewhere
+_BLOCK = 4 << 20  # what Electron's packer uses
 
 
 class AsarError(ValueError):
@@ -103,11 +104,19 @@ def _new_head(tree: dict, files: Mapping[str, bytes], end: int) -> bytes:
             if node.get(mark):
                 raise AsarError(f"{name} is stored in a way Tsumugi cannot patch ({mark})")
         node.update(offset=str(end), size=len(data))
+        if "integrity" in node:
+            node["integrity"] = _integrity(data)
         end += len(data)
     table = json.dumps(tree, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     padded = table + b"\0" * (-len(table) % 4)
     header_size = 8 + len(padded)
     return _HEADER.pack(_PICKLE, header_size, header_size - 4, len(table)) + padded
+
+
+def _integrity(data: bytes) -> dict:
+    """As Electron's packer writes it. An exe that checks hashes also checks the table (`electron.py`)."""
+    blocks = [hashlib.sha256(data[at:at + _BLOCK]).hexdigest() for at in range(0, len(data) or 1, _BLOCK)]
+    return {"algorithm": "SHA256", "hash": hashlib.sha256(data).hexdigest(), "blockSize": _BLOCK, "blocks": blocks}
 
 
 def _check(target: Path, digest: str, original: Archive, files: Mapping[str, bytes]) -> None:

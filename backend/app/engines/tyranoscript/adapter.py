@@ -31,6 +31,7 @@ from app.engines.import_log import EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, tokenize
 from app.engines.tyranoscript import build, install
 from app.engines.tyranoscript.asar import Archive, AsarError
+from app.engines.tyranoscript.electron import CHECKED, checks_archive
 from app.engines.tyranoscript.game_files import META_FILE, is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
 from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names
@@ -205,6 +206,8 @@ def _import(game_path: Path, workdir: Path, log: EventLog, cancelled: Callable[[
     archive = open_game(game_path)
     log.add("info", f"reading resources/{archive.path.name}")
     try:
+        if checks_archive(game_path):  # before anyone translates it
+            raise ImportFailed("", 0, CHECKED)
         stage.mkdir(parents=True)
         previous = previous_names(workdir / "source" / META_FILE)
         scripts, unreadable = _read_scripts(archive, cancelled, previous)

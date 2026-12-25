@@ -7,7 +7,20 @@ import struct
 from collections.abc import Sequence
 from pathlib import Path
 
+from tests.engines.test_pe import make_pe
+
 _ENGINE_FILES = {"data/scenario/first.ks": b"[s]\n", "tyrano/plugins/kag/kag.js": b""}
+
+
+SWITCH_TEXT = b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"  # stands before the switches in every Electron exe
+
+
+def make_electron_exe(switches: bytes = b"10111001", version: int = 1,
+                      resources: dict[tuple[str, str], bytes] | None = None) -> bytes:
+    """The fifth switch is the archive check; it is on unless `switches` says otherwise."""
+    if resources is None:
+        resources = {("INTEGRITY", "ELECTRONASAR"): b"[]"}
+    return make_pe(resources) + SWITCH_TEXT + bytes((version, len(switches))) + switches + b"after"
 
 
 def pack_asar(table: bytes, payload: bytes = b"") -> bytes:

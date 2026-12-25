@@ -572,7 +572,9 @@ Build:
 Install:
 
 - It needs free space for a second copy of the archive, about 1 GB, which stays in use until Uninstall.
-- An archive that marks a changed script `integrity` or `unpacked` is refused, and only at Install. The packer `asar` has written `integrity` on every file since version 3.1.0 (September 2021), so newer games may well be refused. Electron checks the mark only when the game's maker turned that on. No such game has been tested.
+- An archive that marks a changed script `unpacked` is refused, and only at Install.
+- A game whose exe checks `app.asar` is refused at the import and at Install. Its maker turned on a switch inside the exe that is off in stock Electron, and such an exe stops at once with any patched archive. Correcting the hash inside the exe worked in a test with Electron 33, but is not built. An Electron older than 30 with the switch on and the hash inside is refused too, although it does not check.
+- Scripts whose archive carries a hash per file (`integrity`, which the packer `asar` has written since version 3.1.0, September 2021) get a new hash. This was checked on a small Electron 33 app on Windows; no real TyranoScript game with such hashes has been tried.
 - A `.tpatch` from the maker, added while our patch is installed, changes `app.asar`. Install and Uninstall then refuse, and an import reads the older backup without saying so. Put `app.asar.tsumugi-orig` back by hand, add the maker's patch again, and import.
 - The patch of a deleted project can be taken out only by hand (`app.asar.tsumugi-orig` back to `app.asar`) or by a new project with the same title. The message asks to uninstall it in the project it names.
 - After a second Install that was cut off right at its end, Uninstall says the archive is not the patch we installed. Install again puts it right.
