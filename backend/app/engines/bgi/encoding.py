@@ -1,7 +1,7 @@
 """Shift-JIS is what a BGI script stores, so a build refuses text it cannot hold.
 
-The limit was measured on VNTextPatch, which corrupts such text without saying so. `script.py` writes BGI now; the
-other Shift-JIS engines still use the tool, and QC shares this one limit with them.
+The limit was measured on VNTextPatch, which corrupts such text without saying so. `script.py` writes BGI now, but QC and
+the other Shift-JIS engines share this one limit, and some of those engines still write through the tool.
 
 Measured on the real tool: `–` (en dash), `é` and any emoji raise `UnicodeEncodeError`; `…` and `“ ”` encode fine, as
 do plain ASCII and Japanese. `é` still cannot be stored, so the export writes `e` (`exportable`); a letter with no plain
