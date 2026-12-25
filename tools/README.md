@@ -306,8 +306,10 @@ Add the shape to the game's version in `backend/app/engines/advhd/opcodes_table.
 2 bytes, `i` a 4-byte number, `a` a 4-byte address, `f` a float, `s` a string, and `x*` a 1-byte count with that many
 `x`. The program does not say whether a 4-byte number is an address, so the tool prints `?`. A `?` is an address only
 if it points at an instruction in every script that has it: write `a` then, else `i`. Restart the server and import the
-game again. `8C`, `8D` and `8E` are left out on purpose: their shape differs between games, so do not add one game's
-shape to the shared table.
+game again.
+
+Run the tool on every AdvHD game's program you have, and add a shape only when they agree: all games share the table.
+`8C`, `8D`, `8E`, `B5`, `B8`, `B9` and `BE` are left out because their shape differs between the owner's games.
 
 ## Cxdec_Tools
 
