@@ -22,7 +22,7 @@ from app.core.security import require_host_action
 from app.core.tools import ToolMissing
 from app.db.models import Job, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
-from app.engines import CatSystem2Adapter, HibikiAdapter, NScripter2Adapter, detect
+from app.engines import CatSystem2Adapter, HibikiAdapter, NScripter2Adapter, TyranoScriptAdapter, detect
 from app.engines.base import (
     EncryptedArchive,
     EngineAdapter,
@@ -383,7 +383,7 @@ def run_import(
 ) -> dict:
     """The import under the project lock (409 BUSY while it is held). `except_job_id` is a job that runs the import
     itself, so it does not count as one the import must wait for. `on_event`/`cancelled` are the streamed import job's
-    hooks (Hibiki, CatSystem2, NScripter2); other engines ignore them."""
+    hooks (Hibiki, CatSystem2, NScripter2, TyranoScript); other engines ignore them."""
     with _project_lock(ctx):
         return _import(ctx, settings, encrypted, except_job_id, on_event=on_event, cancelled=cancelled)
 
@@ -456,7 +456,8 @@ def _import(
             ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
             excluded = frozenset([name]) if ours else frozenset()
         hooks = ({"on_event": on_event, "cancelled": cancelled, "installed_files": dict(project.installed_files or {})}
-                 if isinstance(adapter, (HibikiAdapter, CatSystem2Adapter, NScripter2Adapter)) else {})
+                 if isinstance(adapter, (HibikiAdapter, CatSystem2Adapter, NScripter2Adapter, TyranoScriptAdapter))
+                 else {})
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,
                                         db.query(Line.id).first() is None, **hooks)
         try:
@@ -556,8 +557,8 @@ def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineA
     """Flushes, never commits. Translated lines whose source text or font size changed get QC re-run."""
     translated = translated_lines(db)
     # A changed font size changes the box a line is checked against only when the game's default size is set.
-    # Only BGI reads it, and from the raw dict: a stored config with a key ParserConfig does not know must not fail the import.
-    sized = adapter.engine_name() == "bgi" and (project.parser_config or {}).get("bgi_default_font_size") is not None
+    # Read from the raw dict: a stored config with a key ParserConfig does not know must not fail the import.
+    sized = (project.parser_config or {}).get("bgi_default_font_size") is not None
 
     def state(line: Line) -> tuple:
         return (line.source_raw, line.font_size if sized else None)
