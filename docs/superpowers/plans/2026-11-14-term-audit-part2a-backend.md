@@ -208,7 +208,7 @@ git commit -m "feat: term audit request and reply"
 This is the spec's Step 1 measurement. It runs now, before the job exists, because `AUDIT_CAP` must be settled before Task 6 builds batches from it.
 
 **Files:**
-- Create: `docs/2026-11-14-term-audit-check.md` (counts only; no game text)
+- Create: `docs/records/2026-11-14-term-audit-check.md` (counts only; no game text)
 - Possibly modify: `backend/app/translation/audit.py` (`AUDIT_CAP`)
 - One-off script in the session scratchpad, behind `if __name__ == "__main__":`, never in the repository
 
@@ -219,12 +219,12 @@ This is the spec's Step 1 measurement. It runs now, before the job exists, becau
 
 - [ ] **Step 2: Count.** With `GT_WORKSPACE` and `GT_CONFIG_DIR` pointed at scratchpad folders, open the copy and record: translated lines; candidates by kind (katakana, kanji with a suffix, other kanji at 5+, address at 5+); term lines per candidate (median, max); requests from `audit_batches` with the project's guide, entries and characters; prompt characters per request (median, max); terms over budget alone.
 
-- [ ] **Step 3: Decide `AUDIT_CAP`.** At most 300 requests: leave `AUDIT_CAP = None`. Over 300: set `AUDIT_CAP` to the largest multiple of 10 whose first candidates (most lines first, as `find_candidates` sorts) make at most 300 requests, and add a test row in `test_audit_candidates.py` that pins the cap. Write the counts and the decision in `docs/2026-11-14-term-audit-check.md` (section "Candidate count").
+- [ ] **Step 3: Decide `AUDIT_CAP`.** At most 300 requests: leave `AUDIT_CAP = None`. Over 300: set `AUDIT_CAP` to the largest multiple of 10 whose first candidates (most lines first, as `find_candidates` sorts) make at most 300 requests, and add a test row in `test_audit_candidates.py` that pins the cap. Write the counts and the decision in `docs/records/2026-11-14-term-audit-check.md` (section "Candidate count").
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add docs/2026-11-14-term-audit-check.md   # plus audit.py and the test when the cap changed
+git add docs/records/2026-11-14-term-audit-check.md   # plus audit.py and the test when the cap changed
 git commit -m "docs: measure term audit candidates on a dc5fl copy"
 ```
 
@@ -674,7 +674,7 @@ git commit -m "feat: routes to start and list the term audit"
 The spec's "Check before merge". The runner needs the Windows desktop session, so the run is a hidden one-off scheduled task on the owner's box (the method the earlier runner checks used: far-future trigger, started by hand, results saved per call). Assessors follow AGENTS.md's agent rule (fresh, isolated contexts, precise briefs).
 
 **Files:**
-- Modify: `docs/2026-11-14-term-audit-check.md` (section "Measured check")
+- Modify: `docs/records/2026-11-14-term-audit-check.md` (section "Measured check")
 - Modify: `AGENTS.md` (status line), `docs/superpowers/plans/2026-10-23-master-plan.md` (part status), `docs/known-limits.md` (term audit section)
 - Scripts and assessor packets in the session scratchpad only, scripts behind `if __name__ == "__main__":`
 
@@ -690,13 +690,13 @@ The spec's "Check before merge". The runner needs the Windows desktop session, s
 
 - [ ] **Step 5: Apply the pass rule.** Pass only if all three hold: (1) at least 80% of the proposals with two or more groups are "real inconsistency" by both assessors; (2) at most 30 proposals are left for the owner (pending or flagged); (3) no line in Packet B is "correct as it stands" by both assessors. A failure is reported to the owner with the failing items; do not change the spec's thresholds to pass.
 
-- [ ] **Step 6: Write the results and update the docs.** In `docs/2026-11-14-term-audit-check.md`: candidates, calls, time, tokens, the summary counts, per proposal (id, term, spellings and counts, both labels), per sent-back line (id, both labels), the verdict. Line ids, terms and spellings only, no line text, no key or token. Add the part's status to `AGENTS.md` and the master plan; add to `docs/known-limits.md`: the suffix list misses names and catches common words (`is_term` filters the second), a term with two senses waits for the owner, a mis-located rendering is dropped, audit replies are booked under the Scan's usage row.
+- [ ] **Step 6: Write the results and update the docs.** In `docs/records/2026-11-14-term-audit-check.md`: candidates, calls, time, tokens, the summary counts, per proposal (id, term, spellings and counts, both labels), per sent-back line (id, both labels), the verdict. Line ids, terms and spellings only, no line text, no key or token. Add the part's status to `AGENTS.md` and the master plan; add to `docs/known-limits.md`: the suffix list misses names and catches common words (`is_term` filters the second), a term with two senses waits for the owner, a mis-located rendering is dropped, audit replies are booked under the Scan's usage row.
 
 - [ ] **Step 7: Commit**
 
 Another session may hold uncommitted edits in `AGENTS.md` on `main`: commit only this part's lines (build the blob from `HEAD`'s file with `git hash-object -w` and `git update-index --cacheinfo`, and apply the same edit to the working copy).
 
 ```bash
-git add docs/2026-11-14-term-audit-check.md AGENTS.md docs/superpowers/plans/2026-10-23-master-plan.md docs/known-limits.md
+git add docs/records/2026-11-14-term-audit-check.md AGENTS.md docs/superpowers/plans/2026-10-23-master-plan.md docs/known-limits.md
 git commit -m "docs: measure the term audit on a dc5fl copy"
 ```

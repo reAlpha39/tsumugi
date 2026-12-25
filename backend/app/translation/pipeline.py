@@ -151,7 +151,7 @@ def _request(
         "characters": characters_block(db, context) if characters else EMPTY,
         "glossary": glossary_block(db, context),
         # Japanese only: with its own earlier English in view, Draft copied one slip into later lines
-        # (docs/2026-11-30-draft-attrib-results.md); the 2026-12-01 pilot read no worse without it.
+        # (docs/records/2026-11-30-draft-attrib-results.md); the 2026-12-01 pilot read no worse without it.
         "history": format_context(context.history, with_translation=False),
         "preview": format_context(context.preview, with_translation=False),
         "lines": lines_json(context.lines),

@@ -12,7 +12,7 @@
 
 **Tech Stack:** Python 3.12, FastAPI, SQLAlchemy, pytest; React, Vite, Tailwind, vitest, Playwright.
 
-**Spec:** `docs/superpowers/specs/2026-12-15-context-line-design.md`. Evidence: `docs/2026-12-15-context-sentence-protocol.md` and `-results.md`. The measured harness is kept in `.superpowers/context-sentence/harness.mac.py`, which is git-ignored and on the Mac checkout only. Its `spread`, `facts` and `request_e` are the reference. The values a worktree needs are copied below.
+**Spec:** `docs/superpowers/specs/2026-12-15-context-line-design.md`. Evidence: `docs/records/2026-12-15-context-sentence-protocol.md` and `-results.md`. The measured harness is kept in `.superpowers/context-sentence/harness.mac.py`, which is git-ignored and on the Mac checkout only. Its `spread`, `facts` and `request_e` are the reference. The values a worktree needs are copied below.
 
 ## Global Constraints
 

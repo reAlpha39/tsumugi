@@ -1,6 +1,6 @@
 # Re-review check: design (2026-12-04)
 
-This spec is for the owner to approve before any code. Evidence: `docs/2026-12-04-rereview-cascade-{,2-}{protocol,results}.md`. The owner accepted screen 2, with its fallback deviation, on 2026-12-04.
+This spec is for the owner to approve before any code. Evidence: `docs/records/2026-12-04-rereview-cascade-{,2-}{protocol,results}.md`. The owner accepted screen 2, with its fallback deviation, on 2026-12-04.
 
 ## What it changes
 

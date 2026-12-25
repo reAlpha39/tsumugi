@@ -257,7 +257,7 @@ _CERTAINTY_AFTER = "or a glossary or style guide violation."
 REVIEW_SYSTEM_PRE_STACK = REVIEW_SYSTEM_PRE_CERTAINTY.replace(_CERTAINTY_AFTER, _CERTAINTY_AFTER + "{{certainty_rule}}")
 assert REVIEW_SYSTEM_PRE_STACK != REVIEW_SYSTEM_PRE_CERTAINTY
 
-# The stacked pilot's first Review (docs/2026-11-29-stack-pilot-protocol.md): fact-level errors only, no certainty rule
+# The stacked pilot's first Review (docs/records/2026-11-29-stack-pilot-protocol.md): fact-level errors only, no certainty rule
 # in the default (`{{certainty_rule}}` stays available to an edited template). The re-review paragraphs are unchanged.
 _FIRST_REVIEW_PRE_STACK = (
     "For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. "
@@ -275,7 +275,7 @@ assert REVIEW_SYSTEM_PRE_STACK.count(_FIRST_REVIEW_PRE_STACK) == 1
 REVIEW_SYSTEM_PRE_MATERIAL = REVIEW_SYSTEM_PRE_STACK.replace(_FIRST_REVIEW_PRE_STACK, _FIRST_REVIEW_STACK)
 
 # The owner's rule (2026-12-04) in Review itself: undo a Fluency rewrite only for a material error. Measured on four Review
-# models (docs/2026-12-22-material-restore-results.md and -models-results.md).
+# models (docs/records/2026-12-22-material-restore-results.md and -models-results.md).
 _RESTORE_PRE_MATERIAL = (
     "restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. "
     "A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count. Keep when "
@@ -476,7 +476,7 @@ Never change the meaning, add or remove information, or explain jokes.
 Tokens like [[T0]] are engine codes: keep every one, unchanged.
 Keep most lines; rewrite only when a native reader would notice the English as translated. Use flexible glossary forms when their notes fit.""" + "\n" + RUBY_RULE
 FLUENCY_USER = _with_term_rule(FLUENCY_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
-# The stacked pilot's recompose brief (docs/2026-11-27-fluency-recompose-protocol.md), the Fluency default since 2026-11-30.
+# The stacked pilot's recompose brief (docs/records/2026-11-27-fluency-recompose-protocol.md), the Fluency default since 2026-11-30.
 FLUENCY_SYSTEM = """You are a bilingual editor localizing a translated Japanese visual novel. Each line comes with its Japanese source and its current English.
 Recompose every editable line in idiomatic English, choosing its sentence structure and words afresh for the character's voice and register. Use the Japanese to establish meaning, not as an English sentence pattern; use the current English as a fallible reference, not a wording template. Return "rewrite" whenever your recomposed line differs. Return "keep" only when you would independently write the existing line exactly as it stands. Do not make cosmetic synonym changes merely to show activity.
 Keep each line's meaning, attitude, emphasis and certainty, and keep its content in that line. If the supplied context cannot settle the meaning or referent, flag the line rather than guessing.

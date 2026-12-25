@@ -119,7 +119,7 @@ Also assert repeated semantic slots; empty/default round trips; invalid values/k
 
 ### Task 6: Integrated software proof and whole-branch review
 
-**Files:** Add `backend/tests/translation/test_semantic_macro_export.py`; extend existing fixtures only as needed. Create `docs/2026-11-18-meaningful-macros-verification.md` and update item 1 in `docs/2026-11-18-translation-quality-followups.md`/AGENTS.md with actual status. Do not stage unrelated preexisting documentation edits.
+**Files:** Add `backend/tests/translation/test_semantic_macro_export.py`; extend existing fixtures only as needed. Create `docs/records/2026-11-18-meaningful-macros-verification.md` and update item 1 in `docs/records/2026-11-18-translation-quality-followups.md`/AGENTS.md with actual status. Do not stage unrelated preexisting documentation edits.
 
 **Interfaces:** All preceding production paths; use fake runners and a temporary Hibiki source/database/game tree. This task creates no alternate semantic implementation or monkeypatch of source masking.
 
@@ -131,7 +131,7 @@ Also assert repeated semantic slots; empty/default round trips; invalid values/k
 
 ### Task 7: Matched real-runner and copied-game acceptance
 
-**Files:** Private protocol/manifest/replies under `.superpowers/niizumalc-macro-acceptance/`; public results `docs/2026-11-18-meaningful-macros-acceptance.md`. Final status updates to item 1, AGENTS.md and the master-plan part only after the outcome is known.
+**Files:** Private protocol/manifest/replies under `.superpowers/niizumalc-macro-acceptance/`; public results `docs/records/2026-11-18-meaningful-macros-acceptance.md`. Final status updates to item 1, AGENTS.md and the master-plan part only after the outcome is known.
 
 **Interfaces:** Frozen Task 6 revision and its production paths. Use independent database and game copies; read the original probe's `runtime-owner-observation.json` and layout-repair record for prior evidence. Required layout patch SHA-256: `727faa0aac7fc6eb5a108b5273af7f9a66b861c842a9ae30ec1b90c33585692e`.
 

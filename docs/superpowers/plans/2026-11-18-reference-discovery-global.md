@@ -10,4 +10,4 @@ The source-only niizumalc trial recovered useful character/address rules when it
 
 The source selectors are bounded Japanese heuristics, not semantic labels. They supply evidence; the Reference runner still decides whether it warrants a proposal. Saved custom base guides remain authoritative.
 
-Completed locally. Verification and independent review: `docs/2026-11-18-reference-discovery-global-verification.md`. Real-runner cross-project field check remains outstanding; no deployment or push performed.
+Completed locally. Verification and independent review: `docs/records/2026-11-18-reference-discovery-global-verification.md`. Real-runner cross-project field check remains outstanding; no deployment or push performed.

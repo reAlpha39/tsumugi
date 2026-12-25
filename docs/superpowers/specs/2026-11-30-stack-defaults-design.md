@@ -5,7 +5,7 @@
 **Evidence:**
 - **dc5fl:** the owner preferred the stack in 13 of 17 windows, and it had 3 meaning errors in 164 lines against the control's 4.
 - **DOINAKA replication:** it did not replicate (7 of 12, bar 9; meaning 4 against 2).
-- The owner chose to apply it anyway. See `docs/2026-11-29-stack-pilot-results.md` and `docs/2026-11-30-stack-doinaka-results.md`.
+- The owner chose to apply it anyway. See `docs/records/2026-11-29-stack-pilot-results.md` and `docs/records/2026-11-30-stack-doinaka-results.md`.
 
 ## What changes
 

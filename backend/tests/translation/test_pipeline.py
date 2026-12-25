@@ -1589,7 +1589,7 @@ def test_a_draft_of_a_speech_keeps_its_quote_marks(ctx_with_lines):
 
 def test_draft_history_shows_the_earlier_lines_japanese_but_not_their_english(ctx_with_lines):
     # An earlier Draft slip was copied into later lines through its English in Draft's history
-    # (docs/2026-11-30-draft-attrib-results.md); Review and later stages still read the neighbours' English.
+    # (docs/records/2026-11-30-draft-attrib-results.md); Review and later stages still read the neighbours' English.
     from app.projects import parser_config
     from app.translation.review import build_review_request
     ctx, _ = ctx_with_lines

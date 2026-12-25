@@ -12,7 +12,7 @@ Jobs 34 and 35 on `dc5fl` (box 44 x 3) showed four things downstream of Draft: A
 ## Non-goals
 
 - Re-checking Escalate's rewrite for meaning in this part. It stays the known limit in `docs/known-limits.md` until Part E (owner rulings); Escalate keeps its existing mechanical QC test (`escalate_apply.py`: strict progress, or no new issue for a flagged line).
-- Address-pronoun substitutions (兄さん as "you", 12 of the 17 兄さん warnings). The address-approval studies (`docs/2026-11-10-daunyasan-address-expanded-results.md`, `docs/2026-11-11-server-address-results.md`) found automatic exemptions not ready; those warnings stay.
+- Address-pronoun substitutions (兄さん as "you", 12 of the 17 兄さん warnings). The address-approval studies (`docs/records/2026-11-10-daunyasan-address-expanded-results.md`, `docs/records/2026-11-11-server-address-results.md`) found automatic exemptions not ready; those warnings stay.
 - Irregular plurals, a plural glossary target matched by a singular text, and the Fluency guard's own term matching (`fluency_guard.py`), which this part leaves alone.
 - Changing glossary entries on `dc5fl`. Those are owner actions, listed below.
 - The idle notes layer and Judge on `dc5fl` (problem 6). That is an owner action on the project's glossary, not code; see "Owner actions".

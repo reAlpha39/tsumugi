@@ -4,7 +4,7 @@ Escalate is the last stage, and nothing reads its rewrite against the Japanese a
 
 ## What E is still for after Part B
 
-Part B gives Escalate the rejected Auto-fix candidate and the re-review's note. On seven restore states it kept the named fact 21/21 with the block against 12/21 without (`docs/2026-11-12-restore-feedback-results.md`). So the case that motivated E, Escalate repeating a loss a restore named (#27079 in job 35), is now mostly caught upstream. E is still the only meaning check for:
+Part B gives Escalate the rejected Auto-fix candidate and the re-review's note. On seven restore states it kept the named fact 21/21 with the block against 12/21 without (`docs/records/2026-11-12-restore-feedback-results.md`). So the case that motivated E, Escalate repeating a loss a restore named (#27079 in job 35), is now mostly caught upstream. E is still the only meaning check for:
 
 - Escalate rewrites with no restore behind them: flagged lines and lines failing QC that never went through a re-review restore. These are most of the 22 rewrites in job 34; Part B reached only 5.
 - Losses the restore note did not name. The block names one fact; the rewrite can drop another.

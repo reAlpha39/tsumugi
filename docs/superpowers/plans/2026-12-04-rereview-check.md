@@ -11,7 +11,7 @@
 
 **Tech Stack:** Python 3.12, SQLAlchemy, FastAPI, pytest; React and TypeScript with vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-04-rereview-check-design.md`. Evidence: `docs/2026-12-04-rereview-cascade-2-{protocol,results}.md`. Reference prototype (tested on the owner's data): `.superpowers/rereview-cascade-2/{build.py,system.txt,user.txt}` (git-ignored; read it, don't import it).
+**Spec:** `docs/superpowers/specs/2026-12-04-rereview-check-design.md`. Evidence: `docs/records/2026-12-04-rereview-cascade-2-{protocol,results}.md`. Reference prototype (tested on the owner's data): `.superpowers/rereview-cascade-2/{build.py,system.txt,user.txt}` (git-ignored; read it, don't import it).
 
 ## Global Constraints
 

@@ -114,7 +114,7 @@ git commit -m "feat: accept derived English forms in glossary QC"
 ### Task 2: measured check on copies (controller runs it, no model call)
 
 **Files:**
-- Create: `docs/2026-11-14-derived-forms-check.md` (results; line ids, terms and the matched English word only, no other game text)
+- Create: `docs/records/2026-11-14-derived-forms-check.md` (results; line ids, terms and the matched English word only, no other game text)
 - One-off script in the session scratchpad, not the repository, behind `if __name__ == "__main__":`
 
 **Interfaces:**
@@ -126,13 +126,13 @@ git commit -m "feat: accept derived English forms in glossary QC"
 
 - [ ] **Step 3: Read every cleared pair.** It passes only if each cleared line really renders the term (the matched word is a derived form of the entry's English with the entry's meaning). Any cleared pair that does not is a defect: fix it in Task 1 and repeat Step 2.
 
-- [ ] **Step 4: Write the results and update the docs.** `docs/2026-11-14-derived-forms-check.md`: counts per project (old, new, cleared), the verdict, and each cleared pair (line id, term, matched word, judgement). Add a line to the Part 1 status in `AGENTS.md` and to the glossary QC section of `docs/known-limits.md` (what is still not matched: arbitrary compounds, other senses).
+- [ ] **Step 4: Write the results and update the docs.** `docs/records/2026-11-14-derived-forms-check.md`: counts per project (old, new, cleared), the verdict, and each cleared pair (line id, term, matched word, judgement). Add a line to the Part 1 status in `AGENTS.md` and to the glossary QC section of `docs/known-limits.md` (what is still not matched: arbitrary compounds, other senses).
 
 - [ ] **Step 5: Commit**
 
 Another session may hold uncommitted edits in `AGENTS.md` on `main`: commit only this part's lines (build the blob from `HEAD`'s file with `git hash-object -w` and `git update-index --cacheinfo`, and apply the same edit to the working copy).
 
 ```bash
-git add docs/2026-11-14-derived-forms-check.md AGENTS.md docs/known-limits.md
+git add docs/records/2026-11-14-derived-forms-check.md AGENTS.md docs/known-limits.md
 git commit -m "docs: measure derived forms in glossary QC on dc5 and dc5fl copies"
 ```

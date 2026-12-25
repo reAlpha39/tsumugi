@@ -6,7 +6,7 @@ Date: 2026-12-21. Status: reviewed (opus, 2026-12-21); revised after review.
 
 Escalate makes one call per line: `ESCALATE_CHUNK_SIZE` is 1, and each call carries about 19.5k input tokens of scene. On live `one-night-after`, job 31 escalated 1,142 lines. Sol's quota ran out part way, and 765 lines went to the DeepSeek fallback.
 
-The pilot on 2026-12-20 grouped up to 5 lines of one file per call, with one view of the scene (`docs/2026-12-20-escalate-grouping-results.md`). It passed every bar the owner had set:
+The pilot on 2026-12-20 grouped up to 5 lines of one file per call, with one view of the scene (`docs/records/2026-12-20-escalate-grouping-results.md`). It passed every bar the owner had set:
 
 | | One line per call | Grouped |
 |---|---|---|

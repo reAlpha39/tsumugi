@@ -8,7 +8,7 @@ Date: 2026-12-24. Status: built, merged (`0f1ccee1`), deployed and field-checked
 
 When a review wants to restore, flag or rewrite a line whose only earlier change is Fluency's, the check asks the Escalate runner about that line, one line per call. On real `one-night-after` rewrites Sol disputes about 13% of the lines, so a full pass needs about 1,330 calls and about 310 Sol credits (est.).
 
-A test on 2026-12-24 sent all disputed lines of one review request in one call (`docs/2026-12-24-grouped-check-results.md`). It passed its frozen bars:
+A test on 2026-12-24 sent all disputed lines of one review request in one call (`docs/records/2026-12-24-grouped-check-results.md`). It passed its frozen bars:
 
 | | Grouped | One line per call |
 |---|---|---|

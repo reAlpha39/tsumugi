@@ -2,12 +2,12 @@
 
 **Intent:** stop one Draft slip from being copied into later lines.
 
-Draft's prompt showed the previous 10 lines of the file with their current English. On DOINAKA, a slip on #76 ("Not just a day off") was copied by Draft into #91, and Fluency then harmonised #84 and #87 to it (`docs/2026-11-30-draft-attrib-results.md`). With the right #76 in view, #91 was right in 30 of 30 drafts.
+Draft's prompt showed the previous 10 lines of the file with their current English. On DOINAKA, a slip on #76 ("Not just a day off") was copied by Draft into #91, and Fluency then harmonised #84 and #87 to it (`docs/records/2026-11-30-draft-attrib-results.md`). With the right #76 in view, #91 was right in 30 of 30 drafts.
 
 **Decision:** Draft's `{{history}}` shows each earlier line's Japanese (with its speaker) and never its English. It is the default for every project, with no setting: a switch nobody uses is code to keep. Draft's preview is already Japanese only.
 
 **Evidence:**
-- **Pilot result** (`docs/2026-12-01-draft-source-history-results.md`, 12 DOINAKA scenes, 1,582 lines): gates pass; the owner's blind read 7–5 for Japanese-only; the Codex meaning gate 5 against 5.
+- **Pilot result** (`docs/records/2026-12-01-draft-source-history-results.md`, 12 DOINAKA scenes, 1,582 lines): gates pass; the owner's blind read 7–5 for Japanese-only; the Codex meaning gate 5 against 5.
 - **What it shows:** non-inferiority on one game. The benefit is argued from the cascade measurement.
 
 **Approaches considered:**
