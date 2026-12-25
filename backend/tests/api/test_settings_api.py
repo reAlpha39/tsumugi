@@ -3,9 +3,17 @@ import logging
 
 import keyring
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
 
+from app.api.settings import WORKSPACE_BUSY
+from app.core import proc
 from app.core.config import SETTINGS_FILE, config_dir, load_settings
 from app.core.secrets import SERVICE, get_key, set_key
+from app.db import session as db_session
+from app.db.models import Job
+from app.translation import studio_try
 from app.translation.pipeline import runner_for
 
 URL = "http://127.0.0.1:11434/v1"
@@ -368,7 +376,7 @@ def test_host_settings_partial_update_and_clear(client, tmp_path):
     le.write_bytes(b"MZ")
     r = client.put(
         "/api/settings/host",
-        json={"port": 9000, "workspace_root": str(tmp_path / "w2"), "locale_emulator_path": str(le)},
+        json={"port": 9000, "locale_emulator_path": str(le)},
     )
     assert r.status_code == 200
     saved = load_settings()
@@ -378,21 +386,118 @@ def test_host_settings_partial_update_and_clear(client, tmp_path):
     assert load_settings().locale_emulator_path is None and load_settings().port == 9000
 
 
-def test_host_settings_wait_for_a_restart(client, app, project_slug, tmp_path):
-    running = app.state.settings
+@pytest.fixture
+def no_open_projects():  # the open databases outlive a test, and one that left a job running would refuse a new workspace
+    db_session.open_db.cache_clear()
+
+
+def test_host_paths_apply_at_once(client, app, tmp_path):
     le = tmp_path / "x.exe"
     le.write_bytes(b"MZ")
-    body = {"port": 9000, "workspace_root": str(tmp_path / "w2"), "bind_host": "127.0.0.1", "locale_emulator_path": str(le)}
+    body = {"locale_emulator_path": str(le), "agy_path": "C:/agy.exe", "codex_path": "C:/codex.exe", "user_tools_dir": "D:/tools"}
     assert client.put("/api/settings/host", json=body).status_code == 200
-    assert app.state.settings == running  # the UI says "Takes effect after restart"
-    assert [p["id"] for p in client.get("/api/projects").json()] == [project_slug]  # still the running workspace
-    client.put("/api/settings/runners", json=[RUNNER])  # later saves keep the pending host settings
+    assert {k: getattr(app.state.settings, k) for k in body} == body
+    assert client.put("/api/settings/host", json=dict.fromkeys(body)).status_code == 200  # null clears
+    assert {k: getattr(app.state.settings, k) for k in body} == dict.fromkeys(body)
+
+
+def test_bind_host_and_port_wait_for_a_restart(client, app):
+    running = app.state.settings
+    assert client.put("/api/settings/host", json={"port": 9000, "bind_host": "127.0.0.1"}).status_code == 200
+    assert app.state.settings == running  # the UI says "Bind host and port take effect after restart"
+    client.put("/api/settings/runners", json=[RUNNER])  # later saves keep the waiting pair
+    client.put("/api/settings/host", json={"agy_path": "C:/agy.exe"})
     client.post("/api/settings/token/regenerate")
     saved = load_settings()
-    assert (saved.port, saved.workspace_root, saved.bind_host) == (9000, tmp_path / "w2", "127.0.0.1")
-    assert saved.locale_emulator_path == str(le) and saved.runners[0].name == "local"
+    assert (saved.port, saved.bind_host, saved.agy_path) == (9000, "127.0.0.1", "C:/agy.exe")
+    assert saved.runners[0].name == "local"
     assert saved.access_token == app.state.settings.access_token != running.access_token
-    assert (app.state.settings.port, app.state.settings.workspace_root) == (running.port, running.workspace_root)
+    assert (app.state.settings.port, app.state.settings.bind_host) == (running.port, running.bind_host)
+
+
+def test_a_changed_workspace_applies_at_once_and_closes_the_old_one(no_open_projects, client, app, project_slug, tmp_path):
+    old = app.state.settings.workspace_root
+    assert [p["id"] for p in client.get("/api/projects").json()] == [project_slug]
+    # the folder does not exist yet: the first project makes it
+    assert client.put("/api/settings/host", json={"workspace_root": str(tmp_path / "w2")}).status_code == 200
+    assert app.state.settings.workspace_root == load_settings().workspace_root == tmp_path / "w2"
+    assert client.get("/api/projects").json() == []
+    assert client.get(f"/api/projects/{project_slug}").status_code == 404
+    assert not db_session._makers  # Windows cannot move or delete a folder whose database is open
+    assert client.put("/api/settings/host", json={"workspace_root": str(old)}).status_code == 200
+    assert [p["id"] for p in client.get("/api/projects").json()] == [project_slug]
+
+
+def _refuses_a_new_workspace(client, app, tmp_path):
+    running, saved = app.state.settings, load_settings()
+    body = {"workspace_root": str(tmp_path / "w2"), "agy_path": "C:/agy.exe", "port": 9000}
+    r = client.put("/api/settings/host", json=body)
+    assert (r.status_code, r.json()["detail"]) == (409, WORKSPACE_BUSY)
+    assert (app.state.settings, load_settings()) == (running, saved)  # nothing saved, the other fields included
+    # the form sends every field on each save: an unchanged workspace is no reason to refuse
+    same = {**body, "workspace_root": str(running.workspace_root)}
+    assert client.put("/api/settings/host", json=same).status_code == 200
+    assert app.state.settings.agy_path == "C:/agy.exe"
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "paused", "cancelled"])
+def test_a_live_job_keeps_the_workspace(no_open_projects, client, app, project_slug, db_for, tmp_path, status):
+    with db_for(project_slug) as db:  # cancelled without an end is still stopping
+        db.add(Job(stage="draft", status=status))
+        db.commit()
+    _refuses_a_new_workspace(client, app, tmp_path)
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_an_assistant_turn_keeps_the_workspace(no_open_projects, client, app, tmp_path, stopping):
+    turns = app.state.assistant_turns
+    turns.start("other")
+    if stopping:
+        turns.stop("other")
+    _refuses_a_new_workspace(client, app, tmp_path)
+
+
+def test_a_prompt_try_keeps_the_workspace(no_open_projects, client, app, tmp_path, monkeypatch):
+    monkeypatch.setitem(studio_try._active, "other", 1)
+    _refuses_a_new_workspace(client, app, tmp_path)
+
+
+@pytest.mark.parametrize("make", ["relative", "blank", "file"])
+def test_a_workspace_must_be_the_full_path_to_a_folder(client, app, tmp_path, make):
+    running = app.state.settings
+    file = tmp_path / "notes.txt"
+    file.write_text("x")
+    path = {"relative": "projects", "blank": "", "file": str(file)}[make]
+    r = client.put("/api/settings/host", json={"workspace_root": path, "port": 9000})
+    assert (r.status_code, r.json()["detail"]) == (422, "Workspace root must be the full path to a folder")
+    assert app.state.settings == running and load_settings().port != 9000
+
+
+@pytest.mark.parametrize("drive_gone", [True, False])
+def test_unreadable_projects_can_be_left_only_when_their_workspace_is_gone(no_open_projects, client, app, tmp_path, drive_gone):
+    running = app.state.settings
+    broken = running.workspace_root / "gone" / "project.db"  # no such folder, so reading it fails
+    db_session._makers[broken] = sessionmaker(create_engine(f"sqlite:///{broken}"))
+    body = {"workspace_root": str(tmp_path / "w2")}
+    if drive_gone:
+        assert client.put("/api/settings/host", json=body).status_code == 200
+        assert app.state.settings.workspace_root == tmp_path / "w2"
+        return
+    running.workspace_root.mkdir(parents=True)
+    with pytest.raises(OperationalError):  # another project there may hold a live job
+        client.put("/api/settings/host", json=body)
+    assert (app.state.settings, load_settings().workspace_root) == (running, running.workspace_root)
+    db_session.open_db.cache_clear()
+
+
+def test_a_stop_in_the_old_workspace_does_not_reach_the_new_one(no_open_projects, client, tmp_path):
+    owner = ("same-slug", 1)  # job ids start again in each project's database
+    with proc.owned_by(owner):
+        proc.kill_owned(owner)
+        assert proc.is_cancelled()
+    assert client.put("/api/settings/host", json={"workspace_root": str(tmp_path / "w2")}).status_code == 200
+    with proc.owned_by(owner):
+        assert not proc.is_cancelled()
 
 
 @pytest.mark.parametrize("make", ["folder", "missing", "not_exe"])

@@ -164,6 +164,13 @@ def drop_owner(owner: Owner) -> None:
         _cancel_callbacks.pop(owner, None)
 
 
+def drop_all_owners() -> None:
+    """For a changed workspace, whose projects may reuse the old one's names and job ids. Nothing may be running."""
+    with _cancel_lock:
+        _cancel_events.clear()
+        _cancel_callbacks.clear()
+
+
 def _kill_logged(proc: subprocess.Popen) -> None:
     """Never raises: one failed kill is logged and does not spare the others."""
     try:

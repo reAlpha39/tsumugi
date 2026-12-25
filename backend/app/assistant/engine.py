@@ -76,6 +76,11 @@ class TurnRegistry:
             handle = self._turns.get(slug)
             return handle.partial if handle else None
 
+    def busy(self):
+        """Whether a turn runs or is still stopping, in any project."""
+        with self._lock:
+            return bool(self._turns or self._stopped)
+
     def running_any(self):
         with self._lock:
             return bool(self._turns)

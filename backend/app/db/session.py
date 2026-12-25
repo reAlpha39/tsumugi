@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
 
-from sqlalchemy import create_engine, event, exists, insert, literal, select, update
+from sqlalchemy import and_, create_engine, event, exists, insert, literal, or_, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -122,12 +122,22 @@ def close_db(db_path: Path) -> None:
             maker.kw['bind'].dispose()
 
 
+def has_live_job() -> bool:
+    """Whether a project this process has open holds a job that is queued, running, paused or still stopping."""
+    live = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None)))
+    for maker in list(_makers.values()):
+        with maker() as db:
+            if db.scalars(select(Job.id).where(live).limit(1)).first():
+                return True
+    return False
+
+
 def _clear_db_cache() -> None:
     for path in list(_makers):
         close_db(path)
 
 
-open_db.cache_clear = _clear_db_cache  # type: ignore[attr-defined]  # tests start a "new server process"
+open_db.cache_clear = _clear_db_cache  # type: ignore[attr-defined]  # a changed workspace; tests start a "new server process"
 
 
 def _enable_wal(cur: sqlite3.Cursor) -> None:

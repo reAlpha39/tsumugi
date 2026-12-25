@@ -41,7 +41,7 @@ test('saving sends every field, and an empty Locale Emulator, agy path and tools
   await userEvent.type(screen.getByLabelText('Port'), '9000')
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
   expect(put).toHaveBeenCalledWith({ ...hostBody, port: 9000 })
-  expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Saved\.$/)
 })
 
 test('the agy path and the extra tools folder are saved with the rest, and shown as the server saved them', async () => {
@@ -51,7 +51,7 @@ test('the agy path and the extra tools folder are saved with the rest, and shown
   await userEvent.type(screen.getByLabelText('Extra tools folder'), 'D:/tools')
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
   expect(put).toHaveBeenCalledWith({ ...hostBody, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' })
-  expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Saved\.$/)
   expect(screen.getByLabelText('agy path')).toHaveValue('C:/agy/agy.exe')
   expect(screen.getByLabelText('Extra tools folder')).toHaveValue('D:/tools')
 })
@@ -97,7 +97,7 @@ test('onDirtyChange follows the six fields against what was last saved', async (
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
-  expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Saved\.$/)
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 
   await userEvent.type(screen.getByLabelText('Bind host'), '1')
@@ -181,4 +181,37 @@ test('host settings, LAN access and the access token are three titled cards', ()
   expect(cards[0]).toContainElement(screen.getByRole('button', { name: 'Save host settings' }))
   expect(cards[1]).toContainElement(screen.getByLabelText('Allow host actions from the LAN'))
   expect(cards[2]).toContainElement(screen.getByRole('button', { name: 'Regenerate token' }))
+})
+
+test('only Bind host and Port say that they wait for a restart', () => {
+  render(<HostAccess host={host} />)
+  const note = screen.getByText('Bind host and port take effect after restart.')
+  for (const name of ['Bind host', 'Port']) expect(screen.getByLabelText(name)).toHaveAccessibleDescription(note.textContent!)
+  expect(screen.getByLabelText('Workspace root')).not.toHaveAccessibleDescription()
+})
+
+test('a saved workspace that differs is reported, and any other save is not', async () => {
+  const onWorkspaceChange = vi.fn()
+  const put = vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...host, agy_path: 'agy' })
+  render(<HostAccess host={host} onWorkspaceChange={onWorkspaceChange} />)
+  await userEvent.type(screen.getByLabelText('agy path'), 'agy')
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Saved.')
+  expect(onWorkspaceChange).not.toHaveBeenCalled()
+
+  put.mockResolvedValue({ ...host, workspace_root: 'D:/ws' })
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  await waitFor(() => expect(onWorkspaceChange).toHaveBeenCalledOnce())
+})
+
+test('a refused workspace shows the reason and stays unsaved', async () => {
+  const onWorkspaceChange = vi.fn()
+  const onDirtyChange = vi.fn()
+  vi.spyOn(api, 'putHostSettings').mockRejectedValue(new api.ApiError(409, { detail: 'a job is queued, running or paused' }))
+  render(<HostAccess host={host} onWorkspaceChange={onWorkspaceChange} onDirtyChange={onDirtyChange} />)
+  await userEvent.type(screen.getByLabelText('Workspace root'), '2')
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(await findToast()).toHaveTextContent('a job is queued, running or paused')
+  expect(onWorkspaceChange).not.toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
