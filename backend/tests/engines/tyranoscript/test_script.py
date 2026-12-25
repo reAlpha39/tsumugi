@@ -174,3 +174,22 @@ def test_the_encodings_the_game_reads(encoding):
 def test_other_encodings_are_refused(data):
     with pytest.raises(ScriptError, match="neither UTF-8 nor UTF-16"):
         decode(data)
+
+
+@pytest.mark.parametrize("size", ["9" * 5000, "12345", "６０", "²", "big"])
+def test_a_size_that_cannot_be_real_is_ignored(size):
+    text = f"[font size=30][font size={size}]あ[l]"
+    assert [m.font_size for m in read_messages(read_tokens(text), {})] == [30]
+
+
+@pytest.mark.parametrize(
+    "text, raw, size",
+    [
+        ("[l] [font size=60]わあ[l]", "わあ", 60),
+        ('[l]　[ruby text="かん"]漢字[l]', '[ruby text="かん"]漢字', None),
+        ("わあ[font size=60]　[r][l]", "わあ", None),
+        ("あ[r]　[r]い[l]", "あ[r]　[r]い", None),
+    ],
+)
+def test_a_blank_piece_is_neither_first_nor_last(text, raw, size):
+    assert [(m.raw, m.font_size) for m in read_messages(read_tokens(text), {})] == [(raw, size)]

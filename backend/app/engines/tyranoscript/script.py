@@ -24,6 +24,8 @@ _ATTR = re.compile(r"""([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|((?:[^ ]*\S)?))"""
 _ENDERS = frozenset(
     ("l", "p", "cm", "er", "ct", "s", "jump", "call", "return", "glink", "link", "endlink", "button")
 )
+# A size the browser can read and the database can hold.
+_SIZE = re.compile(r"[0-9]{1,4}")
 _CLEARS = frozenset(("cm", "er", "ct", "resetfont"))
 # Tags whose content is no message, with the tag that closes each.
 _SKIPPED = {"iscript": "endscript", "html": "endhtml", "macro": "endmacro"}
@@ -225,7 +227,7 @@ class _Reader:
         else:
             if tag == "font":
                 size = tag_attrs(token).get("size")
-                self.size = int(size.value) if size and size.value.isdecimal() else self.size
+                self.size = int(size.value) if size and _SIZE.fullmatch(size.value) else self.size
             self.run.append((number, self.size))
 
     def _button(self, number: int, token: Token) -> None:
@@ -234,8 +236,13 @@ class _Reader:
             self.messages.append(Message("choice", "", text.value, (text.value,), None, token.line, number, number))
 
     def _close(self) -> None:
-        texts = [at for at, (number, _) in enumerate(self.run) if self.tokens[number].kind == "text"]
-        if texts and any(self.tokens[self.run[at][0]].value.strip() for at in texts):
+        # A blank piece is drawn, but it is neither a message's first text nor its last.
+        texts = [
+            at
+            for at, (number, _) in enumerate(self.run)
+            if self.tokens[number].kind == "text" and self.tokens[number].value.strip(_SPACE)
+        ]
+        if texts:
             first, last = texts[0], texts[-1]
             size = self.run[first][1]
             # Ruby belongs to the character after it, so it is part of the message that starts there.
