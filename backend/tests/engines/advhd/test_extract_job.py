@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app import advhd_extract
+from app import advhd_extract, siglus_extract
 from app.advhd_extract import run_advhd_extract, start_advhd_extract
 from app.core.config import Settings
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
@@ -274,25 +274,35 @@ def test_a_missing_or_odd_archive_record_knows_no_archive(tmp_path, record):
 def test_a_stop_leaves_dump_and_the_stored_reader(make, run_job, monkeypatch, when):
     ctx, game = make(STORY)
     assert job_of(ctx, run_job(ctx))[0].status == "done"
-    before = snapshot(dump_dir(ctx))
+    before, lines = snapshot(dump_dir(ctx)), lines_of(ctx)
     advhd_game(game.parent, {"Rio1.arc": {"01_00.ws2": WIDE}, "Rio2.arc": {"02_00.ws2": WIDE}})
-    read = []
-    original = archive_swap.original_for_read
+    reached = []  # what ran when the Stop came
 
-    def stop(target, *args):
-        read.append(target.name)
+    def stop() -> None:
         with ctx.Session() as db:
             db.query(Job).filter(Job.status == "running").update({"status": "cancelled"})
             db.commit()
-        return original(target, *args)
+
+    original_read, original_copy = archive_swap.original_for_read, siglus_extract._copy_tree
+
+    def stop_while_reading(target, *args):
+        reached.append(target.name)
+        stop()
+        return original_read(target, *args)
+
+    def stop_after_the_copy(stage, fresh):  # the real publish: its own check comes between the copy and the swap
+        original_copy(stage, fresh)
+        reached.append(fresh.name)
+        stop()
 
     if when == "reading":
-        monkeypatch.setattr(archive_swap, "original_for_read", stop)
+        monkeypatch.setattr(archive_swap, "original_for_read", stop_while_reading)
     else:
-        monkeypatch.setattr(advhd_extract, "_publish", lambda *a: False)  # the Stop the publish's own check sees
+        monkeypatch.setattr(siglus_extract, "_copy_tree", stop_after_the_copy)
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "cancelled"
-    assert read == (["Rio1.arc"] if when == "reading" else [])  # no archive is read after the Stop
+    assert reached == (["Rio1.arc"] if when == "reading" else ["dump.new"])  # no archive is read after the Stop
+    assert lines_of(ctx) == lines and not dump_dir(ctx).with_name("dump.new").exists()
     assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
     assert snapshot(dump_dir(ctx)) == before and reader_of(ctx) == "cp932-3"
     assert not (ctx.dir / advhd_extract.WORK).exists()
