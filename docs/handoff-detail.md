@@ -223,4 +223,18 @@ Six tasks on `feat/tyranoscript-import`, each reviewed, then a whole-branch revi
 - **Damaged files.** The first version of two regexes took quadratic time, so 1 MB of junk in one tag would have held the server for over an hour. It now takes 0.6 s. Thousands of macros that call each other can still cost some seconds.
 - **A backup that is itself our patch** is refused, so a later import can never read our English as the source.
 
-Repeat the real-game check with `TYRANOSCRIPT_REAL_GAME` in `local.env` (`tools/README.md`). For Part 2: add the engine to `_IMPORT_RECORDS` in `patching.py`, and look at the place there that takes the default font size only for BGI.
+Repeat the real-game check with `TYRANOSCRIPT_REAL_GAME` in `local.env` (`tools/README.md`).
+
+### TyranoScript build and install, Part 2 (2026-12-25)
+
+Six tasks on `feat/tyranoscript-build`, each reviewed, then a whole-branch review with nothing to fix before the merge. Decisions made while building:
+
+- **A fill tag beside a blank.** A full-width space next to a message on its line is a piece of text of its own. New text would join it, and Build would refuse the script, so `[eval exp="0"]` stands between them.
+- **Every shown name counts.** The engine keeps each `jname` an id ever had, so all of them are changed to the id on `#` lines, not only the last one.
+- **An archive is ours when its marker says so and its files lie where we put them** (`asar.is_rewrite_of`). The marker alone also survives the game's own `.tpatch` step, and the recorded hash is missing after a cut-off install.
+- **A broken tag in a translation** is normally stopped by QC. A project can ignore that rule, so Build answers with the script and the line.
+- **Parked:** an id spelled like another character's shown name that stays Japanese (known limits).
+
+The checks with the game's own parser and in the headless browser are scripts in `.superpowers/tyrano-probe/` (git-ignored). `TYRANOSCRIPT_REAL_GAME` also runs a whole build, install and uninstall on a copy of the archive.
+
+**Driving the real game (field check, 2026-12-25).** An Electron game takes `--remote-debugging-port`, so `ssh -L 9333:127.0.0.1:9333 <host> '<game>.exe --remote-debugging-port=9333 --mute-audio'` plays it from the Mac with no window on the owner's screen. The scripts are in `.superpowers/tyrano-probe/part2/field/` (git-ignored). Three things cost time: record at the engine's `l` tag, because polling the screen misses lines; save only while no text is being added, because the engine refuses such a save to a player and a script that forces one gets a save that hangs; and load a save only from a settled title (`title.ks`, its `[s]` tag), or the title's own script skips one line. Voices are `playse` calls with `stop=true`. Back up the `.sav` files beside the exe first.

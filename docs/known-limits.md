@@ -522,17 +522,18 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A file marked read-only in Windows gives "close the game and try again", which does not help. Clear the mark. None of the five test games has one.
 - A save made before the patch was installed is untested.
 
-## TyranoScript (import)
+## TyranoScript
 
-- Build and Install are not there yet.
+Import:
+
 - Only games packed as `resources/app.asar` are recognised, not a loose `resources/app` folder, NW.js or a single exe.
 - Text in `[ptext]`, `[mtext]`, `[html]`, `[iscript]`, macros and images is not imported. The import log counts only the plain text in macros and the text of `[ptext]` and `[mtext]`; a `[glink]` inside a macro is not counted.
 - The text of `[dialog]` boxes is neither imported nor counted.
 - A message or a choice with text that starts with `&` or `%` is left out and named in the import log, because the game runs such text as code. The test game has none.
 - A message or a choice that the shared tag code would read differently from the game is left out and named too: it starts with `;`, `*`, `@` or `//`, it is a message or a `[link]` choice with `[[` inside its text, or it is a `[glink]` choice with a single `[…]` in its text, such as `[Yes]` (one with `[[…]]` is kept). The test game has none.
 - UTF-16 scripts are read only in the little-endian form with a byte order mark. A big-endian or Shift-JIS script is listed as unreadable.
-- A name written on a `#` line without a `[chara_new]` will stay Japanese in the name box. The import log names these.
-- The width of a row is an estimate (0.52 of the font size per letter).
+- A name written on a `#` line without a `[chara_new]` stays Japanese in the name box. The import log names these.
+- The width of a row is an estimate (0.52 of the font size per letter). A line with many wide letters can wrap earlier than QC expects, and a single word longer than a row runs off the screen.
 - A `]` inside a quoted value ends the tag, unless a `[` in the value opened it, as in the test game's version. Newer versions of the engine allow it. This is for a tag in brackets; on an `@` line a `]` does not end the tag. In brackets, `[glink text="a]b"]` gives a choice `"a` and a message `b"]`, and the import log names neither.
 - There is one text box for the whole game, each value from the first `[position]` that has it. A game with several windows may need the width and rows set by hand.
 - An `[if]` and `[else]` inside one message give one line with both branches in it.
@@ -540,6 +541,27 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The normal font size is read from the game, and no Settings field shows or changes it.
 - The replay copies of a scene are separate lines. "Repeated scenes" fills them at the end of a run (10 or more lines in a row); an edit by hand to one does not reach the other.
 - One game was tested.
+
+Build:
+
+- A project imported before 2026-12-25's Part 2 should be imported again before its first Build. Its record lacks the scripts without lines or names, so a `#` line in one of those keeps the Japanese name, and the game no longer finds the character. The same holds for a script the import could not read.
+- A save made before the Install shows Japanese speaker names until a new game is started, and the line on screen at the time of that save stays Japanese once.
+- A translation that puts text on both sides of a tag that stood at the edge of the Japanese line adds one to the tag count. An older save in that script, after that line, then loads one tag early.
+- A speaker's name is shared by the whole game, so a line that is still Japanese shows the English name too.
+- Two or more spaces in a row are drawn as one.
+- A `[chara_ptext name=…]` written out by hand with a shown name is not changed, so it shows Japanese. Only `#` lines are.
+- A `#` line gets the character's id. If it runs before that character's `[chara_new]`, the name box shows the id. If the id is spelled like another character's shown name that stays Japanese, the line goes to that other character.
+- An id with a `:` in it, or an `@` tag with an unbalanced bracket inside a message (`@emb exp="f.a[']']"`), refuses the whole Build. The message names the script, not the line.
+- The invisible U+200B at the end of a name that would collide with another was not seen in the game's own font.
+
+Install:
+
+- It needs free space for a second copy of the archive, about 1 GB, which stays in use until Uninstall.
+- An archive that marks a changed script `integrity` or `unpacked` is refused, and only at Install. The packer `asar` has written `integrity` on every file since version 3.1.0 (September 2021), so newer games may well be refused. Electron checks the mark only when the game's maker turned that on. No such game has been tested.
+- A `.tpatch` from the maker, added while our patch is installed, changes `app.asar`. Install and Uninstall then refuse, and an import reads the older backup without saying so. Put `app.asar.tsumugi-orig` back by hand, add the maker's patch again, and import.
+- The patch of a deleted project can be taken out only by hand (`app.asar.tsumugi-orig` back to `app.asar`) or by a new project with the same title. The message asks to uninstall it in the project it names.
+- After a second Install that was cut off right at its end, Uninstall says the archive is not the patch we installed. Install again puts it right.
+- Two projects that install into one game folder in the same instant are not kept apart.
 
 ## Repeated scenes
 

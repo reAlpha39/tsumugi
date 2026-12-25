@@ -27,7 +27,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 | Hibiki (`CucumberEngine`) | `.ks` in `.dat` | `.dat` |
 | CatSystem2 | `.cst` in `.int` | one added `updateNN.int` |
 | NScripter2 | `.txt`, loose or in `.ns2` | loose scripts and `system.lua` |
-| TyranoScript | `.ks` in `app.asar` | import only so far |
+| TyranoScript | `.ks` in `app.asar` | repacked `app.asar` |
 
 ## Requirements
 

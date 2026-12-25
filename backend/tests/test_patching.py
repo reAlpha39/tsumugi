@@ -1183,6 +1183,19 @@ def test_collect_exports_makes_nscripter2_script_text(db, project, line_type, tr
     assert [m.body for m in messages["02_s00"]] == [body]
 
 
+@pytest.mark.parametrize("line_type", ["dialogue", "choice"])
+def test_collect_exports_hands_tyranoscript_text_over_as_stored(db, project, line_type):
+    project.engine = "tyranoscript"
+    script = ScriptFile(relative_path="a.ks", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type=line_type, source_raw="\u3042", source_hash="h0",
+                translation="[[note] go [wait time=1]on", status="accepted"))
+    db.commit()
+    messages = collect_exports(db, project, TyranoScriptAdapter(load_settings()))
+    assert [m.body for m in messages["a.ks"]] == ["[[note] go [wait time=1]on"]
+
+
 def test_a_heart_does_not_stop_an_nscripter2_build(tmp_path, monkeypatch):
     ctx = _one_line_project(tmp_path, "nscripter2", "02_s00")
     with ctx.Session() as db:

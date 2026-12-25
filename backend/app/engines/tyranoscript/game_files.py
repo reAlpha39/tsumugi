@@ -16,6 +16,7 @@ from app.engines.tyranoscript.asar import Archive, AsarError, open_archive
 from app.engines.yuris.adapter import _is_ours
 
 ARCHIVE = "resources/app.asar"
+META_FILE = "tyranoscript-import.json"  # the import record, in `source/`
 MARKER = "tsumugi.json"  # in our patched archive only: {"project": ..., "original_sha256": ...}
 
 _FIRST_SCENE = "data/scenario/first.ks"
@@ -39,7 +40,7 @@ def open_game(folder: Path) -> Archive:
         if MARKER not in archive.entries:
             return archive
         backup = backup_of(path)
-        if not _is_ours(backup, _original_sha256(archive)):
+        if not _is_ours(backup, read_marker(archive).get("original_sha256")):
             raise ImportFailed(ARCHIVE, 0, _NO_ORIGINAL)
         original = open_archive(backup)
         if MARKER in original.entries:  # the hash matches, but the backup is a patch of ours itself
@@ -49,11 +50,10 @@ def open_game(folder: Path) -> Archive:
         raise ImportFailed(ARCHIVE, 0, str(error)) from error
 
 
-def _original_sha256(patch: Archive) -> str | None:
-    """The hash our marker records, or None when the marker cannot be read."""
+def read_marker(archive: Archive) -> dict:
+    """What our marker says, or `{}` when it cannot be read."""
     try:
-        marker = json.loads(patch.read(MARKER))
-    except (ValueError, RecursionError):
-        return None
-    sha256 = marker.get("original_sha256") if isinstance(marker, dict) else None
-    return sha256 if isinstance(sha256, str) else None
+        marker = json.loads(archive.read(MARKER))
+    except (KeyError, ValueError, RecursionError):
+        return {}
+    return marker if isinstance(marker, dict) else {}

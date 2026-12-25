@@ -4,18 +4,26 @@ Layout: four little-endian uint32 (4, the header size `hs`, `hs - 4`, the JSON's
 zeros up to a multiple of 4. A file's bytes start at `8 + hs` plus its offset. The JSON nests folders as
 `{"files": {name: ...}}`. The bytes come from a user's game folder: a malformed table gives `AsarError`. The names in it
 are only ever keys here, never a path on disk.
+
+A patched archive keeps every byte of the original's files where it was, counted from where they start, and appends the
+changed ones, so a gigabyte is copied but never unpacked.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import struct
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 
 _HEADER = struct.Struct("<IIII")
 _PICKLE = 4  # the first number is always the size of the second
+_PIECE = 1 << 20
+_MARKS = ("unpacked", "integrity", "link")  # the bytes are elsewhere, or the game checks them against a hash
 
 
 class AsarError(ValueError):
@@ -32,6 +40,7 @@ class Entry:
 class Archive:
     path: Path
     entries: Mapping[str, Entry]  # "data/scenario/first.ks", letter case as stored
+    start: int  # where the files' bytes start
 
     def read(self, name: str) -> bytes:
         entry = self.entries[name]
@@ -47,14 +56,84 @@ class Archive:
 
 def open_archive(path: Path) -> Archive:
     """Reads the table only: an archive can hold a gigabyte of pictures and voices."""
+    return _open(path)[1]
+
+
+def _open(path: Path) -> tuple[dict, Archive]:
+    """Also gives the JSON as read: a new table is made from it, because `entries` drops what it does not know."""
     file_size = path.stat().st_size
     with path.open("rb") as file:
         try:
             table, start = _read_table(file.read(_HEADER.size), file, file_size)
-            entries = dict(_entries(json.loads(table.decode("utf-8")), "", start, file_size))
+            tree = json.loads(table.decode("utf-8"))
+            entries = dict(_entries(tree, "", start, file_size))
         except (ValueError, KeyError, RecursionError) as error:  # deep nesting is a RecursionError
             raise AsarError(f"the table of {path.name} cannot be read") from error
-    return Archive(path, entries)
+    return tree, Archive(path, entries, start)
+
+
+def rewrite(source: Path, files: Mapping[str, bytes], target: Path) -> str:
+    """Writes `target` as `source` with `files` in place or added, and gives its sha256.
+
+    The caller removes a `target` that failed.
+    """
+    tree, original = _open(source)
+    head = _new_head(tree, files, source.stat().st_size - original.start)
+    digest = hashlib.sha256()
+    with source.open("rb") as old, target.open("wb") as new:
+        old.seek(original.start)
+        for piece in chain([head], iter(lambda: old.read(_PIECE), b""), files.values()):
+            digest.update(piece)
+            new.write(piece)
+        new.flush()
+        os.fsync(new.fileno())
+    _check(target, digest.hexdigest(), original, files)
+    return digest.hexdigest()
+
+
+def _new_head(tree: dict, files: Mapping[str, bytes], end: int) -> bytes:
+    """The header and table with each of `files` placed after the `end` bytes the original's files take."""
+    for name, data in files.items():
+        *folders, last = name.split("/")
+        folder = tree
+        for part in folders:
+            folder = folder["files"][part]
+        node = folder["files"].setdefault(last, {})
+        for mark in _MARKS:
+            if node.get(mark):
+                raise AsarError(f"{name} is stored in a way Tsumugi cannot patch ({mark})")
+        node.update(offset=str(end), size=len(data))
+        end += len(data)
+    table = json.dumps(tree, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    padded = table + b"\0" * (-len(table) % 4)
+    header_size = 8 + len(padded)
+    return _HEADER.pack(_PICKLE, header_size, header_size - 4, len(table)) + padded
+
+
+def _check(target: Path, digest: str, original: Archive, files: Mapping[str, bytes]) -> None:
+    """The disk, not what was meant to be written, is what the game will read."""
+    with target.open("rb") as file:
+        same = hashlib.file_digest(file, "sha256").hexdigest() == digest
+    if same:
+        patched = open_archive(target)
+        same = is_rewrite_of(patched, original) and all(patched.read(name) == data for name, data in files.items())
+    if not same:
+        raise AsarError(f"{target.name} does not read back")
+
+
+def is_rewrite_of(patched: Archive, original: Archive) -> bool:
+    """Tells our patched archive from one the game's maker packed again: that one moves the files it did not change."""
+    end = original.path.stat().st_size - original.start
+    for name, old in original.entries.items():
+        new = patched.entries.get(name)
+        if new is None or (new.offset is None) != (old.offset is None):
+            return False
+        if old.offset is None:
+            continue
+        at = new.offset - patched.start
+        if at < end and (at, new.size) != (old.offset - original.start, old.size):
+            return False
+    return True
 
 
 def _read_table(head: bytes, file, file_size: int) -> tuple[bytes, int]:
