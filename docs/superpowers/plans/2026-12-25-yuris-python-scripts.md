@@ -117,9 +117,10 @@ Rules the tests pin:
   values size, line-numbers size, 0. Then the four sections, each XORed with the 4-byte key, whose phase starts again
   in each section. The key is bytes 8 to 12 of the descriptor section. A command is `id, attr count, 0, 0`; a descriptor
   `<HHII` id, type, size, offset.
-- Numbers: every attribute of `RETURNCODE`; attributes after the first of `IF`, `ELSE`, `LOOP`. Every other value must
-  start where the one before it ended, and the last must end the section; otherwise
-  `ScriptError("its values are not in order")`.
+- Numbers: every attribute of `RETURNCODE`; attributes after the first of `IF`, `ELSE`, `LOOP`.
+- `read` checks only that every size and offset lies inside the file. Values that are not in order are read like any
+  others: VNTextPatch reads such scripts (42 of 6,277 on the box), and refusing them would orphan their lines. Task 2
+  refuses to write them.
 - No descriptors: no entries, and `read` does not look up a command name (its commands cannot be decoded without a key).
 - Entries as in `read_py.groups` and `read_py.entries`. `self.py`'s `slots` shows which attributes belong to one.
 - `speaker`: the name without its voice code. With a name list in the game, a name that is neither `【…】` nor in the list
@@ -137,7 +138,8 @@ Rules the tests pin:
   - `test_a_constant_is_unescaped`: `"a\\\\b\\n「"` in the file gives `a\b\r\n「`.
   - `test_a_script_with_no_values_has_no_entries`: commands with zero attributes, `names=()`.
   - `test_what_cannot_be_read_says_so`, parametrized: not `YSTB`; cut in the middle of each section; a command id past
-    the names; more attributes than descriptors; values out of order; `b""`. Each raises `ScriptError`.
+    the names; more attributes than descriptors; a value outside its section; `b""`. Each raises `ScriptError`.
+  - `test_values_out_of_order_are_still_read`: two values swapped in the section, both entries right.
   - `test_command_names_reads_the_list` and one for a cut list (`ScriptError`).
   - `test_speaker`, parametrized: `KOH_strt_010000000100_00【こはる】` gives `【こはる】`; `よちよち` with list
     `{"【こはる】"}` gives `None`; `脩平` with an empty list gives `脩平`; `【】` gives `【】`.
@@ -171,9 +173,11 @@ show, without brackets. `write` calls `check` on its own result before it return
 
 Rules:
 
-- **Rebuild (B).** Values are joined in order; each value's offset is worked out again; a number's offset moves with the
-  value position it named (`writer.rebuild`). Section sizes: only the values size changes. First, a rebuild with nothing
-  changed must equal `script.blob`, else `ScriptError("it cannot be written back unchanged")`.
+- **Rebuild (B).** Values are joined in order; each value's offset is worked out again; the offset of an `IF`, `ELSE` or
+  `LOOP` number moves with the value position it named (`writer.rebuild`). A `RETURNCODE` descriptor stays the same
+  bytes: its size is a message number and its offset is 0. Only the values size changes in the header. First, a rebuild
+  with nothing changed must equal `script.blob`, else `ScriptError("it cannot be written back unchanged")`. Values that
+  do not follow each other from 0 to the end of the section give the same error.
 - **The sentence (C, D).** Join the slots' shown text (a variable adds nothing) and find the sentence in it: between the
   opening and closing mark when the entry has a name, else after a leading voice code. The slots it touches are those
   that overlap it, and variables or empty slots at a position from its start to its end. Slots before and after stay the
@@ -195,8 +199,10 @@ Rules:
   first argument goes into `unnamed`, unless it holds no kana or kanji.
 - **Check (F):** read `blob` again with `read`'s sections (not the writer's map). Commands, line numbers, header (but for
   the values size), attribute ids, types and sizes of numbers equal the source; each value is `changed[i]` or the
-  source's; each changed type 3 value is empty or one whole string constant; each number's offset follows the source's
-  rule: the value position of the command its size names, of its own command, or 0.
+  source's; each changed type 3 value is empty or one whole string constant; a `RETURNCODE` descriptor is the source's.
+  For the numbers of `IF`, `ELSE` and `LOOP`, with `pos[c]` the value position where command `c` starts: three rules
+  are possible for an offset, `pos[size]` (the command its size names), `pos[c + 1]` (after its own condition, not
+  `pos[c]`) and 0. Several can hold at once, so at least one that held in the source must hold in `blob`.
 
 - [ ] **Step 1: Write the failing tests** in `test_script_write.py`:
   - `test_nothing_changed_gives_the_same_bytes` for a script with every command of the helper.
@@ -216,6 +222,8 @@ Rules:
   - `test_the_first_value_can_be_translated`: a string constant as the very first value; the result reads back.
   - `test_jumps_follow_their_command`: `IF` / `ELSE` / `LOOP` around a line that grows; each jump still names its
     command's value position; one whose offset is its own position and one that is 0 keep their rule.
+  - `test_a_message_number_past_the_last_command_is_kept`: `RETURNCODE` with number 9999 in a script of five commands.
+  - `test_values_out_of_order_are_not_written`: `ScriptError`, "cannot be written back unchanged".
   - `test_a_backslash_and_quotes_survive_in_a_constant`.
   - `test_check_refuses`, parametrized: one changed byte in another value, in a command, in a line number; a jump off by
     one; plain text in an expression slot. Each raises `ScriptError`.
@@ -249,6 +257,9 @@ naming tests
 - `YURIS_INTRO` becomes "Reads the game's .ypf archives directly and saves each story script for import, without running
   the game. The game folder is not changed."
 
+- `test_yuris_export.py` still runs on the old export until Task 4. Keep what it needs of the old test helpers
+  (`fake_ystb`, an import from a folder written by hand with its JSON) so the whole suite is green at this commit.
+
 - [ ] **Step 1: Tests first.** Move the existing ones onto `tests/helpers/ybn.py` (`story`, `build_ysc`), drop those that
   only describe the tool (one call per script, a failing tool, the 600 s timeout, the missing tool being 424), and add:
   - `test_a_script_with_no_values_is_read_and_empty`: not in `unreadable`, an empty sidecar.
@@ -260,8 +271,7 @@ naming tests
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `pytest tests/engines/yuris tests/api/test_yuris_extract_job_api.py tests/api/test_projects_api.py
-  tests/translation -n auto`, `npx vitest run src/components/projects` in `frontend/`. Expected: PASS, except
-  `test_yuris_export.py`, which still runs on the old export.
+  tests/translation -n auto`, `npx vitest run src/components/projects` in `frontend/`. Expected: PASS.
 - [ ] **Step 5:** `/verify`, commit `feat: Yu-ris extraction and import without VNTextPatch`.
 
 ---
@@ -320,6 +330,9 @@ Done in the main session, on copies in `%TEMP%\ybn-check`, never through `open_d
 - [ ] An import of each project's copy keeps every line: 0 orphaned. The speakers change only as in decision E.
 - [ ] A build of each copy with a text in every line, and one with only amanee's 21 lines: every changed value read with
   `ybnx.py` holds the intended text, every other value is the source's, and `extractlocal` reads the typed story lines.
-- [ ] One run of each game copy with the product's own patch.
+- [ ] In the game copies, with the product's own patch: a story scene of each game, a system dialog of amanee, and a
+  voice-code string of three rows through the game's own routine (`yst00162` commands 1767 to 1794, which cuts the
+  string before it prints it). This one blocks the merge.
+- [ ] Clean up: the scheduled task `ybn-drive` (made again for the run from `ybn-drive.xml`) and both game copies.
 - [ ] `docs/known-limits.md` (round trip, re-wrap, unreadable script, row width; new: choices left of the middle, phone
   pictures, ruby marks, the dropped variable, amanee's two rows), `tools/README.md:46`, `AGENTS.md`.

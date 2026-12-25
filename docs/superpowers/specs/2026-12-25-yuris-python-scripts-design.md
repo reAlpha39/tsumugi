@@ -125,6 +125,8 @@ dialogs with the new writer (their texts are written like the choices and the na
   path, the font name, and galpapa's `"ユイ"` and `"唯依菜"`, which set the speaker variable. The rule: outside story text,
   choices and the name list, a string is written only if it holds kana or kanji, and is neither a font name nor a
   listed name without its brackets. In the two games this leaves out exactly these settings (8 and 7 strings).
+  None of the texts it lets through is compared inside another expression or used as a label (0 of 47 in amanee, 0 of
+  1,745 in galpapa).
 - The build log lists every name left in Japanese and every translated string left out this way.
 
 **Voice codes.** 1,249 galpapa strings start with a code such as `XXX_xxxx_000000000000_15`: 21 characters for the voice
