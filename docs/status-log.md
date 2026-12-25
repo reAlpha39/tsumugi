@@ -2,7 +2,7 @@
 
 One entry per part, newest first: what it does, why, how it was tested and what was still to check. Moved out of `AGENTS.md` on 2026-12-25 so that file stays short.
 
-- An entry is a record from its date and is not corrected later. "Not merged", "not pushed" and "not deployed" are often out of date: ask git (`git merge-base --is-ancestor <commit> main`). On 2026-12-25 `main` and `origin/main` were the same and the Windows server ran `866717b5`, so everything merged up to there is deployed.
+- An entry is a record from its date. It is not rewritten later; a field-check result is added at its end. "Not merged", "not pushed" and "not deployed" are often out of date: ask git (`git merge-base --is-ancestor <commit> main`). On 2026-12-25 `main` and `origin/main` were the same and the Windows server ran `866717b5`, so everything merged up to there is deployed.
 - What is still to check is listed in `AGENTS.md`, "Open field checks".
 - Search this file by part name, file name or project; do not read it whole.
 - Add a new entry at the top of the section below.
@@ -683,3 +683,11 @@ Source of truth, in this order:
 2. `docs/superpowers/specs/2026-10-21-game-translator-design.md`: the v1 spec (section 10 has the re-cut table).
 3. `docs/superpowers/specs/` and `docs/superpowers/plans/`: one short spec and plan per part.
 4. `docs/handoff-detail.md` (part history, behaviour detail, project state) and `docs/known-limits.md` (limits ruled, not fixed).
+
+## Runners and test games, as `AGENTS.md` had them until 2026-12-25
+
+- Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch, Cxdec_Tools, GARbro console, xp3-brute, KrkrPatch).
+- Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`. The BGI test games are Happy Weekend and Triple Pairing (both `BurikoCompiledScriptVer1.00`); no BGI project is listed under project state below. The Artemis test games are Aibeya 3 (`E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3`, `pf8` archive, 51 `.ast` scripts) and, for the `scenario/*.lua` format, `リアルエロゲシチュエーション！ H×3` (`E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3`, `pf6` archives, 303 `scenario/*.lua` in `root.pfs.002`); no Artemis project is listed under project state below either.
+- Runners on the owner's machine (types `api`, `agy` and, from `feat/codex-runner`, `codex`): agy runners `gemini-3.8-flash-low`, `-medium` and `-high` (the `agy` agent CLI on Gemini 3.8 Flash at three reasoning levels), `gemini-4-argon-low`, `gemini-4-argon-medium`, `gemini-4-hydrogen-medium` and `agy-gpt-oss-120b`, and API runners such as `index-translate-35b-a3b`, `deepseek-4-1-1017` (OpenRouter), `vertex-gemini-3.8-flash` and `vertex-deepseek-4.1-flash`. Renamed 2026-11-24 from `agy-gemini-low`/`-medium`/`-high`, `agy-gemini-4-low` and `agy-gemini-4-medium` (older notes below use the old names); every project's stage slots were moved to the new names, and dc5fl's Auto-fix (`agy-gemini-medium-autofix`, `chunk_size` 5) became `gemini-4-hydrogen-medium`.
+- **agy no longer serves Gemini 3.8 Flash (owner, 2026-12-01).** Use `gemini-4-hydrogen-medium` for agy work. The owner moved every project's agy stages to `gemini-4-hydrogen-medium` the same day.
+- **Every project uses doinaka's runner map (owner, 2026-12-01).** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Applied to all 35 other projects through `PATCH /projects/{slug}` (an `extract` slot was kept on `rearo` and `s-tran-c-xe`); quota settings unchanged. Previous maps: `.superpowers/runner-sync/before.json` (git-ignored).

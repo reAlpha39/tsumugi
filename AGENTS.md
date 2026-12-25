@@ -1,16 +1,37 @@
 # Tsumugi: agent instructions
 
-Read this first when you resume work. It is the hand-off: what the project is, where the plan stands, how to run and test it, and the rules the owner has set. Update it when a part finishes (see "Keeping this file true").
+Read this first when you resume work: what the project is, the owner's rules, how to run and test it, and what is still open. It is a short map and must stay under 32 KiB, because Codex stops reading there. History and detail live in `docs/`:
+
+| File | What it holds |
+|---|---|
+| `docs/status-log.md` | One entry per finished part: what, why, tests, field check. Search it, do not read it whole. |
+| `docs/architecture.md` | How each layer works. Read the paragraph for the area you touch. |
+| `docs/known-limits.md` | Limits that were ruled, not fixed. Read the section for the area you touch before changing it. |
+| `docs/handoff-detail.md` | Older part history, behaviour detail, project state. |
+| `docs/superpowers/plans/2026-10-23-master-plan.md` | Order, dependencies and done-when of the parts. |
+| `docs/superpowers/specs/`, `plans/` | One short spec and plan per part. The v1 spec is `2026-10-21-game-translator-design.md` (section 10 has the re-cut table). |
 
 ## What this is
 
-Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri, BGI/Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD, Hibiki, CatSystem2, NScripter2 and TyranoScript engines) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri, BGI/Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD, Hibiki, CatSystem2, NScripter2 and TyranoScript engines) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the Triage exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
 
-- Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch, Cxdec_Tools, GARbro console, xp3-brute, KrkrPatch).
-- Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`. The BGI test games are Happy Weekend and Triple Pairing (both `BurikoCompiledScriptVer1.00`); no BGI project is listed under project state below. The Artemis test games are Aibeya 3 (`E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3`, `pf8` archive, 51 `.ast` scripts) and, for the `scenario/*.lua` format, `リアルエロゲシチュエーション！ H×3` (`E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3`, `pf6` archives, 303 `scenario/*.lua` in `root.pfs.002`); no Artemis project is listed under project state below either.
-- Runners on the owner's machine (types `api`, `agy` and, from `feat/codex-runner`, `codex`): agy runners `gemini-3.8-flash-low`, `-medium` and `-high` (the `agy` agent CLI on Gemini 3.8 Flash at three reasoning levels), `gemini-4-argon-low`, `gemini-4-argon-medium`, `gemini-4-hydrogen-medium` and `agy-gpt-oss-120b`, and API runners such as `index-translate-35b-a3b`, `deepseek-4-1-1017` (OpenRouter), `vertex-gemini-3.8-flash` and `vertex-deepseek-4.1-flash`. Renamed 2026-11-24 from `agy-gemini-low`/`-medium`/`-high`, `agy-gemini-4-low` and `agy-gemini-4-medium` (older notes below use the old names); every project's stage slots were moved to the new names, and dc5fl's Auto-fix (`agy-gemini-medium-autofix`, `chunk_size` 5) became `gemini-4-hydrogen-medium`.
-- **agy no longer serves Gemini 3.8 Flash (owner, 2026-12-01).** Use `gemini-4-hydrogen-medium` for agy work. The owner moved every project's agy stages to `gemini-4-hydrogen-medium` the same day.
-- **Every project uses doinaka's runner map (owner, 2026-12-01).** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Applied to all 35 other projects through `PATCH /projects/{slug}` (an `extract` slot was kept on `rearo` and `s-tran-c-xe`); quota settings unchanged. Previous maps: `.superpowers/runner-sync/before.json` (git-ignored).
+- Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (see `tools/README.md`).
+- Windows only. The server binds to the LAN behind an access token. The first test game is D.C.5 (protected Kirikiri Z with `.scn` scenes), project `dc5`.
+- The GitHub repo is public. Commit nothing private.
+- **Runners** are of type `api`, `agy` or `codex`. agy no longer serves Gemini 3.8 Flash: use `gemini-4-hydrogen-medium` for agy work (owner, 2026-12-01). Notes from before 2026-11-24 use older runner names.
+- **Runner map of every project (owner, 2026-12-01):** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Some projects have changed since (`one-night-after` runs on Codex), so read the project's settings. On 2026-12-22 agy no longer listed any Neon model; whether calls to it still work is untested.
+
+## Owner's standing rules
+
+- **Agent-centric.** When a choice is ambiguous, prefer the option that cuts per-line human work and keeps the agent's reasoning visible. Do not bring per-line approval back as the main path. Every AI action records a short "why" note. The Run screen centres on a live agent log with Decisions/Verbose and Pause/Stop.
+- **UI must not look AI-generated.** No gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips, the in-game message window and the revision ids in History. Since the owner's UI redesign (2026-10-25, "Paper Soft") rounded flat cards are allowed (10px radius, 1px rule, no shadow), controls are 6px, status chips are pills, and the app has a Light and Dark theme.
+- **Fluency must stay natural but keep cultural terms** (honorifics and the like).
+- **Own `.ks` and `.scn` readers in Python.** The same goes for BGI, AdvHD and Yu-ris. VNTextPatch handles Artemis only.
+- **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
+- **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
+- The repo is `reAlpha39/tsumugi` on GitHub (renamed from `game-translator`), branch `main`. The stale `design/game-translator` branch is fully merged and safe to delete.
+- **Never Install from `dc5fl-test` or `one-night-after-orig`.** Each shares its game folder with the project it was copied from, where the owner's patch is installed. Use `hpywkd` for an install test.
+- **Never write to a live project's database from a script.** Use the HTTP API (see `open_db` under "Data model").
 
 ## How each part is run
 
@@ -18,7 +39,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 2. Plan in `docs/superpowers/plans/`. A part over about 8 tasks is split first.
 3. Run the plan subagent-driven (the `superpowers:subagent-driven-development` skill): implementer, task reviewer, fix rounds, then a final whole-branch review.
 4. D.C.5 field check when the part changes what a run does or what a screen shows.
-5. Merge to `main`, then set the part's status in the master plan and update this file.
+5. Merge to `main`, then record the part as "Keeping this file true" says.
 
 **Owner override (2026-11-09): use native agents here on Sol; do not use Claude for this work.** This supersedes the older Sonnet-only instruction. Give assessors fresh isolated contexts and precise briefs; keep model/condition identities and earlier labels hidden during translation scoring.
 
@@ -33,7 +54,7 @@ cd frontend && npm ci
 
 ```
 cd backend && .venv/bin/python -m pytest          # backend tests
-cd backend && .venv/bin/python -m pytest -n auto  # backend tests in parallel (about 45s, not 3 min); see known-limits for the two timing-sensitive tests
+cd backend && .venv/bin/python -m pytest -n auto  # backend tests in parallel (1 to 2 minutes); see known-limits for the two timing-sensitive tests
 cd frontend && npm test                           # vitest
 cd frontend && npm run build                      # tsc -b + vite build
 cd frontend && npm run lint                       # oxlint
@@ -55,15 +76,10 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-## Owner's standing rules
+**Last test counts** (`main` `33e079ef`, 2026-12-25, macOS): backend 9,084 passed, 9 failed, 17 skipped; frontend 2,746 passed; lint shows three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`; e2e 281 passed.
 
-- **Agent-centric.** When a choice is ambiguous, prefer the option that cuts per-line human work and keeps the agent's reasoning visible. Do not bring per-line approval back as the main path. Every AI action records a short "why" note. The Run screen centres on a live agent log with Decisions/Verbose and Pause/Stop.
-- **UI must not look AI-generated.** No gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips, the in-game message window and the revision ids in History. Since the owner's UI redesign (2026-10-25, "Paper Soft") rounded flat cards are allowed (10px radius, 1px rule, no shadow), controls are 6px, status chips are pills, and the app has a Light and Dark theme.
-- **Fluency must stay natural but keep cultural terms** (honorifics and the like).
-- **Own `.ks` and `.scn` readers in Python.** The same goes for BGI, AdvHD and Yu-ris. VNTextPatch handles Artemis only.
-- **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
-- **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
-- Repo is private on GitHub (`reAlpha39/tsumugi`, renamed from `game-translator`). Branch `main`; the stale `design/game-translator` branch is fully merged and safe to delete.
+- **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
+- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits".
 
 ## Code conventions that matter here
 
@@ -72,6 +88,28 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 - A runner must never overwrite a line a human reviewed or approved. Re-extracting scripts must never lose translations. Export changes encoding and speaker names only for translated lines.
 - Every subprocess gets an argument list, never a shell. Prompts to `agy` go inline (asking it to read a file stalled it and returned an empty response); an empty response is a failure.
 - `tools/VNTextPatch/names.xml` is rewritten by every VNTextPatch run. Do not commit that change.
+
+## Rules for translation experiments
+
+- **Only the owner's blind read decides English quality.** Codex, Claude and Gemini judges do not match the owner's taste. Give whole scenes, not snippets, and never tell the owner which traits mark which version before the read.
+- **For meaning errors**, use two assessors and an adjudicator, and give them the whole scene; a five-line window misreads who "he" is.
+- Restore or change a line only for a material error against the Japanese, not for tone, filler or a lost hedge (owner, 2026-12-04).
+- Freeze the bars before the run, work on copies of the databases, and leave h-scene files out of the draw (`daunyasan` `*h.ks`).
+- **Closed, do not reopen without the owner:** English readability variants (reopen only for a clearly stronger model at Flash-class cost), another model for Fluency, a memory or story-order feature for Draft.
+- The Mac's agy account has been disabled since 2026-12-15, so agy experiments cannot run there.
+
+## Architecture
+
+`docs/architecture.md` has the detail. The map:
+
+- **Storage:** settings in `settings.json` under `GT_CONFIG_DIR`, API keys in the OS keyring only, one SQLite `project.db` per project. `app/db/session.py` `open_db` adds missing columns and indexes and upgrades untouched prompt templates; there is no migration tool.
+- **Server:** `backend/main.py` runs `app/main_app.py`; every router but `session` needs the session cookie, host-only routes use `require_host` in `app/core/security.py`.
+- **Engines:** `app/engines/<engine>/`, one `EngineAdapter` each (`base.py`), registered in `engines/__init__.py`, AdvHD last because its detection is the loosest. `importer.py` matches re-extracted lines so translations survive; `patching.py` builds, installs and uninstalls.
+- **Jobs:** daemon threads recorded as `Job` and `JobEvent` rows, followed over Server-Sent Events. Pause and Stop are status writes that workers poll; `app/core/proc.py` tracks and kills child processes.
+- **Pipeline:** `app/translation/pipeline.py` `run_pipeline`; one builder and one save function per stage; `ladder.py` for failures, `quota.py` for quota hits, `app/qc/` decides what can be accepted. Every write is a `Revision`, every model answer an `AiResponse`.
+- **Runners:** `app/translation/runners.py` (API), `agy_runner.py`, `codex_runner.py` with `codex_sessions.py`.
+- **Reference and assistant:** `prepare*.py` make `Proposal` rows; `app/assistant/` is the tool-calling chat.
+- **Frontend:** `App.tsx` declares the routes, all HTTP goes through `services/api.ts`, pages are in `src/pages/`. Add every new page to `PAGES` or `SECTION_GROUPS` in `e2e/layout.spec.ts`. A notice that stays uses `NoticeBox.tsx`; a failed action the owner started is a toast.
 
 ## Data model and behaviour worth knowing before you edit
 
@@ -114,25 +152,84 @@ Full list in `docs/known-limits.md`; read the section for the area you touch bef
 - `NeedsYou.test.tsx` "a group that empties falls back to All, and stays there" fails about 1 in 6 full-suite runs; `test_a_crash_ends_a_worker_waiting_out_a_pause` flakes rarely. Rerun before blaming a change.
 - Fluency sees each line's source but can still change meaning; keep Review on whenever Fluency is on.
 - Escalate is the last stage and nothing re-checks its rewrite.
-- `pipeline.py` is about 1,570 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
+- `pipeline.py` is about 2,870 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
 - A line agy's prompt filter blocks at every step fails and is retried every run (except in Escalate, which marks it `Blocked by prompt filter`).
-- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). A cp932 build exports a draft's em dash `—` as `―`; any other character Shift-JIS lacks still fails the build naming the line.
+- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). A cp932 build exports an em dash `—` as `―` and an accented letter as its plain letter; any other character Shift-JIS lacks is an Encoding error in QC, and that line ships as Japanese.
 - Artemis: a slot 2 with no glossary entry stays Japanese (the server console names the line); a speaker name holding `"` or `\` refuses the build because the `.ast` escape is unmeasured; a build has no Stop (a synchronous request, its tool call untracked, so a hung build waits out the 600 s tool timeout); the install is loose files, so a game that ignores them would need the overlay writer the spec describes (not built). A `scenario/*.lua` game never has its speaker names written (the game draws them from image plates, so English would blank them), and although its exported body is joined back to one line, the wrapper and `BOX_OVERFLOW` still apply to a body the game itself draws unwrapped. Full list in `docs/known-limits.md`.
+- The content guard is a word list and has let h-scene lines through to Codex (field check 2026-12-16).
 
 ## Field-check access (owner's Windows box)
 
 Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at `D:\Code\oss\game-translator`. The owner gives a URL with `?token=...`; opening it sets the session cookie, after which same-origin `fetch` works (`POST /api/session` needs an `Origin` header matching the host). Launch and Dump by playing are host-only: the owner clicks those. Install, Uninstall, the game paths, a new project and Let an agent extract work from the LAN only while the owner has turned on "Allow host actions from the LAN" at the host (L1); an agent must not try to turn it on from the LAN. Useful routes: `GET /api/projects/dc5/files`, `GET /api/projects/dc5/lines?file_id=N&limit=500`, `POST /api/projects/dc5/pipeline` with `{scope:{file_ids:[N]},options:{}}`, `POST /api/projects/dc5/jobs/{id}/stop`, `GET /api/projects/dc5/jobs/{id}` and `/log`, `PATCH /api/projects/dc5/lines/{id}` with `{translation:""}` to discard a translation. Settings screen: `/p/dc5/settings/game` (and `text-box`, `pipeline`, `runners`, `prompts`, `assistant`, `base-style-guide`, `access`). Glossary, characters, speaker names and the style guide are on `/p/dc5/reference` (`?tab=characters`, `?tab=style-guide`, `?tab=audit`); the old Settings paths redirect there.
 
-Project state (full history in `docs/handoff-detail.md`):
-
-- **niizumalc** (Niizuma Lovely × Cation, Hibiki): 53,898 untranslated lines. The project guide now uses bare company names and preserves misunderstandings until the Japanese resolves them. Honoka's speaking-style note keeps “Daddy” and her playful self-naming. On copies, a first-person macro trial produced grammatical English for all eight sampled `[一人称]` lines and kept both player-name tags. On the separate runtime copy, the owner confirmed 俺 and selected given-name substitution after a missing `arc/patch_system.dat` was copied back to restore dialogue position. The unwrapped probe split “doors” across rows; 僕, surname and a complete translated export remain unchecked. The 2026-11-18 investigation traced the mandatory-placeholder/QC/Fluency conflict and recommended a project-scoped semantic policy; no product fix. Cached Draft/direct-export checks and 156 focused tests passed. The 28 macros are in the opening scene; the frozen full game has 4,026, including plural usages. Report: `docs/2026-11-18-meaningful-macros-investigation.md`. Design `docs/superpowers/specs/2026-11-18-meaningful-macros-design.md` passed an independent native Sol builder check and was owner-approved. The seven-task plan `docs/superpowers/plans/2026-11-18-meaningful-macros.md` is self-reviewed and awaits plan review; implementation has not begun. The broader re-review trial missed meaning shifts. A targeted rewrite passed the initial cases and still needs a held-out check. Live parser and default prompts are unchanged. Evidence is in `.superpowers/niizumalc-followup/results.md`.
-- **dc5** (D.C.5): 3,580 lines, 3,553 accepted, 1 in Triage (#1478, `Sent back`, already reads Hakarigoto, for the owner to approve). Runners: doinaka's map since 2026-12-01 (see the top of this file). Prompt templates at their defaults.
-- **dc5fl** (D.C.5 FL, `E:\Sharing\Circus\D.C.5 FL\DC5FL`, Hxv4): 29,382 lines from 283 scenes, none translated; box still the default 60 x 3 (check in game before drafting); no characters, glossary or style guide yet.
-- **amanee** (あまねぇ, Yu-ris, `E:\OFFICELOVE\あまねぇ`): 11,189 lines from 188 scripts; the game shows two rows of text, so its text box is 60 x 2; draft runner `gemini-4-argon-low`; 21 lines translated for the field check (`yst00020`, `yst00075`, `yst00107`, the quit dialogs); patch uninstalled.
 - SSH to the Windows box works as `realpha39@rec39` (confirmed 2026-11-09 outside the sandbox); `realpha39@192.168.1.2` is the direct-address fallback. The login shell is cmd, so run `powershell -NoProfile -EncodedCommand ...`, or `scp` a UTF-8-with-BOM `.ps1` and run it with `-File` (a Japanese path breaks through cmd, and an encoded command over about 8,000 characters is too long). PowerShell 5.1; call the toolchain's `cargo.exe` directly.
-- **hpywkd** (Happy Weekend, BGI, `E:\Sharing\ハッピーウィークエンド_Ver101`): 35,455 lines; draft runner `gemini-4-argon-low`; the first 30 lines of `001_prologue_01.bgi` drafted for the field check (4 hand-edited: `—` to `―`); patch uninstalled. **3pairfd** (Triple Pairing FD, BGI, `E:\models\トリプルペアリングFD`): 4,345 lines, none translated. Nine `probe*` projects with game folders under Temp are leftovers of tests.
-- **No project yet for the Artemis Lua game.** `リアルエロゲシチュエーション！ H×3` (`E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3`) is a disc image, and the field check's first step is installing it (`Input\setup.exe`, default `Documents\自宅すたじお\リアルエロゲシチュエーション！ H×3`) and settling whether the engine reads a loose `scenario/*.lua`. Do not create the project from the disc image: the install is what the loose-file spike needs.
+
+## Where things stand
+
+- On 2026-12-25 `main` equals `origin/main` and the Windows server runs `866717b5`. No experiment is scheduled; next are the checks below.
+- **Local branches not on `main`:** `feat/tray-icon` (waits for the owner's try), `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
+- **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
+
+### Open field checks
+
+Each bold name starts an entry in `docs/status-log.md` that has the steps. All of it is deployed. When one is checked, delete it here and add the result at the end of its entry.
+
+**Play or patch a game**
+
+- **AdvHD `.ws2` in our own Python**: play `tengoku-no-vinea` (new patch installed) past lines #10434 and #13680; then `eromanga`: a test line, an untranslated heart, Build, Install, Uninstall. An old save can land on the wrong line after a new patch.
+- **Repeated scenes are translated once**: when job 6 of `tengoku-no-vinea` has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
+- **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
+- **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
+- **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
+- **NScripter2 text checks, build and install**: every game but 絶頂病棟2, a choice, a save from before the install.
+- **CatSystem2 build and install**: アマカノ+, 黒獣外伝, a line from the scene `UPDATE01` replaces.
+- **TyranoScript build, install and uninstall**, **TyranoScript games with file hashes**: a second game, a choice, a game with hashes.
+- **Kirikiri `.scn` in our own Python**: a save from before the new Install; a row that starts with a quote.
+- **KrkrPatch install**: the plan's list on `dc5t4lm`, Uninstall included.
+- **Kirikiri eval choices**, **Kirikiri `.ks` speaker detection**: display and branch of a choice; Detect speakers on `clayedpain` and `s-tran-c-xe`.
+- **Meaningful first-person macros**: read them in the game after the first Install of `niizumalc`.
+- **Patch page in two cards**: Launch (host only).
+- **Artemis scenario Lua**: first find out whether the engine reads a loose `scenario/*.lua`.
+- **Siglus full-game import**, **SiglusEngine parts 1 and 2**: extract Sana-chan and the trial again, then the full anemoi; the case-renamed scenes.
+- **X3**, **X4**, **X5**, **Project deletion**: extraction by an API agent, the tool chain, xp3-brute on `rearo`; deleting a project.
+
+**Server and runners**
+
+- **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
+- **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
+- **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
+- **Review and Fluency by OpenRouter batch**, **Error details for every failure**, **Runner salvage**, **Faster box and parser saves**: the steps in each entry.
+- **agy calls through a bare agent**: with Custom agent on, count blocked calls per 1,000; stop if it doubles.
+
+**Reference**
+
+- **Address candidates led by the word before**, **Kinship addresses and shortened names**: a Rescan of `one-night-after`.
+- **Name reading checks**, **Suggestions for older flags**, **Judge suggestion on a flag**: a Rescan of a `dc5t4lm` copy with the Judge on.
+- **One person under two names**: a Reference run on a `dc5fl` copy.
+- **Global Reference discovery**, **Base style guide**: a Reference run on a project with an empty guide.
+- **Import from VNDB in a popup**, **Reference fit fixes**: the popup; a new character from the form and from an unnamed tag; the Scripts speaker link.
+- **Glossary notes layer**, **Glossary judge**: a second form on entry 46 of `dc5`, then Keep and Roll back; a judge question in a run.
+
+**Read in the next run**
+
+- **Review keeps a heroine's narration as "I"**, **Material-only restore rule**: after the first Hydrogen Review, read lines whose person changed and some kept rewrites.
+- **Draft narrator sentence**: after a new project's Draft, run `pov_all.py` again. If "I" stands where "he" or "she" belongs, revert the template.
+- **Certainty rule in first Review**, **Narration quotes**, **Fluency guard follows the line's Japanese**: hedged lines, quotes around narration, "Dropped ..." notes.
+- **Auto-fix skips lines it already kept**, **A source with no text is kept at Draft**, **Codex quota reset**: their log lines appear.
+- **Accepted-line options in a three-dots menu**: both ticked, accepted lines are included.
+- **The re-review check (Verify)**: a full pass, and with Custom agent on.
+
+**Screens, Light and Dark at 896 and 1440 px**
+
+- **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**.
+- On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**.
 
 ## Keeping this file true
 
-This file is a short map. When a part merges: update the status summary (move it to Done or to the field-check list, set Next, refresh the test counts) and fix any fact here that changed. Put the long detail (what was built, field-check runs, new limits) in the master plan, `docs/handoff-detail.md` and `docs/known-limits.md`, not here. Personal notes in Claude auto memory are not visible to other agents, so anything another agent needs must be here or in `docs/`.
+This file is a short map; `backend/tests/test_agents_md.py` fails when it passes 32 KiB. When a part merges:
+
+1. Add its entry at the top of "Where the plan stands" in `docs/status-log.md`: what it does, why, tests, what was checked. An entry is not rewritten later (a field-check result is added at its end), so leave out "not pushed" and "not deployed".
+2. Here, change only the part's line under "Open field checks" (add it, or delete it once checked), the test counts, and facts that became wrong.
+3. Put new limits in `docs/known-limits.md`, changes to how something works in `docs/architecture.md`, and the part's status in the master plan.
+
+Personal notes in Claude auto memory are not visible to other agents, so anything another agent needs must be here or in `docs/`.
