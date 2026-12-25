@@ -7,6 +7,7 @@ translation can be written back at those places.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -62,6 +63,11 @@ class Message:
     line: int
     first: int  # token numbers
     last: int
+
+    @property
+    def source_hash(self) -> str:
+        """What a stored line is matched on: the speaker and the Japanese."""
+        return hashlib.sha256(f"{self.name}\0{self.raw}".encode()).hexdigest()
 
 
 def decode(data: bytes) -> tuple[str, str]:

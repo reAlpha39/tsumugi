@@ -1,8 +1,13 @@
+import hashlib
+import json
+import os
+import re
 import struct
 
 import pytest
 
-from app.engines.tyranoscript.asar import AsarError, open_archive
+from app.engines.tyranoscript import asar
+from app.engines.tyranoscript.asar import AsarError, is_rewrite_of, open_archive, rewrite
 from tests.engines.tyranoscript.helpers import make_asar, pack_asar
 
 FILES = {"index.html": b"<html>", "data/scenario/序章.ks": "あ".encode(), "data/empty.txt": b""}
@@ -56,3 +61,82 @@ def test_a_symlink_does_not_stop_the_archive_from_opening(tmp_path):
     assert archive.read("a.js") == b"x"
     with pytest.raises(AsarError, match="node_modules/a is kept outside the archive or is a link"):
         archive.read("node_modules/a")
+
+
+GAME = {"data/scenario/a.ks": b"old", "data/scenario/b.ks": b"bee", "index.html": b"<html>"}
+CHANGED = {"data/scenario/a.ks": b"a much longer text", "data/scenario/b.ks": b"", "tsumugi.json": b"{}"}
+
+
+def _rewritten(tmp_path, files=CHANGED, data=None):
+    source, target = tmp_path / "app.asar", tmp_path / "new.asar"
+    source.write_bytes(make_asar(GAME) if data is None else data)
+    return source, target, rewrite(source, files, target)
+
+
+def test_a_rewrite_keeps_the_old_bytes_and_appends_the_new_files(tmp_path):
+    source, target, digest = _rewritten(tmp_path)
+    archive = open_archive(target)
+    assert {name: archive.read(name) for name in archive.entries} == {**GAME, **CHANGED}
+    old_bytes = source.read_bytes()[open_archive(source).start:]
+    assert target.read_bytes()[archive.start:] == old_bytes + b"".join(CHANGED.values())
+    assert digest == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert source.read_bytes() == make_asar(GAME)
+
+
+def _table(path):
+    data = path.read_bytes()
+    return json.loads(data[16:16 + struct.unpack_from("<I", data, 12)[0]].decode())
+
+
+def test_a_rewrite_keeps_what_the_table_says(tmp_path):
+    table = ('{"files":{"z.exe":{"size":1,"offset":"0","executable":true},"big.dll":{"size":9,"unpacked":true},'
+             '"ln":{"link":"z.exe"},"data":{"files":{"序章.ks":{"offset":"1","size":1,"executable":true}}}}}')
+    source, target, _ = _rewritten(tmp_path, {"data/序章.ks": "新".encode()}, pack_asar(table.encode(), b"xy"))
+    expected = _table(source)
+    expected["files"]["data"]["files"]["序章.ks"].update(offset="2", size=3)
+    assert json.dumps(_table(target)) == json.dumps(expected)  # as text, so the order of the keys counts
+    assert "序章".encode() in target.read_bytes()
+
+
+@pytest.mark.parametrize(("mark", "value"), [("unpacked", True), ("integrity", {"hash": "0"}), ("link", "b")])
+def test_a_file_stored_another_way_is_not_patched(tmp_path, mark, value):
+    node = {"offset": "0", "size": 1, mark: value}
+    table = {"files": {"data": {"files": {"a.ks": node}}, "b": {"offset": "0", "size": 1}}}
+    data = pack_asar(json.dumps(table).encode(), b"x")
+    message = f"data/a.ks is stored in a way Tsumugi cannot patch ({mark})"
+    with pytest.raises(AsarError, match=re.escape(message)):
+        _rewritten(tmp_path, {"data/a.ks": b"y"}, data)
+    assert not (tmp_path / "new.asar").exists()
+    _, target, _ = _rewritten(tmp_path, {"b": b"y"}, data)
+    assert open_archive(target).read("b") == b"y"
+
+
+def test_only_a_rewrite_of_the_original_counts_as_one(tmp_path):
+    source, target, _ = _rewritten(tmp_path)
+    original = open_archive(source)
+    assert is_rewrite_of(open_archive(target), original)
+    repacked = tmp_path / "repacked.asar"
+    repacked.write_bytes(make_asar({**GAME, **CHANGED}))
+    assert not is_rewrite_of(open_archive(repacked), original)
+    repacked.write_bytes(make_asar({"index.html": b"<html>"}))
+    assert not is_rewrite_of(open_archive(repacked), original)
+
+
+def test_a_file_kept_outside_stays_outside(tmp_path):
+    (tmp_path / "app.asar").write_bytes(make_asar(GAME, unpacked=["index.html"]))
+    (tmp_path / "packed.asar").write_bytes(make_asar(GAME))
+    outside, inside = open_archive(tmp_path / "app.asar"), open_archive(tmp_path / "packed.asar")
+    assert is_rewrite_of(outside, outside)
+    assert not is_rewrite_of(inside, outside)
+    assert not is_rewrite_of(outside, inside)
+
+
+def test_a_target_that_does_not_read_back_is_refused(tmp_path, monkeypatch):
+    def damage(_):
+        with (tmp_path / "new.asar").open("r+b") as file:
+            file.seek(-1, os.SEEK_END)
+            file.write(b"!")
+
+    monkeypatch.setattr(asar.os, "fsync", damage)
+    with pytest.raises(AsarError, match="new.asar does not read back"):
+        _rewritten(tmp_path)

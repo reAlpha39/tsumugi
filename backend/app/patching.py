@@ -31,6 +31,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_scri
 from app.engines.kirikiri.tags import macro_problems
 from app.engines.nscripter2 import english
 from app.engines.nscripter2.game_files import META_FILE as NSCRIPTER2_RECORD
+from app.engines.tyranoscript.game_files import META_FILE as TYRANOSCRIPT_RECORD
 from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
@@ -40,7 +41,9 @@ from app.wrap import box_for, visible_len, wrap_for_export, wrap_lines
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 _EXPORTED = (Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
 # Engines whose build follows the import record: a re-import after a game update changes that file and no line.
-_IMPORT_RECORDS = {"catsystem2": CATSYSTEM2_RECORD, "nscripter2": NSCRIPTER2_RECORD}
+_IMPORT_RECORDS = {
+    "catsystem2": CATSYSTEM2_RECORD, "nscripter2": NSCRIPTER2_RECORD, "tyranoscript": TYRANOSCRIPT_RECORD,
+}
 logger = logging.getLogger(__name__)
 
 
@@ -127,7 +130,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             continue  # malformed text cannot safely pass the structural check
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             # A choice is a literal attribute value the engine draws as-is, so it must not be `[r]`/`\r\n` wrapped.
-            kind = "attr" if line.line_type == "choice" else "message"
+            # TyranoScript neither wraps nor is plain: a `[link]` choice may hold tags, so its `[[` must stay.
+            kind = "attr" if line.line_type == "choice" and (plain or adapter.wraps_text()) else "message"
         else:
             if rel not in kinds:
                 kinds[rel] = _region_kinds(workdir, rel, config)
