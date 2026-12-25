@@ -166,6 +166,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - An English name goes where VNTextPatch put it. In most lines of `dc5`, `dc5fl` and `dc5t4lm` that is the character's internal name, not a separate display name as in the official English of `doinaka` and `dracuriot`. Whether a game uses the internal name for anything else (voice settings per character, for example) is unknown.
 - The text length stored beside a message stays the Japanese one, and so do the two extra copies in `dc5` and `dc5fl` that look like the ones for speech and search. What the games use them for is unknown.
 - `jktm`: `runLineStr`, which repeats a choice's Japanese, stays Japanese.
+- Some games keep readable file names in their archives but encrypt the `.scn` files (`jktm`, `dc4fd`). An import before the fix of 2026-12-25 took such a game for a plain one, and Install then left out the loader (`version.dll`), so the game stopped with "invalid psb file". The setting is saved by the import, so import such a project again once before its next Install.
+- Making a project from such a game without extracted scripts still fails with "none of the N .scn scripts gave any text" instead of saying that the archive is encrypted.
 - Quote marks are curled by rule, not by meaning. A shortened word after a space or at the start of a row gets an opening mark (`‘bout`), and a quote right after a dash gets a closing one: 48 marks in the three installed patches.
 - A line break typed with Enter in an English line is written as it is, not as a row break, as before this change. None of the six projects has one.
 - A character a `.scn` cannot hold (a NUL, half of a surrogate pair) refuses the Build and names the script, not the line.
