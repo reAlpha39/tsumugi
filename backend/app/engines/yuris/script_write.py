@@ -18,6 +18,8 @@ _UNCHANGEABLE = "it cannot be written back unchanged"
 _JUMPS = ("IF", "ELSE", "LOOP")
 _GAME_BREAK = b"\xef\xf0"
 _QUOTES = (b'"', b"'", b"`")
+_MARKS = {b"\xef\xf2", b"\xef\xf3", b"\xef\xf5"}  # \p, \c and \u
+_TAG = re.compile(r"【[^】]*】")
 _ESCAPED = {b"\\": b"\\\\", **{bytes([c]): b"\\" + e.encode() for c, e in zip(b"\a\b\f\n\r\t\v", "abfnrtv")}}
 _JAPANESE = re.compile(r"[ぁ-ゖァ-ヺー一-鿿々]")
 _FONTS = ("ゴシック", "明朝")
@@ -72,6 +74,8 @@ def _constant(data: bytes, preferred: bytes = b'"') -> bytes:
     if quote is None:
         letters, quote = [b"'" if c == b"`" else c for c in letters], b"`"
     body = quote + b"".join(_ESCAPED.get(c, c) for c in letters) + quote
+    if len(body) > 0xFFFF:
+        raise ScriptError("a line is too long for the game")
     return bytes([CONSTANT]) + struct.pack("<H", len(body)) + body
 
 
@@ -191,14 +195,35 @@ def _touched(slots: list[_Slot], sentence: _Sentence) -> list[tuple[int, int]]:
 
 def _is_setting(whole: str, listed: Collection[str]) -> bool:
     """Whether a string is a setting of the game, which English would break."""
-    return not _JAPANESE.search(whole) or any(font in whole for font in _FONTS) or f"【{whole}】" in listed
+    named = whole in listed or f"【{whole}】" in listed
+    return named or not _JAPANESE.search(whole) or any(font in whole for font in _FONTS)
+
+
+def _is_unfaithful(slot: _Slot) -> bool:
+    """Whether a slot holds what writing it again would lose: a control mark, or a letter that does not decode."""
+    if slot.kind not in ("word", "constant"):
+        return "\\" in slot.text  # a spelled mark
+    letters = [letter for letter in _letters(slot.raw) if letter != _GAME_BREAK]
+    return not _MARKS.isdisjoint(letters) or "\ufffd" in b"".join(letters).decode("cp932", "replace")
+
+
+def _is_left(entry: Entry, slots: list[_Slot], whole: str, listed: Collection[str]) -> bool:
+    """Whether an entry stays as it is."""
+    if not entry.message.strip() or any(map(_is_unfaithful, slots)):
+        return True
+    if entry.kind == "string":
+        return _is_setting(whole, listed)
+    if entry.kind != "text" or not listed:
+        return False
+    sentence = _sentence(whole, listed)
+    return not (sentence.quoted or sentence.paren) and bool(_TAG.match(whole, sentence.start))  # a lost name box
 
 
 def _edits(script: Script, entry: Entry, message: str, listed: Collection[str]) -> tuple[dict[int, bytes], bool] | None:
     """The new values of an entry's attributes and whether a variable is lost; None to leave the entry alone."""
     slots = [_slot(script, index) for index in entry.slots]
     whole = "".join(slot.text for slot in slots)
-    if not entry.message.strip() or entry.kind == "string" and _is_setting(whole, listed):
+    if _is_left(entry, slots, whole, listed):
         return None
     code = CODE.match(whole)
     source = slots

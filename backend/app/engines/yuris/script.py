@@ -17,7 +17,7 @@ _KEY_AT = 8  # in the descriptors: the first value's offset, which is 0, so thes
 WORD_TYPE, EXPRESSION_TYPE = 0, 3
 CONSTANT, _INDEX, _SET = 0x4D, 0x56, 0x57  # operations in an expression
 
-CODE = re.compile(r"[A-Za-z0-9]+_[A-Za-z0-9]+_\d+_\d\d")  # a voice code
+CODE = re.compile(r"[A-Za-z0-9]+_[A-Za-z0-9]+_\d+_\d\d", re.ASCII)  # a voice code
 NAMED = re.compile(r"^(?P<name>.+?)(?:[「『](?P<text>.+)[』」]|(?P<paren>（.+）))$", re.S)
 _CONTROL = {0xF0: b"\r\n", 0xF2: b"\\p", 0xF3: b"\\c", 0xF5: b"\\u"}
 _ESCAPES = dict(zip("abfnrtv", "\a\b\f\n\r\t\v"))

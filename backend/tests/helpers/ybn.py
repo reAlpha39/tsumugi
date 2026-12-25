@@ -38,9 +38,9 @@ def var(n: int = 1) -> tuple[int, bytes]:
     return 3, b"V\x03\x00$" + struct.pack("<H", n)
 
 
-def rowbreak() -> tuple[int, bytes]:
-    """`($v[239]+$v[240])`: one byte of the break per array item."""
-    items = [var(9)[1] + b"W\x02\x00" + struct.pack("<H", code) + b")\x01\x00\x00" for code in (0xEF, 0xF0)]
+def rowbreak(mark: int = 0xF0) -> tuple[int, bytes]:
+    """`($v[239]+$v[240])`: one byte of the break, or of another `EF xx` mark, per array item."""
+    items = [var(9)[1] + b"W\x02\x00" + struct.pack("<H", code) + b")\x01\x00\x00" for code in (0xEF, mark)]
     return 3, items[0] + items[1] + b"+\x00\x00"
 
 

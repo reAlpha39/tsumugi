@@ -184,3 +184,7 @@ def test_a_cut_command_list_says_so(blob):
 ])
 def test_speaker(name, listed, expected):
     assert script.speaker(name, listed) == expected
+
+
+def test_a_voice_code_is_ascii():
+    assert script.CODE.match("KOH_strt_0100_１５") is None

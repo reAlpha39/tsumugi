@@ -126,10 +126,10 @@ def test_a_choice_takes_a_space_for_a_break(command):
     assert values[1] == const("Are you sure?")[1]
 
 
-@pytest.mark.parametrize("value", ["《", "ＭＳ ゴシック", "游明朝", "ユイ", "ＡＢ"])
+@pytest.mark.parametrize("value", ["《", "ＭＳ ゴシック", "游明朝", "ユイ", "ＡＢ", "こはる", "【ユイ】"])
 def test_settings_are_not_written(value):
     source = read([("LET", [var(), const(value)]), ("LET", [var(), const("確認")])])
-    done, values = written(source, {0: "x", 1: "Check"}, listed=("【ユイ】",))
+    done, values = written(source, {0: "x", 1: "Check"}, listed=("【ユイ】", "こはる"))
     assert values[1] == const(value)[1] and values[3] == const("Check")[1]
     assert done.skipped == (0,)
 
@@ -279,3 +279,61 @@ def test_check_refuses_two_strings_in_one_expression():
     value = b"M" + struct.pack("<H", len(two)) + two
     with pytest.raises(script.ScriptError, match="not one string"):
         check(read(SOURCE), build_ybn([*SOURCE[:-1], ("LET", [var(), (3, value)])]), {5: value})
+
+
+def raw_const(body):
+    """A string constant holding bytes `const` cannot spell."""
+    quoted = b'"' + body + b'"'
+    return 3, b"M" + struct.pack("<H", len(quoted)) + quoted
+
+
+@pytest.mark.parametrize("original", [
+    "【脩平】（ため息）「はい」", "【脩平】「え」（笑）", "【脩平】ため息", f"{CODE}【脩平】（ため息）「はい」",
+])
+def test_a_tag_that_cannot_be_placed_leaves_the_line(original):
+    source = read(line(original))
+    done = write(source, {0: "Yes."}, {}, ("【脩平】",))
+    assert done.blob == source.blob
+    assert done.skipped == (0,)
+
+
+@pytest.mark.parametrize("original,listed,expected", [
+    ("【脩平】（ため息）「はい」", (), "【脩平】（ため息）「Yes.」"),
+    ("脩平「【注】だ」", ("脩平",), "脩平「Yes.」"),
+])
+def test_a_line_whose_speaker_is_placed_is_written(original, listed, expected):
+    _, values = written(read(line(original)), {0: "Yes."}, listed=listed)
+    assert values[0] == text(expected)
+
+
+@pytest.mark.parametrize("commands", [
+    [("WORD", [text("一") + b"\xef\xf2" + text("二")])],
+    [("LET", [var(), raw_const(text("確認") + b"\xef\xf3")])],
+    [("WORD", [text("一")]), ("_", [rowbreak(0xF5)]), ("WORD", [text("二")])],
+    [("WORD", [text("一") + b"\x82 "])],
+    [("LET", [var(), raw_const(text("確認") + b"\x82 ")])],
+], ids=["mark in a WORD", "mark in a constant", "spelled mark", "broken WORD", "broken constant"])
+def test_what_cannot_be_written_faithfully_is_left(commands):
+    source = read(commands)
+    done = write(source, {0: "x"}, {}, ())
+    assert done.blob == source.blob
+    assert done.skipped == (0,)
+
+
+@pytest.mark.parametrize("value", [const("C:\\users\\確認"), raw_const(text("確認\r\n次"))],
+                         ids=["backslash", "row break"])
+def test_a_backslash_or_a_row_break_is_no_control_mark(value):
+    source = read([("LET", [var(), value])])
+    _, values = written(source, {0: "Check"})
+    assert values[1] == const("Check")[1]
+
+
+def test_a_full_width_number_is_no_voice_code():
+    original = "KOH_strt_0100_１５「うん」"
+    _, values = written(read(line(original)), {0: "Yeah."})
+    assert values[0] == text("KOH_strt_0100_１５「Yeah.」")
+
+
+def test_a_string_too_long_for_its_size_field_is_refused():
+    with pytest.raises(script.ScriptError, match="too long"):
+        write(read([("LET", [var(), const("確認")])]), {0: "a" * 70000}, {}, ())
