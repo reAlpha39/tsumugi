@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
-from app.engines.advhd import export as advhd_export, extract as advhd_extract
+from app.engines.advhd import export as advhd_export, extract as advhd_extract, ws2
 from app.engines.advhd.reader import (CONFIG_KEY, READERS, READERS_PREFIX, Readers, is_readers_line, choose_reader,
                                       parse_readers, pinned_settings, set_reader)
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -262,6 +262,25 @@ def test_a_tie_with_none_stored_goes_to_the_one_that_reads_more_scripts():
     scripts = _scripts("cp932-1") | {"x.ws2": build_ws2(op(0x5F, b"\0"), reader="cp932-1")}
     assert choose_reader(scripts, None) == "cp932-2"
     assert choose_reader(scripts, "cp932-1") == "cp932-1"  # the stored one comes before the count of all scripts
+
+
+def test_more_scripts_with_text_beat_more_scripts_read():
+    # 0x16 takes one byte more in version 3; only version 3 reads its own message.
+    scripts = {"t.ws2": build_ws2(message("a"), reader="cp932-3")}
+    scripts |= {f"{n}.ws2": build_ws2(op(0x16, b"\0"), reader="cp932-2") for n in range(3)}
+
+    def readable(reader: str) -> int:
+        count = 0
+        for data in scripts.values():
+            try:
+                ws2.read(data, reader)
+                count += 1
+            except ws2.Ws2Error:
+                pass
+        return count
+
+    assert readable("cp932-2") > readable("cp932-3")
+    assert choose_reader(scripts, None) == "cp932-3"
 
 
 def test_no_readable_script_still_gives_a_name():
