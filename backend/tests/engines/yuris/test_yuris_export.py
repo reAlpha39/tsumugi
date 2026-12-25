@@ -7,6 +7,7 @@ export's own read-back of the attribute values is exercised rather than stubbed.
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,12 +19,14 @@ from app.engines.kirikiri import scn
 from app.engines.yuris import adapter as adapter_module
 from app.engines.yuris import ystb
 from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _hash
+from app.engines.yuris.extract import extract_scripts
 from app.engines.yuris.ypf import read_ypf
 from app.patching import validate_encoding
 from tests.fakes import COMMAND_LIST, _ystb_entries, fake_ystb, fake_vntextpatch
-from tests.helpers.ypf import build_ypf, extract_game, import_game
+from tests.helpers.ybn import build_ysc
+from tests.helpers.ypf import build_ypf, write_extracted
 
-YSC = b"YSCM" + b"\x00" * 8  # the command list every scenario needs beside it, both ways
+YSC = build_ysc()  # the command list every scenario needs beside it, both ways
 ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え？」"}]
 TRAILER = b"\x00\x04\x00\x00\x01\x00\x00\x00" + b"\xaa" * 16
 SCENARIO = "ysbin/yst00001.ybn"
@@ -43,10 +46,18 @@ def game(tmp_path, files=None, **archive):
     return g
 
 
+def extracted(g, folder):
+    """The job's folder for a `fake_ystb` game, its JSON written by hand: our reader finds no entry in those."""
+    got = extract_scripts(g, frozenset(), lambda _: None)
+    entries = {rel: _ystb_entries(data) for rel, data in got.scripts.items()}
+    return write_extracted(folder, replace(got, entries=entries))
+
+
 def imported(tmp_path, files=None, **archive):
     """A game imported and promoted, so `workdir/source` is what the export reads."""
     g = game(tmp_path, files, **archive)
-    import_game(adapter(), g, tmp_path)
+    folder = extracted(g, tmp_path / "extracted")
+    adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")
     return g, tmp_path / "w"
 
@@ -208,13 +219,11 @@ def test_a_build_with_an_encodable_translation_still_succeeds(tmp_path):
 
 def test_insertlocal_runs_once_per_script_with_the_command_list_beside_it(tmp_path, monkeypatch):
     """A batch reports one result for every script in the folder, so a script it could not write could not be named."""
-    g = game(tmp_path, {
+    imported(tmp_path, {
         "ysbin/ysc.ybn": YSC,
         SCENARIO: fake_ystb(ENTRIES),
         "ysbin/yst00002.ybn": fake_ystb([{"message": "二"}]),
     })
-    import_game(adapter(), g, tmp_path)
-    promote_source(tmp_path / "w")
     calls, real = [], scn.run_tool
 
     def spy(settings, name, args, cwd=None):
@@ -318,7 +327,7 @@ def test_build_without_the_manifest_says_where_it_comes_from(tmp_path):
 def test_an_export_from_a_folder_without_archives_json_cannot_be_built(tmp_path):
     """No record of the archives was extracted from, so the patch has no version, key or entry metadata to write."""
     g = game(tmp_path)
-    folder = extract_game(g, tmp_path / "extracted")
+    folder = extracted(g, tmp_path / "extracted")
     (folder / MANIFEST).unlink()
     adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")

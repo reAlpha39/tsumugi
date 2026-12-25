@@ -195,18 +195,13 @@ def fake_scn(entries: list[dict]) -> bytes:
     return build_psb({"scenes": [{"texts": texts}]})
 
 
-def fake_ybn(entries: list[dict]) -> bytes:
-    """A stand-in Yu-ris `.ybn` scenario: the same shape behind its own magic."""
-    return FAKE_YBN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")
-
-
 def fake_ystb(entries: list[dict], key: bytes = b"\x60\x5e\x41\x4a") -> bytes:
     """A real-shaped `YSTB`: the plain 32-byte header, an attribute descriptor whose own header holds the XOR key,
     then the attribute values, which from `0x20` on are XORed with that key as a rotating 4-byte pattern. The
     messages sit in the values, so a test can assert what a write actually put there."""
     body = b"".join(ystb_entry(e) for e in entries)
     values = b"\x00" * 4 + body  # a few bytes of leading opcodes, as a real scene has
-    descriptor = b"\x00" * 16  # its header holds the key at +8, which is zero in the clear and so the key when XORed
+    descriptor = b"\x00" * 12  # its header holds the key at +8, which is zero in the clear and so the key when XORed
     # magic, version, an unused word, the descriptor's offset, the values' offset and length, then two unused words
     header = struct.pack("<4s7i", b"YSTB", 0x1EE, 0, 0, len(descriptor), len(values), 0, 0)
     plain = header + descriptor + values

@@ -356,7 +356,7 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
 }
 
 const BGI_INTRO = "Reads the game's archives with GARbro and saves each story script for import, without running the game. The game folder is not changed."
-const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+const YURIS_INTRO = "Reads the game's .ypf archives directly and saves each story script for import, without running the game. The game folder is not changed."
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
 const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives with VNTextPatch and saves each one for import, without running the game. The game folder is not changed."

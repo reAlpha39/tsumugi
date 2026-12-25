@@ -45,6 +45,14 @@ def test_unnamed_tags_skips_held_and_blank_tags(db):
     assert tags["少女"] == [lines[3], lines[4]] and tags["？？？"] == [lines[5]]
 
 
+def test_the_empty_tag_is_never_asked_about(db, project):
+    lines = add_lines(db, ("【】", "a"), ("「　」", "b"), ("【少女】", "c"))
+    assert list(unnamed_tags(lines)) == ["【少女】"]
+    runner = FakeRunner()
+    assert name_speakers(db, runner, project, SAMPLE_CONFIG, lines[:2]) is None
+    assert runner.naming_requests == []
+
+
 def test_the_naming_request_lists_each_tag_with_examples_and_ids(db, project):
     long_line = "あ" * (EXAMPLE_CUT + 20)
     lines = add_lines(

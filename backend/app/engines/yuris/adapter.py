@@ -2,9 +2,10 @@
 
 The archives are read and each script extracted by `extract.py` (run by the extraction job), which leaves `<script>`
 and `<script>.json` pairs, the command list `ysc.ybn` and `archives.json` in one folder. The import only reads that
-folder: no archive, no tool call. `VNTextPatch`'s `YurisScenarioScript` reads `<folder>/ysc.ybn` from the script's own
-folder and fails without it, so every staged script keeps a copy beside it for the export too. The export is one call
-per script, because it has to name the script whose output is missing.
+folder: no archive, no tool call. It takes the lines from each JSON, and reads the scripts themselves for the game's
+name list, which says whose name a speaker is. `VNTextPatch`'s `YurisScenarioScript` reads `<folder>/ysc.ybn` from the
+script's own folder and fails without it, so every staged script keeps a copy beside it for the export. The export is
+one call per script, because it has to name the script whose output is missing.
 
 `build_patch` is handed the exported scripts and the project folder, so it needs the archives the extraction read
 from: their entries carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives
@@ -27,7 +28,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -45,6 +46,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.kirikiri import scn
+from app.engines.yuris import script as ybn
 from app.engines.yuris import ystb
 from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_ypf, write_ypf
 
@@ -158,18 +160,48 @@ def _read_sidecar(path: Path) -> bytes | None:
     return raw if isinstance(entries, list) and all(isinstance(e, dict) for e in entries) else None
 
 
-def _messages(raw: bytes, rel: str = "") -> list[ExtractedMessage]:
-    """One message per entry of VNTextPatch's JSON, `ordinal` being the entry's index. A Yu-ris message is plain
-    cp932 with no control codes, so it is kept verbatim; the speaker is the entry's `name`."""
+def _messages(raw: bytes, rel: str = "", listed: Collection[str] = frozenset()) -> list[ExtractedMessage]:
+    """One message per entry of the JSON, `ordinal` being the entry's index. A Yu-ris message is plain cp932 with no
+    control codes, so it is kept verbatim. The speaker is the entry's `name` without its voice code, and only one of
+    `listed`, or a `【…】` tag, when the game has a name list; the hash keeps the name as the script holds it."""
     messages = []
     for i, entry in enumerate(json.loads(raw.decode("utf-8-sig"))):
         name = entry.get("name")
         if "message" not in entry:
-            raise ImportFailed(rel, i, "VNTextPatch wrote an entry with no message")
+            raise ImportFailed(rel, i, "the JSON has an entry with no message")
         message = entry["message"]
         line_type = "dialogue" if name else "narration"
-        messages.append(ExtractedMessage(i, line_type, name, message, _hash(name, message)))
+        messages.append(ExtractedMessage(i, line_type, ybn.speaker(name, listed), message, _hash(name, message)))
     return messages
+
+
+def _command_names(rel: str, data: bytes) -> tuple[str, ...]:
+    try:
+        return ybn.command_names(data)
+    except ybn.ScriptError as e:
+        raise ImportFailed(rel, 0, str(e)) from e
+
+
+def _read_scripts(folder: Path, story: list[str], names: Sequence[str]
+                  ) -> tuple[dict[str, tuple[bytes, bytes]], frozenset[str], list[str]]:
+    """Each script that can be imported, as its own bytes and its JSON's, the names those scripts list for their
+    speakers, and the scripts with no usable JSON or that cannot be read."""
+    found: dict[str, tuple[bytes, bytes]] = {}
+    listed: frozenset[str] = frozenset()
+    unreadable = []
+    for rel in story:
+        raw = _read_sidecar(folder / f"{rel}.json")
+        if raw is None:
+            unreadable.append(rel)
+            continue
+        data = (folder / rel).read_bytes()
+        try:
+            listed |= ybn.listed_names([ybn.read(data, names)])
+        except ybn.ScriptError:
+            unreadable.append(rel)
+            continue
+        found[rel] = data, raw
+    return found, listed, unreadable
 
 
 def _hash(name: str | None, message: str) -> str:
@@ -277,10 +309,10 @@ class YurisAdapter(EngineAdapter):
         """Stage every script of the extracted folder with its JSON sidecar, the command list and `archives.json`.
 
         The folder is what the extraction job filled (`extract.py`); this only reads it, so no tool runs and no
-        archive is opened. A script whose JSON is missing or unusable is named in `unreadable` and skipped, because
-        one bad scene must not cost the whole import; every script failing is an import failure instead, since
-        importing nothing would orphan every line the project has. `game_path`, `exclude_archives` and `encrypted` do
-        not apply: the job already chose the archives.
+        archive is opened. A script that cannot be read or whose JSON is missing or unusable is named in `unreadable`
+        and skipped, because one bad scene must not cost the whole import; every script failing is an import failure
+        instead, since importing nothing would orphan every line the project has. `game_path`, `exclude_archives` and
+        `encrypted` do not apply: the job already chose the archives.
         """
         found = _folder_files(extracted_dir)
         story = _scripts(found)
@@ -295,34 +327,33 @@ class YurisAdapter(EngineAdapter):
                                 if _is_script(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
             if command_rel is None:  # the export reads every scenario through it
                 raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-            _stage(stage, command_rel, (extracted_dir / command_rel).read_bytes())
+            command_list = (extracted_dir / command_rel).read_bytes()
+            names = _command_names(command_rel, command_list)
+            _stage(stage, command_rel, command_list)
             manifest = extracted_dir / MANIFEST
             if manifest.is_file():  # without it the build has nothing to take a patch's shape from, and says so
                 (stage / MANIFEST).write_bytes(manifest.read_bytes())
-            files, unreadable = self._stage_scripts(stage, extracted_dir, story)
-            if not files:
-                raise ImportFailed(unreadable[0], 0, f"no script could be read: {unreadable[0]}.json is missing or "
+            scripts, listed, unreadable = _read_scripts(extracted_dir, story, names)
+            if not scripts:
+                raise ImportFailed(unreadable[0], 0, f"no script could be read: {unreadable[0]} or its JSON is "
                                                      "unusable; run Extract with bundled tools again")
+            files = self._stage_scripts(stage, scripts, listed)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
         return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=sorted(unreadable))
 
-    def _stage_scripts(self, stage: Path, folder: Path, story: list[str]) -> tuple[list[ExtractedFile], list[str]]:
+    def _stage_scripts(self, stage: Path, scripts: dict[str, tuple[bytes, bytes]], listed: frozenset[str]
+                       ) -> list[ExtractedFile]:
         """Each script with its JSON. One that parsed with no messages keeps its file and gets no sidecar."""
-        files, unreadable = [], []
-        for rel in story:
-            raw = _read_sidecar(folder / f"{rel}.json")
-            if raw is None:
-                unreadable.append(rel)
-                continue
-            data = (folder / rel).read_bytes()
+        files = []
+        for rel, (data, raw) in scripts.items():
             _stage(stage, rel, data)
-            messages = _messages(raw, rel)
+            messages = _messages(raw, rel, listed)
             if messages:
                 (stage / f"{rel}.json").write_bytes(raw)
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
-        return files, unreadable
+        return files
 
     def export_scripts(
         self,

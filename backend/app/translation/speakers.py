@@ -31,6 +31,7 @@ MAX_SPEAKERS = 40  # tags per call; the callers call again until every tag was a
 EXAMPLES = 2  # example lines per tag
 EXAMPLE_CUT = 60
 TAG_CUT = 80  # a tag in the request; the character keeps the whole tag
+EMPTY_TAG = "【】「」『』（）()[] \t　"  # a tag of only these, such as `【】`, names nobody
 ERROR_CUT = 200  # characters of a runner error a log line keeps
 KNOWN_NAMES = 40  # characters listed so `放送の杉並` can follow `杉並`; the ones a label mentions come first
 NAME_CUT = 40
@@ -69,11 +70,12 @@ def ask_order(tags: dict[str, list[Line]], skip: Collection[str] = ()) -> list[s
 
 
 def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
-    """Each trimmed speaker tag of the lines no character holds, in order of first appearance, with its lines."""
+    """Each trimmed speaker tag of the lines no character holds, in order of first appearance, with its lines. A tag
+    of only empty brackets is left out: there is no name to ask about."""
     tags: dict[str, list[Line]] = {}
     for line in lines:
         tag = (line.speaker_raw or "").strip(" \t　")  # as resolve_speakers sees a tag (spec 2.2)
-        if tag and line.character_id is None:
+        if tag.strip(EMPTY_TAG) and line.character_id is None:
             tags.setdefault(tag, []).append(line)
     return tags
 

@@ -2,14 +2,10 @@
 
 import json
 import struct
-import subprocess
 import zlib
 from pathlib import Path
 
-from app.core.config import load_settings
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.engines.yuris.extract import Extracted, extract_scripts
-from tests.fakes import fake_vntextpatch
 
 MAGIC = b"YPF\x00"
 HEADER_SIZE = 0x20  # the four header fields, then 16 unused zero bytes
@@ -55,16 +51,6 @@ def build_ypf(path: Path, files: dict[str, bytes], *, version: int = 0x1EE, key:
     return path
 
 
-def fake_run(command: list[str], cwd: Path) -> tuple[int, list[str]]:
-    """The extraction's `run` callback over the fake VNTextPatch: the tool path is dropped, the rest is its argument
-    list. A failing call (the real tool's exit 1) comes back as a nonzero code with its message."""
-    try:
-        done = fake_vntextpatch(load_settings(), VNTEXTPATCH, command[1:], cwd)
-    except subprocess.CalledProcessError as e:
-        return e.returncode, f"{e.stdout or ''}{e.stderr or ''}".splitlines()
-    return 0, f"{done.stdout}{done.stderr}".splitlines()
-
-
 def write_extracted(folder: Path, extracted: Extracted) -> Path:
     """The folder layout the Yu-ris extraction job leaves in `dump/`: each script at its entry name, its JSON beside it
     (`[]` when it holds no text), the command list at its own entry name, and `archives.json` at the root."""
@@ -83,14 +69,6 @@ def write_extracted(folder: Path, extracted: Extracted) -> Path:
 
 
 def extract_game(game: Path, folder: Path, excluded: frozenset[str] = frozenset()) -> Path:
-    """Extract a fake game into `folder` in the job's layout, with the fake VNTextPatch, and return the folder."""
+    """Extract a fake game into `folder` in the job's layout and return the folder."""
     folder.mkdir(parents=True, exist_ok=True)
-    extracted = extract_scripts(load_settings(), game, excluded, folder.parent / "extract-work", lambda _: None,
-                                fake_run)
-    return write_extracted(folder, extracted)
-
-
-def import_game(adapter, game: Path, root: Path, excluded: frozenset[str] = frozenset()):
-    """Extract a fake game under `root/extracted` and import that folder into `root/w`, as a project does."""
-    folder = extract_game(game, root / "extracted", excluded)
-    return adapter.import_scripts(game, folder, root / "w", {}, excluded, None)
+    return write_extracted(folder, extract_scripts(game, excluded, lambda _: None))
