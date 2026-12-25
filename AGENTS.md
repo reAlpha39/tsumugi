@@ -8,7 +8,7 @@ Read this first when you resume work: what the project is, the owner's rules, ho
 | `docs/architecture.md` | How each layer works. Read the paragraph for the area you touch. |
 | `docs/known-limits.md` | Limits that were ruled, not fixed. Read the section for the area you touch before changing it. |
 | `docs/handoff-detail.md` | Older part history, behaviour detail, project state. |
-| `docs/records/` | Dated experiment protocols, results and field-check reports; put new ones here. Do not edit an old one: hashes were taken of the protocols. Inside them, and in `.superpowers/`, `docs/<date>-...` means this folder. |
+| `docs/records/` | Dated experiment protocols, results and field-check reports; put new ones here. Do not edit an old one: hashes were taken of the protocols. An older `docs/<date>-...` path, wherever you find it, means this folder. |
 | `docs/superpowers/plans/2026-10-23-master-plan.md` | Order, dependencies and done-when of the parts. |
 | `docs/superpowers/specs/`, `plans/` | One short spec and plan per part. The v1 spec is `2026-10-21-game-translator-design.md` (section 10 has the re-cut table). |
 
