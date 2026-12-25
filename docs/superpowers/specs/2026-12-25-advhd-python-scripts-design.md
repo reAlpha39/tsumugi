@@ -53,7 +53,8 @@ intended. No game has run a file from this writer yet.
 - `E6` becomes two addresses.
 - **`8C`, `8D` and `8E` are left out.** `8D` and `8E` start with a number that could be an address; we do not know. All
   three have another shape in the programs of `tengoku-no-vinea` and `toriko` than in VNTextPatch's table. No script of the four
-  games uses them. A script that does is unreadable, with the opcode named.
+  games uses them. A script that does is unreadable, with the opcode named. `B5`, `B8`, `B9` and `BE` are not in
+  VNTextPatch's table and differ between the four programs too, so they stay out as well.
 - Twelve opcodes are added to version 3: the ones all four game programs define the same way and VNTextPatch lacks (`6D`,
   `89`, `8A`, `91`, `A0`, `A1`, `AA`, `AB`, `AC`, `B4`, `B6`, `B7`). None holds a number that could be an address.
 - An unknown opcode is named with its offset, as for BGI: `Opcode 0x8D at 0x724 is not in the operand table`.

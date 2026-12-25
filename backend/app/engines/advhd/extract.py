@@ -88,7 +88,7 @@ def extract_scripts(game_path: Path, log: Log, read_from: Callable[[Path], Path]
         for entry, rel in zip(found, rels):
             earlier = first_seen.setdefault(rel.lower(), archive.name)
             if earlier != archive.name:
-                log(f"{rel} is in both {earlier} and {archive.name}; both are kept")
+                log(f"{rel} is in both {earlier} and {archive.name}; the import keeps one of them")
             scripts[_key(archive, rel)] = entry.data
         read.append(archive)
         originals[archive.stem] = raw
