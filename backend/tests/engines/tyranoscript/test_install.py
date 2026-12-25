@@ -17,8 +17,9 @@ from app.engines.base import ExportMessage, InstallConflict, InstallResult, prom
 from app.engines.tyranoscript import install as installer
 from app.engines.tyranoscript.adapter import TyranoScriptAdapter
 from app.engines.tyranoscript.asar import AsarError, open_archive
+from app.engines.tyranoscript.electron import CHECKED
 from app.engines.tyranoscript.game_files import MARKER
-from tests.engines.tyranoscript.helpers import make_asar, pack_asar
+from tests.engines.tyranoscript.helpers import make_asar, make_electron_exe, pack_asar
 from tests.engines.tyranoscript.test_adapter import make_game, run
 
 ARCHIVE = "app.asar"
@@ -276,6 +277,13 @@ def test_a_game_with_file_hashes_is_patched(tmp_path):
     game.uninstall()
 
     assert game.listing() == game.shipped
+
+
+def test_a_game_that_now_checks_its_archive_is_refused(tmp_path):
+    game = Game(tmp_path)
+    (game.folder / "game.exe").write_bytes(make_electron_exe())
+    _moved(game)  # a state that Install would repair first
+    game.refused(CHECKED)
 
 
 def test_an_archive_that_cannot_be_rewritten_is_refused_with_the_reason(tmp_path, monkeypatch):

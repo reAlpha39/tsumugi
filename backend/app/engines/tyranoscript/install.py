@@ -17,6 +17,7 @@ from pathlib import Path
 from app.engines.archive_swap import backup_of, check_uninstall, finish_uninstall, require_backup
 from app.engines.base import InstallConflict, InstallResult
 from app.engines.tyranoscript.asar import AsarError, is_rewrite_of, open_archive, rewrite
+from app.engines.tyranoscript.electron import CHECKED, checks_archive
 from app.engines.tyranoscript.game_files import ARCHIVE, MARKER, META_FILE, read_marker
 from app.engines.yuris.adapter import _is_ours
 
@@ -31,6 +32,8 @@ _STAGING = ".tsumugi-new"
 def install(patch: Path, game_path: Path) -> InstallResult:
     """Always made from the game's own archive, so a second install holds nothing of the first."""
     original, files = _read_patch(patch)
+    if checks_archive(game_path):  # the import asks too, but the exe may have been replaced since
+        raise InstallConflict(CHECKED)
     target = game_path / ARCHIVE
     staged = target.with_name(target.name + _STAGING)
     try:
