@@ -11,14 +11,14 @@ from typing import NamedTuple
 
 MAGIC = b"YSTB"
 COMMANDS_MAGIC = b"YSCM"
-_HEADER = struct.Struct("<4s7I")
-_DESCRIPTOR = struct.Struct("<HHII")  # id, type, size, offset
+HEADER = struct.Struct("<4s7I")
+DESCRIPTOR = struct.Struct("<HHII")  # id, type, size, offset
 _KEY_AT = 8  # in the descriptors: the first value's offset, which is 0, so these bytes are the key
-_WORD_TYPE, _EXPRESSION_TYPE = 0, 3
-_CONSTANT, _INDEX, _SET = 0x4D, 0x56, 0x57  # operations in an expression
+WORD_TYPE, EXPRESSION_TYPE = 0, 3
+CONSTANT, _INDEX, _SET = 0x4D, 0x56, 0x57  # operations in an expression
 
 CODE = re.compile(r"[A-Za-z0-9]+_[A-Za-z0-9]+_\d+_\d\d")  # a voice code
-_NAMED = re.compile(r"^(?P<name>.+?)(?:[「『](?P<text>.+)[』」]|(?P<paren>（.+）))$", re.S)
+NAMED = re.compile(r"^(?P<name>.+?)(?:[「『](?P<text>.+)[』」]|(?P<paren>（.+）))$", re.S)
 _CONTROL = {0xF0: b"\r\n", 0xF2: b"\\p", 0xF3: b"\\c", 0xF5: b"\\u"}
 _ESCAPES = dict(zip("abfnrtv", "\a\b\f\n\r\t\v"))
 _ARGUMENT_KINDS = {"ES.SEL.SET": "choice", "ES.CHAR.NAME": "name"}
@@ -82,21 +82,21 @@ def command_names(ysc: bytes) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _xor(data: bytes, key: bytes) -> bytes:
+def xor(data: bytes, key: bytes) -> bytes:
     pad = (key * (len(data) // 4 + 1))[:len(data)]
     return (int.from_bytes(data, "little") ^ int.from_bytes(pad, "little")).to_bytes(len(data), "little")
 
 
-def _sections(blob: bytes) -> list[bytes]:
+def sections(blob: bytes) -> list[bytes]:
     """The four sections, still encrypted, each inside the file."""
-    if len(blob) < _HEADER.size or blob[:4] != MAGIC:
+    if len(blob) < HEADER.size or blob[:4] != MAGIC:
         raise ScriptError("not a YSTB script")
-    _, _, count, *sizes, _ = _HEADER.unpack_from(blob)
-    if sizes[0] != count * 4 or sizes[1] % _DESCRIPTOR.size:
+    _, _, count, *sizes, _ = HEADER.unpack_from(blob)
+    if sizes[0] != count * 4 or sizes[1] % DESCRIPTOR.size:
         raise ScriptError("the section sizes do not fit the command count")
-    if _HEADER.size + sum(sizes) > len(blob):
+    if HEADER.size + sum(sizes) > len(blob):
         raise ScriptError("the script is cut short")
-    found, at = [], _HEADER.size
+    found, at = [], HEADER.size
     for size in sizes:
         found.append(blob[at:at + size])
         at += size
@@ -105,12 +105,12 @@ def _sections(blob: bytes) -> list[bytes]:
 
 def read(blob: bytes, names: Sequence[str]) -> Script:
     """The commands and attributes. Values out of order are read like any others, as VNTextPatch reads them."""
-    code, descriptors, values, _ = _sections(blob)
+    code, descriptors, values, _ = sections(blob)
     if not descriptors:  # no key, so the commands cannot be decoded; there is no text either
         return Script(blob, bytes(4), (), ())
     key = descriptors[_KEY_AT:_KEY_AT + 4]
-    code, descriptors, values = _xor(code, key), _xor(descriptors, key), _xor(values, key)
-    total = len(descriptors) // _DESCRIPTOR.size
+    code, descriptors, values = xor(code, key), xor(descriptors, key), xor(values, key)
+    total = len(descriptors) // DESCRIPTOR.size
     commands, numbers, used = [], set(), 0
     for command_id, count in zip(code[::4], code[1::4]):
         if command_id >= len(names):
@@ -125,7 +125,7 @@ def read(blob: bytes, names: Sequence[str]) -> Script:
         elif name in ("IF", "ELSE", "LOOP"):
             numbers.update(attrs[1:])
     attrs = tuple(
-        _attr(fields, values, index in numbers) for index, fields in enumerate(_DESCRIPTOR.iter_unpack(descriptors))
+        _attr(fields, values, index in numbers) for index, fields in enumerate(DESCRIPTOR.iter_unpack(descriptors))
     )
     return Script(blob, key, tuple(commands), attrs)
 
@@ -139,7 +139,12 @@ def _attr(fields: tuple[int, int, int, int], values: bytes, is_number: bool) -> 
     return Attr(attr_id, kind, size, offset, values[offset:offset + size])
 
 
-def _standard(data: bytes) -> bytes:
+def is_lead(byte: int) -> bool:
+    """Whether a cp932 letter that starts with `byte` has a second byte."""
+    return 0x81 <= byte < 0xA0 or 0xE0 <= byte < 0xFD
+
+
+def standard(data: bytes) -> bytes:
     """The game's two-byte control marks, as VNTextPatch shows them."""
     out, i = bytearray(data), 0
     while i < len(out) - 1:
@@ -147,7 +152,7 @@ def _standard(data: bytes) -> bytes:
             out[i:i + 2] = _CONTROL.get(out[i + 1], out[i:i + 2])
             i += 2
         else:
-            i += 2 if 0x81 <= out[i] < 0xA0 or 0xE0 <= out[i] < 0xFD else 1
+            i += 2 if is_lead(out[i]) else 1
     return bytes(out)
 
 
@@ -172,9 +177,9 @@ def _spelled(expression: bytes) -> bytes | None:
     return bytes(out)
 
 
-def _constant(expression: bytes) -> str | None:
+def constant_text(expression: bytes) -> str | None:
     """The text of an expression that is one quoted string."""
-    if len(expression) < 3 or expression[0] != _CONSTANT:
+    if len(expression) < 3 or expression[0] != CONSTANT:
         return None
     if 3 + int.from_bytes(expression[1:3], "little") != len(expression):
         return None
@@ -183,26 +188,26 @@ def _constant(expression: bytes) -> str | None:
     return re.sub(r"(?<!\r)\n", "\r\n", plain)
 
 
-def _value(attr: Attr) -> str | None:
+def shown_text(attr: Attr) -> str | None:
     """The text an attribute shows; None for a number or an expression that is not fixed text."""
     if attr.value is None:
         return None
-    if attr.type == _WORD_TYPE:
-        return _standard(attr.value).decode("cp932", "replace")
-    if attr.type != _EXPRESSION_TYPE:
+    if attr.type == WORD_TYPE:
+        return standard(attr.value).decode("cp932", "replace")
+    if attr.type != EXPRESSION_TYPE:
         return None
-    found = _constant(attr.value)
+    found = constant_text(attr.value)
     if found is None and (spelled := _spelled(attr.value)) is not None:
-        found = _standard(spelled).decode("cp932", "replace")
+        found = standard(spelled).decode("cp932", "replace")
     return found
 
 
-def _call_arguments(script: Script, command: Command) -> tuple[str, list[int]]:
+def call_arguments(script: Script, command: Command) -> tuple[str, list[int]]:
     """For a `GOSUB` that shows its arguments: their kind and attributes. Else no attributes."""
     if not command.attrs:
         raise ScriptError("a call has no target")
     first, *rest = command.attrs
-    kind = _ARGUMENT_KINDS.get((_value(script.attrs[first]) or "").upper(), "")
+    kind = _ARGUMENT_KINDS.get((shown_text(script.attrs[first]) or "").upper(), "")
     return kind, rest if kind else []
 
 
@@ -216,7 +221,7 @@ def _groups(script: Script) -> Iterator[tuple[str, tuple[int, ...]]]:
             if not command.attrs:
                 raise ScriptError("a text command has no value")
             attr = script.attrs[command.attrs[0]]
-            text = _value(attr)
+            text = shown_text(attr)
             if is_word or "\\p" not in (text or ""):
                 pieces.append(command.attrs[0])
                 shown = shown or bool(attr.size) and (is_word or text is not None)
@@ -225,15 +230,15 @@ def _groups(script: Script) -> Iterator[tuple[str, tuple[int, ...]]]:
             yield "text", tuple(pieces)
         pieces, shown = [], False
         if command.name == "GOSUB":
-            kind, arguments = _call_arguments(script, command)
+            kind, arguments = call_arguments(script, command)
             for index in arguments:
-                if not _value(script.attrs[index]):
+                if not shown_text(script.attrs[index]):
                     break
                 yield kind, (index,)
         elif command.name not in ("RETURNCODE", "_", "CG"):
             for index in command.attrs:
                 attr = script.attrs[index]
-                if attr.type == _EXPRESSION_TYPE and any(c >= "\u3000" for c in _value(attr) or ""):
+                if attr.type == EXPRESSION_TYPE and any(c >= "\u3000" for c in shown_text(attr) or ""):
                     yield "string", (index,)
     if shown:
         yield "text", tuple(pieces)
@@ -242,8 +247,8 @@ def _groups(script: Script) -> Iterator[tuple[str, tuple[int, ...]]]:
 def entries(script: Script) -> tuple[Entry, ...]:
     found = []
     for kind, slots in _groups(script):
-        whole = "".join(_value(script.attrs[i]) or "" for i in slots)
-        named = _NAMED.match(whole)
+        whole = "".join(shown_text(script.attrs[i]) or "" for i in slots)
+        named = NAMED.match(whole)
         name, message = (named["name"], named["text"] or named["paren"]) if named else (None, whole)
         found.append(Entry(kind, slots, name, message))
     return tuple(found)
@@ -263,8 +268,8 @@ def listed_names(scripts: Iterable[Script]) -> frozenset[str]:
         for command in script.commands:
             if command.name != "GOSUB":
                 continue
-            kind, arguments = _call_arguments(script, command)
-            if kind == "name" and arguments and (name := _value(script.attrs[arguments[0]])):
+            kind, arguments = call_arguments(script, command)
+            if kind == "name" and arguments and (name := shown_text(script.attrs[arguments[0]])):
                 found.add(name)
     return frozenset(found)
 

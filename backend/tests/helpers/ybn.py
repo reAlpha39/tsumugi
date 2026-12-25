@@ -9,6 +9,11 @@ KEY = b"\x60\x5e\x41\x4a"
 
 class Jump(NamedTuple):
     target: int  # a command index
+    own: bool = False  # the offset is the position after its own condition, not the target's
+
+
+class Number(NamedTuple):
+    value: int  # a message number: offset 0, whatever the number
 
 
 def xor(data: bytes, key: bytes) -> bytes:
@@ -25,7 +30,7 @@ def text(s: str) -> bytes:
 
 
 def const(s: str) -> tuple[int, bytes]:
-    quoted = b'"' + s.encode("cp932").replace(b"\\", b"\\\\") + b'"'
+    quoted = b'"' + s.replace("\\", "\\\\").encode("cp932") + b'"'
     return 3, b"M" + struct.pack("<H", len(quoted)) + quoted
 
 
@@ -43,21 +48,34 @@ def jump(target: int) -> Jump:
     return Jump(target)
 
 
+def own_jump(target: int) -> Jump:
+    return Jump(target, own=True)
+
+
+def number(value: int) -> Number:
+    return Number(value)
+
+
 def build_ybn(commands: list[tuple[str, list]], key: bytes = KEY, names=NAMES) -> bytes:
-    """An attribute is `bytes` (a WORD value), a `(type, bytes)` pair, or a `jump`."""
+    """An attribute is `bytes` (a WORD value), a `(type, bytes)` pair, a `jump` or a `number`."""
     values, starts, flat = b"", [], []
-    for _, attrs in commands:
+    for at, (_, attrs) in enumerate(commands):
         starts.append(len(values))
         for attr in attrs:
-            if not isinstance(attr, Jump):
+            if isinstance(attr, Jump):
+                flat.append((attr, at + 1))
+            elif isinstance(attr, Number):
+                flat.append((0, attr.value, 0))
+            else:
                 attr = (0, attr) if isinstance(attr, bytes) else attr
                 flat.append((attr[0], len(attr[1]), len(values)))
                 values += attr[1]
-            else:
-                flat.append(attr)
     starts.append(len(values))
     descriptors = b"".join(
-        struct.pack("<HHII", 0, *((0, a.target, starts[a.target]) if isinstance(a, Jump) else a)) for a in flat
+        struct.pack("<HHII", 0, *(
+            (0, a[0].target, starts[a[1] if a[0].own else a[0].target]) if isinstance(a[0], Jump) else a
+        ))
+        for a in flat
     )
     code = b"".join(struct.pack("<4B", names.index(name), len(attrs), 0, 0) for name, attrs in commands)
     lines = bytes(4 * len(commands))
@@ -71,5 +89,5 @@ def story(entries: list[dict]) -> bytes:
         name, message = entry.get("name"), entry["message"]
         line = f"{name}「{message}」" if name else message
         commands.append(("WORD", [text(line)]))
-        commands.append(("RETURNCODE", [jump(len(commands))]))
+        commands.append(("RETURNCODE", [number(len(commands))]))
     return build_ybn(commands)

@@ -1,0 +1,281 @@
+"""Writing English into a `.ybn`: only what was translated changes, and the result is checked against its source."""
+
+import struct
+
+import pytest
+
+from app.engines.yuris import script
+from app.engines.yuris.script_write import check, write
+from tests.helpers.ybn import (
+    KEY, NAMES, build_ybn, const, jump, number, own_jump, rowbreak, text, var, xor,
+)
+
+CODE = "KOH_strt_010000000100_15"
+CODE_00 = "KOH_strt_010000000100_00"
+
+
+def read(commands):
+    return script.read(build_ybn(commands), NAMES)
+
+
+def line(*pieces):
+    """One story line stored in several attributes, then its `RETURNCODE`."""
+    commands = [("_" if isinstance(p, tuple) else "WORD", [p if isinstance(p, tuple) else text(p)]) for p in pieces]
+    return [*commands, ("RETURNCODE", [number(1)])]
+
+
+def written(source, texts, shown=None, listed=()):
+    """What was written, and every attribute of it."""
+    done = write(source, texts, shown or {}, listed)
+    return done, [a.value for a in script.read(done.blob, NAMES).attrs]
+
+
+def gosub(*args):
+    return ("GOSUB", [const(a) for a in args])
+
+
+def test_nothing_changed_gives_the_same_bytes():
+    source = read([
+        ("IF", [var(), jump(8), own_jump(8)]), ("WORD", [text("一")]), ("_", [rowbreak()]), ("WORD", [text("二")]),
+        ("RETURNCODE", [number(9)]), ("ELSE", [var(), jump(7)]), ("LET", [var(), const("確認")]), ("IFEND", []),
+        ("LOOP", [var(), number(0)]), gosub("ES.SEL.SET", "はい"), ("CG", [const("絵")]), ("RETURN", []),
+    ])
+    done = write(source, {}, {}, ())
+    assert done == (source.blob, (), (), ())
+
+
+@pytest.mark.parametrize("original,english,listed,expected", [
+    ("【脩平】『やだ』", "No.", (), "【脩平】『No.』"),
+    ("【脩平】「「え」と言った」", "I said 'huh'.", (), "【脩平】「I said 'huh'.」"),
+    ("【脩平】（……）", "(Hmm.)", (), "【脩平】（Hmm.）"),
+    ("【脩平】（……）", "（Hmm.）", (), "【脩平】（Hmm.）"),
+    ("【脩平】（……）", "(a) and (b)", (), "【脩平】（(a) and (b)）"),
+    ("【脩平】「うん」", '"Yes."', (), "【脩平】「Yes.」"),
+    ("【脩平】『うん』", "“Yes.”", (), "【脩平】『Yes.』"),
+    ("【脩平】「うん」", '"A" and "B"', (), '【脩平】「"A" and "B"」'),
+    ("【脩平】（うん）", '"Yes."', (), '【脩平】（"Yes."）'),
+    ("朝だ。", "Morning.", (), "Morning."),
+    ("（朝か。）", "(Morning?)", (), "(Morning?)"),
+    ("脩平「うん」", "Yeah.", (), "脩平「Yeah.」"),
+    ("よちよち（泣）", "(There, there.)", ("【脩平】",), "(There, there.)"),
+    ("　「うん」", "Yeah.", ("【脩平】",), "　「Yeah.」"),
+])
+def test_only_the_sentence_changes(original, english, listed, expected):
+    _, values = written(read(line(original)), {0: english}, listed=listed)
+    assert values[0] == text(expected)
+
+
+@pytest.mark.parametrize("english,first", [("One.", "「One.」"), ("A\r\nB\r\nC", "「A\r\nB\r\nC」")])
+def test_two_rows_become_one_and_three(english, first):
+    source = read(line("【脩平】", "「一", rowbreak(), "二」"))
+    _, values = written(source, {0: english})
+    assert values[:4] == [text("【脩平】"), text(first), b"", b""]
+
+
+@pytest.mark.parametrize("pieces,dropped", [
+    (("【", var(), "】「うん」"), ()),
+    (("【", var(), "】「あ", var(2), "い」"), (0,)),
+])
+def test_a_variable_speaker_keeps_its_tag(pieces, dropped):
+    done, values = written(read(line(*pieces)), {0: "Yeah."}, listed=("【脩平】",))
+    assert values[:2] == [text("【"), var()[1]]
+    assert values[2] == text("】「Yeah.」")
+    assert all(v == b"" for v in values[3:len(pieces)])
+    assert done.dropped == dropped
+
+
+@pytest.mark.parametrize("pieces,expected", [
+    ((var(), "は席に着いた"), [b"", text("Sits down.")]),
+    (("そして", var(), "は座った"), [text("Sits down."), b"", b""]),
+    (("待って、", var()), [text("Sits down."), b""]),
+    ((var(), var(2), "は座った"), [b"", b"", text("Sits down.")]),
+])
+def test_a_variable_in_the_sentence_is_dropped(pieces, expected):
+    done, values = written(read(line(*pieces)), {0: "Sits down."})
+    assert values[:len(pieces)] == expected
+    assert done.dropped == (0,)
+
+
+def test_a_variable_outside_the_marks_stays():
+    source = read(line("【脩平】「うん」", var()))
+    done, values = written(source, {0: "Yeah."})
+    assert values[:2] == [text("【脩平】「Yeah.」"), var()[1]]
+    assert done.dropped == ()
+
+
+@pytest.mark.parametrize("name,listed", [("", ()), ("【こはる】", ("【こはる】",))])
+def test_a_voice_code_keeps_its_file_and_loses_its_length(name, listed):
+    source = read([("LET", [var(), const(f"{CODE}{name}「うん」")])])
+    _, values = written(source, {0: "A\r\nB"}, listed=listed)
+    assert values[1][4:-1] == f"{CODE_00}{name}「".encode("cp932") + b"A\xef\xf0B" + "」".encode("cp932")
+
+
+def test_a_voice_code_in_its_own_piece():
+    source = read(line(CODE, "【こはる】「うん」"))
+    _, values = written(source, {0: CODE + "Yeah."})
+    assert values[:2] == [text(CODE_00), text("【こはる】「Yeah.」")]
+
+
+@pytest.mark.parametrize("command", [
+    gosub("ES.SEL.SET", "はい"),
+    ("LET", [var(), const("確認")]),
+])
+def test_a_choice_takes_a_space_for_a_break(command):
+    source = read([command])
+    _, values = written(source, {0: "Are you\r\nsure?"})
+    assert values[1] == const("Are you sure?")[1]
+
+
+@pytest.mark.parametrize("value", ["《", "ＭＳ ゴシック", "游明朝", "ユイ", "ＡＢ"])
+def test_settings_are_not_written(value):
+    source = read([("LET", [var(), const(value)]), ("LET", [var(), const("確認")])])
+    done, values = written(source, {0: "x", 1: "Check"}, listed=("【ユイ】",))
+    assert values[1] == const(value)[1] and values[3] == const("Check")[1]
+    assert done.skipped == (0,)
+
+
+@pytest.mark.parametrize("commands", [
+    [("_", [var()]), ("_", [rowbreak()]), ("_", [var(2)])],
+    line("【脩平】「　」"),
+    line(CODE),
+])
+def test_a_blank_entry_is_not_written(commands):
+    source = read(commands)
+    done = write(source, {0: "x"}, {}, ())
+    assert done.blob == source.blob
+    assert done.skipped == (0,)
+
+
+def test_a_name_entry_is_not_written():
+    source = read([gosub("ES.CHAR.NAME", "【脩平】", "【脩平】")])
+    done = write(source, {0: "a", 1: "b"}, {}, ())
+    assert done.blob == source.blob
+    assert done.skipped == (0, 1)
+
+
+@pytest.mark.parametrize("key", ["【脩平】", "脩平"])
+def test_the_shown_name_is_english(key):
+    source = read([
+        gosub("es.CHAR.NAME", "【脩平】", "【脩平】", ""),
+        gosub("ES.CHAR.NAME", "【男の子】", "男の子"),
+        gosub("ES.CHAR.NAME", "こはる", "こはる"),
+        gosub("ES.CHAR.NAME", "？？？", "？？？"),
+    ])
+    done, values = written(source, {}, {key: "Shuhei", "こはる": "Koharu"})
+    assert values[1:3] == [const("【脩平】")[1], const("【Shuhei】")[1]]
+    assert values[9] == const("Koharu")[1]
+    assert done.unnamed == ("【男の子】",)
+
+
+def test_the_first_value_can_be_translated():
+    source = read([("LET", [const("確認"), var()])])
+    _, values = written(source, {0: "A much longer check"})
+    assert values[0] == const("A much longer check")[1]
+
+
+def test_jumps_follow_their_command():
+    source = read([
+        ("IF", [var(), jump(4), own_jump(4)]), ("WORD", [text("一")]), ("RETURNCODE", [number(1)]),
+        ("ELSE", [var(), jump(6)]), ("LOOP", [var(), number(0)]), ("WORD", [text("二")]), ("RETURNCODE", [number(2)]),
+    ])
+    done, _ = written(source, {0: "A much longer line than before."})
+    after = script.read(done.blob, NAMES).attrs
+    starts, at = [], 0
+    for command in script.read(done.blob, NAMES).commands:
+        starts.append(at)
+        at += sum(after[i].size for i in command.attrs if after[i].value is not None)
+    assert [(after[i].size, after[i].offset) for i in (1, 2, 6, 8)] == [
+        (4, starts[4]), (4, starts[1]), (6, starts[6]), (0, 0),
+    ]
+    assert after[1].offset != source.attrs[1].offset
+
+
+def test_a_message_number_past_the_last_command_is_kept():
+    source = read([*line("一"), *line("二"), ("RETURNCODE", [number(9999)])])
+    done, _ = written(source, {0: "A longer first line."})
+    assert script.read(done.blob, NAMES).attrs[-1] == source.attrs[-1]
+
+
+def test_values_out_of_order_are_not_written():
+    blob = build_ybn([("WORD", [text("一")]), ("WORD", [text("二")])])
+    second = 32 + 8 + 12 + 8  # header, commands, one descriptor, then the offset
+    broken = blob[:second] + xor(struct.pack("<I", 0), KEY) + blob[second + 4:]
+    with pytest.raises(script.ScriptError, match="cannot be written back unchanged"):
+        write(script.read(broken, NAMES), {}, {}, ())
+
+
+@pytest.mark.parametrize("english,expected", [
+    ('C:\\x\\ "y"', 'C:\\x\\ "y"'),
+    ("say \"a\" 'b'", "say \"a\" 'b'"),
+    ("\"a\" 'b' `c`", "\"a\" 'b' 'c'"),  # no sign is free, so the backticks give way
+    ("ソ表チ", "ソ表チ"),  # their second bytes are a backslash and a backtick
+])
+def test_a_backslash_and_quotes_survive_in_a_constant(english, expected):
+    source = read([("LET", [var(), const("【チソ】「うん」")])])
+    done, _ = written(source, {0: english})
+    assert [e.message for e in script.entries(script.read(done.blob, NAMES))] == [expected]
+    assert [e.name for e in script.entries(script.read(done.blob, NAMES))] == ["【チソ】"]
+
+
+def test_a_letter_cp932_cannot_store_is_named():
+    with pytest.raises(script.ScriptError, match="é"):
+        write(read(line("一")), {0: "Café"}, {}, ())
+
+
+SOURCE = [("IF", [var(), jump(3)]), *line("一"), ("LET", [var(), const("確認")])]
+
+
+def patched(blob, at, delta=1):
+    """`blob` with one clear byte, `at` bytes into the file, changed."""
+    ends, start = [], 32
+    for size in struct.unpack_from("<4I", blob, 12):
+        ends.append((start, start + size))
+        start += size
+    begin, end = next((b, e) for b, e in ends if b <= at < e)
+    clear = bytearray(xor(blob[begin:end], KEY))
+    clear[at - begin] += delta
+    return blob[:begin] + xor(bytes(clear), KEY) + blob[end:]
+
+
+def places(blob):
+    """Where the commands, descriptors, values and line numbers start."""
+    at, found = 32, []
+    for size in struct.unpack_from("<4I", blob, 12):
+        found.append(at)
+        at += size
+    return found
+
+
+@pytest.mark.parametrize("section,offset", [
+    (2, 0),  # a value nobody changed
+    (0, 2),  # a command
+    (3, 0),  # a line number
+    (1, 12 + 8),  # the jump's offset, off by one
+], ids=["value", "command", "line number", "jump"])
+def test_check_refuses(section, offset):
+    source = read(SOURCE)
+    blob = build_ybn(SOURCE)
+    check(source, blob, {})
+    with pytest.raises(script.ScriptError):
+        check(source, patched(blob, places(blob)[section] + offset), {})
+
+
+def test_check_refuses_plain_text_in_an_expression():
+    plain = [*SOURCE[:-1], ("LET", [var(), (3, b"Check")])]
+    with pytest.raises(script.ScriptError):
+        check(read(SOURCE), build_ybn(plain), {5: b"Check"})
+
+
+def test_an_empty_piece_holds_no_text():
+    source = read([
+        ("IF", [var(), jump(2)]), ("IFEND", []), ("WORD", [b""]), ("WORD", [text("一")]), ("RETURNCODE", [number(4)]),
+    ])
+    _, values = written(source, {0: "Morning."})
+    assert values[2:4] == [b"", text("Morning.")]
+
+
+def test_check_refuses_two_strings_in_one_expression():
+    two = b'"a"b"'
+    value = b"M" + struct.pack("<H", len(two)) + two
+    with pytest.raises(script.ScriptError, match="not one string"):
+        check(read(SOURCE), build_ybn([*SOURCE[:-1], ("LET", [var(), (3, value)])]), {5: value})

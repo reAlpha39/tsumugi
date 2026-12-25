@@ -50,9 +50,21 @@ def test_a_piece_with_nothing_to_show_is_no_entry(command):
 
 
 def test_a_wait_mark_or_a_picture_ends_a_line():
-    commands = [("WORD", [text("一")]), ("_", [const("\\\\p")]), ("WORD", [text("二")]), ("CG", [const("絵")]),
+    commands = [("WORD", [text("一")]), ("_", [const("\\p")]), ("WORD", [text("二")]), ("CG", [const("絵")]),
                 ("WORD", [text("三")])]
     assert [e.message for e in found(commands)] == ["一", "二", "三"]
+
+
+def test_json_has_no_name_key_without_a_name():
+    assert as_json([("WORD", [text("朝だ。")])]) == [{"message": "朝だ。"}]
+
+
+@pytest.mark.parametrize("raw,message", [
+    (b"a\xef\xf2b\xef\xf3", "a\\pb\\c"),
+    (b"\x8e\xef\xf0\x40", b"\x8e\xef\xf0\x40".decode("cp932")),  # EF ends one letter, F0 starts the next
+])
+def test_control_marks(raw, message):
+    assert [e.message for e in found([("WORD", [raw])])] == [message]
 
 
 def test_choices_names_and_strings_each_give_entries():
