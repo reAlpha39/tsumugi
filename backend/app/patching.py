@@ -32,6 +32,7 @@ from app.engines.kirikiri.tags import macro_problems
 from app.engines.nscripter2 import english
 from app.engines.nscripter2.game_files import META_FILE as NSCRIPTER2_RECORD
 from app.engines.tyranoscript.game_files import META_FILE as TYRANOSCRIPT_RECORD
+from app.engines.yuris.script import CODE as YURIS_VOICE_CODE
 from app.importer import ORPHANED
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.qc.rules import qc_label
@@ -86,6 +87,9 @@ def export_digest(db: Session, project: Project) -> str:
     if name := _IMPORT_RECORDS.get(project.engine):
         record = Path(db.get_bind().url.database).parent / "source" / name
         add(hashlib.sha256(record.read_bytes()).hexdigest() if record.is_file() else None)
+    if project.engine == "yuris":  # the script with the name list is built too, and may have no translated line
+        scripts = select(ScriptFile.relative_path, ScriptFile.source_sha256).order_by(ScriptFile.relative_path)
+        add([list(row) for row in db.execute(scripts)])
     speakers = _line_speakers(db)
     rows = db.execute(
         select(ScriptFile.relative_path, ScriptFile.source_sha256, Line.ordinal, Line.line_type, Line.source_hash,
@@ -144,6 +148,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; a plain-text engine has no
             # parser, so it is undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
             text = line.translation.replace("[[", "[") if plain else line.translation
+            if project.engine == "yuris" and (code := YURIS_VOICE_CODE.match(text)):
+                text = text[code.end():]  # the export keeps the source's own, and it does not count towards the row
             body = (
                 text
                 if not adapter.wraps_text()
@@ -162,7 +168,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
             body = line.translation
-        speaker = names.get(line.character_id) or None  # a blank English name is not one yet
+        # A blank English name is not one yet. Yu-ris takes names from the game's list, not from its lines.
+        speaker = None if project.engine == "yuris" else names.get(line.character_id) or None
         out[rel].append(ExportMessage(line.ordinal, line.source_hash, speaker, body))
     for rel, file_texts in texts.items():
         out[rel] = _at_drawn_size(out[rel], file_texts, workdir, rel, project, default_size)

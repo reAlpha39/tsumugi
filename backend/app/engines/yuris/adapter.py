@@ -1,21 +1,16 @@
-"""Yu-ris: scripts read from the folder the extraction job leaves, and written back through VNTextPatch.
+"""Yu-ris: scripts read from the folder the extraction job leaves, and written back by `script_write`.
 
-The archives are read and each script extracted by `extract.py` (run by the extraction job), which leaves `<script>`
-and `<script>.json` pairs, the command list `ysc.ybn` and `archives.json` in one folder. The import only reads that
-folder: no archive, no tool call. It takes the lines from each JSON, and reads the scripts themselves for the game's
-name list, which says whose name a speaker is. `VNTextPatch`'s `YurisScenarioScript` reads `<folder>/ysc.ybn` from the
-script's own folder and fails without it, so every staged script keeps a copy beside it for the export. The export is
-one call per script, because it has to name the script whose output is missing.
+The archives are read and each script's entries taken by `extract.py` (run by the extraction job), which leaves
+`<script>` and `<script>.json` pairs, the command list `ysc.ybn` and `archives.json` in one folder. The import only
+reads that folder: no archive, no tool call. It takes the lines from each JSON, and reads the scripts themselves for the
+game's name list, which says whose name a speaker is.
+
+The export writes the translations, and the English of each listed name, into the staged scripts. A script whose entries
+no longer equal its JSON is stale.
 
 `build_patch` is handed the exported scripts and the project folder, so it needs the archives the extraction read
 from: their entries carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives
 themselves the version and name key. `MANIFEST` beside `source/` records them (the import copies it from the folder).
-
-VNTextPatch's writer re-wraps every message it writes, changed or not, at the `MonospaceCharactersPerLine` of its
-own config, so a single translated line used to ship eleven re-wrapped lines nobody reviewed. The export runs a
-copy of the tool with that setting turned off, then reads each written script's attribute values to prove the
-translation landed: the tool's own extractor reports `Total lines: 0` for some script shapes whose text it wrote
-perfectly well, so re-extracting cannot tell a lost translation from a parsing quirk.
 
 `install_patch` writes `updateN.ypf`, and the engine loads the *highest* `updateN.ypf` last, so a game that ships
 an official update above the slot the patch took would shadow it and the patch would silently do nothing. Field
@@ -24,6 +19,7 @@ check: an install on a real game still shows translated text in game.
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -45,9 +41,10 @@ from app.engines.base import (
     NeedsExtraction,
     StaleExport,
 )
+from app.engines.bgi.encoding import exportable, unstorable
 from app.engines.kirikiri import scn
 from app.engines.yuris import script as ybn
-from app.engines.yuris import ystb
+from app.engines.yuris.script_write import Written, name_calls, name_english, write
 from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
@@ -62,6 +59,8 @@ NOTHING_TO_EXTRACT = (
 )
 
 _UPDATE_NAME = re.compile(r"update([1-9])\.ypf")
+_BODY_MARKS = re.compile(r"\[\[|\[r\]")  # an escaped `[`, and a row break
+logger = logging.getLogger(__name__)
 
 
 def archive_order(path: Path) -> tuple:
@@ -74,20 +73,13 @@ def archive_order(path: Path) -> tuple:
     return (1, 0, name)
 
 
-def _insert(settings: Settings, script_dir: Path, json_dir: Path, out_dir: Path) -> str:
-    """One `insertlocal` call, returning its output. It exits 0 whether or not it wrote a script (a missing
-    `ysc.ybn`, a JSON shorter than the scene, a script it cannot decode), so the caller checks the file."""
-    proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["insertlocal", str(script_dir), str(json_dir), str(out_dir)])
-    return f"{proc.stdout or ''}{proc.stderr or ''}"
-
-
 _NO_WRAP = 1_000_000
 _WRAP_SETTING = re.compile(r'(MonospaceCharactersPerLine"\s+value=")[^"\r\n]*(\")')
 
 
 def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
     """Settings whose `tool_dir` is a copy of the bundled tools with VNTextPatch's re-wrapping turned off, and the
-    folder to delete afterwards.
+    folder to delete afterwards. For the Artemis and AdvHD exports; Yu-ris writes its scripts itself.
 
     VNTextPatch rewrites every message it writes, including the ones it was not asked to change: at the bundled
     `MonospaceCharactersPerLine` of 50 it inserts a break into any message longer than that, so a script with one
@@ -108,13 +100,6 @@ def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
         raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
     config.write_text(_WRAP_SETTING.sub(rf"\g<1>{_NO_WRAP}\g<2>", text), encoding="utf-8")
     return settings.model_copy(update={"tool_dir": stage / "tools"}), stage
-
-
-def _tool_message(output: str, filenames: set[str]) -> str:
-    """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    reason = [line for line in lines if not line.endswith((".ybn", ".scn")) and line not in filenames]
-    return "; ".join(reason) or "VNTextPatch read no script"
 
 
 def _is_script(rel: str) -> bool:
@@ -208,38 +193,68 @@ def _hash(name: str | None, message: str) -> str:
     return hashlib.sha1(json.dumps([name, message], ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
-    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
-    speaker. A Yu-ris message is plain cp932, so nothing is masked or unmasked; the only change is the export step's
-    `[r]`, which is this engine's break. An ordinal outside the entries or a hash that no longer matches (the check
-    reads the sidecar's own entry, before any replacing) means the source changed since the import."""
-    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
-    replaced = {}
+def _source_scripts(source: Path) -> tuple[dict[str, ybn.Script], frozenset[str]]:
+    """Every story script of `source/`, and the names they list for their speakers."""
+    files = _folder_files(source)
+    command = next((rel for rel in files if _is_script(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
+    if command is None:  # the import stages it beside the scripts
+        raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
+    scripts, listed, rel = {}, frozenset(), command
+    try:
+        names = ybn.command_names((source / command).read_bytes())
+        for rel in _scripts(files):
+            scripts[rel] = ybn.read((source / rel).read_bytes(), names)
+            listed |= ybn.listed_names([scripts[rel]])
+    except ybn.ScriptError as e:
+        raise RuntimeError(f"{rel}: {e}") from e
+    return scripts, listed
+
+
+def _uses_english(rel: str, script: ybn.Script, shown: Mapping[str, str]) -> bool:
+    """Whether the script's name list asks for a name that has English; refuses one the game cannot store."""
+    try:
+        calls = list(name_calls(script))
+    except ybn.ScriptError as e:
+        raise RuntimeError(f"{rel}: {e}") from e
+    used = False
+    for name, _ in calls:
+        english = name_english(name, shown)
+        if english and unstorable(english):
+            raise RuntimeError(f'the English name "{english}" for {name} has a letter Shift-JIS cannot store')
+        used = used or bool(english)
+    return used
+
+
+def _texts(source: Path, rel: str, script: ybn.Script, msgs: list[ExportMessage]) -> dict[int, str]:
+    """Each message's entry index and text, once the script's entries still equal its JSON."""
+    raw = _read_sidecar(source / f"{rel}.json")
+    found = ybn.entries(script)
+    if raw is None or json.loads(raw.decode("utf-8-sig")) != ybn.as_json(found):
+        raise StaleExport(rel)
+    texts = {}
     for m in msgs:
-        entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
-        if entry is None or _hash(entry.get("name"), entry["message"]) != m.source_hash:
+        entry = found[m.ordinal] if 0 <= m.ordinal < len(found) else None
+        if entry is None or _hash(entry.name, entry.message) != m.source_hash:
             raise StaleExport(rel)
-        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
-        replaced[m.ordinal] = {**entry, **speaker, "message": m.body.replace("[r]", "\r\n")}
-    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
+        texts[m.ordinal] = _BODY_MARKS.sub(lambda mark: "[" if mark[0] == "[[" else "\r\n", m.body)
+    return texts
 
 
-def _check_written(target: Path, rel: str, msgs: list[ExportMessage]) -> None:
-    """Prove the translation is in the script that was written. VNTextPatch's Yu-ris extractor reports
-    `Total lines: 0` for some script shapes whose text it wrote perfectly well, so re-extracting cannot tell a lost
-    translation from a parsing quirk; the script's own attribute values can. Decoding the values XORs the whole
-    section (about 12 ms on a real script), so each script is decoded once for all of its messages."""
+def _write_script(source: Path, rel: str, script: ybn.Script, msgs: list[ExportMessage],
+                  shown: Mapping[str, str], listed: frozenset[str]) -> tuple[Written, int]:
+    """The script written in memory, and how many of its messages are in it."""
     try:
-        blob = target.read_bytes()
-    except OSError as e:
-        raise RuntimeError(f"cannot read the {target.name} VNTextPatch wrote: {e}") from e
-    try:
-        plain = ystb.strip_breaks(ystb.values(blob))
-    except ystb.YstbFormatError as e:  # not a `RuntimeError` or `ValueError`, so the route would answer 500
-        raise RuntimeError(f"VNTextPatch wrote {target.name}, which is not a YSTB scenario: {e}") from e
-    for m in msgs:
-        if not ystb.holds(plain, m.body.replace("[r]", "\r\n")):
-            raise RuntimeError(f"VNTextPatch wrote no translation into {rel}: line {m.ordinal} is not in the script")
+        texts = _texts(source, rel, script, msgs)
+        written = write(script, texts, shown, listed)
+    except ybn.ScriptError as e:
+        raise RuntimeError(f"{rel}: {e}") from e
+    for name in written.unnamed:
+        logger.info("left a name in Japanese: %s %s", rel, name)
+    for index in written.skipped:
+        logger.info("left a translation out: %s entry %d", rel, index)
+    for index in written.dropped:
+        logger.info("dropped the variable inside the sentence: %s entry %d", rel, index)
+    return written, len(texts) - len(written.skipped)
 
 
 def _archives(workdir: Path) -> list[Path]:
@@ -281,6 +296,10 @@ class YurisAdapter(EngineAdapter):
     @classmethod
     def plain_text(cls) -> bool:
         return False  # a `.ybn` message keeps Kirikiri's `[r]` break
+
+    @classmethod
+    def reads_speaker_names(cls) -> bool:
+        return True  # the game's name list gets the English names
 
     @classmethod
     def nothing_to_extract(cls) -> str | None:
@@ -361,46 +380,35 @@ class YurisAdapter(EngineAdapter):
         config: dict,
         messages: dict[str, list[ExportMessage]],
         out_dir: Path,
-        names: Mapping[str, str] | None = None,  # unused: Yu-ris keeps the speaker in the message, not the script
+        names: Mapping[str, str] | None = None,  # Japanese to English, for the game's name list
     ) -> list[Path]:
-        """Each sidecar gets its translated messages, then `insertlocal` writes them into the staged script. One call
-        per script: a batch reports one result for the whole folder, so a script it could not write could not be
-        named. The tool exits 0 either way, so what it wrote is the only signal, and a script is read back to prove
-        the translation landed: its extractor reports `Total lines: 0` for some shapes whose text it wrote fine."""
+        """The staged scripts with their translated messages and English names, written by `script_write`.
+
+        A message's speaker is not used: the game takes the name from its own list. Every script is built and checked
+        in memory before any is written, so a refused build leaves no script behind. Names alone are no patch.
+        """
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True)
-        command = next(iter(sorted((workdir / "source").rglob(f"{COMMAND_LIST}.ybn"))), None)
-        if command is None:  # the import stages it beside the scripts
-            raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
-        written = []
-        nowrap, stage = _nowrap_settings(self.settings)  # once per export: the copy is the whole tool folder
-        try:
-            for rel, msgs in messages.items():
-                if not msgs:
-                    continue
-                entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
-                with tempfile.TemporaryDirectory() as tmp:
-                    script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
-                    script_dir.mkdir()
-                    json_dir.mkdir()
-                    shutil.copyfile(workdir / "source" / rel, script_dir / _basename(rel))
-                    shutil.copyfile(command, script_dir / command.name)  # VNTextPatch reads every script through it
-                    (json_dir / f"{Path(rel).stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
-                                                                     encoding="utf-8")
-                    output = _insert(nowrap, script_dir, json_dir, out_dir)
-                target = out_dir / _basename(rel)
-                (out_dir / command.name).unlink(missing_ok=True)  # the tool copies the command list through, unasked
-                if not target.is_file() or not target.stat().st_size:
-                    raise RuntimeError(f"VNTextPatch wrote no {target.name}: "
-                                       f"{_tool_message(output, {target.name, command.name})}")
-                _check_written(target, rel, msgs)
-                written.append(target)
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
-        if not written:
+        source = workdir / "source"
+        shown = {japanese: exportable(english) for japanese, english in (names or {}).items()}
+        scripts, listed = _source_scripts(source)
+        for rel, msgs in messages.items():
+            if msgs and rel not in scripts:
+                raise StaleExport(rel)
+        built, total = {}, 0
+        for rel, script in scripts.items():
+            msgs = messages.get(rel, [])
+            if _uses_english(rel, script, shown) or msgs:
+                written, count = _write_script(source, rel, script, msgs, shown, listed)
+                total += count
+                if count or written.blob != script.blob:
+                    built[out_dir / rel.rsplit("/", 1)[-1]] = written.blob  # basenames are unique (the import checked)
+        if not total:
             raise RuntimeError("nothing to export")
-        return written
+        for path, blob in built.items():
+            path.write_bytes(blob)
+        return list(built)
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         """The exported scripts as one archive, in the original's shape: its version and name key, and each entry's

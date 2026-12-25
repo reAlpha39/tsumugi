@@ -15,6 +15,7 @@ HEADER = struct.Struct("<4s7I")
 DESCRIPTOR = struct.Struct("<HHII")  # id, type, size, offset
 _KEY_AT = 8  # in the descriptors: the first value's offset, which is 0, so these bytes are the key
 WORD_TYPE, EXPRESSION_TYPE = 0, 3
+JUMPS = ("IF", "ELSE", "LOOP")  # their attributes after the first are jumps
 CONSTANT, _INDEX, _SET = 0x4D, 0x56, 0x57  # operations in an expression
 
 CODE = re.compile(r"[A-Za-z0-9]+_[A-Za-z0-9]+_\d+_\d\d", re.ASCII)  # a voice code
@@ -122,7 +123,7 @@ def read(blob: bytes, names: Sequence[str]) -> Script:
         commands.append(Command(name, attrs))
         if name == "RETURNCODE":
             numbers.update(attrs)
-        elif name in ("IF", "ELSE", "LOOP"):
+        elif name in JUMPS:
             numbers.update(attrs[1:])
     attrs = tuple(
         _attr(fields, values, index in numbers) for index, fields in enumerate(DESCRIPTOR.iter_unpack(descriptors))
@@ -142,6 +143,16 @@ def _attr(fields: tuple[int, int, int, int], values: bytes, is_number: bool) -> 
 def is_lead(byte: int) -> bool:
     """Whether a cp932 letter that starts with `byte` has a second byte."""
     return 0x81 <= byte < 0xA0 or 0xE0 <= byte < 0xFD
+
+
+def letters(data: bytes) -> list[bytes]:
+    """The cp932 letters. A second byte can be a backslash or a backtick, so bytes are never searched."""
+    found, at = [], 0
+    while at < len(data):
+        size = 2 if is_lead(data[at]) else 1
+        found.append(data[at:at + size])
+        at += size
+    return found
 
 
 def standard(data: bytes) -> bytes:

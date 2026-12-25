@@ -27,6 +27,7 @@ from app.patching import (
     adapter_for,
     build,
     collect_exports,
+    export_digest,
     install,
     patch_path,
     readiness,
@@ -227,9 +228,59 @@ def yuris_project(tmp_path, body):
     return ctx
 
 
+def yuris_bodies(ctx):
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        return [m.body for m in collect_exports(db, project, YurisAdapter(load_settings()))["ysbin/yst00001.ybn"]]
+
+
+@pytest.mark.parametrize("translation,wrapped", [
+    ("KOH_strt_010000000100_15one two three", "one two[r]three"),  # the code does not count towards the row
+    ("one KOH_strt_010000000100_15", "one[r]KOH_strt_010000000100_15"),  # only a leading one is a voice code
+])
+def test_a_yuris_line_is_wrapped_without_its_voice_code(tmp_path, translation, wrapped):
+    ctx = yuris_project(tmp_path, translation)
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).chars_per_line = 8
+        db.commit()
+    assert yuris_bodies(ctx) == [wrapped]
+
+
+def test_a_yuris_line_carries_no_speaker_so_no_character_refuses_the_build(tmp_path, monkeypatch):
+    """The game's own name list is what gets the English; a character it does not list must not refuse a build."""
+    ctx = yuris_project(tmp_path, "Fine")
+    with ctx.Session() as db:
+        character = Character(name_jp="\u9234", given_en="S\u00f8ren")
+        db.add(character)
+        db.flush()
+        db.scalars(select(Line)).one().character_id = character.id
+        db.commit()
+    monkeypatch.setattr(YurisAdapter, "export_scripts", lambda *a, **k: [])
+    monkeypatch.setattr(YurisAdapter, "build_patch", lambda self, s, out, w: (out / "patch.ypf"))
+    build(ctx, load_settings())
+
+
+@pytest.mark.parametrize("change", ["character", "name_list"])
+def test_a_yuris_digest_follows_the_names_and_every_script(tmp_path, change):
+    """The script with the name list may have no translated line."""
+    ctx = yuris_project(tmp_path, "Fine")
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        character = Character(name_jp="\u9234", given_en="Rin")
+        names = ScriptFile(relative_path="ysbin/yst00002.ybn", source_sha256="a")
+        db.add_all([character, names])
+        db.flush()
+        before = export_digest(db, project)
+        if change == "character":
+            character.given_en = "Suzu"
+        else:
+            names.source_sha256 = "b"
+        db.flush()
+        assert export_digest(db, project) != before
+
+
 def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp_path, monkeypatch):
-    """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so a cp932 engine's
-    build has to refuse it before the export runs."""
+    """A cp932 engine's build has to refuse such a character before the export runs."""
     ctx = yuris_project(tmp_path, "An \u00e6 ligature")
 
     def never(adapter_self, workdir, config, messages, out_dir, names=None):
@@ -1033,7 +1084,7 @@ def test_the_build_record_counts_the_messages_it_lowered(db, project_ctx, monkey
 
 
 def test_which_engines_read_the_speaker_name_map():
-    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter, CatSystem2Adapter, TyranoScriptAdapter]
+    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [YurisAdapter, ArtemisAdapter, CatSystem2Adapter, TyranoScriptAdapter]
 
 
 def _one_line_project(tmp_path, engine: str, rel: str):

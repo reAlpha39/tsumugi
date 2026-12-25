@@ -337,3 +337,17 @@ def test_a_full_width_number_is_no_voice_code():
 def test_a_string_too_long_for_its_size_field_is_refused():
     with pytest.raises(script.ScriptError, match="too long"):
         write(read([("LET", [var(), const("確認")])]), {0: "a" * 70000}, {}, ())
+
+
+def test_a_spelled_mark_with_an_unknown_code_is_left_alone():
+    """It reads as U+FFFD, so writing it again would lose it."""
+    source = read(line("【脩平】「あ", rowbreak(0xF1), "い」"))
+    done, _ = written(source, {0: "Ah."})
+    assert (done.blob, done.skipped) == (source.blob, (0,))
+
+
+@pytest.mark.parametrize("original", ["　【脩平】（ため息）「はい」", "　【脩平】「はい」"])
+def test_an_indented_line_keeps_its_name_tag(original):
+    source = read(line(original))
+    done, _ = written(source, {0: "Yes."}, listed=("【脩平】",))
+    assert (done.blob, done.skipped) == (source.blob, (0,))

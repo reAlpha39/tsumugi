@@ -10,7 +10,9 @@ from pathlib import Path
 from app.engines.base import ImportFailed
 from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.yuris import script
-from app.engines.yuris.adapter import COMMAND_LIST, _basename, _is_engine_file, _is_script, _scripts, archive_order
+from app.engines.yuris.adapter import (
+    COMMAND_LIST, _basename, _command_names, _is_engine_file, _is_script, _scripts, archive_order,
+)
 from app.engines.yuris.ypf import YpfFormatError, read_names, read_ypf
 
 Log = Callable[[str], None]
@@ -85,10 +87,7 @@ def extract_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log)
                         if _is_engine_file(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
     if command_rel is None:  # a script's commands are only numbers without it
         raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-    try:
-        names = script.command_names(scripts[command_rel])
-    except script.ScriptError as e:
-        raise ImportFailed(command_rel, 0, str(e)) from e
+    names = _command_names(command_rel, scripts[command_rel])
     entries: dict[str, list[dict]] = {}
     unreadable: dict[str, str] = {}
     for rel in story:
