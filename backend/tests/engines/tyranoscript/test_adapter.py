@@ -16,6 +16,7 @@ from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.tyranoscript.adapter import META_FILE, NOT_BUILT, TyranoScriptAdapter
 from app.engines.tyranoscript.game_files import MARKER
 from tests.engines.tyranoscript.helpers import write_game
+from tests.engines.tyranoscript.test_game_files import patched
 
 CONFIG = ";defaultFontSize=24 // size\n;defaultLineSpacing=8\n".encode()
 CHARAS = '[chara_new name="zi" jname="ジク"]\n[chara_new name="t" jname="  "]\n'
@@ -228,6 +229,24 @@ def test_stop_partway_leaves_nothing(tmp_path, after):
     with pytest.raises(ImportCancelled):
         run(make_game(tmp_path / "game"), tmp_path, cancelled=cancelled)
     assert not (tmp_path / "source.new").exists()
+
+
+def test_an_import_over_our_patch_reads_and_records_the_original(tmp_path):
+    game = make_game(tmp_path / "game")
+    original = (game / "resources/app.asar").read_bytes()
+    before = lines(run(game, tmp_path / "before"))
+    patched(game, original)
+    result = run(game, tmp_path)
+    assert result.events[0]["message"] == "reading resources/app.asar.tsumugi-orig"
+    assert lines(result) == before
+    saved = record(tmp_path)
+    assert (saved["size"], saved["sha256"]) == (len(original), hashlib.sha256(original).hexdigest())
+
+
+def test_each_line_keeps_the_font_size_it_is_drawn_at(tmp_path):
+    a = '[font size=30]あ[l][cm]い[l][font size=45][glink text="う" target=*x]\n'.encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": a}), tmp_path)
+    assert [m.font_size for m in result.files[0].messages] == [30, None, None]
 
 
 def test_detection(tmp_path):
