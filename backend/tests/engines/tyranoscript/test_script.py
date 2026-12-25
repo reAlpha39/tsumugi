@@ -176,7 +176,7 @@ def test_other_encodings_are_refused(data):
         decode(data)
 
 
-@pytest.mark.parametrize("size", ["9" * 5000, "12345", "６０", "²", "big"])
+@pytest.mark.parametrize("size", [pytest.param("9" * 5000, id="5000 digits"), "12345", "６０", "²", "big"])
 def test_a_size_that_cannot_be_real_is_ignored(size):
     text = f"[font size=30][font size={size}]あ[l]"
     assert [m.font_size for m in read_messages(read_tokens(text), {})] == [30]

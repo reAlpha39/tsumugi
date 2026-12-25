@@ -30,7 +30,7 @@ def test_a_file_outside_the_archive_may_be_bigger_than_it(tmp_path):
 
 
 @pytest.mark.parametrize("data", [
-    b"", b"\x04\x00\x00\x00", bytes(range(256)) * 16,
+    b"", b"\x04\x00\x00\x00", pytest.param(bytes(range(256)) * 16, id="random bytes"),
     make_asar(FILES)[:40],                                   # the table is cut off
     make_asar(FILES)[:-1],                                   # the last file runs past the end
     struct.pack("<IIII", 4, 0xFFFFFFF0, 0xFFFFFFEC, 9) + b"{}",

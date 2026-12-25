@@ -138,8 +138,8 @@ def test_a_script_keeps_its_name_when_another_is_added(tmp_path, old, new, name)
 
 
 @pytest.mark.parametrize("saved", [
-    b"not json", b"\xff", b"[" * 100_000, b"[]", b"{}", b'{"scripts": []}',
-    b'{"scripts": {"zz.ks": "data/scenario/sub/a.ks", "q.ks": 1}}',
+    b"not json", b"\xff", pytest.param(b"[" * 100_000, id="deeply nested"), b"[]", b"{}", b'{"scripts": []}',
+    b'{"scripts": {"sub_a.ks": "data/scenario/sub/a.ks", "q.ks": 1}}',
     b'{"scripts": {"../zz.ks": "data/scenario/sub/a.ks"}}',
     b'{"scripts": {"sub_a_2.ks": "data/scenario/sub/a.ks", "SUB_A_2.ks": "data/scenario/sub_a.ks"}}',
     *(json.dumps({"scripts": {name: "data/scenario/a.ks"}}).encode()  # names no import could have given

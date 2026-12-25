@@ -124,7 +124,7 @@ def test_a_larger_line_gets_a_smaller_box(client, ctx_for, db_for, app, tmp_path
     import_once(ctx_for(slug), app.state.settings)
     with db_for(slug) as db:
         line = db.query(Line).filter_by(font_size=48).one()
-        line.translation = "word " * 12  # 60 characters: two rows of 45
+        line.translation = "word " * 12  # 60 characters
         line_id = line.id
         db.commit()
 
@@ -132,6 +132,7 @@ def test_a_larger_line_gets_a_smaller_box(client, ctx_for, db_for, app, tmp_path
     (preview,) = [item["preview"] for item in items if item["id"] == line_id]
 
     assert (preview["chars_per_line"], preview["lines_per_box"]) == (45, 1)
+    assert (len(preview["lines"]), preview["fits"]) == (2, False)
 
 
 def test_build_says_it_is_not_there_yet(tyrano, client, ctx_for, db_for, app):
