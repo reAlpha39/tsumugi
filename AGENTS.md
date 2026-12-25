@@ -31,7 +31,6 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
 - The repo is `reAlpha39/tsumugi` on GitHub (renamed from `game-translator`), branch `main`. The stale `design/game-translator` branch is fully merged and safe to delete.
 - **Never Install from `dc5fl-test` or `one-night-after-orig`.** Each shares its game folder with the project it was copied from, where the owner's patch is installed. Use `hpywkd` for an install test.
-- **Never write to a live project's database from a script.** Use the HTTP API (see `open_db` under "Data model").
 
 ## How each part is run
 
@@ -76,7 +75,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (`main` `33e079ef`, 2026-12-25, macOS): backend 9,084 passed, 9 failed, 17 skipped; frontend 2,746 passed; lint shows three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`; e2e 281 passed.
+**Last test counts** (macOS, 2026-12-25): backend 9,084 passed, 9 failed, 17 skipped at `33e079ef`. From the last parts that ran them, not rerun there: frontend 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`, e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits".
@@ -93,7 +92,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 - **Only the owner's blind read decides English quality.** Codex, Claude and Gemini judges do not match the owner's taste. Give whole scenes, not snippets, and never tell the owner which traits mark which version before the read.
 - **For meaning errors**, use two assessors and an adjudicator, and give them the whole scene; a five-line window misreads who "he" is.
-- Restore or change a line only for a material error against the Japanese, not for tone, filler or a lost hedge (owner, 2026-12-04).
+- Re-review undoes a Fluency rewrite only for a material error against the Japanese, not for tone, filler or a lost hedge (owner, 2026-12-04). Judge restores by that rule.
 - Freeze the bars before the run, work on copies of the databases, and leave h-scene files out of the draw (`daunyasan` `*h.ks`).
 - **Closed, do not reopen without the owner:** English readability variants (reopen only for a clearly stronger model at Flash-class cost), another model for Fluency, a memory or story-order feature for Draft.
 - The Mac's agy account has been disabled since 2026-12-15, so agy experiments cannot run there.
@@ -154,7 +153,7 @@ Full list in `docs/known-limits.md`; read the section for the area you touch bef
 - Escalate is the last stage and nothing re-checks its rewrite.
 - `pipeline.py` is about 2,870 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
 - A line agy's prompt filter blocks at every step fails and is retried every run (except in Escalate, which marks it `Blocked by prompt filter`).
-- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). A cp932 build exports an em dash `—` as `―` and an accented letter as its plain letter; any other character Shift-JIS lacks is an Encoding error in QC, and that line ships as Japanese.
+- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). A cp932 build exports an em dash `—` as `―` and an accented letter as its plain letter; any other character Shift-JIS lacks is an Encoding error in QC and that line ships as Japanese, but in a speaker name it refuses the Build.
 - Artemis: a slot 2 with no glossary entry stays Japanese (the server console names the line); a speaker name holding `"` or `\` refuses the build because the `.ast` escape is unmeasured; a build has no Stop (a synchronous request, its tool call untracked, so a hung build waits out the 600 s tool timeout); the install is loose files, so a game that ignores them would need the overlay writer the spec describes (not built). A `scenario/*.lua` game never has its speaker names written (the game draws them from image plates, so English would blank them), and although its exported body is joined back to one line, the wrapper and `BOX_OVERFLOW` still apply to a body the game itself draws unwrapped. Full list in `docs/known-limits.md`.
 - The content guard is a word list and has let h-scene lines through to Codex (field check 2026-12-16).
 
@@ -177,7 +176,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 **Play or patch a game**
 
 - **AdvHD `.ws2` in our own Python**: play `tengoku-no-vinea` (new patch installed) past lines #10434 and #13680; then `eromanga`: a test line, an untranslated heart, Build, Install, Uninstall. An old save can land on the wrong line after a new patch.
-- **Repeated scenes are translated once**: when job 6 of `tengoku-no-vinea` has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
+- **Repeated scenes are translated once**: job 6 of `tengoku-no-vinea` was cut off by a server restart and the owner decides on Resume; once it has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
