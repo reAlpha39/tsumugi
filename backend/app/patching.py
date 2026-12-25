@@ -127,7 +127,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             continue  # malformed text cannot safely pass the structural check
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             # A choice is a literal attribute value the engine draws as-is, so it must not be `[r]`/`\r\n` wrapped.
-            kind = "attr" if line.line_type == "choice" else "message"
+            # TyranoScript neither wraps nor is plain: a `[link]` choice may hold tags, so its `[[` must stay.
+            kind = "attr" if line.line_type == "choice" and (plain or adapter.wraps_text()) else "message"
         else:
             if rel not in kinds:
                 kinds[rel] = _region_kinds(workdir, rel, config)
