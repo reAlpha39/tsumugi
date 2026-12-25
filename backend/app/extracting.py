@@ -63,7 +63,7 @@ KNOWN_TOOLS = """\
 | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
 | [KrkrzExtract](https://github.com/xmoezzz/KrkrzExtract) | Next-generation KrkrExtract | On D.C.5 it dumped only startup files (`krkrz_dump\\`, before this design). |
 | [FreeMote](https://github.com/UlyssesWu/FreeMote) | PSB / `.scn` decompile and inspection | For checking `.scn` files, not extraction. |
-| VNTextPatch (bundled, 2.1) | `.scn` text extraction | Used by the importer itself. |"""
+| VNTextPatch (bundled, 2.1) | `.scn` text extraction | To look at a `.scn`'s text; the importer reads `.scn` itself. |"""
 
 _INSTRUCTIONS = """\
 # Get this game's story scripts out
@@ -171,7 +171,7 @@ your working folder. An archive it cannot open prints `<archive>: unknown format
 - `xp3brute.exe` (optional, may be missing): use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
 - `VNTextPatch\\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`: turns `.scn` files into JSON. Check that scenes \
-read; a scene that does not extract will not import.
+read.
 - `KirikiriDescrambler.exe <file>`: descrambles a scrambled `.ks` or `.tjs` text file in place.
 - `Xp3Pack.exe <folder>`: packs a folder into an `.xp3`. You do not need it; the patch step uses it.
 - `version.dll`: the Dump by playing dump mode goes in the game folder, so do not use it.
