@@ -1,6 +1,8 @@
 import argparse
+import atexit
 import http.client
 import logging
+import os
 import re
 import socket
 import sys
@@ -55,6 +57,36 @@ def tsumugi_answers(port: int) -> bool | None:
         conn.close()
 
 
+class Server(uvicorn.Server):
+    """A page that follows a run holds a stream open, and uvicorn waits for it before it stops."""
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self.config.app.state.sessions.clear()  # a job stream ends with its session
+        await super().shutdown(sockets)
+
+
+def serve(config: uvicorn.Config) -> None:
+    server = Server(config)
+    try:
+        server.run()
+    except KeyboardInterrupt:  # uvicorn raises the Ctrl+C again once it has stopped
+        pass
+    if not server.started:
+        sys.exit(3)  # as uvicorn.run does, so start.bat keeps its window open
+
+
+def end_process() -> None:
+    """A normal exit first lets every worker pool work off its queue, so a run would go on after the server stopped."""
+    from app.core import proc
+
+    proc.closing.set()
+    try:
+        atexit._run_exitfuncs()  # os._exit skips them; they end the running tools
+        sys.stdout.flush()
+    finally:
+        os._exit(0)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Game Translator server")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
@@ -84,8 +116,9 @@ def main(argv: list[str] | None = None) -> None:
         webbrowser.open(local)
     logging.getLogger("uvicorn.access").addFilter(RedactTokenFilter())
     # pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
-    uvicorn.run(create_app(s), host=s.bind_host, port=s.port, forwarded_allow_ips="127.0.0.1")
+    serve(uvicorn.Config(create_app(s), host=s.bind_host, port=s.port, forwarded_allow_ips="127.0.0.1"))
 
 
 if __name__ == "__main__":
     main()
+    end_process()
