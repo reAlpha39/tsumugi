@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from app.core.config import load_settings
@@ -8,7 +6,6 @@ from app.engines.kirikiri.psb import Psb, PsbError
 from app.engines.kirikiri.scn import (
     VNTEXTPATCH,
     entry_hash,
-    extract,
     fancy_quotes,
     from_kag,
     insert,
@@ -18,7 +15,6 @@ from app.engines.kirikiri.scn import (
     write,
 )
 from app.engines.kirikiri.tags import mask, unmask
-from tests.fakes import fake_scn, fake_vntextpatch
 from tests.helpers.psb import build_psb, everything
 
 
@@ -76,13 +72,6 @@ def test_entry_hash_covers_speaker():
     assert entry_hash("少女", "x") != entry_hash(None, "x")
 
 
-def test_extract_passes_paths_as_single_arguments(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args: calls.append((name, args)))
-    extract(load_settings(), tmp_path / "ゲーム フォルダ", tmp_path / "j")
-    assert calls == [(VNTEXTPATCH, ["extractlocal", str(tmp_path / "ゲーム フォルダ"), str(tmp_path / "j")])]
-
-
 def test_insert_passes_paths_as_single_arguments(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args: calls.append((name, args)))
@@ -91,29 +80,10 @@ def test_insert_passes_paths_as_single_arguments(tmp_path, monkeypatch):
     assert calls == [(VNTEXTPATCH, ["insertlocal", str(scn), str(js), str(out)])]
 
 
-def test_extract_and_insert_create_the_folders_vntextpatch_writes_to(tmp_path, monkeypatch):  # it fails without them
+def test_insert_creates_the_folder_vntextpatch_writes_to(tmp_path, monkeypatch):  # it fails without it
     monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args: None)
-    extract(load_settings(), tmp_path / "s", tmp_path / "j")
     insert(load_settings(), tmp_path / "s", tmp_path / "j", tmp_path / "o")
-    assert (tmp_path / "j").is_dir() and (tmp_path / "o").is_dir()
-
-
-def test_fake_vntextpatch_extracts_and_inserts(tmp_path):
-    entries = [{"message": "a"}, {"name": "少女", "message": "「え？」"}]
-    scn, js, out = tmp_path / "scn", tmp_path / "json", tmp_path / "out"
-    for folder in (scn, js, out):
-        folder.mkdir()
-    (scn / "a.ks.scn").write_bytes(fake_scn(entries))
-    (scn / "empty.scn").write_bytes(fake_scn([]))
-    settings = load_settings()
-
-    fake_vntextpatch(settings, VNTEXTPATCH, ["extractlocal", str(scn), str(js)])
-    assert [p.name for p in js.iterdir()] == ["a.ks.json"]  # a script without strings gets no JSON, like the real tool
-    assert json.loads((js / "a.ks.json").read_text("utf-8")) == entries
-
-    fake_vntextpatch(settings, VNTEXTPATCH, ["insertlocal", str(scn), str(js), str(out)])
-    assert (out / "a.ks.scn").read_bytes() == fake_scn(entries)
-    assert (out / "empty.scn").read_bytes() == fake_scn([])  # an input script with no JSON is copied unchanged
+    assert (tmp_path / "o").is_dir()
 
 
 def scn_file(texts=(), selects=(), info=()):  # one scene; `info` becomes selectInfo.select

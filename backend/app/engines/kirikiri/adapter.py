@@ -1,11 +1,10 @@
 import hashlib
 import itertools
-import json
+import logging
 import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from operator import itemgetter
 from pathlib import Path
@@ -38,7 +37,10 @@ from app.engines.kirikiri.ks_parser import (
     parse,
     render_script,
 )
+from app.engines.kirikiri.psb import PsbError
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
+
+logger = logging.getLogger(__name__)
 
 DESCRAMBLER = "KirikiriDescrambler.exe"
 XP3PACK = "Xp3Pack.exe"
@@ -169,9 +171,9 @@ class KirikiriAdapter(EngineAdapter):
         if not scripts:
             raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        keys, note = {}, None
+        keys, note, unreadable = {}, None, []
         if any(is_scn(rel) for rel, _ in scripts):
-            files = self._stage_scn_files(stage, scripts)
+            files, unreadable = self._stage_scn_files(stage, scripts)
         else:
             decoded = [self._stage_and_decode(stage, rel, data, extracted_dir is None) for rel, data in scripts]
             if first_import:
@@ -182,7 +184,9 @@ class KirikiriAdapter(EngineAdapter):
                 if (f := self._parse_staged(stage, rel, data, text, parser_config)) is not None
             ]
             _check_unique_basenames(f.relative_path for f in files)
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found, keys, note)
+        return ImportResult(
+            sorted(files, key=lambda f: f.relative_path), encrypted_found, keys, note, unreadable=unreadable
+        )
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
         """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9). System .ks
@@ -252,28 +256,27 @@ class KirikiriAdapter(EngineAdapter):
         messages = [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash) for r in regions]
         return ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages)
 
-    def _stage_scn_files(self, stage: Path, scripts: list[tuple[str, bytes]]) -> list[ExtractedFile]:
-        """Spec 2.3: stage each .scn as is, extract them all in one VNTextPatch run (it takes a flat folder of
-        .scn files) and keep its JSON next to each as `<name>.scn.json`, for the export to start from."""
+    def _stage_scn_files(self, stage: Path, scripts: list[tuple[str, bytes]]) -> tuple[list[ExtractedFile], list[str]]:
+        """Spec 2.3: each readable .scn is staged as it is, for the export to start from. Returns the files that hold
+        text and the names of those that could not be read."""
         _check_unique_basenames(rel for rel, _ in scripts)
-        targets = {rel: _stage_bytes(stage, rel, data) for rel, data in scripts}
-        with tempfile.TemporaryDirectory(dir=stage) as tmp:
-            scn_dir, json_dir = Path(tmp, "scn"), Path(tmp, "json")
-            scn_dir.mkdir()
-            for rel, data in scripts:  # basenames are unique (Decision 8)
-                (scn_dir / rel.rsplit("/", 1)[-1]).write_bytes(data)
+        files, unreadable = [], {}
+        for rel, data in scripts:
             try:
-                scn.extract(self.settings, scn_dir, json_dir)
-            except subprocess.CalledProcessError as e:
-                raise ImportFailed("", 0, f"VNTextPatch failed: {e.stderr or e.stdout}") from e
-            files = []
-            for rel, data in scripts:
-                path = json_dir / f"{Path(rel).stem}.json"
-                if path.is_file():  # no JSON means a script without strings: nothing to import
-                    raw = path.read_bytes()
-                    targets[rel].with_name(targets[rel].name + ".json").write_bytes(raw)
-                    files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _scn_messages(raw)))
-        return files
+                entries = scn.read(data)
+            except PsbError as e:
+                logger.warning("Could not read %s: %s", rel, e)
+                unreadable[rel] = str(e)
+                continue
+            _stage_bytes(stage, rel, data)  # one without text too
+            if entries:
+                files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _scn_messages(entries)))
+        if not files:
+            if not unreadable:
+                raise ImportFailed("", 0, "the .scn scripts hold no text")
+            rel, reason = next(iter(unreadable.items()))
+            raise ImportFailed("", 0, f"none of the {len(scripts)} .scn scripts gave any text. {rel}: {reason}")
+        return files, sorted(unreadable)
 
     def export_scripts(
         self,
@@ -303,27 +306,23 @@ class KirikiriAdapter(EngineAdapter):
         return written + self._export_scn(workdir, scn_messages, out_dir)
 
     def _export_scn(self, workdir: Path, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
-        """Spec 2.4: each sidecar gets its translated messages, then VNTextPatch inserts them into the staged .scn.
-        It copies every input script it has no JSON for, so its input folder holds only the scripts exported here."""
-        if not messages:
-            return []
-        with tempfile.TemporaryDirectory() as tmp:
-            scn_dir, json_dir = Path(tmp, "scn"), Path(tmp, "json")
-            scn_dir.mkdir()
-            json_dir.mkdir()
-            for rel, msgs in messages.items():  # basenames are unique (Decision 8)
-                entries = _scn_entries(workdir / "source" / f"{rel}.json", rel, msgs)
-                shutil.copyfile(workdir / "source" / rel, scn_dir / rel.rsplit("/", 1)[-1])
-                text = json.dumps(entries, ensure_ascii=False)
-                (json_dir / f"{Path(rel).stem}.json").write_text(text, encoding="utf-8")
+        """Spec 2.4: each staged .scn gets its translated messages. All are built before any is written, so a
+        refused one leaves no script behind."""
+        built = {}
+        for rel, msgs in messages.items():
+            data = (workdir / "source" / rel).read_bytes()
             try:
-                scn.insert(self.settings, scn_dir, json_dir, out_dir)
-            except subprocess.CalledProcessError as e:
-                raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
-        written = [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
-        if missing := [p.name for p in written if not p.is_file()]:  # the patch would quietly lack the translation
-            raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
-        return written
+                entries = scn.read(data)
+            except PsbError as e:
+                raise StaleExport(rel) from e
+            texts = _scn_texts(entries, rel, msgs)
+            try:
+                built[out_dir / rel.rsplit("/", 1)[-1]] = scn.write(data, texts)  # Decision 8: flat, by basename
+            except PsbError as e:
+                raise RuntimeError(f"{rel}: {e}") from e
+        for target, data in built.items():
+            target.write_bytes(data)
+        return list(built)
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         packed = scripts_dir.with_suffix(".xp3")
@@ -474,31 +473,25 @@ def _stage_bytes(stage: Path, rel: str, data: bytes) -> Path:
     return target
 
 
-def _scn_messages(raw: bytes) -> list[ExtractedMessage]:
-    """One message per entry of VNTextPatch's JSON, `ordinal` being the entry's index."""
+def _scn_messages(entries: list[scn.Entry]) -> list[ExtractedMessage]:
+    """One message per entry of the script, `ordinal` being the entry's index."""
     messages = []
-    for i, entry in enumerate(json.loads(raw.decode("utf-8-sig"))):
-        name, message = entry.get("name"), entry["message"]
+    for i, (name, message, *_) in enumerate(entries):
         line_type = "dialogue" if name else "narration"
         messages.append(ExtractedMessage(i, line_type, name, scn.to_kag(message), scn.entry_hash(name, message)))
     return messages
 
 
-def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
-    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
-    speaker. Every message leaves in the PSB's break form, translated or not. An ordinal outside the entries or a
-    hash that no longer matches (the check reads the sidecar's own entry, before any replacing) means the source
-    changed since the import."""
-    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
-    replaced = {}
+def _scn_texts(entries: list[scn.Entry], rel: str, msgs: list[ExportMessage]) -> dict[int, tuple[str | None, str]]:
+    """What `scn.write` puts at each exported number. A number outside the entries or a hash that no longer matches
+    means the source changed since the import."""
+    texts = {}
     for m in msgs:
         entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
-        if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
+        if entry is None or scn.entry_hash(entry.name, entry.message) != m.source_hash:
             raise StaleExport(rel)
-        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
-        replaced[m.ordinal] = {**entry, **speaker, "message": scn.from_kag(m.body)}
-    final = [replaced.get(i, entry) for i, entry in enumerate(entries)]
-    return [{**entry, "message": scn.to_psb(entry["message"])} for entry in final]
+        texts[m.ordinal] = (m.speaker, scn.from_kag(m.body))  # no speaker leaves the entry's own name
+    return texts
 
 
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:

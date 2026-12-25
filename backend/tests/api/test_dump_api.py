@@ -58,13 +58,13 @@ def _dump(client, url, game, files: dict[str, bytes]) -> dict:
     return r.json()["import"]
 
 
-def test_finish_imports_a_game_whose_archive_index_is_unreadable(client, project_slug, sample_game, fake_tools, vntextpatch):
+def test_finish_imports_a_game_whose_archive_index_is_unreadable(client, project_slug, sample_game, fake_tools):
     (sample_game / "broken.xp3").write_bytes(b"junk" * 20)  # scripts from a dump mean the game is protected
     summary = _dump(client, f"/api/projects/{project_slug}/dump", sample_game, {"a.ks.scn": fake_scn([{"message": "あ"}])})
     assert summary["new"] == 1 and summary["needs_unencrypted_dll"] is True
 
 
-def test_second_dump_keeps_translations(client, project_slug, sample_game, db_for, fake_tools, vntextpatch):
+def test_second_dump_keeps_translations(client, project_slug, sample_game, db_for, fake_tools):
     url = f"/api/projects/{project_slug}/dump"
     a = fake_scn([{"message": "あ"}, {"name": "少女", "message": "「え？」"}])
     assert _dump(client, url, sample_game, {"a.ks.scn": a})["new"] == 2
@@ -79,7 +79,7 @@ def test_second_dump_keeps_translations(client, project_slug, sample_game, db_fo
 
 
 def test_dump_keeps_the_scripts_only_in_the_previous_extracted_folder(
-    client, project_slug, sample_game, tmp_path, db_for, fake_tools, vntextpatch
+    client, project_slug, sample_game, tmp_path, db_for, fake_tools
 ):
     url = f"/api/projects/{project_slug}"
     (tmp_path / "garbro/scenario").mkdir(parents=True)  # a partial extraction the user set before dumping

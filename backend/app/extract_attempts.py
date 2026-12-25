@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.tools import ToolMissing
 from app.dumping import count_scripts, dump_dir
 from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text
+from app.engines.kirikiri.psb import MAGICS
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
 from app.extract_checks import SCAN_LIMIT, _is_link, name_unnamed_scenes, remove_leftover, scan_unnamed
 from app.projects import ProjectContext
@@ -176,7 +177,7 @@ _XOR_TABLES = [bytes(b ^ key for b in range(256)) for key in range(256)]
 
 def _reads(name: str, data: bytes) -> bool:
     if name.lower().endswith(".scn"):
-        return data.startswith(script_check.PSB_MAGICS)
+        return data.startswith(MAGICS)
     return data.startswith(_SCRAMBLED) or _is_text(data)
 
 

@@ -7,11 +7,11 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.core.tools import tool_path
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import DESCRAMBLER, _SCRAMBLED
 from app.engines.kirikiri.ks_parser import NotText, decode_script
-from app.engines.kirikiri.scn import VNTEXTPATCH
+from app.engines.kirikiri.psb import MAGICS, PsbError
 
-PSB_MAGICS = (b"PSB\0", b"mdf\0")
 NO_NAMES = "no scripts with a real name"
 STOPPED = ("cancelled", "timed_out", "deadline")
 
@@ -23,17 +23,13 @@ class Check:
     stopped: str | None = None
 
 
-def vntextpatch_command(settings: Settings, scn_dir: Path, json_dir: Path) -> list[str]:
-    return [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(scn_dir), str(json_dir)]
-
-
 def descrambler_command(settings: Settings, file: Path) -> list[str]:
     return [str(tool_path(settings, DESCRAMBLER)), str(file)]
 
 
 def _has_psb_magic(path: Path) -> bool:
     with path.open("rb") as f:
-        return f.read(4) in PSB_MAGICS
+        return f.read(4) in MAGICS
 
 
 def _copy_into(files: list[Path], folder: Path) -> list[Path]:
@@ -46,17 +42,16 @@ def _copy_into(files: list[Path], folder: Path) -> list[Path]:
     return copies
 
 
-def _check_scn(settings, scns: list[Path], work: Path, run) -> Check | None:
-    """None when VNTextPatch read at least one; a `.scn` with no strings is fine."""
-    json_dir = work / "json"
-    json_dir.mkdir(parents=True)
-    _copy_into(scns, work / "scn")
-    done = run(vntextpatch_command(settings, work / "scn", json_dir), "VNTextPatch", None)
-    if done.outcome in STOPPED:
-        return Check(False, f"VNTextPatch {done.outcome}", done.outcome)
-    if not any(json_dir.glob("*.json")):
-        return Check(False, f"VNTextPatch read none of the {len(scns)} .scn")
-    return None
+def _check_scn(scns: list[Path]) -> Check | None:
+    """None at the first `.scn` that gives an entry; one with no text is fine beside it."""
+    first_unreadable = ""
+    for file in scns:
+        try:
+            if scn.read(file.read_bytes()):
+                return None
+        except PsbError as e:
+            first_unreadable = first_unreadable or f"; {file.name}: {e}"
+    return Check(False, f"no text in the {len(scns)} .scn{first_unreadable}")
 
 
 def _check_ks(settings, kss: list[Path], work: Path, run) -> Check | None:
@@ -83,7 +78,7 @@ def check_scripts(settings: Settings, files: list[Path], work: Path, run: Callab
     folder = work / "check"
     shutil.rmtree(folder, ignore_errors=True)
     try:
-        failed = (scns and _check_scn(settings, scns, folder, run)) or (kss and _check_ks(settings, kss, folder, run))
+        failed = (scns and _check_scn(scns)) or (kss and _check_ks(settings, kss, folder, run))
         return failed or Check(True, "scripts read")
     finally:
         shutil.rmtree(folder, ignore_errors=True)

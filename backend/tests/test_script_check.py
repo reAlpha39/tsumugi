@@ -8,18 +8,9 @@ from app import script_check
 from app.core.config import Settings
 from app.cxdec_extract import ToolRun
 from app.script_check import Check, check_scripts
-from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from tests.fakes import fake_scn
 
-FAKE = Path(__file__).parent / "fake_vntextpatch.py"
-ENTRY = [{"text": "あ"}]
-
-
-@pytest.fixture(autouse=True)
-def fake_tools(monkeypatch):
-    # the fake .scn starts with FAKE_SCN_MAGIC, which is not a real PSB magic
-    monkeypatch.setattr(script_check, "PSB_MAGICS", (*script_check.PSB_MAGICS, FAKE_SCN_MAGIC[:4]))
-    monkeypatch.setattr(script_check, "vntextpatch_command",
-                        lambda settings, scn, js: [sys.executable, str(FAKE), "extractlocal", str(scn), str(js)])
+ENTRY = [{"message": "あ"}]
 
 
 def run(command, label, cwd):
@@ -50,21 +41,15 @@ def test_fails_scn_without_psb_magic(tmp_path):
     assert "0 start with PSB" in result.reason
 
 
-def test_real_psb_and_mdf_magics_reach_vntextpatch(tmp_path):
-    for magic in (b"PSB\0", b"mdf\0"):
-        result, _ = check(tmp_path, {"a.scn": magic + b"rest"})
-        assert result.reason == "VNTextPatch read none of the 1 .scn"
+@pytest.mark.parametrize("magic", [b"PSB\0", b"mdf\0"])
+def test_fails_when_no_scn_reads(tmp_path, magic):
+    result, _ = check(tmp_path, {"a.scn": magic + b"rest"})
+    assert not result.passed and result.reason.startswith("no text in the 1 .scn; a.scn: ")
 
 
-def test_fails_when_vntextpatch_reads_none(tmp_path):
+def test_fails_when_no_scn_has_text(tmp_path):
     result, _ = check(tmp_path, {"a.scn": fake_scn([]), "b.scn": fake_scn([])})
-    assert result == Check(False, "VNTextPatch read none of the 2 .scn")
-
-
-def test_fails_when_vntextpatch_fails_with_no_json(tmp_path, monkeypatch):
-    monkeypatch.setattr(script_check, "vntextpatch_command", lambda s, a, b: [sys.executable, "-c", "raise SystemExit(1)"])
-    result, _ = check(tmp_path, {"a.scn": fake_scn(ENTRY)})
-    assert result == Check(False, "VNTextPatch read none of the 1 .scn")
+    assert result == Check(False, "no text in the 2 .scn")
 
 
 def test_fails_a_name_without_extension_and_empty_list(tmp_path):
@@ -90,8 +75,9 @@ def test_scrambled_ks_is_descrambled_on_a_copy(tmp_path, monkeypatch):
     assert paths[0].read_bytes() == original
 
 
-def test_a_stopped_tool_call_ends_the_check(tmp_path):
-    result, _ = check(tmp_path, {"a.scn": fake_scn(ENTRY)}, lambda c, l, cwd: ToolRun("cancelled", [], None, []))
+def test_a_stopped_tool_call_ends_the_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(script_check, "descrambler_command", lambda settings, file: ["descrambler", str(file)])
+    result, _ = check(tmp_path, {"a.ks": b"\xfe\xfe zz"}, lambda c, l, cwd: ToolRun("cancelled", [], None, []))
     assert result.passed is False and result.stopped == "cancelled"
 
 

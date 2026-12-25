@@ -1,4 +1,4 @@
-"""Kirikiri Z `.scn` text layer: a scene's entries, messages to and from KAG-style markup, and the tool wrapper.
+"""Kirikiri Z `.scn` text layer: a scene's entries, messages to and from KAG-style markup.
 
 `read` and `write` follow VNTextPatch's order and rules, so that stored translations keep their lines.
 Each message is plain text with PSB control codes. `to_kag` turns it into the markup the
@@ -249,11 +249,6 @@ def _fields(psb: Psb, node: Node | None) -> dict[str, Node]:
 
 def _shown(text: str) -> str:
     return text.replace("\\n", "\r\n")
-
-
-def extract(settings: Settings, scn_dir: Path, json_dir: Path) -> None:
-    json_dir.mkdir(parents=True, exist_ok=True)  # VNTextPatch fails if its output folder is missing
-    run_tool(settings, VNTEXTPATCH, ["extractlocal", str(scn_dir), str(json_dir)])
 
 
 def insert(settings: Settings, scn_dir: Path, json_dir: Path, out_dir: Path) -> None:

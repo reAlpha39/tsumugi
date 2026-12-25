@@ -21,7 +21,6 @@ from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
 from app.engines.kirikiri.adapter import DESCRAMBLER
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
@@ -75,7 +74,7 @@ def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
         archives = data_archives(game_path)
         if not archives:
             raise HTTPException(status_code=409, detail='no data*.xp3 in the game folder')
-        for tool in (GARBRO, CXDEC, VNTEXTPATCH, DESCRAMBLER):  # a missing tool must not surface mid-run
+        for tool in (GARBRO, CXDEC, DESCRAMBLER):  # a missing tool must not surface mid-run
             tool_path(settings, tool)
         job = Job(stage='extract', runner={'name': 'cxdec'}, scope={},
                   options={'extract': True, 'method': 'cxdec'}, log=[])

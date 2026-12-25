@@ -1,4 +1,4 @@
-"""Test doubles shared by the pipeline, jobs API and `.scn` tests."""
+"""Test doubles shared by the pipeline, jobs API and script tests."""
 
 import json
 import re
@@ -13,12 +13,12 @@ from app.engines.yuris import ystb
 from app.translation.context_evidence import CONTEXT_SYSTEM
 from app.translation.runners import ChunkRequest, Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
+from tests.helpers.psb import build_psb
 
-FAKE_SCN_MAGIC = b"FAKESCN\n"
 FAKE_YBN_MAGIC = b"FAKEYBN\n"
 FAKE_YSC_MAGIC = b"YSCM"
 # The script extensions the fake VNTextPatch reads, each with its own magic (the real tool dispatches on it).
-FAKE_SCRIPTS = {".scn": FAKE_SCN_MAGIC, ".ybn": FAKE_YBN_MAGIC}
+FAKE_SCRIPTS = {".ybn": FAKE_YBN_MAGIC}
 COMMAND_LIST = "ysc.ybn"  # Yu-ris: the command list a scenario is read with, from the script's own folder
 # VNTextPatch's `MonospaceCharactersPerLine`, from the bundled `VNTextPatch.exe.config`: its writer breaks any
 # message longer than this, including one it was not asked to change. The export turns it off; a test that wants
@@ -187,8 +187,12 @@ class FakeEscalateRunner(FakeReviewRunner):
 
 
 def fake_scn(entries: list[dict]) -> bytes:
-    """A stand-in `.scn`: the magic, then the entries VNTextPatch would extract, as UTF-8 JSON."""
-    return FAKE_SCN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")
+    """A real `.scn` holding the entries: one scene, each line laid out as the games' own."""
+    texts = []
+    for entry in entries:
+        message = entry["message"].replace("\r\n", "\\n")
+        texts.append([entry.get("name"), [[None, message, len(message), message, message]], None, 0, {}])
+    return build_psb({"scenes": [{"texts": texts}]})
 
 
 def fake_ybn(entries: list[dict]) -> bytes:
@@ -287,7 +291,7 @@ def _wrap_width(settings) -> int | None:
 
 def fake_vntextpatch(settings, name, args, cwd=None):
     """A stand-in for `run_tool` honouring VNTextPatch v0.0.41's contract for `extractlocal` and `insertlocal`,
-    over `.scn` and Yu-ris `.ybn` scripts alike. A missing folder is a hard failure (the real tool exits 1). A
+    over Yu-ris `.ybn` scripts. A missing folder is a hard failure (the real tool exits 1). A
     Yu-ris batch whose `ysc.ybn` is missing or unreadable, and a script whose magic it does not know, print an
     error line and exit **0** with no JSON, exactly as the real tool does, so `Total lines:` on stdout is the only
     sign a script was parsed. `insertlocal` works from the input scripts: each gets its JSON's entries or, with no
