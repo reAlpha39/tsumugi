@@ -1,4 +1,4 @@
-"""AdvHD: the ARC container read with our own reader, and the scripts VNTextPatch reads out of it.
+"""AdvHD: the ARC container and the `.ws2` scripts in it, both read with our own readers.
 
 Detection, import, export, the build, and the install, which replaces each archive the build repacked and keeps the
 game's own copy beside it as `<name>.tsumugi-orig` (the rules are `app.engines.archive_swap`'s).
@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.core.config import Settings
-from app.engines.advhd import build, export
+from app.engines.advhd import build, export, ws2
 from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
 from app.engines.advhd.markup import UnknownMarkup, to_plain
+from app.engines.advhd.reader import choose_reader
 from app.engines.archive_swap import BACKUP_SUFFIX, backup_of, check_install, check_uninstall, finish_uninstall, make_backup
 from app.engines.base import (
     EngineAdapter, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult, InstallConflict, InstallResult,
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 ARCHIVE_SUFFIX = ".arc"  # a script archive's own suffix: the job's copy of each one keeps it
 MANIFEST = "archives.json"  # the job's record of the archives it read
+READER_KEY = "advhd_reader"  # the parser_config key holding the reader the game's scripts are read and written with
 
 
 def _arc_files(game_path: Path) -> list[Path]:
@@ -111,61 +113,43 @@ class AdvhdAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
-        """Stage every readable pair of the extracted folder, `<archive stem>/<name>.ws2` + `.json`. The folder is what
-        the extraction job filled; this only reads it, so no tool runs and no archive is opened. A pair whose JSON is
-        missing or unusable is named in `unreadable`; every pair failing is an import failure, since importing nothing
-        would orphan every line."""
+        """Stage every readable script of the extracted folder, `<archive stem>/<name>.ws2`. The folder is what the
+        extraction job filled; this only reads it, so no tool runs and no archive is opened. The reader is picked here
+        and handed back in `parser_keys`. A script that cannot be read is named with its reason, so the caller can
+        refuse to orphan its lines; every script failing is an import failure, since importing nothing would orphan
+        every line."""
         found = _scripts_in(extracted_dir)
         if not found:
             raise NeedsExtraction()
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
-        unreadable: list[str] = []
         try:
-            files = self._stage(stage, extracted_dir, found, unreadable)
+            scripts = {rel: (extracted_dir / rel).read_bytes() for rel in found}
+            inside = {rel: data for rel, data in scripts.items() if "/" in rel}
+            reader = choose_reader(inside, config.get(READER_KEY))
+            files, reasons = _stage(stage, scripts, reader)
             if not files:
-                raise ImportFailed("", 0, _nothing_read(unreadable))
+                raise ImportFailed("", 0, _nothing_read(len(scripts), reasons))
             _stage_archives(stage, extracted_dir)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
-        if unreadable:
-            logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=unreadable)
-
-    def _stage(self, stage: Path, folder: Path, scripts: list[str], unreadable: list[str]) -> list[ExtractedFile]:
-        """Write each script and its sidecar at its own path. A script with no usable JSON, or one outside an archive
-        folder (part 2 could not tell which archive to repack), is reported, not dropped."""
-        files = []
-        for rel in scripts:
-            entries = _read_entries(folder / f"{rel}.json") if "/" in rel else None
-            if entries is None:
-                unreadable.append(rel)
-                continue
-            if not entries:  # read fine, no text: nothing to translate and nothing to patch
-                continue
-            try:
-                messages = _messages(entries)
-            except UnknownMarkup as e:  # markup we do not know: never translated around, named instead
-                logger.warning("%s: %s", rel, e)
-                unreadable.append(rel)
-                continue
-            data = (folder / rel).read_bytes()
-            target = stage / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            (stage / f"{rel}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
-        return files
+        if reasons:
+            logger.warning("Import could not read %d scripts: %s", len(reasons), ", ".join(reasons))
+        note = None if reader == config.get(READER_KEY) else f"The game's script reader is {reader}."
+        return ImportResult(
+            sorted(files, key=lambda f: f.relative_path), False, {READER_KEY: reader}, note,
+            unreadable=list(reasons), unreadable_reasons=reasons,
+        )
 
     # The build route answers a ValueError with 409 ("nothing to export" only for that exact text), so the build's
     # refusals are RuntimeErrors (424, with the message); the install routes turn a RuntimeError into a 500, so theirs
     # stay ValueErrors (422).
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
-        """`export.export_scripts`, pinned to the project's `advhd_reader`. `names` does not apply: the speaker travels
-        in the sidecar's own `name`, not in a separate name map."""
-        return export.export_scripts(self.settings, workdir, messages, out_dir, config.get("advhd_reader"))
+        """`export.export_scripts`, with the reader the import stored. `names` does not apply: the speaker is written
+        into the line's own name, not from a separate name map."""
+        return export.export_scripts(workdir, messages, out_dir, config.get(READER_KEY))
 
     def build_patch(self, scripts_dir, out_dir, workdir):
         """`build.build_archives`: the exported scripts' archives repacked into `scripts_dir/arc/`, with the record
@@ -351,48 +335,56 @@ def _scripts_in(folder: Path | None) -> list[str]:
     )
 
 
-def _read_entries(path: Path) -> list[dict] | None:
-    """The sidecar's entries, or None when the file is missing, is not JSON, or is not a list of dicts that each
-    carry a string `message` and, when a `name` is present, a string `name` (the job's output is a file on disk, so it
-    is checked, not trusted)."""
-    try:
-        entries = json.loads(path.read_bytes().decode("utf-8-sig"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(entries, list) or not all(
-        isinstance(e, dict)
-        and isinstance(e.get("message"), str)
-        and isinstance(e.get("name", ""), str)  # a macro and an unnamed entry are both strings; a list is not
-        for e in entries
-    ):
-        return None
-    return entries
-
-
 def _speaker(name: str | None) -> str | None:
     """The entry's name as a speaker tag, or None for a `<@…>` macro: the game substitutes the player's own name
     there, so it is no character, and auto speaker naming would otherwise invent one for it."""
     return None if not name or name.startswith("<@") else name
 
 
-def _messages(entries: list[dict]) -> list[ExtractedMessage]:
+def _messages(entries: tuple[ws2.Entry, ...]) -> list[ExtractedMessage]:
     """One message per entry, `ordinal` being its index. `source_raw` is the masked view (`advhd.markup`): ruby becomes
     a `base《reading》` hint and a `%` code a `[Tn]` token. Markup it does not know raises `UnknownMarkup`. A macro
-    speaker is still dialogue; `source_hash` is over the raw entry, macro and markup included, so part 2's stale check
-    compares like with like and its export writes them back."""
-    return [
-        ExtractedMessage(
+    speaker is still dialogue; `source_hash` is over the raw entry, macro and markup included, so the export's stale
+    check compares like with like."""
+    messages = []
+    for i, entry in enumerate(entries):
+        name = entry.name.shown if entry.name else None
+        messages.append(ExtractedMessage(
             i,
-            "dialogue" if e.get("name") else "narration",
-            _speaker(e.get("name")),
-            to_plain(e["message"])[0],
-            scn.entry_hash(e.get("name"), e["message"]),
-        )
-        for i, e in enumerate(entries)
-    ]
+            "dialogue" if name else "narration",
+            _speaker(name),
+            to_plain(entry.message.shown)[0],
+            scn.entry_hash(name, entry.message.shown),
+        ))
+    return messages
 
 
-def _nothing_read(unreadable: list[str]) -> str:
+def _stage(stage: Path, scripts: dict[str, bytes], reader: str) -> tuple[list[ExtractedFile], dict[str, str]]:
+    """Write each script with text at its own path. Returns those files, and why each unreadable script could not be
+    read, by path in sorted order. A script outside an archive folder is one: the build could not tell which archive
+    to repack."""
+    files, unreadable = [], {}
+    for rel, data in scripts.items():
+        if "/" not in rel:
+            unreadable[rel] = "it is not inside an archive folder"
+            continue
+        try:
+            messages = _messages(ws2.read(data, reader).entries)
+        except (ws2.Ws2Error, UnknownMarkup) as e:  # markup we do not know is never translated around
+            logger.warning("%s: %s", rel, e)
+            unreadable[rel] = str(e)
+            continue
+        if not messages:  # read fine, no text: nothing to translate and nothing to patch
+            continue
+        target = stage / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
+    return files, dict(sorted(unreadable.items()))
+
+
+def _nothing_read(count: int, unreadable: dict[str, str]) -> str:
     if not unreadable:
         return "the extracted folder holds no script with any text in it"
-    return f"could not read any story script: {', '.join(unreadable[:5])}"
+    rel, reason = next(iter(unreadable.items()))
+    return f"none of the {count} scripts gave any text. {rel}: {reason}"

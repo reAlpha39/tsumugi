@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
-from app.engines.advhd import export as advhd_export, extract as advhd_extract, ws2
+from app.engines.advhd import extract as advhd_extract, ws2
 from app.engines.advhd.reader import (CONFIG_KEY, READERS, READERS_PREFIX, Readers, is_readers_line, choose_reader,
                                       parse_readers, pinned_settings, set_reader)
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -210,11 +210,10 @@ def test_a_pinned_reader_returns_its_own_entries(tmp_path):
 
 # --- the tool's own error line survives the readers line ---
 
-@pytest.mark.parametrize("module", [advhd_extract, advhd_export])
-def test_tool_message_drops_the_readers_line(module):
+def test_tool_message_drops_the_readers_line():
     out = "x.ws2\n" + LINE.format("x.ws2", "cp932-3", "cp932-3") + "\nNot enough strings\n"
-    assert module._tool_message(out, {"x.ws2"}) == "Not enough strings"
-    assert module._tool_message(LINE.format("x.ws2", "cp932-3", "cp932-3"), {"x.ws2"}) == "VNTextPatch read no script"
+    assert advhd_extract._tool_message(out, {"x.ws2"}) == "Not enough strings"
+    assert advhd_extract._tool_message(LINE.format("x.ws2", "cp932-3", "cp932-3"), {"x.ws2"}) == "VNTextPatch read no script"
 
 
 # --- ParserConfig ---

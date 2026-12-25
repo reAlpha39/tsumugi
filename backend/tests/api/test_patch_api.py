@@ -17,7 +17,7 @@ from app.engines.kirikiri.psb import PsbError
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import collect_exports
 from tests.fakes import fake_scn
-from tests.engines.advhd.helpers import advhd_game
+from tests.engines.advhd.helpers import advhd_game, build_ws2, message as ws2_message, name as ws2_name
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -572,21 +572,13 @@ def test_build_on_an_advhd_project_with_nothing_translated_is_nothing_to_export(
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
 
-def test_advhd_build_without_a_pinned_reader_says_extract_again(client, db_for, tmp_path, monkeypatch):
-    """A project extracted before the reader was pinned: a translated line, no `advhd_reader`. Build is refused with
-    the route's 424 before any tool runs, and builds nothing."""
-    from app.engines.kirikiri import scn
-    from tests.engines.advhd import fake_tool as advhd_fake
-    from tests.engines.advhd.helpers import FIXTURES
-
-    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
-    monkeypatch.setattr(scn, "run_tool", advhd_fake.run_tool)
-    scene = (FIXTURES / "scene_a.ws2").read_bytes()
-    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": scene}})
+def _advhd_project(client, tmp_path, scripts):
+    """An AdvHD game with its dump as the extraction leaves it, a project on it, imported. Returns the game, the slug."""
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": scripts})
     dump = tmp_path / "dump/Rio1"
     dump.mkdir(parents=True)
-    (dump / "01_00.ws2").write_bytes(scene)
-    (dump / "01_00.ws2.json").write_bytes((FIXTURES / "scene_a.json").read_bytes())
+    for name, data in scripts.items():
+        (dump / name).write_bytes(data)
     (tmp_path / "dump/Rio1.arc").write_bytes((game / "Rio1.arc").read_bytes())
     (tmp_path / "dump/archives.json").write_text(json.dumps({"archives": [{
         "path": str((game / "Rio1.arc").resolve()), "folder": "Rio1", "rel": "Rio1.arc",
@@ -595,53 +587,47 @@ def test_advhd_build_without_a_pinned_reader_says_extract_again(client, db_for, 
     slug = client.post("/api/projects", json={
         "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe", "extracted_dir": str(tmp_path / "dump"),
     }).json()["id"]
-    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert r.status_code == 200, r.json()
+    return game, slug
+
+
+def _translate_advhd_line(db_for, slug):
     with db_for(slug) as db:
         line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "Rio1/01_00.ws2",
                                                      Line.ordinal == 0).one()
         line.translation, line.status = "Good morning.", "accepted"
+        db.commit()
+
+
+ADVHD_SCENE = build_ws2(ws2_name("少女"), ws2_message("「おはよう」%K%P"))
+
+
+def test_advhd_build_without_a_pinned_reader_says_import_again(client, db_for, tmp_path):
+    """A translated line, no `advhd_reader`: refused with the route's 424, and nothing is built."""
+    _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
+    _translate_advhd_line(db_for, slug)
+    with db_for(slug) as db:
+        db.get(Project, slug).parser_config = {}
         db.commit()
 
     r = client.post(f"/api/projects/{slug}/patch/build")
-    assert r.status_code == 424 and "extract again" in r.json()["detail"]
+    assert r.status_code == 424 and "import the game again" in r.json()["detail"]
     assert not (load_settings().workspace_root / slug / "build/scripts/arc").exists()
 
 
-def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, monkeypatch):
+def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path):
     """The whole loop through the routes: build repacks the archive, install swaps it with the game's own kept beside
     it, uninstall puts the game folder back byte for byte."""
     from app.engines.advhd.build import BUILD_MANIFEST
-    from app.engines.kirikiri import scn
-    from tests.engines.advhd import fake_tool as advhd_fake
-    from tests.engines.advhd.helpers import FIXTURES
 
-    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
-    monkeypatch.setattr(scn, "run_tool", advhd_fake.run_tool)
-    advhd_fake.TRUNCATE = advhd_fake.SKIP_WRITE = advhd_fake.MANGLED = advhd_fake.WRONG_NAME = False
-    scene = (FIXTURES / "scene_a.ws2").read_bytes()
-    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": scene}})
-    dump = tmp_path / "dump/Rio1"
-    dump.mkdir(parents=True)
-    (dump / "01_00.ws2").write_bytes(scene)
-    (dump / "01_00.ws2.json").write_bytes((FIXTURES / "scene_a.json").read_bytes())
-    (tmp_path / "dump/Rio1.arc").write_bytes((game / "Rio1.arc").read_bytes())
-    (tmp_path / "dump/archives.json").write_text(json.dumps({"archives": [{
-        "path": str((game / "Rio1.arc").resolve()), "folder": "Rio1", "rel": "Rio1.arc",
-        "sha256": hashlib.sha256((game / "Rio1.arc").read_bytes()).hexdigest(),
-    }]}), encoding="utf-8")
+    game, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
     original = (game / "Rio1.arc").read_bytes()
     before = {p.name: p.read_bytes() for p in game.iterdir() if p.is_file()}
-    slug = client.post("/api/projects", json={
-        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe", "extracted_dir": str(tmp_path / "dump"),
-    }).json()["id"]
-    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
     url = f"/api/projects/{slug}"
     with db_for(slug) as db:
-        db.get(Project, slug).parser_config = {"advhd_reader": "cp932-3"}  # what the extraction job stores
-        line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "Rio1/01_00.ws2",
-                                                     Line.ordinal == 0).one()
-        line.translation, line.status = "Good morning.", "accepted"
-        db.commit()
+        assert db.get(Project, slug).parser_config == {"advhd_reader": "cp932-3"}  # what the import stores
+    _translate_advhd_line(db_for, slug)
 
     r = client.post(f"{url}/patch/build")
     assert r.status_code == 200, r.json()
@@ -663,6 +649,39 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, 
     with db_for(slug) as db:
         cleared = db.get(Project, slug)
         assert (cleared.installed_patch_name, cleared.installed_patch_sha256, cleared.installed_files) == (None, None, {})
+
+
+def test_an_advhd_script_that_became_unreadable_stops_the_import(client, db_for, ctx_for, tmp_path):
+    _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE, "02_00.ws2": ADVHD_SCENE})
+    _translate_advhd_line(db_for, slug)
+    with db_for(slug) as db:
+        db.get(Project, slug).parser_config = {}
+        db.commit()
+    source = ctx_for(slug).dir / "source"
+
+    def state():
+        with db_for(slug) as db:
+            lines = [(x.id, x.status, x.translation, x.source_raw) for x in db.query(Line).order_by(Line.id)]
+            config = db.get(Project, slug).parser_config
+        return lines, config, {p.relative_to(source).as_posix(): p.read_bytes() for p in source.rglob("*")
+                               if p.is_file()}
+
+    before = state()
+    (tmp_path / "dump/Rio1/01_00.ws2").write_bytes(ADVHD_SCENE[:-9])
+
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert r.status_code == 422 and "Rio1/01_00.ws2" in json.dumps(r.json())
+    assert state() == before
+    assert not (ctx_for(slug).dir / "source.new").exists()
+
+
+def test_a_new_unreadable_advhd_script_is_listed_and_the_rest_imports(client, tmp_path):
+    _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
+    (tmp_path / "dump/Rio1/02_00.ws2").write_bytes(ADVHD_SCENE[:-9])
+
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert r.status_code == 200, r.json()
+    assert r.json()["unreadable"] == ["Rio1/02_00.ws2"]
 
 
 def test_build_reply_carries_the_messages_it_lowered(client, project_slug, db_for, ctx_for, monkeypatch):
