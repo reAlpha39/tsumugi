@@ -603,6 +603,10 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 **Status: merged to `main` `379e9a96` from `feat/nscripter2-build`, pushed, deployed on Windows and field-checked 2026-12-24 on 絶頂病棟2 (see AGENTS.md).** Spec as above; plan `plans/2026-12-24-nscripter2-part2-build.md`. Built: English measured in the game's cells by QC, the preview and Build, a line that is too long as an error, scripts written back and read back, the `system.lua` edits, Install as loose files with backups, and Uninstall. Checked on the five owned games on Windows from a temp folder and drawn line by line in the simulator. The other four games are not checked in the game itself.
 
+### TyranoScript as a tenth engine, Part 1: import (2026-12-25)
+
+**Status: merged to local `main` `d64b3224` from `feat/tyranoscript-import`, not pushed or deployed; field check outstanding (steps in AGENTS.md).** Spec `specs/2026-12-25-tyranoscript-engine-design.md`; plan `plans/2026-12-25-tyranoscript-part1-import.md`. Built: detection, the `app.asar` and script readers, speakers, font sizes and the starting box from the game, the streamed import job and the app's wording. Checked on one owned game on Windows from a temp folder. Part 2 (build, install, uninstall) needs its own plan.
+
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 

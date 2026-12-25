@@ -212,3 +212,15 @@ Seven tasks on `feat/nscripter2-build`, each reviewed, then a whole-branch revie
 - **The simulator** (`.superpowers/nscr2-probe/part2/product.py`, git-ignored) sends random English through the product's Build and draws every line with the built `system.lua`: 13,868 messages of the five games, every row as wrapped, none stopped.
 
 On Windows, a file held open by another program makes Install and Uninstall refuse with "close the game and try again", and nothing changes.
+
+### TyranoScript import, Part 1 (2026-12-25)
+
+Six tasks on `feat/tyranoscript-import`, each reviewed, then a whole-branch review with one fix wave. Decisions made while building:
+
+- **Names of scripts stay.** A script keeps the name in the last import's record, and only a name the import could have given counts. Without this, a script added by a game update could take the name of an old one, whose lines would be orphaned. Scripts are always read in archive-name order, whatever they are called.
+- **What is left out.** A message is left out, and named in the log, when the shared tag code would split it differently from the game. The check compares the kind of each piece and joins text pieces that follow each other, because a message over several lines has one piece per line.
+- **`[emb]` at the edge of a line** belongs to the line, also through a macro. Other tags at the edge do not. This was settled before anybody translated a game that uses it, because changing it later orphans those lines.
+- **Damaged files.** The first version of two regexes took quadratic time, so 1 MB of junk in one tag would have held the server for over an hour. It now takes 0.6 s. Thousands of macros that call each other can still cost some seconds.
+- **A backup that is itself our patch** is refused, so a later import can never read our English as the source.
+
+Repeat the real-game check with `TYRANOSCRIPT_REAL_GAME` in `local.env` (`tools/README.md`). For Part 2: add the engine to `_IMPORT_RECORDS` in `patching.py`, and look at the place there that takes the default font size only for BGI.
