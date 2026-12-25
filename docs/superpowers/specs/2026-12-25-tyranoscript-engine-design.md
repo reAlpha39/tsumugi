@@ -247,8 +247,9 @@ with each translated message, name and changed `#` line put in. Any difference f
   out of date.
 - A backup that is already there must be that same original, or it is refused and never overwritten.
 - The game's drive needs room for one more copy of the archive. If there is not enough, the message gives both sizes.
-- An archive that marks one of the changed scripts `unpacked` or `integrity` is refused with the reason, because no
-  game like that has been tested.
+- An archive that marks one of the changed scripts `unpacked` is refused with the reason, because no game like that has
+  been tested. A script marked `integrity` gets a new hash, and a game whose exe checks its archive is refused
+  (amended 2026-12-25, `2026-12-25-tyranoscript-integrity-design.md`).
 
 Then it writes `app.asar.tsumugi-new`: a new table, the original's bytes unchanged, and the changed scripts at the end. It
 reads that file back, renames the original to `app.asar.tsumugi-orig` and the new file to `app.asar`. Renaming the
@@ -318,8 +319,8 @@ in the game's font, an archive with the extra `tsumugi.json`, and `[link]` choic
 - **Text:** each sign rule; the `_` guard; the filling tags for one, two and no `[r]`; a tag inside a message, two tags
   the translation swaps, and ruby at the start and in the middle; a name and a choice with spaces, `'`, `"`, `]`, `#`
   and a leading `&`.
-- **Install:** a changed archive, too little space, an `integrity` or `unpacked` script and a file in use are refused
-  with nothing changed; a failure at each step leaves the original in place; a stop after each of the two renames is
+- **Install:** a changed archive, too little space, an `unpacked` script and a file in use are refused with
+  nothing changed; a failure at each step leaves the original in place; a stop after each of the two renames is
   repaired by the next Install; another project's patch is refused; a re-import while installed, with and without a
   record of the install, reads the Japanese; Uninstall gives the same SHA-256 as before.
 - **Real game:** `TYRANOSCRIPT_REAL_GAME` in `local.env`, as with `NSCRIPTER2_REAL_GAME`: import, build with a short

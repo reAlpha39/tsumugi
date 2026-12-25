@@ -16,9 +16,10 @@ from app.core.config import load_settings
 from app.engines.base import ExportMessage, InstallConflict, InstallResult, promote_source
 from app.engines.tyranoscript import install as installer
 from app.engines.tyranoscript.adapter import TyranoScriptAdapter
-from app.engines.tyranoscript.asar import open_archive
+from app.engines.tyranoscript.asar import AsarError, open_archive
+from app.engines.tyranoscript.electron import CHECKED
 from app.engines.tyranoscript.game_files import MARKER
-from tests.engines.tyranoscript.helpers import make_asar, pack_asar
+from tests.engines.tyranoscript.helpers import make_asar, make_electron_exe, pack_asar
 from tests.engines.tyranoscript.test_adapter import make_game, run
 
 ARCHIVE = "app.asar"
@@ -253,7 +254,13 @@ def test_thousands_of_megabytes_have_a_comma(tmp_path, monkeypatch):
         installer._check_space(archive, {})
 
 
-def test_a_script_stored_another_way_is_refused(tmp_path):
+def _title(archive: Path) -> dict:
+    data = archive.read_bytes()
+    table = json.loads(data[16:16 + int.from_bytes(data[12:16], "little")])
+    return table["files"]["data"]["files"]["scenario"]["files"]["title.ks"]
+
+
+def test_a_game_with_file_hashes_is_patched(tmp_path):
     folder = make_game(tmp_path / "game")
     data = (folder / "resources" / ARCHIVE).read_bytes()
     header_size, length = int.from_bytes(data[4:8], "little"), int.from_bytes(data[12:16], "little")
@@ -262,9 +269,39 @@ def test_a_script_stored_another_way_is_refused(tmp_path):
     (folder / "resources" / ARCHIVE).write_bytes(pack_asar(json.dumps(table).encode(), data[8 + header_size:]))
     game = Game(tmp_path, folder=folder)
 
-    game.refused("data/scenario/title.ks is stored in a way Tsumugi cannot patch (integrity)")
+    for english in ("Which?", "Which one?"):  # the second goes over our own patch
+        game.build(english)
+        game.install()
+        script = open_archive(game.target).read("data/scenario/title.ks")
+        assert _title(game.target)["integrity"]["hash"] == hashlib.sha256(script).hexdigest()
+    game.uninstall()
 
-    assert list(game.listing()) == [ARCHIVE]
+    assert game.listing() == game.shipped
+
+
+def test_a_game_that_now_checks_its_archive_is_refused(tmp_path):
+    game = Game(tmp_path)
+    (game.folder / "game.exe").write_bytes(make_electron_exe())
+    _moved(game)  # a state that Install would repair first
+    game.refused(CHECKED)
+
+
+def test_a_game_folder_that_is_gone_is_refused(tmp_path):
+    game = Game(tmp_path)
+    game.folder.rename(tmp_path / "moved")
+    with pytest.raises(InstallConflict) as refused:
+        game.install()
+    assert refused.value.message.endswith(PUT_BACK)
+
+
+def test_an_archive_that_cannot_be_rewritten_is_refused_with_the_reason(tmp_path, monkeypatch):
+    game = Game(tmp_path)
+
+    def rewrite(*_args):
+        raise AsarError("data/a.ks is stored in a way Tsumugi cannot patch (unpacked)")
+
+    monkeypatch.setattr(installer, "rewrite", rewrite)
+    game.refused("data/a.ks is stored in a way Tsumugi cannot patch (unpacked)")
 
 
 def fail(monkeypatch, *names: str) -> None:

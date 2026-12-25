@@ -98,7 +98,7 @@ def test_a_rewrite_keeps_what_the_table_says(tmp_path):
     assert "序章".encode() in target.read_bytes()
 
 
-@pytest.mark.parametrize(("mark", "value"), [("unpacked", True), ("integrity", {"hash": "0"}), ("link", "b")])
+@pytest.mark.parametrize(("mark", "value"), [("unpacked", True), ("link", "b")])
 def test_a_file_stored_another_way_is_not_patched(tmp_path, mark, value):
     node = {"offset": "0", "size": 1, mark: value}
     table = {"files": {"data": {"files": {"a.ks": node}}, "b": {"offset": "0", "size": 1}}}
@@ -109,6 +109,36 @@ def test_a_file_stored_another_way_is_not_patched(tmp_path, mark, value):
     assert not (tmp_path / "new.asar").exists()
     _, target, _ = _rewritten(tmp_path, {"b": b"y"}, data)
     assert open_archive(target).read("b") == b"y"
+
+
+# What Electron's own packer (`@electron/asar`) writes for each of these files.
+_PATCHED = "87a13111be8e3d8a48d45c45db8c98fa2801e4ef7c1abb7ad10909607d1124f5"
+_NOTHING = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+_FOUR_MB = "bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8"
+_ONE_MORE = "95e441ca65cd41fa01b2a71799e79fd60db59ed34f13af32a91e85f90378676c"
+_ONE_ZERO = "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+
+
+def _hashed_archive() -> bytes:
+    old = {"algorithm": "SHA256", "hash": "0", "blockSize": 4194304, "blocks": ["0"]}
+    table = {"files": {"data": {"files": {"a.ks": {"offset": "0", "size": 1, "integrity": old}}},
+                       "b": {"offset": "0", "size": 1, "integrity": old}}}
+    return pack_asar(json.dumps(table).encode(), b"x")
+
+
+@pytest.mark.parametrize(("data", "digest", "blocks"), [
+    (b"THE PATCHED TEXT\n", _PATCHED, [_PATCHED]),
+    (b"", _NOTHING, [_NOTHING]),
+    (bytes(4 << 20), _FOUR_MB, [_FOUR_MB]),
+    (bytes((4 << 20) + 1), _ONE_MORE, [_FOUR_MB, _ONE_ZERO]),
+], ids=["a script", "nothing", "4 MiB", "a byte more"])
+def test_a_changed_file_gets_a_new_hash_when_it_had_one(tmp_path, data, digest, blocks):
+    source, target, _ = _rewritten(tmp_path, {"data/a.ks": data, "tsumugi.json": b"{}"}, _hashed_archive())
+    old, new = _table(source)["files"], _table(target)["files"]
+    assert new["data"]["files"]["a.ks"]["integrity"] == {
+        "algorithm": "SHA256", "hash": digest, "blockSize": 4194304, "blocks": blocks}
+    assert new["b"] == old["b"]
+    assert "integrity" not in new["tsumugi.json"]
 
 
 def test_only_a_rewrite_of_the_original_counts_as_one(tmp_path):

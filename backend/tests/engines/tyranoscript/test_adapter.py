@@ -15,8 +15,9 @@ from app.engines.import_log import ImportCancelled
 from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.tyranoscript import build, english
 from app.engines.tyranoscript.adapter import META_FILE, TyranoScriptAdapter
+from app.engines.tyranoscript.electron import CHECKED
 from app.engines.tyranoscript.game_files import MARKER
-from tests.engines.tyranoscript.helpers import write_game
+from tests.engines.tyranoscript.helpers import make_electron_exe, write_game
 from tests.engines.tyranoscript.test_game_files import patched
 
 CONFIG = ";defaultFontSize=24 // size\n;defaultLineSpacing=8\n".encode()
@@ -53,6 +54,16 @@ def record(workdir: Path) -> dict:
 
 def guards(result) -> list[str]:
     return [e["message"] for e in result.events if e["kind"] == "guard"]
+
+
+def test_a_game_that_checks_its_archive_is_refused(tmp_path):
+    game = make_game(tmp_path / "game")
+    (game / "game.exe").write_bytes(make_electron_exe())
+    with pytest.raises(ImportFailed) as failed:
+        run(game, tmp_path)
+    assert failed.value.reason == CHECKED
+    assert failed.value.events[-1]["message"] == CHECKED
+    assert not (tmp_path / "source.new").exists()
 
 
 def test_the_import(tmp_path):
