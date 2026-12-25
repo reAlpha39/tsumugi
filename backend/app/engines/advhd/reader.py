@@ -2,16 +2,19 @@
 
 The fork's `AdvHdReader` setting pins a reader, and unpinned it prints one line per script it read, naming every reader
 that reached the end of it. This module parses that line and pins a reader in a copy of the tool folder; the bundled
-config is never edited. Stdlib and `app.core.config` only, so `ks_parser` may import it.
+config is never edited. `choose_reader` picks the reader our own `ws2` reads a game with. Nothing of kirikiri is
+imported, so `ks_parser` may import this module.
 """
 
 import re
 import shutil
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.config import Settings
+from app.engines.advhd import ws2
 
 READERS = ("cp932-1", "cp932-2", "cp932-3", "utf16-1", "utf16-2", "utf16-3")
 CONFIG_KEY = "AdvHdReader"
@@ -44,6 +47,24 @@ def parse_readers(output: str) -> Readers | None:
     if -1 in ranks or ranks != sorted(set(ranks)) or used != accepted[0]:
         return None
     return Readers(used, accepted)
+
+
+def choose_reader(scripts: Mapping[str, bytes], stored: str | None) -> str:
+    """The reader that reads the most of `scripts` with text. On a tie the `stored` one wins, then the one that reads
+    the most scripts at all, then the first in `READERS`. A `.ws2` does not say which it needs."""
+
+    def score(reader: str) -> tuple[int, bool, int]:
+        with_text = readable = 0
+        for data in scripts.values():
+            try:
+                script = ws2.read(data, reader)
+            except ws2.Ws2Error:
+                continue
+            readable += 1
+            with_text += bool(script.entries)
+        return with_text, reader == stored, readable
+
+    return max(READERS, key=score)  # `max` keeps the first of equal scores
 
 
 def set_reader(config: Path, reader: str) -> None:

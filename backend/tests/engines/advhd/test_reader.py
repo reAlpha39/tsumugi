@@ -10,11 +10,11 @@ import pytest
 
 from app.core.config import Settings
 from app.engines.advhd import export as advhd_export, extract as advhd_extract
-from app.engines.advhd.reader import (CONFIG_KEY, READERS, READERS_PREFIX, Readers, is_readers_line, parse_readers,
-                                      pinned_settings, set_reader)
+from app.engines.advhd.reader import (CONFIG_KEY, READERS, READERS_PREFIX, Readers, is_readers_line, choose_reader,
+                                      parse_readers, pinned_settings, set_reader)
 from app.engines.kirikiri.ks_parser import ParserConfig
 from tests.engines.advhd import fake_tool
-from tests.engines.advhd.helpers import FIXTURES, UNPINNED_CONFIG
+from tests.engines.advhd.helpers import FIXTURES, UNPINNED_CONFIG, build_ws2, message, name, op
 
 FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
 BUNDLED_CONFIG = Path(__file__).parents[4] / "tools/VNTextPatch/VNTextPatch.exe.config"
@@ -234,3 +234,35 @@ def test_advhd_reader_rejects_an_unknown_name(bad):
 def test_to_dict_keeps_advhd_reader_so_a_client_that_round_trips_the_config_keeps_it():
     sent = ParserConfig.from_dict({"advhd_reader": "cp932-3", "siglus_const_profile": 0}).to_dict()
     assert ParserConfig.from_dict(sent).advhd_reader == "cp932-3"
+
+
+# --- choosing the game's reader from its scripts ---
+
+
+def _scripts(reader: str) -> dict[str, bytes]:
+    return {f"{n}.ws2": build_ws2(name("A"), message("「こんにちは」%K%P"), op(0xFF), reader=reader) for n in range(3)}
+
+
+@pytest.mark.parametrize("reader", ["cp932-1", "cp932-3", "utf16-1", "utf16-3"])
+def test_chooses_the_reader_that_reads_the_scripts(reader):
+    assert choose_reader(_scripts(reader), None) == reader
+
+
+def test_a_tie_goes_to_the_stored_reader():
+    # Versions 1 and 2 read a plain name and message alike.
+    assert choose_reader(_scripts("utf16-1"), "utf16-2") == "utf16-2"
+
+
+def test_a_stored_reader_that_reads_less_does_not_win():
+    assert choose_reader(_scripts("utf16-1"), "cp932-3") == "utf16-1"
+
+
+def test_a_tie_with_none_stored_goes_to_the_one_that_reads_more_scripts():
+    # 0x5F has no text and is no opcode of version 1.
+    scripts = _scripts("cp932-1") | {"x.ws2": build_ws2(op(0x5F, b"\0"), reader="cp932-1")}
+    assert choose_reader(scripts, None) == "cp932-2"
+    assert choose_reader(scripts, "cp932-1") == "cp932-1"  # the stored one comes before the count of all scripts
+
+
+def test_no_readable_script_still_gives_a_name():
+    assert choose_reader({"a.ws2": b"junk"}, None) == "cp932-1"
