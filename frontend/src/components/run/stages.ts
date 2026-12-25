@@ -11,6 +11,7 @@ export const STAGES: Record<string, { label: string; text: string; bar: string }
   rereview: { label: 'Re-review', text: 'text-indigo', bar: 'border-indigo' },
   escalate: { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
   rereview_check: { label: 'Verify', text: 'text-indigo', bar: 'border-indigo' },
+  tm: { label: 'Repeated scene', text: 'text-indigo', bar: 'border-indigo' }, // a copy, not a stage of the run
 }
 
 /** The word and colours a pipeline stage is shown with. */

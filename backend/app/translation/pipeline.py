@@ -94,6 +94,7 @@ from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdict
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block, glossary_entries
 from app.translation.quota import Hit, QuotaGate
+from app.translation.repeats import Copied, HeldLine, copy_repeats, held_lines
 from app.translation.rereview_check import (
     CHECK_GROUP_STAGE,
     CHECK_STAGE,
@@ -135,6 +136,7 @@ FileChunks = list[tuple[int, list[Line]]]  # one file's chunks with their 1-base
 
 LOCKED = ("reviewed", "approved")
 MISSING_ERROR = "Invalid reply: no valid entry after one retry"
+NOT_COPIED = "Not copied: the first copy has no translation"
 
 
 def _request(
@@ -2018,6 +2020,7 @@ def _start(
                 skipped=skipped,
                 build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
                 repairs_only=repairs_only,
+                chunks=None if repairs_only else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
             )
         elif stage == "fluency":
@@ -2037,6 +2040,7 @@ def _start(
                 lines=lines,
                 skipped=skipped,
                 build_request=_build_fluency_request,
+                chunks=make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
                 standalone_honorifics=bool(db.get(Project, ctx.slug).fluency_guard_standalone_honorifics),
             )
@@ -2071,7 +2075,14 @@ def _start(
             lines = [line for line in lines if not blank_source(line.source_raw)]
             continued = _continued(db, job, "draft")
             lines = _left_to_do(job, stage, lines, continued)
-            chunks = make_chunks(lines, chunk_size)
+            # after _left_to_do, so a held line's failure from the stopped half leaves the log
+            held = _held(db, job)
+            lines = [line for line in lines if line.id not in held]
+            chunks = make_chunks(lines, chunk_size, _held_spots(held))
+            if held:
+                lines_word = "1 line of repeated scenes; it gets" if len(held) == 1 else (
+                    f"{len(held)} lines of repeated scenes; they get")
+                record(db, job_id, job.stage, "info", f"Held {lines_word} the first copy's English when the run ends")
             start_index = (job.chunks_total or 0) + 1
             job.chunks_total = (job.chunks_total or 0) + len(chunks)
             stage_files = _stage_files(db, job, "draft", lines, paths, continued)
@@ -2369,6 +2380,35 @@ def accept_clean(
     return result.rowcount
 
 
+def _held(db: Session, job: Job) -> dict[int, HeldLine]:
+    """The copies of repeated scenes this run leaves to its end; only a pipeline run has any."""
+    return held_lines(db, job.scope or {}) if job.options.get("pipeline") else {}
+
+
+def _held_spots(held: dict[int, HeldLine]) -> set[tuple[int, int]]:
+    return {(line.file_id, line.ordinal) for line in held.values()}
+
+
+def _copy_held(db: Session, job: Job) -> tuple[Copied, dict[str, int]]:
+    """Copies the held lines; returns what was done and the copies per file."""
+    held = _held(db, job)
+    copied = copy_repeats(db, job.id, held)
+    per_file = Counter(held[line_id].file_id for line_id in copied.line_ids)
+    paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(per_file)).all())
+    return copied, {paths[file_id]: count for file_id, count in per_file.items()}
+
+
+def _report_copies(db: Session, job: Job, copied: Copied) -> None:
+    if count := len(copied.line_ids):
+        lines_word = "1 line" if count == 1 else f"{count} lines"
+        record(db, job.id, job.stage, "info", f"Copied {lines_word} of repeated scenes, {copied.accepted} accepted",
+               line_ids=copied.line_ids)
+    if count := len(copied.missing):
+        lines_word = "1 line not copied: its" if count == 1 else f"{count} lines not copied: their"
+        record(db, job.id, job.stage, "info", f"{lines_word} first copy has no translation", line_ids=copied.missing)
+        job.log = [*job.log, {"line_ids": copied.missing, "error": NOT_COPIED}]  # one entry: Logs counts entries
+
+
 def _finish_pipeline(
     db: Session,
     job: Job,
@@ -2383,8 +2423,15 @@ def _finish_pipeline(
         require_reviewed=require_reviewed,
         require_polished=require_polished,
     )
+    copied, copied_files = Copied([], 0, []), {}
+    if outcome != "failed":
+        copied, copied_files = _copy_held(db, job)
     # a run that halted in Auto-fix or Escalate accepted lines before it was continued
-    summary_updates: dict[str, Any] = {"accepted": accepted + job.summary.get("accepted", 0)}
+    summary_updates: dict[str, Any] = {"accepted": accepted + copied.accepted + job.summary.get("accepted", 0)}
+    if copied_files:
+        files = Counter(job.summary.get("files", {}))
+        files.update(copied_files)
+        summary_updates["files"] = dict(files)
     unreviewed = 0
     if require_reviewed:
         unreviewed_query = db.query(func.count(Line.id)).filter(
@@ -2415,6 +2462,9 @@ def _finish_pipeline(
 
     job.summary = {**job.summary, **summary_updates}
     record(db, job.id, job.stage, "info", f"Accepted {accepted} lines")
+    _report_copies(db, job, copied)
+    if copied.missing and outcome == "done":
+        outcome = "done_with_errors"
     if require_reviewed and unreviewed > 0:
         lines_word = "1 line" if unreviewed == 1 else f"{unreviewed} lines"
         record(db, job.id, job.stage, "info", f"{lines_word} awaiting review")
