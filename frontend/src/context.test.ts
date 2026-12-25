@@ -27,3 +27,8 @@ test('nscripter2 gets its raw scripts from a job that reads the game folder too'
   expect(extractsByJob('nscripter2')).toBe(true)
   expect(importsDirectly('nscripter2')).toBe(true)
 })
+
+test('tyranoscript gets its raw scripts from a job that reads the game folder too', () => {
+  expect(extractsByJob('tyranoscript')).toBe(true)
+  expect(importsDirectly('tyranoscript')).toBe(true)
+})

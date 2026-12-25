@@ -158,6 +158,27 @@ test('an nscripter2 project has the two size fields only and no Parser card', as
   expect(screen.queryByRole('button', { name: '+ Add setting' })).not.toBeInTheDocument()
 })
 
+test('a tyranoscript project has the two size fields only and no Parser card', async () => {
+  renderBgi({ bgi_default_font_size: 26 }, 'tyranoscript')
+  expect(await screen.findAllByRole('spinbutton')).toHaveLength(2)
+  expect(screen.queryByLabelText('Default font size')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Parser' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '+ Add setting' })).not.toBeInTheDocument()
+})
+
+test('saving a tyranoscript width sends no parser config, so the font size stays', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderBgi({ bgi_default_font_size: 26 }, 'tyranoscript')
+  const field = await screen.findByLabelText('Characters per line')
+  await userEvent.clear(field)
+  await userEvent.type(field, '50')
+  await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith('s', { chars_per_line: 50, lines_per_box: project().lines_per_box }),
+  )
+})
+
 test.each([
   ['70', { cs2_normal_chars: 70 }],
   ['', {}],

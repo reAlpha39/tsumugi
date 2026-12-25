@@ -30,6 +30,7 @@ an installed game):
 BGI_REAL_SCRIPTS=path/to/a BGI project/dump
 CATSYSTEM2_REAL_GAME=path/to/first game;path/to/second game
 NSCRIPTER2_REAL_GAME=path/to/first game;path/to/second game
+TYRANOSCRIPT_REAL_GAME=path/to/first game;path/to/second game
 ```
 
 The product itself never reads `local.env`; the server's own settings live in `settings.json` under `GT_CONFIG_DIR`.

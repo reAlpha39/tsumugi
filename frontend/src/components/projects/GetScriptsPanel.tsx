@@ -363,7 +363,8 @@ const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives wit
 const HIBIKI_INTRO = "Reads the game's executable and .dat archives directly and imports each .ks script, without running or changing the game."
 const CATSYSTEM2_INTRO = "Reads the game's executable and .int archives directly and imports each .cst script, without running or changing the game."
 const NSCRIPTER2_INTRO = "Reads the game's .ns2 archives and loose .txt scripts directly and imports each scene, without running or changing the game."
-const DIRECT_INTROS: Record<string, string> = { hibiki: HIBIKI_INTRO, catsystem2: CATSYSTEM2_INTRO, nscripter2: NSCRIPTER2_INTRO }
+const TYRANOSCRIPT_INTRO = "Reads the game's app.asar directly and imports each .ks script, without running or changing the game."
+const DIRECT_INTROS: Record<string, string> = { hibiki: HIBIKI_INTRO, catsystem2: CATSYSTEM2_INTRO, nscripter2: NSCRIPTER2_INTRO, tyranoscript: TYRANOSCRIPT_INTRO }
 
 /** A BGI, Yu-ris, Artemis or Siglus game's scripts are read out of its archives by the bundled tools as a job. It needs
  * no host: nothing runs the game, and the game folder is not changed. */

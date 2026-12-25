@@ -1,5 +1,6 @@
-"""Imports a Hibiki, CatSystem2 or NScripter2 game as a streamed extract job: the adapter reads the scripts straight
-from the game's own files and archives, and every step it logs is written to the job's live log as it happens.
+"""Imports a Hibiki, CatSystem2, NScripter2 or TyranoScript game as a streamed extract job: the adapter reads the
+scripts straight from the game's own files and archives, and every step it logs is written to the job's live log as it
+happens.
 
 There is no external tool and no staging folder of raw scripts: the adapter stages `source.new/`, `run_import` applies it
 and only then does `source/` replace. Stop is the job's `cancelled` status, which the adapter polls between scripts.

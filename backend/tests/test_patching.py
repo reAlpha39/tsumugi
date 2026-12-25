@@ -20,6 +20,7 @@ from app.engines.hibiki.adapter import HibikiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.siglus.adapter import SiglusAdapter
+from app.engines.tyranoscript.adapter import TyranoScriptAdapter
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import (
     _adapter,
@@ -207,6 +208,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
     assert HibikiAdapter.writes_cp932() is True  # a `.ks` is cp932 text
     assert CatSystem2Adapter.writes_cp932() is True  # a `.cst` string is cp932
     assert NScripter2Adapter.writes_cp932() is True  # a `NN.txt` script is cp932
+    assert TyranoScriptAdapter.writes_cp932() is False  # a `.ks` is UTF-8 or UTF-16
 
 
 def yuris_project(tmp_path, body):
@@ -359,11 +361,11 @@ def test_every_adapter_declares_plain_text_and_nothing_to_extract():
         assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
     assert [cls.plain_text() for cls in (
         KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, HibikiAdapter,
-        CatSystem2Adapter, NScripter2Adapter, AdvhdAdapter,
-    )] == [False, True, False, True, True, False, True, True, True]
-    own_wrapping = (SiglusAdapter, CatSystem2Adapter)  # these games wrap their own window
-    assert [cls.wraps_text() for cls in ADAPTERS if cls not in own_wrapping] == [True] * (len(ADAPTERS) - 2)
-    assert [cls.wraps_text() for cls in own_wrapping] == [False, False]
+        CatSystem2Adapter, NScripter2Adapter, TyranoScriptAdapter, AdvhdAdapter,
+    )] == [False, True, False, True, True, False, True, True, False, True]
+    own_wrapping = (SiglusAdapter, CatSystem2Adapter, TyranoScriptAdapter)  # these games wrap their own window
+    assert [cls.wraps_text() for cls in ADAPTERS if cls not in own_wrapping] == [True] * (len(ADAPTERS) - 3)
+    assert [cls.wraps_text() for cls in own_wrapping] == [False, False, False]
 
 
 def test_an_artemis_export_is_plain_text(tmp_path):
@@ -1031,7 +1033,7 @@ def test_the_build_record_counts_the_messages_it_lowered(db, project_ctx, monkey
 
 
 def test_which_engines_read_the_speaker_name_map():
-    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter, CatSystem2Adapter]
+    assert [c for c in ADAPTERS if c.reads_speaker_names()] == [ArtemisAdapter, CatSystem2Adapter, TyranoScriptAdapter]
 
 
 def _one_line_project(tmp_path, engine: str, rel: str):
