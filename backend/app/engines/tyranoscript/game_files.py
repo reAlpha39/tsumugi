@@ -41,7 +41,10 @@ def open_game(folder: Path) -> Archive:
         backup = backup_of(path)
         if not _is_ours(backup, _original_sha256(archive)):
             raise ImportFailed(ARCHIVE, 0, _NO_ORIGINAL)
-        return open_archive(backup)
+        original = open_archive(backup)
+        if MARKER in original.entries:  # the hash matches, but the backup is a patch of ours itself
+            raise ImportFailed(ARCHIVE, 0, _NO_ORIGINAL)
+        return original
     except (OSError, AsarError) as error:
         raise ImportFailed(ARCHIVE, 0, str(error)) from error
 

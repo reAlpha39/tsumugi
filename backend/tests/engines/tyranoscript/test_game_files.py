@@ -79,3 +79,12 @@ def test_our_patch_with_an_unreadable_marker_stops_the_import(tmp_path, marker):
     (game / "resources/app.asar.tsumugi-orig").write_bytes(make_asar({}))
     with pytest.raises(ImportFailed, match=NO_ORIGINAL):
         open_game(game)
+
+
+def test_a_backup_that_is_our_own_patch_is_never_read(tmp_path):
+    backup = make_asar({MARKER: b'{"original_sha256": "older"}'})
+    marker = json.dumps({"original_sha256": hashlib.sha256(backup).hexdigest()}).encode()
+    game = write_game(tmp_path, {MARKER: marker})
+    (game / "resources/app.asar.tsumugi-orig").write_bytes(backup)
+    with pytest.raises(ImportFailed, match=NO_ORIGINAL):
+        open_game(game)
