@@ -49,9 +49,10 @@ _tries: dict[str, _Try] = {}
 _active: dict[str, int] = {}
 
 
-def has_active_try(slug: str) -> bool:
+def has_active_try(slug: str | None = None) -> bool:
+    """Whether a try works in this project, or in any project without a slug."""
     with _lock:
-        return bool(_active.get(slug))
+        return bool(_active.get(slug) if slug is not None else _active)
 
 
 def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runner,

@@ -8,6 +8,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
+import { HostSettingsPage } from './pages/HostSettingsPage'
 import { NewProjectPage } from './pages/NewProjectPage'
 import { NeedsYouPage } from './pages/NeedsYouPage'
 import { ReferencePage } from './pages/ReferencePage'
@@ -61,6 +62,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/new" element={<NewProjectPage />} />
+        <Route path="/settings/access" element={<HostSettingsPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<WithSlug page={OverviewPage} />} />

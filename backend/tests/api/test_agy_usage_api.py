@@ -31,11 +31,13 @@ def test_lan_session_reads_running_path_refresh_and_released_settings_lock(app, 
         "remaining_percent": 12.5, "resets_at": "2026-11-14T01:00:00Z", "disabled": False, "description": None}]}],
         "checked_at": "2026-11-13T00:00:00Z", "stale": False, "error": None, "unset": False}
     assert response.json() == expected
-    assert client.put("/api/settings/host", json={"agy_path": "saved-for-next-start"}).status_code == 200
     assert lan_client.get(URL).json() == expected
     assert calls == ["running-agy"]
     assert lan_client.get(URL + "?refresh=true").json() == expected
     assert calls == ["running-agy", "running-agy"]
+    assert client.put("/api/settings/host", json={"agy_path": "saved-agy"}).status_code == 200
+    assert lan_client.get(URL).json() == expected  # a saved path is read at once, not from the old path's snapshot
+    assert calls == ["running-agy", "running-agy", "saved-agy"]
 
 
 def test_no_running_path_reports_unset_without_child(app, lan_client, monkeypatch):
