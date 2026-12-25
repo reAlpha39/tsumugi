@@ -1,4 +1,4 @@
-"""Shared by the AdvHD tests: a container builder and a game folder the fakes can read."""
+"""Shared by the AdvHD tests: a container builder, a game folder and hand-built scripts."""
 
 import struct
 from collections.abc import Callable
@@ -6,13 +6,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.engines.advhd.arc import decrypt, encrypt, is_script_file
-
-FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
-UNPINNED_CONFIG = (
-    '<configuration><appSettings>\n  <add key="MonospaceCharactersPerLine" value="50" />\n'
-    '  <add key="AdvHdReader" value="" />\n</appSettings></configuration>\n'
-)
-
 
 def build_arc(entries: dict[str, bytes]) -> bytes:
     """An archive from name -> raw bytes, encrypting scripts as the engine does."""

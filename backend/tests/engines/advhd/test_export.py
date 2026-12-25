@@ -121,6 +121,11 @@ def test_no_reader_says_import_again(tmp_path, workdir, reader):
     assert not out.exists()
 
 
+def test_a_script_the_stored_reader_cannot_read_is_refused_by_name(tmp_path, workdir):
+    with pytest.raises(RuntimeError, match=r"^Rio1/01_00\.ws2: "):
+        export(workdir, tmp_path / "build/scripts", {REL: [translated(0, "Good morning.")]}, reader="utf16-3")
+
+
 def test_nothing_translated_is_nothing_to_export(tmp_path, workdir):
     """A `ValueError`, so the build route answers 409 `nothing_to_export`, with or without a reader."""
     with pytest.raises(ValueError, match="nothing to export"):

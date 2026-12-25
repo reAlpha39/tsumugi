@@ -1,10 +1,9 @@
-"""Extract with bundled tools for an AdvHD game: our own reader unpacks each script archive, VNTextPatch reads each
-script, and the pairs land in dump/ for the shared import at `<archive stem>/<name>.ws2` + `.json`, with
-`archives.json` naming the archives the build will repack and the folder each one's scripts sit in.
+"""Extract with bundled tools for an AdvHD game: our own reader unpacks each script archive into dump/ for the shared
+import, at `<archive stem>/<name>.ws2`, with `archives.json` naming the archives the build will repack and the folder
+each one's scripts sit in. No outside tool runs.
 
-Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, the tree staged first and copied into dump/ only after
-the last call, so a Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the
-game folder. There is no job deadline: a call that hangs ends at its own 600 s.
+Same shape as the BGI and Yu-ris jobs: the tree is staged first and copied into dump/ only after the last archive, so a
+Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the game folder.
 """
 
 import hashlib
@@ -18,9 +17,8 @@ from sqlalchemy import update
 
 from app import cxdec_extract as cx
 from app.api.projects import _project_lock
-from app.bgi_extract import Stopped, job_runner
+from app.bgi_extract import Stopped
 from app.core.config import Settings
-from app.core.tools import tool_path
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
@@ -28,8 +26,6 @@ from app.engines import archive_swap
 from app.engines.advhd import extract
 from app.engines.advhd.adapter import script_archives
 from app.engines.base import ImportFailed
-from app.engines.bgi.adapter import named
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
@@ -40,6 +36,17 @@ WORK = "advhd-work"
 MANIFEST = "archives.json"
 
 
+def _known_archives(project_dir: Path) -> frozenset[str]:
+    """The archives the last import came from, by their path in the game folder. A project with no record, or one that
+    cannot be read, knows none."""
+    try:
+        record = json.loads((project_dir / "source" / MANIFEST).read_text(encoding="utf-8"))
+        rels = [archive["rel"] for archive in record["archives"]]
+    except (OSError, ValueError, LookupError, TypeError):
+        return frozenset()
+    return frozenset(rel for rel in rels if isinstance(rel, str))
+
+
 def start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int:
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
@@ -47,9 +54,12 @@ def start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int:
             raise HTTPException(status_code=409, detail="a run is already active")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        if not script_archives(game_path):  # reads each archive's index only, so it is cheap inside the request
+        try:  # reads each archive's index only, so it is cheap inside the request
+            found = script_archives(game_path, _known_archives(ctx.dir))
+        except ImportFailed as e:
+            raise HTTPException(status_code=409, detail=f"{e.relative_path}: {e.reason}") from e
+        if not found:
             raise HTTPException(status_code=409, detail="no .ws2 script in any .arc archive")
-        tool_path(settings, VNTEXTPATCH)  # a missing tool must not surface mid-run
         job = Job(stage="extract", runner={"name": "cxdec"}, scope={}, options={"extract": True, "method": "cxdec"}, log=[])
         db.add(job)
         db.commit()
@@ -79,76 +89,49 @@ def _check_stage_keys(got: extract.Extracted) -> None:
 
 
 def _write_stage(stage: Path, got: extract.Extracted, game_path: Path) -> None:
-    """The job's folder layout: each script at `<archive stem>/<entry name>` with its JSON beside it (`[]` for a script
-    with no text, which the import reads as parsed), a byte copy of each archive that was read, and the archive
-    record naming that copy's game-folder path and hash for the build to check against."""
+    """The job's folder layout: each script at `<archive stem>/<entry name>`, a byte copy of each archive, and the
+    archive record naming that copy's game-folder path and hash for the build to check against."""
     stage.mkdir(parents=True, exist_ok=True)
     for key, data in got.scripts.items():
         target = stage / key
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        (stage / f"{key}.json").write_text(json.dumps(got.entries.get(key, []), ensure_ascii=False), encoding="utf-8")
     record = []
     for archive in got.archives:
-        raw = got.originals.get(archive.stem)
-        if raw is None:  # every script of it was unreadable: nothing to repack
-            continue
+        raw = got.originals[archive.stem]
         (stage / f"{archive.stem}.arc").write_bytes(raw)
         record.append({"path": str(archive.resolve()), "folder": archive.stem,
                        "rel": archive.relative_to(game_path).as_posix(), "sha256": hashlib.sha256(raw).hexdigest()})
     (stage / MANIFEST).write_text(json.dumps({"archives": record}), encoding="utf-8")
 
 
-def _store_reader(ctx: ProjectContext, reader: str) -> None:
-    """Merges the game's reader into `parser_config` (a new dict: every other key stays)."""
-    with ctx.Session() as db:
-        project = db.get_one(Project, ctx.slug)
-        project.parser_config = {**project.parser_config, "advhd_reader": reader}
-        db.commit()
-
-
-def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path,
-             installed_files: dict) -> tuple[str, list[str]]:
-    """Runs the tool and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status, and the names
-    that could not be read. Each archive is read from the game's own copy: while our patch is installed the archive
-    itself holds our English, and extracting that would orphan every Japanese line."""
+def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path, installed_files: dict) -> str:
+    """Unpacks the archives and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status. Each
+    archive is read from the game's own copy: while our patch is installed the archive itself holds our English, and
+    extracting that would orphan every Japanese line."""
 
     def read_from(archive: Path) -> Path:
+        if cx._status(ctx, job_id) == "cancelled":  # asked before each archive
+            raise Stopped
         rel = archive.relative_to(game_path).as_posix()
         return archive_swap.original_for_read(archive, installed_files.get(rel), rel)
 
     try:
-        got = extract.extract_scripts(
-            settings, game_path, work / "tmp",
-            lambda message: _log(ctx, job_id, "info", message), job_runner(ctx, job_id), read_from,
-        )
+        got = extract.extract_scripts(game_path, lambda message: _log(ctx, job_id, "info", message), read_from,
+                                      _known_archives(ctx.dir))
+        _check_stage_keys(got)  # before anything is written: the stage tree would lose a file
     except ImportFailed as e:
         _log(ctx, job_id, "failed", f"{e.relative_path}: {e.reason}" if e.relative_path else e.reason)
-        return "done_with_errors", []
-    messages = sum(len(entries) for entries in got.entries.values())
-    _log(ctx, job_id, "info", f"Read {messages} messages from {len(got.scripts)} scripts")
-    if got.unreadable:  # not written: a raw `.ws2` with no JSON beside it would be a script nobody can import
-        _log(ctx, job_id, "guard", f"{len(got.unreadable)} could not be read: {named(got.unreadable)}",
-             {"unreadable": list(got.unreadable)})
-    try:
-        _check_stage_keys(got)
-    except ImportFailed as e:  # logged and not written: the stage tree would lose a file
-        _log(ctx, job_id, "failed", e.reason)
-        return "done_with_errors", got.unreadable
+        return "done_with_errors"
     stage = work / "stage"
     _write_stage(stage, got, game_path)
-    if cx._status(ctx, job_id) == "cancelled":
-        return "cancelled", got.unreadable
-    # `_publish` swaps the whole tree in, so a re-extraction leaves no stale archive folder or pair behind.
-    if not _publish(stage, dump_dir(ctx), ctx, job_id):
-        return "cancelled", got.unreadable
-    _store_reader(ctx, got.reader)  # only now: a failed or stopped run leaves the project's reader as it was
-    return "import", got.unreadable
+    # `_publish` swaps the whole tree in, so a re-extraction leaves no stale archive folder or script behind.
+    return "import" if _publish(stage, dump_dir(ctx), ctx, job_id) else "cancelled"
 
 
 def run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
     with _fails_job_on_error(ctx, job_id):
-        cleanup, outcome, unreadable = True, "cancelled", []
+        outcome = "cancelled"
         try:
             with ctx.Session() as db:
                 db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running", started_at=datetime.now(UTC)))
@@ -161,20 +144,16 @@ def run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> N
                     outcome = "failed"
                 else:
                     try:
-                        outcome, unreadable = _extract(ctx, settings, job_id, game_path, ctx.dir / WORK, installed_files)
+                        outcome = _extract(ctx, job_id, game_path, ctx.dir / WORK, installed_files)
                     except Stopped:
                         outcome = "cancelled"
-                    except cx._ToolStillRunning:
-                        cleanup = False
-                        raise
                     except OSError as e:
-                        _log(ctx, job_id, "failed", f"The bundled tools could not run: {e}")
+                        _log(ctx, job_id, "failed", f"The scripts could not be extracted: {e}")
                         outcome = "done_with_errors"
         finally:
-            if cleanup:
-                cx._cleanup(ctx, job_id, WORK)
+            cx._cleanup(ctx, job_id, WORK)
         if outcome == "import":
-            outcome = "cancelled" if cx._status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id, unreadable=unreadable)
+            outcome = "cancelled" if cx._status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)

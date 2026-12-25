@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from app.core.config import Settings
 from app.engines.advhd import build, export, ws2
-from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
+from app.engines.advhd.arc import ArcFormatError, is_arc, is_script_file, list_names
 from app.engines.advhd.markup import UnknownMarkup, to_plain
 from app.engines.advhd.reader import choose_reader
 from app.engines.archive_swap import BACKUP_SUFFIX, backup_of, check_install, check_uninstall, finish_uninstall, make_backup
@@ -51,16 +51,35 @@ def advhd_archives(game_path: Path) -> list[Path]:
     return [p for p in _arc_files(game_path) if is_arc(p)]
 
 
-def script_archives(game_path: Path) -> list[Path]:
+def is_script_entry(name: str) -> bool:
+    """A `.ws2` the container decodes: one named only `.ws2` has no suffix, so it is stored raw and is no script."""
+    return name.lower().endswith(".ws2") and is_script_file(name)
+
+
+def broken_archive(archive: Path, error: ArcFormatError) -> ImportFailed:
+    """The reader's message starts with the archive's name, which `ImportFailed` carries already."""
+    return ImportFailed(archive.name, 0, str(error).removeprefix(f"{archive.name}: "))
+
+
+def script_archives(game_path: Path, known: frozenset[str] = frozenset()) -> list[Path]:
     """The archives holding at least one `.ws2`. Only each archive's index is read (`list_names`), never a payload, so
-    this is cheap enough to run inside a request."""
+    this is cheap enough to run inside a request.
+
+    An archive that cannot be read is an `ImportFailed`, not left out: an extraction without it would orphan its lines.
+    `known` names the archives the last extraction read (from the game folder, `/`), so one of them that lost its header
+    counts too; any other `.arc` without one is not ours."""
+    wanted = {rel.lower() for rel in known}
     found = []
-    for path in advhd_archives(game_path):
+    for path in _arc_files(game_path):
+        if not is_arc(path):
+            if path.relative_to(game_path).as_posix().lower() in wanted:
+                raise ImportFailed(path.name, 0, "it no longer has the header of a script archive")
+            continue
         try:
-            if any(name.lower().endswith(".ws2") for name in list_names(path)):
+            if any(is_script_entry(name) for name in list_names(path)):
                 found.append(path)
-        except ArcFormatError as e:  # a header that parses but an index that does not: not ours to guess at
-            logger.warning("cannot read %s: %s", path.name, e)
+        except ArcFormatError as e:
+            raise broken_archive(path, e) from e
     return found
 
 

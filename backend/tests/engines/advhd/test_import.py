@@ -71,6 +71,8 @@ def test_the_import_picks_the_reader_and_hands_it_back(tmp_path):
     assert got.parser_keys == {"advhd_reader": "utf16-3"}
     assert got.parser_note == "The game's script reader is utf16-3."
     assert imported(tmp_path / "again", {"Rio1/01_00.ws2": wide}, {"advhd_reader": "utf16-3"}).parser_note is None
+    other = imported(tmp_path / "other", {"Rio1/01_00.ws2": wide}, {"advhd_reader": "cp932-3"})
+    assert other.parser_note == "The game's script reader is utf16-3."
 
 
 def test_unreadable_scripts_are_listed_with_their_reasons(tmp_path):

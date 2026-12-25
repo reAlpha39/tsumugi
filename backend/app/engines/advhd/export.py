@@ -65,5 +65,4 @@ def _edit(script: ws2.Script, rel: str, m: ExportMessage) -> tuple[str | None, s
     name = entry.name.shown if entry and entry.name else None
     if entry is None or scn.entry_hash(name, entry.message.shown) != m.source_hash:
         raise StaleExport(rel)
-    speaker = (m.speaker or None) if entry.name else None
-    return speaker, from_plain(m.body, to_plain(entry.message.shown)[1])
+    return m.speaker or None, from_plain(m.body, to_plain(entry.message.shown)[1])

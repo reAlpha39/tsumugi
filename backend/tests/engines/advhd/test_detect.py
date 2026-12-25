@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.engines.advhd.adapter import advhd_archives, has_exe, script_archives
+from app.engines.base import ImportFailed
 from tests.engines.advhd.helpers import advhd_game, build_arc
 
 
@@ -52,3 +53,28 @@ def test_finding_script_archives_never_reads_a_whole_archive(tmp_path, monkeypat
     game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": b"script"}, "Voice.arc": {"v.ogg": b"o" * 10_000}})
     monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail(f"read all of {self.name}"))
     assert [p.name for p in script_archives(game)] == ["Rio1.arc"]
+
+
+def test_an_archive_with_a_broken_index_is_an_error_that_names_it_once(tmp_path):
+    game = advhd_game(tmp_path, {})
+    (game / "Rio1.arc").write_bytes(build_arc({"a.ws2": b"script"})[:-5])
+    with pytest.raises(ImportFailed) as failed:
+        script_archives(game)
+    assert failed.value.relative_path == "Rio1.arc"
+    assert failed.value.reason == "entry 'a.ws2' runs past the end of the file"
+
+
+def test_a_known_archive_that_lost_its_header_is_an_error(tmp_path):
+    """Compared without case: Windows reads the two spellings as one file."""
+    game = advhd_game(tmp_path, {})
+    (game / "data").mkdir()
+    (game / "data" / "Scn.arc").write_bytes(b"\x89PNG" + bytes(20))
+    with pytest.raises(ImportFailed) as failed:
+        script_archives(game, frozenset({"Data/scn.arc"}))
+    assert failed.value.relative_path == "Scn.arc"
+
+
+def test_an_unknown_arc_of_another_kind_and_a_known_one_that_is_gone_are_ignored(tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"a.ws2": b"script"}})
+    (game / "junk.arc").write_bytes(b"\x89PNG" + bytes(20))
+    assert [p.name for p in script_archives(game, frozenset({"Gone.arc"}))] == ["Rio1.arc"]

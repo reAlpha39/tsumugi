@@ -619,6 +619,8 @@ def test_advhd_build_without_a_pinned_reader_says_import_again(client, db_for, t
 def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path):
     """The whole loop through the routes: build repacks the archive, install swaps it with the game's own kept beside
     it, uninstall puts the game folder back byte for byte."""
+    from app.engines.advhd import ws2
+    from app.engines.advhd.arc import parse_arc
     from app.engines.advhd.build import BUILD_MANIFEST
 
     game, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
@@ -628,6 +630,10 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path):
     with db_for(slug) as db:
         assert db.get(Project, slug).parser_config == {"advhd_reader": "cp932-3"}  # what the import stores
     _translate_advhd_line(db_for, slug)
+    long = " ".join(["Good morning."] * 8)  # longer than one row of the text box
+    with db_for(slug) as db:
+        db.query(Line).filter(Line.translation == "Good morning.").one().translation = long
+        db.commit()
 
     r = client.post(f"{url}/patch/build")
     assert r.status_code == 200, r.json()
@@ -638,6 +644,9 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path):
     assert r.status_code == 200, r.json()
     assert r.json()["name"] == "advhd"
     assert (game / "Rio1.arc").read_bytes() == built
+    [script] = parse_arc(built, "Rio1.arc")
+    shown = ws2.read(script.data, "cp932-3").entries[0].message.shown
+    assert " \r\n" in shown and shown.replace(" \r\n", " ") == long  # wrapped, and nothing lost
     assert (game / "Rio1.arc.tsumugi-orig").read_bytes() == original
     with db_for(slug) as db:
         installed = db.get(Project, slug)
@@ -675,13 +684,16 @@ def test_an_advhd_script_that_became_unreadable_stops_the_import(client, db_for,
     assert not (ctx_for(slug).dir / "source.new").exists()
 
 
-def test_a_new_unreadable_advhd_script_is_listed_and_the_rest_imports(client, tmp_path):
+def test_a_new_unreadable_advhd_script_is_listed_and_the_rest_imports(client, db_for, tmp_path):
     _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
     (tmp_path / "dump/Rio1/02_00.ws2").write_bytes(ADVHD_SCENE[:-9])
 
     r = client.post(f"/api/projects/{slug}/import", json={})
     assert r.status_code == 200, r.json()
     assert r.json()["unreadable"] == ["Rio1/02_00.ws2"]
+    assert (r.json()["kept"], r.json()["orphaned"]) == (1, 0)
+    with db_for(slug) as db:
+        assert [x.source_raw for x in db.query(Line)] == ["「おはよう」"]
 
 
 def test_build_reply_carries_the_messages_it_lowered(client, project_slug, db_for, ctx_for, monkeypatch):
