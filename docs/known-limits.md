@@ -167,6 +167,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The text length stored beside a message stays the Japanese one, and so do the two extra copies in `dc5` and `dc5fl` that look like the ones for speech and search. What the games use them for is unknown.
 - `jktm`: `runLineStr`, which repeats a choice's Japanese, stays Japanese.
 - Quote marks are curled by rule, not by meaning. A shortened word after a space or at the start of a row gets an opening mark (`‘bout`), and a quote right after a dash gets a closing one: 48 marks in the three installed patches.
+- A line break typed with Enter in an English line is written as it is, not as a row break, as before this change. None of the six projects has one.
+- A character a `.scn` cannot hold (a NUL, half of a surrogate pair) refuses the Build and names the script, not the line.
+- An extracted scene without a real name is only named when it is a readable version 2 or 3 file. Any other stays unnamed, and no import reports it.
 - The Patch page does not notice that the writer changed: a patch built before this change can still read "Up to date". Such a patch is sound; a new Build only brings the quote marks at the start of a row and lines edited since.
 
 ## Artemis

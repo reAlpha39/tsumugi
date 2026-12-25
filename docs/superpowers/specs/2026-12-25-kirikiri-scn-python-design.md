@@ -1,6 +1,7 @@
 # Kirikiri `.scn` scripts read and written in our own Python
 
-Date: 2026-12-25. Status: approved by the owner 2026-12-25, after a review (see "Review"). Not built yet.
+Date: 2026-12-25. Status: approved by the owner 2026-12-25, after a review (see "Review"). Built 2026-12-25 on
+`feat/scn-python`; field check outstanding.
 Plan: `plans/2026-12-25-kirikiri-scn-python.md`.
 
 ## Goal
