@@ -28,6 +28,7 @@ _cancel_events: dict[Owner, Event] = {}
 _cancel_callbacks: dict[Owner, list[Callable[[], None]]] = {}
 _call_lock = Lock()
 _calls: Counter[Owner] = Counter()  # runner calls in flight per job
+closing = Event()  # the server is exiting: no worker may go on to its next tool
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
 # it exits. Live PIDs are saved to live_pids.json so a server crash or console close can be cleaned on next start.
@@ -185,7 +186,7 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
     with _live_lock:
         _live[proc] = current_owner.get()
         cancelled = _cancelled.get()
-        doomed = cancelled is not None and cancelled.is_set()
+        doomed = closing.is_set() or (cancelled is not None and cancelled.is_set())
         _sync_pids_locked()
     # A kill can hang (taskkill has no timeout), so it never runs under the lock. The owner's Stop sets its Event
     # before kill_owned looks, so a process registered after that look finds the Event set here.
@@ -198,6 +199,8 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
             if proc.poll() is not None:
                 _live.pop(proc, None)
             _sync_pids_locked()
+        if closing.is_set():
+            Event().wait()  # for ever: the process ends at any moment
 
 
 def kill_owned(owner: Owner) -> None:

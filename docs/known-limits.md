@@ -616,3 +616,9 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - A workspace folder that does not exist is accepted, so a typo opens an empty Projects page. Its "Host and access" link leads back.
 - Host and access outside a project (`/settings/access`) does not ask about unsaved changes.
 - Only Locale Emulator is checked to be an existing file. A wrong agy or Codex path shows when a run or the usage panel uses it.
+
+## Stopping the server
+
+- Ctrl+C waits for open requests, so a Build, an Install or a usage read (up to 30 s) holds the exit until it is done. A second Ctrl+C does not cut it short.
+- Ctrl+C during a run loses the answers of the calls that are out. They may still be billed, and Resume asks again.
+- A tool that a worker starts in the very last moment of the exit can outlive the server. The next start ends it.

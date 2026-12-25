@@ -21,8 +21,9 @@ def run(main) -> int:
 
 
 def start() -> None:
-    from main import main  # backend/main.py, on sys.path through python313._pth
+    from main import end_process, main  # backend/main.py, on sys.path through python313._pth
     main()
+    end_process()
 
 
 if __name__ == "__main__":
