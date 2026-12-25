@@ -79,6 +79,8 @@ def test_tokens_say_where_they_stand():
         ('[eval exp="f.a=1"]', {"exp": "f.a=1"}),
         ("あ\n@wait time=1", {"time": "1"}),
         ("[l]", {}),
+        ("[x jname=あ　い b=1]", {"jname": "あ　い", "b": "1"}),  # only an ASCII space ends a value
+        ("[x text=あ　]", {"text": "あ"}),
     ],
 )
 def test_attributes(tag, expected):  # "あ か" on purpose: the value as written, though the engine drops the space

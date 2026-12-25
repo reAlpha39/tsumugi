@@ -19,7 +19,8 @@ _SPACE = (
     "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
     "\u2028\u2029\u202f\u205f\u3000\ufeff"
 )
-_ATTR = re.compile(r"""([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]*))""")
+# The engine splits at ASCII spaces only, so an unquoted value may hold a full-width one.
+_ATTR = re.compile(r"""([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|((?:[^ ]*\S)?))""")
 _ENDERS = frozenset(
     ("l", "p", "cm", "er", "ct", "s", "jump", "call", "return", "glink", "link", "endlink", "button")
 )
