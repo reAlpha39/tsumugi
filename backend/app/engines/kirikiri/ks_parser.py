@@ -193,7 +193,7 @@ class ParserConfig:
     # the one the game's own `Gameexe.dat` names, read by the extraction.
     siglus_font: str | None = None
     siglus_game_font: str | None = None
-    # An AdvHD game's script reader, found by its extraction; every VNTextPatch call on the game pins it.
+    # An AdvHD game's script reader, picked by its import; the build writes the scripts with it.
     advhd_reader: str | None = None
     # A Hibiki game's per-row character cap the build writes into its exe (the owner's choice); None leaves the exe.
     hibiki_row_cap: int | None = None
