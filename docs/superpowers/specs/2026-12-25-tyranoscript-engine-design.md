@@ -1,10 +1,25 @@
 # TyranoScript as a tenth engine
 
 **Date:** 2026-12-25
-**Status:** approved by the owner, 2026-12-25. Part 1 (import) is built on `feat/tyranoscript-import`; Part 2 is not.
+**Status:** approved by the owner, 2026-12-25. Part 1 (import) is merged, deployed and field-checked;
+Part 2 (build and install) is built on `feat/tyranoscript-build` and waits for its field check.
 **Amended after approval, while writing the Part 1 plan (shown to the owner, who said go):** replay scripts are imported like
 any other, because "Repeated scenes" already covers them (the approved text imported each scene once); a macro that holds
 a click ends a message; which script's `jname` counts when two disagree; text that starts with `&` or `%` is left out.
+**Amended while planning and building Part 2 (the first six shown to the owner with the plan, who said go):**
+
+- The import keeps every script it can read, because macros decide where a message ends.
+- `build/scripts/` holds the scripts under their project names, and the import record gives the paths.
+- The new archive is written as `app.asar.tsumugi-new`.
+- An English name spelled like another character's id gets an invisible U+200B at its end, or that character's `#` lines
+  would go to the wrong one.
+- A message that starts with `/` gets the `_` too: a line of only `/*` opens a comment.
+- "This project's own last patch" also means that the files lie where our Install put them. The game applies a maker's
+  `.tpatch` by packing the archive again, with our `tsumugi.json` in it; Install refuses that archive.
+- Every shown name an id has had is changed to the id on `#` lines, because the engine keeps them all.
+- An English name spelled like a shown name that stays gets the U+200B too.
+- A fill tag also stands between a message and a blank beside it, and then the last physical line is not empty.
+
 **Test game:** 魔蟲ノ檻 (TyranoScript v5 on Electron 7.1.2). The owner's copy is a RAR in `E:\copied`. An unpacked copy
 with the test patch is in `E:\tl_project\tyrano-check\game` on the Windows box.
 
@@ -201,7 +216,7 @@ has no Parser card for this engine.
    by itself, and so is `[ruby]`, as in Kirikiri.
 2. A literal `[`, `]`, `\` and `<` become `［ ］ ＼ ＜`. An `&` or `%` at the start of a piece of text, and an `&` that
    would read as an HTML entity (`&amp;`), become `＆` and `％`. The game's font draws `\` as `¥` in any case.
-3. If the message starts a physical line with `;`, `#`, `*`, `@`, `_` or a space, it gets one `_` in front.
+3. If the message starts a physical line with `;`, `#`, `*`, `@`, `_`, `/` or a space, it gets one `_` in front.
 4. The English goes on the message's first physical line, and the message's other physical lines become empty.
 5. If the message now has fewer tags and pieces of text than the Japanese one, `[eval exp="0"]` fills the difference.
    It does nothing, and old saves keep their place.
@@ -217,8 +232,8 @@ line that is still Japanese also shows the English name. That is the exception t
 only would need a second character. A `#` line that holds the shown name instead of the id is changed to the id, in
 every script, so the lookup still works. No other `#` line changes. A name with no `[chara_new]` stays Japanese.
 
-**The patch** is a folder, `build/scripts/`, with only the changed scripts at their paths in the archive and a copy of
-the import record. Each keeps its encoding, byte order mark and line endings. The 1 GB archive is never copied into the
+**The patch** is a folder, `build/scripts/`, with only the changed scripts under their project names, beside a copy of
+the import record, which has their paths in the archive. Each keeps its encoding, byte order mark and line endings. The 1 GB archive is never copied into the
 project.
 
 Build reads each script back with our reader and compares it with a list made beforehand: the original's tags and text,
@@ -235,12 +250,12 @@ with each translated message, name and changed `#` line put in. Any difference f
 - An archive that marks one of the changed scripts `unpacked` or `integrity` is refused with the reason, because no
   game like that has been tested.
 
-Then it writes `app.asar.new`: a new table, the original's bytes unchanged, and the changed scripts at the end. It
+Then it writes `app.asar.tsumugi-new`: a new table, the original's bytes unchanged, and the changed scripts at the end. It
 reads that file back, renames the original to `app.asar.tsumugi-orig` and the new file to `app.asar`. Renaming the
 original avoids a third copy. A second install reads the original from the backup.
 
 If a step fails, for example because the game is running and holds the file, Install puts back what it changed, removes
-`app.asar.new`, and says to close the game.
+`app.asar.tsumugi-new`, and says to close the game.
 
 If the PC or the server stops partway, the project has no record of the install and the Patch page reads
 `Not installed`. Pressing Install again repairs it. When `app.asar` is missing and the backup is the recorded original,
