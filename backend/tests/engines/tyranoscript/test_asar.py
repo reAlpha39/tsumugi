@@ -47,3 +47,12 @@ def test_a_table_that_makes_no_sense_is_refused(tmp_path, data):
     (tmp_path / "app.asar").write_bytes(data)
     with pytest.raises(AsarError, match="cannot be read"):
         open_archive(tmp_path / "app.asar")
+
+
+def test_a_symlink_does_not_stop_the_archive_from_opening(tmp_path):
+    table = b'{"files":{"node_modules":{"files":{"a":{"link":"lib/a"}}},"a.js":{"offset":"0","size":1}}}'
+    (tmp_path / "app.asar").write_bytes(pack_asar(table, b"x"))
+    archive = open_archive(tmp_path / "app.asar")
+    assert archive.read("a.js") == b"x"
+    with pytest.raises(AsarError, match="node_modules/a is kept outside the archive or is a link"):
+        archive.read("node_modules/a")

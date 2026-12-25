@@ -24,7 +24,7 @@ class AsarError(ValueError):
 
 @dataclass(frozen=True)
 class Entry:
-    offset: int | None  # from the start of the archive; None: the file is kept outside it
+    offset: int | None  # from the start of the archive; None: kept outside it, or a symlink
     size: int
 
 
@@ -36,7 +36,7 @@ class Archive:
     def read(self, name: str) -> bytes:
         entry = self.entries[name]
         if entry.offset is None:
-            raise AsarError(f"{name} is kept outside the archive")
+            raise AsarError(f"{name} is kept outside the archive or is a link")
         with self.path.open("rb") as file:
             file.seek(entry.offset)
             data = file.read(entry.size)
@@ -82,6 +82,8 @@ def _entries(folder: object, prefix: str, start: int, file_size: int) -> Iterato
 
 
 def _entry(node: dict, start: int, file_size: int) -> Entry:
+    if isinstance(node.get("link"), str):  # Electron's packer writes one for a node_modules symlink
+        return Entry(None, 0)
     size = node["size"]
     if type(size) is not int or size < 0:  # a negative size would make `read` take the whole file
         raise ValueError("a size is not a size")
