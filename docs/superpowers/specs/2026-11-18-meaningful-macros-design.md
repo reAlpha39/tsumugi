@@ -1,12 +1,12 @@
 # Meaningful first-person macros
 
-2026-11-18. **Approved by the owner (“lgtm”); implementation planning complete, execution pending plan review.** This covers item 1 of [translation-quality follow-ups](../../2026-11-18-translation-quality-followups.md). The approved mechanism and defaults below were developed after the investigation. [Implementation plan](../plans/2026-11-18-meaningful-macros.md).
+2026-11-18. **Approved by the owner (“lgtm”); implementation planning complete, execution pending plan review.** This covers item 1 of [translation-quality follow-ups](../../records/2026-11-18-translation-quality-followups.md). The approved mechanism and defaults below were developed after the investigation. [Implementation plan](../plans/2026-11-18-meaningful-macros.md).
 
 ## Problem, evidence and boundary
 
 Niizumalc's `[一人称]` carries first-person meaning, but the shared masker hides it as a required engine token. This produces English such as a placeholder followed by third-person grammar or possessive `'s`; QC and Fluency then resist removing that placeholder. The opening has 28 occurrences; the frozen whole game has 4,026 across 3,989 rows, including `[一人称]たち`.
 
-The owner observed the copied runtime probe displaying `Macro probe: 俺` and a greeting with the selected given name. Plain English also displayed, but “doors” split across rows. Restoring the copy's missing `arc/patch_system.dat` restored dialogue position. These are owner-reported runtime observations, not agent screenshots. 僕, surname substitution and a complete translated export remain untested. [Investigation and limits](../../2026-11-18-meaningful-macros-investigation.md) contain the trace and evidence.
+The owner observed the copied runtime probe displaying `Macro probe: 俺` and a greeting with the selected given name. Plain English also displayed, but “doors” split across rows. Restoring the copy's missing `arc/patch_system.dat` restored dialogue position. These are owner-reported runtime observations, not agent screenshots. 僕, surname substitution and a complete translated export remain untested. [Investigation and limits](../../records/2026-11-18-meaningful-macros-investigation.md) contain the trace and evidence.
 
 The goal is natural grammatical realization of a known first-person macro while retaining actual runtime variables and unknown code. Source scripts, `source_raw`, source hashes, ordinals and historical revisions remain unchanged. This does not tune re-review judgments, solve referent/timing issues, redesign wrapping, infer arbitrary macro behavior, or change live project settings. Those other improvement items remain outside scope.
 

@@ -176,7 +176,7 @@ git commit -m "feat: tell Auto-fix and Escalate what a re-review restore said"
 Run by the controller, not an implementer subagent: it needs SSH to the owner's Windows box (`realpha39@rec39`, cmd login shell; run Python with `D:\Code\oss\game-translator\backend\.venv\Scripts\python.exe -X utf8`) and the configured API runner's key, which lives only in that box's keyring. Never print, store or copy the key or the access token. Every script is side-effect free on live data: copy `project.db` first, work only on the copy, keep writes under a `__main__` guard, never import one scratch script from another.
 
 **Files:**
-- Create: `docs/2026-11-12-restore-feedback-protocol.md` (before any call), `docs/2026-11-12-restore-feedback-results.md`, `docs/2026-11-12-restore-feedback-manifest.json` (line ids, revision ids, source and candidate SHA-256s, arm/repeat labels; no raw text).
+- Create: `docs/records/2026-11-12-restore-feedback-protocol.md` (before any call), `docs/records/2026-11-12-restore-feedback-results.md`, `docs/records/2026-11-12-restore-feedback-manifest.json` (line ids, revision ids, source and candidate SHA-256s, arm/repeat labels; no raw text).
 - Raw replies and assessor packets stay in the session scratchpad, not the repo.
 
 - [ ] **Step 1: Freeze the sample.** On a copy of `dc5fl`'s `project.db` (`%LOCALAPPDATA%\GameTranslator\workspace\dc5fl\project.db`), list the lines whose history in jobs 34 and 35 is Auto-fix `fixed`, then review `restored`, then Escalate. Expected from the run read: #1064, #8532, #8554, #8639, #27079 (job 34) and #994, #27079 (job 35), deduplicated to the state each first reached Escalate. For each, roll the copy back to that state: `line.translation` = the restoring revision's text, delete that line's revisions and AiResponses created after the restoring review's AiResponse, restore `flags` and `qc_issues` by re-running QC (`apply_qc`). Confirm `restores(db, line)` returns the candidate and note seen in the history. Write the protocol (sample, arms, runner, repeats, assessor brief, the stop rule below) before any model call.
@@ -188,7 +188,7 @@ Run by the controller, not an implementer subagent: it needs SSH to the owner's 
 - [ ] **Step 4: Decide.** Proceed if the `block` arm keeps the named fact in more outcomes than `current` and adds no jointly material loss (both assessors say material). Otherwise stop: the branch stays unmerged. Either way, write the results doc (counts per arm, per line, agreement, QC fit, token and latency medians, the limits: tiny sample, direction check, one runner) and the manifest, and commit them on the branch:
 
 ```bash
-git add docs/2026-11-12-restore-feedback-protocol.md docs/2026-11-12-restore-feedback-results.md docs/2026-11-12-restore-feedback-manifest.json
+git add docs/records/2026-11-12-restore-feedback-protocol.md docs/records/2026-11-12-restore-feedback-results.md docs/records/2026-11-12-restore-feedback-manifest.json
 git commit -m "docs: record the restore feedback check"
 ```
 

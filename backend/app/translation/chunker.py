@@ -19,7 +19,7 @@ HISTORY_LINES = 10
 PREVIEW_LINES = 3
 # Fluency since the stacked pilot (docs/superpowers/specs/2026-11-30-stack-defaults-design.md): a capped number of lines
 # per call, whatever the runner's Lines per call, with 15 lines of context on each side. 10 since the 2026-12-10 pilot
-# (docs/2026-12-10-fluency-unit10-results.md): no worse than 5 in the owner's read and the meaning gate, half the calls.
+# (docs/records/2026-12-10-fluency-unit10-results.md): no worse than 5 in the owner's read and the meaning gate, half the calls.
 FLUENCY_LINES = 10
 FLUENCY_HISTORY = 15
 FLUENCY_PREVIEW = 15

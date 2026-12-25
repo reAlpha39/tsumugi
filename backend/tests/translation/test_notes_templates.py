@@ -526,7 +526,7 @@ def test_new_defaults_match_the_pilot_texts():
     assert prompt.FLUENCY_SYSTEM_PRE_STACK == (PILOT / "control-fluency-system.txt").read_text(encoding="utf-8")
 
 
-# The two texts measured on 2026-12-22; see docs/2026-12-22-material-restore-results.md.
+# The two texts measured on 2026-12-22; see docs/records/2026-12-22-material-restore-results.md.
 MATERIAL_RULE = (
     "When changed_by does not name auto-fix, the current English is a deliberate rewrite for natural English. Restore only "
     "for a material error against the Japanese: a fact, a name, who does what to whom, who or what is meant, a yes or no, a "
@@ -561,7 +561,7 @@ def test_open_db_gives_the_material_rule_to_an_untouched_review_default_only(tmp
         open_db.cache_clear()
 
 
-# The sentence measured on one-night-after, dc5 and dc5fl (2026-12-21); see docs/2026-12-21-narrator-rule-results.md.
+# The sentence measured on one-night-after, dc5 and dc5fl (2026-12-21); see docs/records/2026-12-21-narrator-rule-results.md.
 NARRATOR_RULE = (
     "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. "
     "After such a switch, if the protagonist is not in the scene and the narration follows one character's own "
@@ -608,7 +608,7 @@ def test_an_edited_draft_stays_without_the_narrator_rule(tmp_path):
         assert (row.system_prompt, row.user_prompt_template) == (system + "\nBe brief.", user)
 
 
-# The paragraph measured on Review with one-night-after, dc5 and dc5fl (2026-12-23); see docs/2026-12-23-review-narrator-results.md.
+# The paragraph measured on Review with one-night-after, dc5 and dc5fl (2026-12-23); see docs/records/2026-12-23-review-narrator-results.md.
 REVIEW_NARRATOR_RULE = (
     "Narration can switch to another character's point of view partway through a chunk, usually at a scene change. After such "
     "a switch, if the protagonist is not in the scene and the narration follows one character's own actions and thoughts, that "

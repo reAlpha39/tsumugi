@@ -1,6 +1,6 @@
 # Certainty rule in first Review: design
 
-Small change. Date: 2026-11-24. Follows `docs/2026-11-18-translation-quality-followups.md`, item 3, step 6.
+Small change. Date: 2026-11-24. Follows `docs/records/2026-11-18-translation-quality-followups.md`, item 3, step 6.
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 2026-11-13 · merged to local `main` from `feat/agy-usage-viewer` at `9e3c9f6` · not pushed or deployed.
 
-The [approved design](superpowers/specs/2026-11-13-agy-usage-viewer-design.md) and [implementation plan](superpowers/plans/2026-11-13-agy-usage-viewer.md) cover a shared usage reader and the compact panel above Settings. The backend implementation is `5b8d617`; its independent task review approved the code. The frontend uses the existing authenticated request helper, local component state, shared tokens and Lucide icons, without new dependencies.
+The [approved design](../superpowers/specs/2026-11-13-agy-usage-viewer-design.md) and [implementation plan](../superpowers/plans/2026-11-13-agy-usage-viewer.md) cover a shared usage reader and the compact panel above Settings. The backend implementation is `5b8d617`; its independent task review approved the code. The frontend uses the existing authenticated request helper, local component state, shared tokens and Lucide icons, without new dependencies.
 
 ## Behavior checked
 

@@ -31,7 +31,7 @@ Start with item 1. Use item 4 as a checkpoint after that fix and after any later
 
 **Runtime follow-up:** the owner reported a displaced dialogue box. The copy was missing the original's `arc/patch_system.dat`, which supplies message-window coordinates. That existing file was copied only into the probe, with matching hashes and no original/live-data changes; the narrator probe patch stayed unchanged. The owner confirmed restored dialogue position, `Macro probe: 俺`, and `Good morning, <selected name>-kun.`. The English sentence displayed as `English probe: I live three do` / `ors down.`: substitution works, but this unwrapped probe splits a word. Only 俺 and the given name are confirmed; 僕, surname and a complete correctly wrapped translated export remain untested. Item 1 stays open with no product implementation. Details and evidence are in the investigation report.
 
-**Design:** [Meaningful first-person macros](superpowers/specs/2026-11-18-meaningful-macros-design.md), approved by the owner on 2026-11-18 after runtime observation. It specifies project-scoped semantics, stable required-variable identity, legacy/history behavior, QC/export/install safeguards and validation on copies. The [seven-task implementation plan](superpowers/plans/2026-11-18-meaningful-macros.md) is written and self-reviewed; execution awaits plan review. No product change or live activation has begun.
+**Design:** [Meaningful first-person macros](../superpowers/specs/2026-11-18-meaningful-macros-design.md), approved by the owner on 2026-11-18 after runtime observation. It specifies project-scoped semantics, stable required-variable identity, legacy/history behavior, QC/export/install safeguards and validation on copies. The [seven-task implementation plan](../superpowers/plans/2026-11-18-meaningful-macros.md) is written and self-reviewed; execution awaits plan review. No product change or live activation has begun.
 
 **Status (2026-11-23):** the meaningful-macros part is merged to `main` and pushed (`953e4705`); evidence `docs/2026-11-18-meaningful-macros-verification.md` and `docs/2026-11-18-meaningful-macros-acceptance.md`. The owner's in-game check on a disposable copy confirmed I/me/my, the plural rows, #238 given name and #446 surname substitution, English name boxes and the 僕/俺 switch. The wrap failure it found (the engine counted each English letter as a full-width cell) is fixed by the Hibiki row cap (`b880268b`, merged and pushed; evidence `docs/2026-11-22-hibiki-row-cap-verification.md`). The Meaningful macros form control is merged and pushed (`fdf3fd96` through `e737413c`). Live activation on `niizumalc` (semantic macros, `hibiki_row_cap` 61, `chars_per_line` 50, re-import, Build) is not done.
 
@@ -128,7 +128,7 @@ Start with item 1. Use item 4 as a checkpoint after that fix and after any later
 ## Existing evidence
 
 - [Original full-script comparison](2026-11-17-niizumalc-community-comparison.md)
-- [Macro and re-review follow-up](../.superpowers/niizumalc-followup/results.md) — private local evidence.
+- [Macro and re-review follow-up](../../.superpowers/niizumalc-followup/results.md) — private local evidence.
 - [Global Reference verification](2026-11-18-reference-discovery-global-verification.md)
 - [Earlier Review evaluation summary](2026-11-09-review-generalization-summary.md)
 

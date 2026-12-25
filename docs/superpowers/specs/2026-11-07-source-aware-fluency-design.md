@@ -1,6 +1,6 @@
 # Fluency sees the Japanese
 
-2026-11-07. Asked for by the owner after the naturalness experiments (`docs/2026-11-07-naturalness-experiments.md`, experiment 6 and its checks). Changes the Fluency stage of the v1 spec and M3b: Fluency stays a polish of the English, but each line it edits now carries its Japanese source.
+2026-11-07. Asked for by the owner after the naturalness experiments (`docs/records/2026-11-07-naturalness-experiments.md`, experiment 6 and its checks). Changes the Fluency stage of the v1 spec and M3b: Fluency stays a polish of the English, but each line it edits now carries its Japanese source.
 
 ## Why
 

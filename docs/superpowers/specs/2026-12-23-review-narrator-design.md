@@ -1,6 +1,6 @@
 # Narrator sentence in Review
 
-Date: 2026-12-23. Status: merged to local `main` `63eb727b`, not deployed. Checks before merge passed on Sol and on Gemini 3.8 Flash, which the owner chose in place of Hydrogen; the owner approved the merge on 2026-12-23. Builds on `docs/2026-12-21-narrator-rule-results.md`, which gave Draft a similar sentence.
+Date: 2026-12-23. Status: merged to local `main` `63eb727b`, not deployed. Checks before merge passed on Sol and on Gemini 3.8 Flash, which the owner chose in place of Hydrogen; the owner approved the merge on 2026-12-23. Builds on `docs/records/2026-12-21-narrator-rule-results.md`, which gave Draft a similar sentence.
 
 ## Problem
 
@@ -16,7 +16,7 @@ Draft has had its narrator sentence since 2026-12-21 and Review has none, so Rev
 
 ## Measured
 
-`docs/2026-12-23-review-narrator-{protocol,results}.md`: 40 calls on `codex-gpt-6.2-sol`, medium reasoning. Line text and History were rolled back to the moment of each recorded Review call; the prompt and project data are today's.
+`docs/records/2026-12-23-review-narrator-{protocol,results}.md`: 40 calls on `codex-gpt-6.2-sol`, medium reasoning. Line text and History were rolled back to the moment of each recorded Review call; the prompt and project data are today's.
 
 | | Today | With the paragraph |
 |---|---|---|

@@ -23,7 +23,7 @@
 ## Setup
 
 - [ ] Create a worktree on a new branch: `git worktree add .claude/worktrees/grouped-verify -b feat/grouped-verify` from `main`. Other sessions use the main checkout.
-- [ ] Copy the spec, this plan and `docs/2026-12-24-grouped-check-results.md` from the main checkout into the worktree and commit them: `docs: spec and plan for the grouped re-review check`.
+- [ ] Copy the spec, this plan and `docs/records/2026-12-24-grouped-check-results.md` from the main checkout into the worktree and commit them: `docs: spec and plan for the grouped re-review check`.
 - [ ] In the worktree, `ln -s /Users/spica/code/oss/game-translator/backend/.venv backend/.venv` (the e2e setup starts its backend from that path) and run `npm ci` in `frontend/`. Backend tests run from `backend/` with `.venv/bin/python -m pytest`, written `pytest` below. Stage files by name, so the link is never committed.
 
 ## Review Focus

@@ -22,7 +22,7 @@ AGY_NO_TOOLS = ('{"permissions":{"allow":[],"deny":["command(*)","read_file(*)",
 # --agent=. It drops agy's own system prompt (the machine's plugins, skills, MCP servers, subagents and artifact
 # guide: about 24k input tokens per call on the owner's box). The frontmatter keys come from the agy 1.5.27 binary,
 # not its docs; a later agy may ignore them silently (docs/known-limits.md). tools: [] does not remove agy's
-# built-in tools, so AGY_NO_TOOLS stays. Screened in docs/2026-12-09-agy-bare-agent-screen-results.md.
+# built-in tools, so AGY_NO_TOOLS stays. Screened in docs/records/2026-12-09-agy-bare-agent-screen-results.md.
 AGY_AGENT_NAME = "tsumugi-runner"
 AGY_AGENT = """---
 name: tsumugi-runner

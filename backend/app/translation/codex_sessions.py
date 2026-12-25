@@ -2,7 +2,7 @@
 
 OpenAI saves a cache entry only at the end of a request's last message. In a one-message prompt that is after the lines,
 which differ every time, so the guide in front of them was paid in full on every call. A base session ends its message
-right after the guide, and a fork finds that entry (docs/2026-12-22-pipeline-quality-token-research.md)."""
+right after the guide, and a fork finds that entry (docs/records/2026-12-22-pipeline-quality-token-research.md)."""
 
 import atexit
 import logging

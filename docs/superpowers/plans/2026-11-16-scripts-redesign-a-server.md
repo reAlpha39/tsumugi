@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-16-scripts-redesign-design.md` (section "Data the page needs from the server").
 
-**Status (2026-11-16):** implemented and reviewed on `feat/scripts-redesign`, not merged, pushed or deployed. Verification: `docs/2026-11-16-scripts-redesign-a-verification.md`. Plans B and C await the owner's go-ahead.
+**Status (2026-11-16):** implemented and reviewed on `feat/scripts-redesign`, not merged, pushed or deployed. Verification: `docs/records/2026-11-16-scripts-redesign-a-verification.md`. Plans B and C await the owner's go-ahead.
 
 ## Global Constraints
 

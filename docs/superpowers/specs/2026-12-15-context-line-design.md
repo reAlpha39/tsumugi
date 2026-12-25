@@ -1,6 +1,6 @@
 # Context line from spread samples (design)
 
-2026-12-15. Builds variant E of the Context-sentence research (`docs/2026-12-15-context-sentence-protocol.md`, results beside it). Changes only how the style guide's `Context:` line is written; every other part of the style step stays as it is.
+2026-12-15. Builds variant E of the Context-sentence research (`docs/records/2026-12-15-context-sentence-protocol.md`, results beside it). Changes only how the style guide's `Context:` line is written; every other part of the style step stays as it is.
 
 ## Why
 
