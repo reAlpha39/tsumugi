@@ -32,6 +32,7 @@ from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, de
 from app.engines.tyranoscript.asar import Archive, AsarError
 from app.engines.tyranoscript.game_files import is_game_folder, open_game
 from app.engines.tyranoscript.layout import Box, read_box
+from app.engines.tyranoscript.names import FOLDER, declarations, previous_names, project_names
 from app.engines.tyranoscript.script import (
     Message,
     ScriptError,
@@ -51,7 +52,6 @@ NOTHING_TO_EXTRACT = (
     "app.asar"
 )
 LEFT_OUT_SHOWN = 20  # left-out lines named in the log message; the event's data holds them all
-_FOLDER = "data/scenario/"
 _CONFIG = "data/system/Config.tjs"
 _NO_BOX = "the game does not say how big its text box is; check Settings > Text box"
 _JAPANESE = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u3005]")
@@ -102,7 +102,7 @@ class TyranoScriptAdapter(EngineAdapter):
     def starting_values(self, game_path: Path) -> dict:
         try:
             archive = open_game(Path(game_path))
-            box = _read_box(archive, _read_scripts(archive, None)[0])
+            box = _read_box(archive, _read_scripts(archive, None, {})[0])
         except (ImportFailed, OSError, ValueError):
             return {}
         if box is None:
@@ -195,7 +195,8 @@ def _import(game_path: Path, workdir: Path, log: EventLog, cancelled: Callable[[
     log.add("info", f"reading resources/{archive.path.name}")
     try:
         stage.mkdir(parents=True)
-        scripts, unreadable = _read_scripts(archive, cancelled)
+        previous = previous_names(workdir / "source" / META_FILE)
+        scripts, unreadable = _read_scripts(archive, cancelled, previous)
         files, staged = _script_files(scripts, log, unreadable)
         if not files:
             raise ImportFailed("", 0, "no script with any Japanese text found")
@@ -219,30 +220,14 @@ def _import(game_path: Path, workdir: Path, log: EventLog, cancelled: Callable[[
     return ImportResult(files, False, unreadable=list(unreadable), events=log.events)
 
 
-def _project_names(paths: Sequence[str]) -> dict[str, str]:
-    """The app matches files by their last name only, so a subfolder goes into the name. A name already taken, in any
-    letter case, gets a number."""
-    taken: set[str] = set()
-    names: dict[str, str] = {}
-    for path in paths:
-        flat = path[len(_FOLDER):].replace("/", "_")
-        name, number = flat, 1
-        while name.casefold() in taken:
-            number += 1
-            name = f"{flat[:-3]}_{number}{flat[-3:]}"
-        taken.add(name.casefold())
-        names[path] = name
-    return names
-
-
 def _read_scripts(
-    archive: Archive, cancelled: Callable[[], bool] | None
+    archive: Archive, cancelled: Callable[[], bool] | None, previous: Mapping[str, str]
 ) -> tuple[list[_Script], dict[str, str]]:
     """The scripts in archive-name order, and why each of the others could not be read."""
-    paths = sorted(p for p in archive.entries if p.startswith(_FOLDER) and p.lower().endswith(".ks"))
+    paths = sorted(p for p in archive.entries if p.startswith(FOLDER) and p.lower().endswith(".ks"))
     scripts: list[_Script] = []
     unreadable: dict[str, str] = {}
-    for path, name in _project_names(paths).items():
+    for path, name in project_names(paths, previous).items():
         _check_cancelled(cancelled)
         try:
             data = archive.read(path)
@@ -252,28 +237,15 @@ def _read_scripts(
     return scripts, unreadable
 
 
-def _declarations(tokens: Sequence[Token]) -> tuple[set[str], dict[str, str]]:
-    """The ids `[chara_new]` declares, and the shown name of each that has one; the last declaration counts."""
-    ids: set[str] = set()
-    shown: dict[str, str] = {}
-    for token in tokens:
-        if token.kind == "tag" and tag_name(token) == "chara_new":
-            attrs = tag_attrs(token)
-            if "name" in attrs:
-                ids.add(attrs["name"].value)
-                if "jname" in attrs:
-                    shown[attrs["name"].value] = attrs["jname"].value
-    return ids, shown
-
-
 def _left_out(message: Message) -> bool:
     """The engine runs text that starts with `&` or `%` as code, and the shared tag code must split a message into the
     text and tags the game does: it reads a line that starts with `;` as a comment, for one. A message over several
     lines has one text piece per line, which that code reads as one."""
     if any(piece.startswith(("&", "%")) for piece in message.pieces):
         return True
+    alone = len(message.pieces) == 1  # text, however it reads: a message of tags only is none
     expected: list[tuple[str, str]] = []
-    for is_tag, pieces in itertools.groupby(message.pieces, key=lambda piece: piece.startswith("[")):
+    for is_tag, pieces in itertools.groupby(message.pieces, key=lambda piece: not alone and piece.startswith("[")):
         if is_tag:
             expected.extend(("tag", tag) for tag in pieces)
         else:
@@ -314,7 +286,7 @@ def _script_files(
     """The files of the project and the scripts to stage, with what was not imported logged."""
     # Macros are global to the game and often stand in a file of their own.
     macros = read_macros([token for script in scripts for token in script.tokens])
-    declared = {script.name: _declarations(script.tokens) for script in scripts}
+    declared = {script.name: declarations(script.tokens) for script in scripts}
     shared: dict[str, str] = {}
     for _, shown in reversed(declared.values()):  # so the first script by name that declares an id wins
         shared.update(shown)

@@ -10,7 +10,7 @@ import pytest
 from app.core.config import load_settings
 from app.engines import ADAPTERS, detect
 from app.engines.advhd.adapter import AdvhdAdapter
-from app.engines.base import ImportFailed
+from app.engines.base import ImportFailed, promote_source
 from app.engines.import_log import ImportCancelled
 from app.engines.nscripter2.adapter import NScripter2Adapter
 from app.engines.tyranoscript.adapter import META_FILE, NOT_BUILT, TyranoScriptAdapter
@@ -110,6 +110,59 @@ def test_two_scripts_that_would_share_a_name(tmp_path):
     assert got["SUB_A.ks"] == [("narration", None, "い")]
     assert len(got["sub_a_2.ks"]) == 3
     assert record(tmp_path)["scripts"]["sub_a_2.ks"] == "data/scenario/sub/a.ks"
+
+
+def by_file(result) -> dict[str, list[tuple[int, str]]]:
+    return {f.relative_path: [(m.ordinal, m.source_hash) for m in f.messages] for f in result.files}
+
+
+@pytest.mark.parametrize("old, new, name", [
+    ("data/scenario/sub_a.ks", "data/scenario/sub/a.ks", "sub_a.ks"),  # the newcomer sorts first
+    ("data/scenario/sub/a.ks", "data/scenario/SUB_A.ks", "sub_a.ks"),
+])
+def test_a_script_keeps_its_name_when_another_is_added(tmp_path, old, new, name):
+    change = {"data/scenario/sub/a.ks": None, old: "あ[l]\nい[l]\n".encode()}
+    first = by_file(run(make_game(tmp_path / "game", change), tmp_path))
+    promote_source(tmp_path)
+
+    result = run(make_game(tmp_path / "game", {**change, new: "う[l]\n".encode()}), tmp_path)
+
+    second = by_file(result)
+    newcomer = f"{new.removeprefix('data/scenario/').replace('/', '_')[:-3]}_2.ks"
+    assert second[name] == first[name]
+    assert lines(result)[newcomer] == [("narration", None, "う")]
+    assert record(tmp_path)["scripts"][name] == old
+    promote_source(tmp_path)
+    again = run(make_game(tmp_path / "game", {**change, new: "う[l]\n".encode()}), tmp_path)
+    assert by_file(again) == second
+
+
+@pytest.mark.parametrize("saved", [
+    b"not json", b"\xff", b"[" * 100_000, b"[]", b"{}", b'{"scripts": []}',
+    b'{"scripts": {"zz.ks": "data/scenario/sub/a.ks", "q.ks": 1}}',
+    b'{"scripts": {"../zz.ks": "data/scenario/sub/a.ks"}}',
+    b'{"scripts": {"a.ks": "data/scenario/sub/a.ks", "A.ks": "data/scenario/a.ks"}}',
+])
+def test_a_previous_record_that_makes_no_sense_counts_as_none(tmp_path, saved):
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / META_FILE).write_bytes(saved)
+    result = run(make_game(tmp_path / "game"), tmp_path)
+    assert [f.relative_path for f in result.files] == ["a.ks", "sub_a.ks"]
+
+
+def test_a_script_name_cannot_reach_another_folder_or_drive(tmp_path):
+    change = {"data/scenario/..\\x.ks": "あ[l]\n".encode(), "data/scenario/c:x.ks": "い[l]\n".encode()}
+    got = lines(run(make_game(tmp_path / "game", change), tmp_path))
+    assert got[".._x.ks"] == [("narration", None, "あ")]
+    assert got["c_x.ks"] == [("narration", None, "い")]
+
+
+def test_a_choice_that_reads_as_a_tag_is_left_out_and_named(tmp_path):
+    a = 'あ[l]\n[glink text="[はい]" target=*x]\n'.encode()
+    result = run(make_game(tmp_path / "game", {"data/scenario/a.ks": a}), tmp_path)
+    assert [m.source_raw for m in result.files[0].messages] == ["あ"]
+    (guard,) = guards(result)
+    assert "a.ks line 2" in guard
 
 
 def test_the_scripts_own_declaration_of_a_name_wins(tmp_path):
