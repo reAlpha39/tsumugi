@@ -84,6 +84,18 @@ def test_a_sign_at_the_start_of_a_line_is_protected(tmp_path, sign):
     assert write(tmp_path, {"a.ks": "あ[l]\n"}, {("a.ks", 0): sign}) == {"a.ks": f"_{sign}[l]\n"}
 
 
+# A blank outside the message would join the new text, or be trimmed away at a line's start; a fill tag keeps it apart.
+@pytest.mark.parametrize(("before", "english", "after"), [
+    ('[cm]\u3000[emb exp="f.n"]は[l]\n', 'Hey, [emb exp="f.n"]', f'[cm]\u3000{PAD}Hey, [emb exp="f.n"][l]\n'),
+    ('[cm]\u3000[ruby text="か"]漢[l]\n', "Kan", f"[cm]\u3000{PAD}Kan[l]\n"),
+    ('は[emb exp="f.n"]\u3000[l]\n', '[emb exp="f.n"] yes', f'[emb exp="f.n"] yes{PAD}\u3000[l]\n'),
+    ('あ\nい[emb exp="f.n"]\u3000[l]\n', 'A [emb exp="f.n"]', f'A [emb exp="f.n"]\n{PAD}\u3000[l]\n'),
+    ('[cm]\u3000[emb exp="f.n"]は[l]\n', '[emb exp="f.n"] yes', '[cm]\u3000[emb exp="f.n"] yes[l]\n'),
+], ids=["before a value", "before ruby", "after a value", "first on its line", "not needed"])
+def test_a_blank_beside_a_message_stays_apart(tmp_path, before, english, after):
+    assert write(tmp_path, {"a.ks": before}, {("a.ks", 0): english}) == {"a.ks": after}
+
+
 def test_a_macro_of_another_script_ends_a_message(tmp_path):
     scripts = {"a.ks": "あ[click]い[l]\n", "m.ks": "[macro name=click]\n[l][cm]\n[endmacro]\n"}
     assert write(tmp_path, scripts, {("a.ks", 1): "B"}) == {"a.ks": "あ[click]B[l]\n"}

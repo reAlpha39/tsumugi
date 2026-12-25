@@ -72,7 +72,7 @@ def _edits(
             if value := english.choice(line.body):
                 edits[message.first] = _value_edit(text, first, "text", value)
         elif pieces := _pieces(script, message, line.body):
-            edits |= _message_edit(text, first, message, pieces)
+            edits |= _message_edit(text, tokens, message, pieces)
     return edits
 
 
@@ -83,8 +83,15 @@ def _pieces(script: str, message: Message, stored: str) -> tuple[english.Piece, 
         raise ValueError(f"{script} line {message.line + 1}: the translation has a broken tag") from error
 
 
-def _message_edit(text: str, first: Token, message: Message, pieces: Sequence[english.Piece]) -> _Edits:
-    """All of the new text stands where the message starts, so line breaks, comments and the tags after it stay."""
+def _message_edit(text: str, tokens: Sequence[Token], message: Message, pieces: Sequence[english.Piece]) -> _Edits:
+    """All of the new text stands where the message starts, so line breaks, comments and the tags after it stay.
+
+    A text beside the message on its line is a blank. New text would join it, and at a line's start it is trimmed away,
+    so there a fill tag keeps it apart.
+    """
+    first, last = tokens[message.first], tokens[message.last]
+    if message.first and pieces[0][0] == "text" and _is_text_on(tokens[message.first - 1], first.line):
+        pieces = [_FILL, *pieces]
     row = text.rfind("\n", 0, first.start) + 1
     guarded = (
         pieces[0][0] == "text"
@@ -92,9 +99,25 @@ def _message_edit(text: str, first: Token, message: Message, pieces: Sequence[en
         and not text[row : first.start].strip(_SPACE)  # a `_` already there counts as something
     )
     filled = [*pieces, *[_FILL] * (message.last - message.first + 1 - len(pieces))]
-    new = "".join(value if kind == "text" else f"[{value}]" for kind, value in filled)
-    emptied = {number: ("", ()) for number in range(message.first + 1, message.last + 1)}
+    emptied: _Edits = {number: ("", ()) for number in range(message.first + 1, message.last + 1)}
+    if message.last + 1 < len(tokens) and _is_text_on(tokens[message.last + 1], last.line):
+        if first.line != last.line:  # the blank would be left first on the last line
+            if len(filled) > len(pieces):
+                filled.pop()
+            emptied[message.last] = (_source(_FILL), (_FILL,))
+        elif filled[-1][0] == "text":
+            filled.append(_FILL)
+    new = "".join(map(_source, filled))
     return {message.first: (("_" if guarded else "") + new, filled), **emptied}
+
+
+def _is_text_on(token: Token, line: int) -> bool:
+    return token.kind == "text" and token.line == line
+
+
+def _source(piece: english.Piece) -> str:
+    kind, value = piece
+    return value if kind == "text" else f"[{value}]"
 
 
 def _value_edit(text: str, token: Token, key: str, value: str) -> tuple[str, Sequence[tuple[str, str]]]:
