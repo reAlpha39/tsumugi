@@ -43,8 +43,9 @@ The product itself never reads `local.env`; the server's own settings live in `s
 It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
 `ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap messages (the app wraps them);
 and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
-The app uses it for Yu-ris and Artemis. BGI, AdvHD and Kirikiri `.scn` scripts are read and written by our own Python
-(`engines/bgi/script.py`, `engines/advhd/ws2.py`, `engines/kirikiri/psb.py` and `scn.py`).
+The app uses it for Artemis only. BGI, AdvHD, Yu-ris and Kirikiri `.scn` scripts are read and written by our own Python
+(`engines/bgi/script.py`, `engines/advhd/ws2.py`, `engines/yuris/script.py` and `script_write.py`,
+`engines/kirikiri/psb.py` and `scn.py`).
 The AdvHD changes below are still in our DLL, which no longer reads AdvHD scripts for the app; their notes are history.
 The license comes from the repository's `v0.0.41` tag. `FreeMote.dll` and `FreeMote.Psb.dll` are CC BY-NC-SA 4.0,
 non-commercial: see `VNTextPatch/FreeMote.LICENSE.txt`.

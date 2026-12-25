@@ -105,8 +105,9 @@ dialogs with the new writer (their texts are written like the choices and the na
   code, and a variable that is the speaker's name. With B, this fixes every row of the table above.
 - A translation can repeat the outer `（）` (or `()`) or the voice code, or wrap the whole sentence of a `「」` or `『』`
   line in one pair of straight quotes. Those are not written twice.
-- In two galpapa lines the "name" is ordinary text (`よちよちよち（…）`). A start that is not a `【…】` tag, a code or
-  spaces is replaced together with the sentence.
+- In two galpapa choices the "name" is ordinary text (`よちよちよち（…）`). It stays in Japanese in front of the English,
+  and the build log lists such lines. (Changed after the final review: this spec had it replaced together with the
+  sentence, but nobody ever sees that start, so replacing it deleted text from the game.)
 - A stored `[[` is written as `[`.
 - **English names go into the game's own name list.** Each `es.CHAR.NAME` call has a name to look for and a name to
   show. We write only the second one and keep its brackets: `【Shuhei】`. The backlog uses the same name. Several other
@@ -119,12 +120,13 @@ dialogs with the new writer (their texts are written like the choices and the na
   changes the script with the name list.
 - A name goes through the same letter swap as a line (`ū` becomes `u`). One that still cannot be stored in Shift-JIS
   refuses the build and is named.
-- The first name is never written, because that would break the speaker's tag everywhere.
+- The first name is never written, because that would break the speaker's tag everywhere. A shown name that is a
+  variable or a file name, or holds no Japanese, is not written either, and is listed as left in Japanese.
 - **Some imported strings are settings of the game and must not be written.** amanee keeps its ruby marks `《`, `｜` and
   `》` in three of them; if one changes, the next line with ruby shows an error and the game closes. Others are an image
   path, the font name, and galpapa's `"ユイ"` and `"唯依菜"`, which set the speaker variable. The rule: outside story text,
-  choices and the name list, a string is written only if it holds kana or kanji, and is neither a font name nor a
-  listed name without its brackets. In the two games this leaves out exactly these settings (8 and 7 strings).
+  choices and the name list, a string is written only if it holds kana or kanji, and is neither a font name, a file
+  name nor a listed name without its brackets. In the two games this leaves out exactly these settings (8 and 7 strings).
   None of the texts it lets through is compared inside another expression or used as a label (0 of 47 in amanee, 0 of
   1,745 in galpapa).
 - The build log lists every name left in Japanese and every translated string left out this way.
@@ -176,9 +178,10 @@ stale, and the Patch page offers Extract again.
 
 - Files in `dump/` and `source/`, the JSON beside each script, the archive reader and writer, Install and Uninstall.
   No project needs a new extraction.
-- `_nowrap_settings`, `_inside`, `_copy_in_place`, `_sha256`, `_is_ours`, `_folder_files` and `_hash` in
+- `_inside`, `_copy_in_place`, `_sha256`, `_is_ours`, `_folder_files` and `_hash` in
   `yuris/adapter.py`, and `_copy_tree` in `yuris_extract.py`. AdvHD, Artemis, Siglus and others import them.
-- The bundled VNTextPatch. Artemis and AdvHD still use it.
+  (`_nowrap_settings` was on this list until AdvHD stopped using it the same day; only one test needs it now.)
+- The bundled VNTextPatch. Artemis still uses it.
 
 The extraction job no longer requires VNTextPatch, and its messages and the import panel stop naming it.
 

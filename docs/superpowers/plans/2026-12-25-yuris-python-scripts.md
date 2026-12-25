@@ -1,6 +1,6 @@
 # Yu-ris Scripts in Python Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Import and Build of a Yu-ris game run in our own Python instead of VNTextPatch, with the same entries, and every
 written script is checked against its source before Build finishes.
@@ -126,7 +126,7 @@ Rules the tests pin:
 - `speaker`: the name without its voice code. With a name list in the game, a name that is neither `【…】` nor in the list
   is no speaker (`None`); with no name list, every name is one. `None` stays `None`.
 
-- [ ] **Step 1: Write the failing tests** in `test_script.py`. Each builds its script with the helper:
+- [x] **Step 1: Write the failing tests** in `test_script.py`. Each builds its script with the helper:
   - `test_a_story_line_gives_its_name_and_message`: `WORD 【脩平】「おはよう」` gives
     `[{"name": "【脩平】", "message": "おはよう"}]`; `『…』` the same; `【脩平】（……）` gives message `（……）`.
   - `test_a_line_in_several_pieces_is_one_entry`: `WORD 一`, `_ rowbreak()`, `WORD 二`, `RETURNCODE` gives one entry
@@ -143,10 +143,10 @@ Rules the tests pin:
   - `test_command_names_reads_the_list` and one for a cut list (`ScriptError`).
   - `test_speaker`, parametrized: `KOH_strt_010000000100_00【こはる】` gives `【こはる】`; `よちよち` with list
     `{"【こはる】"}` gives `None`; `脩平` with an empty list gives `脩平`; `【】` gives `【】`.
-- [ ] **Step 2:** `pytest tests/engines/yuris/test_script.py`. Expected: FAIL, no module `script`.
-- [ ] **Step 3:** Implement. Check every offset and size against the bytes present before slicing.
-- [ ] **Step 4:** The same command. Expected: PASS.
-- [ ] **Step 5:** `/verify`, then commit `feat: read Yu-ris scripts in Python`.
+- [x] **Step 2:** `pytest tests/engines/yuris/test_script.py`. Expected: FAIL, no module `script`.
+- [x] **Step 3:** Implement. Check every offset and size against the bytes present before slicing.
+- [x] **Step 4:** The same command. Expected: PASS.
+- [x] **Step 5:** `/verify`, then commit `feat: read Yu-ris scripts in Python`.
 
 ---
 
@@ -204,7 +204,7 @@ Rules:
   are possible for an offset, `pos[size]` (the command its size names), `pos[c + 1]` (after its own condition, not
   `pos[c]`) and 0. Several can hold at once, so at least one that held in the source must hold in `blob`.
 
-- [ ] **Step 1: Write the failing tests** in `test_script_write.py`:
+- [x] **Step 1: Write the failing tests** in `test_script_write.py`:
   - `test_nothing_changed_gives_the_same_bytes` for a script with every command of the helper.
   - `test_only_the_sentence_changes`, parametrized over source line, English and shown text after writing (read back with
     `entries` and the raw first slot): `【脩平】『やだ』`; `【脩平】「「え」と言った」`; `【脩平】（……）` with `(Hmm.)`;
@@ -227,10 +227,10 @@ Rules:
   - `test_a_backslash_and_quotes_survive_in_a_constant`.
   - `test_check_refuses`, parametrized: one changed byte in another value, in a command, in a line number; a jump off by
     one; plain text in an expression slot. Each raises `ScriptError`.
-- [ ] **Step 2:** `pytest tests/engines/yuris/test_script_write.py`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Both test files. Expected: PASS.
-- [ ] **Step 5:** `/verify`, commit `feat: write Yu-ris scripts in Python, each checked against its source`.
+- [x] **Step 2:** `pytest tests/engines/yuris/test_script_write.py`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Both test files. Expected: PASS.
+- [x] **Step 5:** `/verify`, commit `feat: write Yu-ris scripts in Python, each checked against its source`.
 
 ---
 
@@ -260,7 +260,7 @@ naming tests
 - `test_yuris_export.py` still runs on the old export until Task 4. Keep what it needs of the old test helpers
   (`fake_ystb`, an import from a folder written by hand with its JSON) so the whole suite is green at this commit.
 
-- [ ] **Step 1: Tests first.** Move the existing ones onto `tests/helpers/ybn.py` (`story`, `build_ysc`), drop those that
+- [x] **Step 1: Tests first.** Move the existing ones onto `tests/helpers/ybn.py` (`story`, `build_ysc`), drop those that
   only describe the tool (one call per script, a failing tool, the 600 s timeout, the missing tool being 424), and add:
   - `test_a_script_with_no_values_is_read_and_empty`: not in `unreadable`, an empty sidecar.
   - `test_the_job_runs_no_program`: `subprocess.Popen` and `subprocess.run` raise; the job ends `done`.
@@ -268,11 +268,11 @@ naming tests
   - `test_the_speaker_has_no_voice_code`, `test_ordinary_text_before_a_bracket_is_no_speaker`: the hash equals
     `_hash(entry name, message)`.
   - `test_the_empty_tag_is_never_asked_about` in the speaker naming tests, for `unnamed_tags` and one `name_speakers` run.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `pytest tests/engines/yuris tests/api/test_yuris_extract_job_api.py tests/api/test_projects_api.py
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `pytest tests/engines/yuris tests/api/test_yuris_extract_job_api.py tests/api/test_projects_api.py
   tests/translation -n auto`, `npx vitest run src/components/projects` in `frontend/`. Expected: PASS.
-- [ ] **Step 5:** `/verify`, commit `feat: Yu-ris extraction and import without VNTextPatch`.
+- [x] **Step 5:** `/verify`, commit `feat: Yu-ris extraction and import without VNTextPatch`.
 
 ---
 
@@ -302,7 +302,7 @@ naming tests
 with the name list may have no translated line). In `collect_exports`, a `yuris` message loses its leading voice code
 (`script.CODE`) before it is wrapped.
 
-- [ ] **Step 1: Tests first.** Rewrite `test_yuris_export.py` on the new helper. Keep the tests of `build_patch`,
+- [x] **Step 1: Tests first.** Rewrite `test_yuris_export.py` on the new helper. Keep the tests of `build_patch`,
   `validate_encoding` and the failed tool copy. Add:
   - `test_a_script_keeps_every_line_nobody_translated`: `『』`, a nested quote, a variable speaker and a path with
     backslashes beside one translated line; all other values are the same bytes.
@@ -314,11 +314,11 @@ with the name list may have no translated line). In `collect_exports`, a `yuris`
   - `test_the_export_runs_no_program`.
   - in `test_patching.py`: a renamed character and a changed name-list script each change the digest; a line that starts
     with a voice code is wrapped without it.
-- [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3:** Implement, then delete the old code and fakes. `grep -rn "ystb\|fake_ybn\|fake_yuris" backend` finds
+- [x] **Step 2:** Run them. Expected: FAIL.
+- [x] **Step 3:** Implement, then delete the old code and fakes. `grep -rn "ystb\|fake_ybn\|fake_yuris" backend` finds
   nothing.
-- [ ] **Step 4:** `pytest -n auto` (whole backend). Expected: only the failures `main` has.
-- [ ] **Step 5:** `/verify`, commit `feat: Yu-ris builds without VNTextPatch`.
+- [x] **Step 4:** `pytest -n auto` (whole backend). Expected: only the failures `main` has.
+- [x] **Step 5:** `/verify`, commit `feat: Yu-ris builds without VNTextPatch`.
 
 ---
 
@@ -326,13 +326,13 @@ with the name list may have no translated line). In `collect_exports`, a `yuris`
 
 Done in the main session, on copies in `%TEMP%\ybn-check`, never through `open_db` on a live project.
 
-- [ ] Old and new code give the same JSON for every script of both archives (32,914 entries).
-- [ ] An import of each project's copy keeps every line: 0 orphaned. The speakers change only as in decision E.
-- [ ] A build of each copy with a text in every line, and one with only amanee's 21 lines: every changed value read with
+- [x] Old and new code give the same JSON for every script of both archives (32,914 entries).
+- [x] An import of each project's copy keeps every line: 0 orphaned. The speakers change only as in decision E.
+- [x] A build of each copy with a text in every line, and one with only amanee's 21 lines: every changed value read with
   `ybnx.py` holds the intended text, every other value is the source's, and `extractlocal` reads the typed story lines.
-- [ ] In the game copies, with the product's own patch: a story scene of each game, a system dialog of amanee, and a
+- [x] In the game copies, with the product's own patch: a story scene of each game, a system dialog of amanee, and a
   voice-code string of three rows through the game's own routine (`yst00162` commands 1767 to 1794, which cuts the
   string before it prints it). This one blocks the merge.
-- [ ] Clean up: the scheduled task `ybn-drive` (made again for the run from `ybn-drive.xml`) and both game copies.
-- [ ] `docs/known-limits.md` (round trip, re-wrap, unreadable script, row width; new: choices left of the middle, phone
+- [x] Clean up: the scheduled task `ybn-drive` (made again for the run from `ybn-drive.xml`) and both game copies.
+- [x] `docs/known-limits.md` (round trip, re-wrap, unreadable script, row width; new: choices left of the middle, phone
   pictures, ruby marks, the dropped variable, amanee's two rows), `tools/README.md:46`, `AGENTS.md`.
