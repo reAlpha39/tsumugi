@@ -40,7 +40,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 4. D.C.5 field check when the part changes what a run does or what a screen shows.
 5. Merge to `main`, then record the part as "Keeping this file true" says.
 
-**Owner override (2026-11-09): use native agents here on Sol; do not use Claude for this work.** This supersedes the older Sonnet-only instruction. Give assessors fresh isolated contexts and precise briefs; keep model/condition identities and earlier labels hidden during translation scoring.
+**Which model subagents run on depends on the work: ask the owner before starting any (owner, 2026-12-26).** This replaces the Sonnet-only (2026-10-23) and Sol-only (2026-11-09) rules. One answer covers the part it was given for, not the next one. Give assessors fresh isolated contexts and precise briefs; keep model/condition identities and earlier labels hidden during translation scoring.
 
 ## Run and test
 
