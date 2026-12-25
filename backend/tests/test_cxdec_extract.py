@@ -957,16 +957,17 @@ def test_stop_during_the_check(worker, fake_tools, monkeypatch):
     ctx, job_id, run, result = worker
     fake_tools({'data.xp3': {'entries': {'a.scn': SCN}}})
     original = script_check.check_scripts
+    checks = []
     def stop_then_check(*args):
         with ctx.Session() as db:
             db.get_one(Job, job_id).status = 'cancelled'
             db.commit()
-        check = original(*args)
-        assert check.passed
-        return check
+        checks.append(original(*args))
+        return checks[-1]
     monkeypatch.setattr(script_check, 'check_scripts', stop_then_check)
     monkeypatch.setattr('app.cxdec_extract._import_dump', lambda *a: pytest.fail('imported'))
     run()
+    assert [check.passed for check in checks] == [True]
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists() and not dump_dir(ctx).exists()
 
