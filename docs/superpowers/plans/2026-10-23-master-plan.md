@@ -613,7 +613,7 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 ### TyranoScript games with file hashes (2026-12-25)
 
-**Status: merged to local `main` from `fix/tyranoscript-integrity`, not pushed or deployed.** Spec `specs/2026-12-25-tyranoscript-integrity-design.md`; plan `plans/2026-12-25-tyranoscript-integrity.md`. Built: a new hash for each changed script that had one, and a game whose exe checks its archive refused at the import and at Install. Checked on a real Electron 33 app on Windows; no real game with such hashes has been tried (see AGENTS.md).
+**Status: merged to `main` `3b023013` from `fix/tyranoscript-integrity`, pushed and deployed on Windows 2026-12-25.** Spec `specs/2026-12-25-tyranoscript-integrity-design.md`; plan `plans/2026-12-25-tyranoscript-integrity.md`. Built: a new hash for each changed script that had one, and a game whose exe checks its archive refused at the import and at Install. Checked on a real Electron 33 app on Windows; no real game with such hashes has been tried (see AGENTS.md).
 
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
