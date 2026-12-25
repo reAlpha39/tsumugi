@@ -5,6 +5,7 @@ returns and a `《reading》` hint is dropped. A `<@…>` macro name is left alo
 and None leaves the name as it is.
 """
 
+import re
 import shutil
 from pathlib import Path
 
@@ -65,4 +66,5 @@ def _edit(script: ws2.Script, rel: str, m: ExportMessage) -> tuple[str | None, s
     name = entry.name.shown if entry and entry.name else None
     if entry is None or scn.entry_hash(name, entry.message.shown) != m.source_hash:
         raise StaleExport(rel)
-    return m.speaker or None, from_plain(m.body, to_plain(entry.message.shown)[1])
+    body = re.sub(r"\r\n?|\n", "\r\n", m.body)  # Enter in the editor stores a lone LF; the game reads only CR LF
+    return m.speaker or None, from_plain(body, to_plain(entry.message.shown)[1])

@@ -68,6 +68,26 @@ def test_ruby_is_dropped_and_a_code_comes_back(tmp_path, workdir):
     assert shown(out / REL)[1] == (None, '%XS20"Akane"')
 
 
+@pytest.mark.parametrize("typed", ["one\ntwo", "one\r\ntwo", "one\rtwo"])
+def test_a_typed_line_break_becomes_the_games(tmp_path, workdir, typed):
+    """Enter in the editor, or a model's `\\n`, stores a bare LF."""
+    out = tmp_path / "build/scripts"
+    export(workdir, out, {REL: [translated(0, typed)]})
+    assert shown(out / REL)[0] == ("少女", "one \r\ntwo")
+
+
+def test_both_kinds_of_break_in_one_message_stay_one_each(tmp_path, workdir):
+    out = tmp_path / "build/scripts"
+    export(workdir, out, {REL: [translated(0, "one\r\ntwo\nthree\n\nfour")]})
+    assert shown(out / REL)[0] == ("少女", "one \r\ntwo \r\nthree \r\n \r\nfour")
+
+
+@pytest.mark.parametrize("speaker", ["Sho\nujo", "Sho\r\nujo"])
+def test_a_line_break_in_a_speaker_name_is_refused(tmp_path, workdir, speaker):
+    with pytest.raises(RuntimeError, match=r"^Rio1/01_00\.ws2: .*line break"):
+        export(workdir, tmp_path / "build/scripts", {REL: [translated(0, "Morning.", speaker=speaker)]})
+
+
 def test_a_speaker_replaces_the_name_and_a_macro_name_stays(tmp_path, workdir):
     """`<@FIRNAME>` is the game's own substitution: the line has no speaker, so the macro survives."""
     out = tmp_path / "build/scripts"

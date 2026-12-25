@@ -301,7 +301,8 @@ def test_a_stop_leaves_dump_and_the_stored_reader(make, run_job, monkeypatch, wh
         monkeypatch.setattr(siglus_extract, "_copy_tree", stop_after_the_copy)
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "cancelled"
-    assert reached == (["Rio1.arc"] if when == "reading" else ["dump.new"])  # no archive is read after the Stop
+    # The Stop came while the one archive was read, or after the whole tree was copied for publishing.
+    assert reached == (["Rio1.arc"] if when == "reading" else ["dump.new"])
     assert lines_of(ctx) == lines and not dump_dir(ctx).with_name("dump.new").exists()
     assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
     assert snapshot(dump_dir(ctx)) == before and reader_of(ctx) == "cp932-3"
@@ -391,9 +392,10 @@ def test_a_refused_import_leaves_the_stored_reader(make, run_job):
     ctx, game = make(STORY)
     assert job_of(ctx, run_job(ctx))[0].status == "done"
     translate_first_line(ctx)
-    before = lines_of(ctx)
+    before, staged = lines_of(ctx), snapshot(ctx.dir / "source")
     advhd_game(game.parent, {"Rio1.arc": {"01_00.ws2": DAMAGED, "02_00.ws2": WIDE, "03_00.ws2": WIDE}})
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "done_with_errors"
     assert "Rio1/01_00.ws2" in [e for e in events if e.kind == "failed"][-1].message
     assert reader_of(ctx) == "cp932-3" and lines_of(ctx) == before
+    assert staged and snapshot(ctx.dir / "source") == staged and not (ctx.dir / "source.new").exists()

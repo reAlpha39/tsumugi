@@ -116,7 +116,8 @@ A `.ws2` does not say its version or whether its text is cp932 or UTF-16. The si
   `%K%P`.
 - **A line break in a translated text stays ` \n`, with VNTextPatch's space.** Its author added the space so that the last
   letter of a row is not cut off while the text types out, and the patches played so far have it. Untranslated text no
-  longer gets one.
+  longer gets one. A lone line feed or carriage return in a translated message, as the Scripts editor stores one, is
+  written as the same break. In a name it refuses the Build.
 - Every address moves with the instruction it points at. 0 stays 0. All other bytes are copied, the two counts included,
   so untranslated lines stay exact, hearts too.
 - A character the game's encoding lacks refuses the Build with the script's name. The earlier cp932 check stays as it is.

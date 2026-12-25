@@ -660,6 +660,24 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path):
         assert (cleared.installed_patch_name, cleared.installed_patch_sha256, cleared.installed_files) == (None, None, {})
 
 
+def test_advhd_build_writes_cp932_lookalikes(client, db_for, tmp_path):
+    """cp932 holds no `é` and no em dash: the Build writes `e` and `―`."""
+    from app.engines.advhd import ws2
+    from app.engines.advhd.arc import parse_arc
+
+    _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE})
+    _translate_advhd_line(db_for, slug)
+    with db_for(slug) as db:
+        db.query(Line).filter(Line.translation == "Good morning.").one().translation = "Café—open."
+        db.commit()
+
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert r.status_code == 200, r.json()
+    built = (load_settings().workspace_root / slug / "build/scripts/arc/Rio1.arc").read_bytes()
+    [script] = parse_arc(built, "Rio1.arc")
+    assert ws2.read(script.data, "cp932-3").entries[0].message.shown == "Cafe\u2015open."
+
+
 def test_an_advhd_script_that_became_unreadable_stops_the_import(client, db_for, ctx_for, tmp_path):
     _, slug = _advhd_project(client, tmp_path, {"01_00.ws2": ADVHD_SCENE, "02_00.ws2": ADVHD_SCENE})
     _translate_advhd_line(db_for, slug)
