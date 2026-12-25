@@ -557,3 +557,13 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - During the run the held lines read `untranslated`, and a Build made then ships them in Japanese, like any line the run has not reached.
 - Short replays, under 10 lines in a row, are still translated twice.
 - The assistant's run card still counts held lines.
+
+## Host settings
+
+- Bind host and Port still wait for a restart. A bind host that leaves out 127.0.0.1 (one LAN address, for example) also takes the host settings away after that restart, because the server knows the host by its loopback address. Put it right in `settings.json`.
+- A paused job keeps the workspace root from changing, and so does an assistant turn or a prompt try in any project.
+- A job that starts in the same moment as the workspace changes would go on in the old workspace, out of sight. Changing back then marks it failed while it still runs.
+- Another tab or device that has a project of the old workspace open gets "not found" for it until it goes to Projects.
+- A workspace folder that does not exist is accepted, so a typo opens an empty Projects page. Its "Host and access" link leads back.
+- Host and access outside a project (`/settings/access`) does not ask about unsaved changes.
+- Only Locale Emulator is checked to be an existing file. A wrong agy or Codex path shows when a run or the usage panel uses it.
