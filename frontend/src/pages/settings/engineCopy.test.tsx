@@ -63,6 +63,11 @@ describe('engine-aware settings copy', () => {
     expect(screen.getByText('Not used for NScripter2: scripts are read directly from the game folder.')).toBeInTheDocument()
   })
 
+  it('tells a tyranoscript project the raw scripts folder is not used', () => {
+    withEngine('tyranoscript', true, <GameSection project={{ ...project(), engine: 'tyranoscript' }} />)
+    expect(screen.getByText('Not used for TyranoScript: scripts are read directly from the game folder.')).toBeInTheDocument()
+  })
+
   it('keeps the Re-import card for kirikiri', () => {
     withEngine('kirikiri', true, <ReimportSection slug="s" onImported={() => {}} />)
     expect(screen.getByRole('button', { name: /import raw scripts/i })).toBeInTheDocument()

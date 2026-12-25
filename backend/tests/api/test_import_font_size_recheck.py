@@ -3,6 +3,8 @@
 import hashlib
 from types import SimpleNamespace
 
+import pytest
+
 import app.api.projects as projects
 from app.db.models import Line, Project, ScriptFile
 from app.engines.base import ExtractedFile, ExtractedMessage, ImportResult
@@ -17,8 +19,8 @@ def _import(db, adapter, *sizes):
     return projects._apply(db, db.query(Project).one(), result, adapter)
 
 
-def _translated_then_resized(db, monkeypatch, *, default_size):
-    adapter = SimpleNamespace(engine_name=lambda: "bgi")
+def _translated_then_resized(db, monkeypatch, *, default_size, engine="bgi"):
+    adapter = SimpleNamespace(engine_name=lambda: engine)
     _import(db, adapter, None, None)
     for line in db.query(Line):
         line.translation, line.status = "Hello", "accepted"
@@ -31,8 +33,9 @@ def _translated_then_resized(db, monkeypatch, *, default_size):
     return rechecked
 
 
-def test_only_translated_lines_whose_font_size_changed_are_rechecked_when_the_default_is_set(db, monkeypatch):
-    ((lines, cause),) = _translated_then_resized(db, monkeypatch, default_size=36)
+@pytest.mark.parametrize("engine", ["bgi", "tyranoscript"])
+def test_only_translated_lines_whose_font_size_changed_are_rechecked_when_the_default_is_set(db, monkeypatch, engine):
+    ((lines, cause),) = _translated_then_resized(db, monkeypatch, default_size=36, engine=engine)
 
     assert [l.source_raw for l in lines] == ["t0"] and cause == "re-import"
 

@@ -521,6 +521,25 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A file marked read-only in Windows gives "close the game and try again", which does not help. Clear the mark. None of the five test games has one.
 - A save made before the patch was installed is untested.
 
+## TyranoScript (import)
+
+- Build and Install are not there yet.
+- Only games packed as `resources/app.asar` are recognised, not a loose `resources/app` folder, NW.js or a single exe.
+- Text in `[ptext]`, `[mtext]`, `[html]`, `[iscript]`, macros and images is not imported. The import log counts only the plain text in macros and the text of `[ptext]` and `[mtext]`; a `[glink]` inside a macro is not counted.
+- The text of `[dialog]` boxes is neither imported nor counted.
+- A message or a choice with text that starts with `&` or `%` is left out and named in the import log, because the game runs such text as code. The test game has none.
+- A message or a choice that the shared tag code would read differently from the game is left out and named too: it starts with `;`, `*`, `@` or `//`, it is a message or a `[link]` choice with `[[` inside its text, or it is a `[glink]` choice with a single `[…]` in its text, such as `[Yes]` (one with `[[…]]` is kept). The test game has none.
+- UTF-16 scripts are read only in the little-endian form with a byte order mark. A big-endian or Shift-JIS script is listed as unreadable.
+- A name written on a `#` line without a `[chara_new]` will stay Japanese in the name box. The import log names these.
+- The width of a row is an estimate (0.52 of the font size per letter).
+- A `]` inside a quoted value ends the tag, unless a `[` in the value opened it, as in the test game's version. Newer versions of the engine allow it. This is for a tag in brackets; on an `@` line a `]` does not end the tag. In brackets, `[glink text="a]b"]` gives a choice `"a` and a message `b"]`, and the import log names neither.
+- There is one text box for the whole game, each value from the first `[position]` that has it. A game with several windows may need the width and rows set by hand.
+- An `[if]` and `[else]` inside one message give one line with both branches in it.
+- A `[font size=…]` inside a macro is not seen, so QC measures such a message at the normal size.
+- The normal font size is read from the game, and no Settings field shows or changes it.
+- The replay copies of a scene are separate lines. "Repeated scenes" fills them at the end of a run (10 or more lines in a row); an edit by hand to one does not reach the other.
+- One game was tested.
+
 ## Repeated scenes
 
 A scene of 10 or more lines that a game stores twice is translated once, and the other places get a copy when the run ends.

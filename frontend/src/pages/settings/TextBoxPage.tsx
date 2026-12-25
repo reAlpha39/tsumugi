@@ -15,6 +15,9 @@ import type { ProjectOut } from '../../types'
 /** Engines whose imports do not read Kirikiri parser keys. */
 const PARSER_IS_KIRIKIRIS = new Set(['bgi', 'artemis'])
 
+/** Engines that get no Parser card at all. */
+const NO_PARSER_CARD = new Set(['catsystem2', 'nscripter2', 'tyranoscript'])
+
 /** The optional parser key an engine edits beside its box sizes. */
 const SIZE_FIELDS: Record<string, { key: string; label: string; min: number; max: number; name: string }> = {
   // BGI draws each message at a font size the build can lower.
@@ -179,9 +182,9 @@ export function TextBoxPage(): JSX.Element {
           {engine === 'siglus' && (
             <MessageFontSection project={data.project} onSaved={refreshProject} onDirtyChange={setFontDirty} />
           )}
-          {/* The parser keys are read by the Kirikiri parser; a BGI, Artemis, CatSystem2 or NScripter2 import never looks
-              at them. CatSystem2 and NScripter2 get no Parser card at all. */}
-          {engine === 'catsystem2' || engine === 'nscripter2' ? null : PARSER_IS_KIRIKIRIS.has(engine) ? (
+          {/* The parser keys are read by the Kirikiri parser; a BGI, Artemis, CatSystem2, NScripter2 or TyranoScript import
+              never looks at them. */}
+          {NO_PARSER_CARD.has(engine) ? null : PARSER_IS_KIRIKIRIS.has(engine) ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
                 The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools
