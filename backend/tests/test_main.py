@@ -2,15 +2,23 @@ import io
 import logging
 import os
 import socket
+import subprocess
+import sys
 import threading
+import time
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import uvicorn
 from uvicorn.logging import AccessFormatter
 
+from app.core.proc import kill_tree_by_pid
+from app.core.security import SESSION_COOKIE
+from app.db.models import Job
 from frontend_stale import is_stale
-from main import RedactTokenFilter, lan_urls, local_url, main, tsumugi_answers
+from main import RedactTokenFilter, Server, lan_urls, local_url, main, tsumugi_answers
 
 
 def test_urls(monkeypatch):
@@ -44,7 +52,7 @@ def test_main_prints_and_runs(monkeypatch, capsys):
     ran = {}
     monkeypatch.setattr("main.tsumugi_answers", lambda port: None)
     monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [])
-    monkeypatch.setattr("uvicorn.run", lambda app, host, port, **kw: ran.update(host=host, port=port, **kw))
+    monkeypatch.setattr("main.serve", lambda config: ran.update(vars(config)))
     monkeypatch.setattr("webbrowser.open", lambda url: ran.update(url=url))
     main([])
     out = capsys.readouterr().out
@@ -55,7 +63,7 @@ def test_main_no_browser(monkeypatch):
     ran = {}
     monkeypatch.setattr("main.tsumugi_answers", lambda port: None)
     monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [])
-    monkeypatch.setattr("uvicorn.run", lambda app, host, port, **kw: ran.update(host=host, **kw))
+    monkeypatch.setattr("main.serve", lambda config: ran.update(vars(config)))
     monkeypatch.setattr("webbrowser.open", lambda url: ran.update(url=url))
     main(["--no-browser"])
     assert "url" not in ran and ran["host"] == "0.0.0.0"
@@ -90,7 +98,7 @@ def test_a_second_start_opens_the_running_server_and_kills_nothing(monkeypatch, 
     calls = []
     monkeypatch.setattr("main.tsumugi_answers", lambda port: True)
     monkeypatch.setattr("app.core.proc.kill_orphans", lambda: calls.append("kill"))
-    monkeypatch.setattr("uvicorn.run", lambda *a, **k: calls.append("run"))
+    monkeypatch.setattr("main.serve", lambda config: calls.append("run"))
     monkeypatch.setattr("webbrowser.open", lambda url: calls.append("open"))
     main(argv)
     assert calls == ["open"] * opened
@@ -129,3 +137,91 @@ def test_tsumugi_answers_tells_our_page_from_another_and_from_nothing():
             server.shutdown()
             server.server_close()
     assert tsumugi_answers(ours.server_port) is None
+
+
+def test_a_stop_ends_an_open_job_stream(app, project_ctx):
+    """A page that follows a run keeps its stream open, and uvicorn waits for every open connection."""
+    with project_ctx.Session() as db:
+        job = Job(status="running", stage="draft")
+        db.add(job)
+        db.commit()
+        url = f"/api/projects/{project_ctx.slug}/jobs/{job.id}/stream"
+    app.state.sessions.add("sid")
+    server = Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    conn = HTTPConnection("127.0.0.1", server.servers[0].sockets[0].getsockname()[1], timeout=10)
+    conn.request("GET", url, headers={"Cookie": f"{SESSION_COOKIE}=sid"})
+    res = conn.getresponse()
+    assert res.status == 200
+
+    server.should_exit = True  # what Ctrl+C sets
+    thread.join(5)
+
+    ended = not thread.is_alive()
+    server.force_exit = True  # a failed run must not leave the server behind
+    assert ended
+    assert b"event: job" in res.read()  # a cut stream would raise IncompleteRead
+
+
+def test_the_process_ends_while_a_worker_pool_is_busy():
+    """Python waits for a pool to work off its whole queue before it exits, so a run would go on unseen."""
+    code = (
+        "import atexit, time, main\n"
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "atexit.register(print, 'hook ran')\n"
+        "ThreadPoolExecutor(1).submit(time.sleep, 60)\n"
+        "main.end_process()\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stdout.strip()) == (0, "hook ran"), done.stderr
+
+
+def _runs(pid: int) -> bool:
+    if sys.platform == "win32":
+        return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_the_process_ends_with_no_tool_left_running(tmp_path):
+    """The workers are still alive while the exit kills their tools one by one, and each would start its next one."""
+    pids = tmp_path / "pids"
+    code = f"""
+import subprocess, sys, threading, time
+import main
+from app.core import proc
+
+kill_tree = proc.kill_tree
+def slow_kill(child):  # as slow as taskkill
+    kill_tree(child)
+    time.sleep(0.3)
+proc.kill_tree = slow_kill
+
+def work():
+    with proc.owned_by(("slug", 1)):
+        while True:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], **proc.NEW_GROUP)
+            with open({str(pids)!r}, "a") as f:
+                f.write(f"{{child.pid}}\\n")
+            with proc.tracked(child):
+                child.wait()
+
+for _ in range(3):
+    threading.Thread(target=work, daemon=True).start()
+while len(proc._live) < 3:
+    time.sleep(0.02)
+main.end_process()
+"""
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], timeout=30, check=True)
+    started = [int(pid) for pid in pids.read_text().split()]
+    left = [pid for pid in started if _runs(pid)]
+    for pid in left:
+        kill_tree_by_pid(pid)
+    assert len(started) >= 3 and left == []
