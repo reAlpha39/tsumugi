@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.engines.pe import read_resource
 
-CHECKED = ("this game's exe checks app.asar and would not start with a patched one, so Tsumugi cannot patch this game")
+CHECKED = "this game's exe checks app.asar and would not start with a patched one, so Tsumugi cannot patch this game"
 
 _SWITCHES = b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"  # then a version byte, a length byte and one character per switch
 _CHECK = 4  # the place of the archive check in them
