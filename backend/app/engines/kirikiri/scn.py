@@ -6,6 +6,7 @@ tag masking, QC, prompts and grid already understand (`mask` with a default Pars
 translation back.
 """
 
+import functools
 import hashlib
 import json
 import re
@@ -144,10 +145,15 @@ def _check(source: Psb, written: Psb, asked: Mapping[PsbPath, str]) -> None:
     """Only the asked places differ, and each holds its text."""
     if not source.changed_paths(written) <= asked.keys():
         raise PsbError("the written script changed something else")
+
+    @functools.cache  # many asked paths share their lists: each is decoded once
+    def values(node: Node, by_name: bool):
+        return written.fields(node) if by_name else written.items(node)
+
     for path, text in asked.items():
         node = written.root
         for step in path:
-            node = written.fields(node)[step] if isinstance(step, str) else written.items(node)[step]
+            node = values(node, isinstance(step, str))[step]
         if written.text(node) != text:
             raise PsbError("the written script does not hold its translation")
 

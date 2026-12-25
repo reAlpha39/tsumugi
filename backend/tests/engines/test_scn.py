@@ -195,12 +195,14 @@ def test_fancy_quotes(text, expected):
 
 
 def test_writes_message_and_name_where_each_goes():
-    data = scn_file([["創眞", [[None, "あ", 1, "あ", "あ"]], None], ["創眞", None, "い"], ["創眞", None, "う"]])
-    new = write(data, {0: ("Souma", 'A\r\n"b"'), 1: ("Souma", "B")})
+    own = ["創眞", [["ソーマ", "え", 1, "え", "え"]], None]  # the language has its own name slot
+    data = scn_file([["創眞", [[None, "あ", 1, "あ", "あ"]], None], ["創眞", None, "い"], ["創眞", None, "う"], own])
+    new = write(data, {0: ("Souma", 'A\r\n"b"'), 1: ("Souma", "B"), 3: ("Souma", "C")})
     assert first_scene(new)["texts"] == [
         ["Souma", [[None, "A\\n“b”", None, "あ", "あ"]], None],
         ["創眞", "Souma", "B"],
         ["創眞", None, "う"],
+        ["創眞", [["Souma", "C", None, "え", "え"]], None],  # the internal name stays
     ]
 
 
@@ -246,14 +248,14 @@ def test_equal_choices_keep_their_own_text_and_the_copies_follow():
 
 
 @pytest.mark.parametrize(
-    "wrong",
+    "wrong, reason",
     [
-        lambda edits: {**edits, ("scenes", 0, "texts", 1, 2): "x"},  # another line changed too
-        lambda edits: {},  # the translation is missing
+        (lambda edits: {**edits, ("scenes", 0, "texts", 1, 2): "x"}, "changed something else"),  # another line too
+        (lambda edits: {}, "does not hold its translation"),  # the translation is missing
     ],
 )
-def test_refuses_a_file_that_is_not_what_was_asked(wrong, monkeypatch):
+def test_refuses_a_file_that_is_not_what_was_asked(wrong, reason, monkeypatch):
     real = Psb.write
     monkeypatch.setattr(Psb, "write", lambda self, edits: real(self, wrong(edits)))
-    with pytest.raises(PsbError):
+    with pytest.raises(PsbError, match=reason):
         write(scn_file([[None, None, "あ"], [None, None, "い"]]), {0: (None, "A")})
