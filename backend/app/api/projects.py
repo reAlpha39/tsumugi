@@ -37,7 +37,7 @@ from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import semantic_collisions
-from app.importer import ORPHANED, ImportSummary, apply_import
+from app.importer import ORPHANED, ImportSummary, _file_key, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
@@ -397,7 +397,7 @@ def import_error_body(e: Exception) -> tuple[int, dict] | None:
             return 409, {"detail": "needs_extraction", "message": NEEDS_EXTRACTION_MESSAGE}
         case EncryptedArchive():
             return 409, {"detail": "encrypted", "message": ENCRYPTED_MESSAGE}
-        case ImportFailed():  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
+        case ImportFailed():  # line_no 0 means no line: the failure is about a whole script, archive or folder
             line = e.line_no or None
             body = {"detail": "parse_error", "file": e.relative_path, "line": line, "reason": e.reason}
             if e.events:
@@ -480,6 +480,7 @@ def _import(
                     "line_ids": [],
                     "data": {},
                 })
+            _refuse_unreadable(db, result)
             summary = _apply(db, project, result, adapter)
             if result.parser_keys:
                 project.parser_config = {**project.parser_config, **result.parser_keys}
@@ -551,6 +552,16 @@ def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None
         raise HTTPException(
             status_code=409, detail="a job is queued, running or paused; stop it or let it finish before importing"
         )
+
+
+def _refuse_unreadable(db: Session, result: ImportResult) -> None:
+    """`apply_import` orphans every line of a file the result lacks, and orphans are never matched again: a script
+    that could not be read must stop the import while the project has lines from it."""
+    query = db.query(ScriptFile.relative_path).join(Line, Line.file_id == ScriptFile.id)
+    with_lines = {_file_key(path) for (path,) in query.filter(Line.status != ORPHANED).distinct()}
+    for rel, reason in result.unreadable_reasons.items():
+        if _file_key(rel) in with_lines:
+            raise ImportFailed(rel, 0, f"{reason}. The project has lines from this script, so nothing was imported.")
 
 
 def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineAdapter) -> ImportSummary:

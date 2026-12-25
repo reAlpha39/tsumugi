@@ -171,7 +171,7 @@ class KirikiriAdapter(EngineAdapter):
         if not scripts:
             raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        keys, note, unreadable = {}, None, []
+        keys, note, unreadable = {}, None, {}
         if any(is_scn(rel) for rel, _ in scripts):
             files, unreadable = self._stage_scn_files(stage, scripts)
         else:
@@ -185,7 +185,8 @@ class KirikiriAdapter(EngineAdapter):
             ]
             _check_unique_basenames(f.relative_path for f in files)
         return ImportResult(
-            sorted(files, key=lambda f: f.relative_path), encrypted_found, keys, note, unreadable=unreadable
+            sorted(files, key=lambda f: f.relative_path), encrypted_found, keys, note,
+            unreadable=list(unreadable), unreadable_reasons=unreadable,
         )
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
@@ -256,9 +257,11 @@ class KirikiriAdapter(EngineAdapter):
         messages = [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash) for r in regions]
         return ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages)
 
-    def _stage_scn_files(self, stage: Path, scripts: list[tuple[str, bytes]]) -> tuple[list[ExtractedFile], list[str]]:
+    def _stage_scn_files(
+        self, stage: Path, scripts: list[tuple[str, bytes]]
+    ) -> tuple[list[ExtractedFile], dict[str, str]]:
         """Spec 2.3: each readable .scn is staged as it is, for the export to start from. Returns the files that hold
-        text and the names of those that could not be read."""
+        text, and why each unreadable one could not be read, by name in sorted order."""
         _check_unique_basenames(rel for rel, _ in scripts)
         files, unreadable = [], {}
         for rel, data in scripts:
@@ -276,7 +279,7 @@ class KirikiriAdapter(EngineAdapter):
                 raise ImportFailed("", 0, "the .scn scripts hold no text")
             rel, reason = next(iter(unreadable.items()))
             raise ImportFailed("", 0, f"none of the {len(scripts)} .scn scripts gave any text. {rel}: {reason}")
-        return files, sorted(unreadable)
+        return files, dict(sorted(unreadable.items()))
 
     def export_scripts(
         self,
