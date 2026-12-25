@@ -343,6 +343,22 @@ def test_a_cut_off_install_is_put_right_by_the_next(tmp_path, cut):
     assert game.listing() == game.shipped
 
 
+def test_an_original_backed_up_during_the_copy_is_not_written_over(tmp_path, monkeypatch):
+    game = Game(tmp_path)
+    real = installer.rewrite
+
+    def another_project_installs(source, files, target):
+        sha256 = real(source, files, target)
+        game.target.rename(game.backup)
+        game.target.write_bytes(b"another patch")
+        return sha256
+
+    monkeypatch.setattr(installer, "rewrite", another_project_installs)
+    game.install()
+
+    assert game.listing() == {ARCHIVE: game.sha, BACKUP: game.shipped[ARCHIVE]}
+
+
 def test_uninstall_gives_the_folder_back_as_shipped(tmp_path):
     game = Game(tmp_path)
     game.install()
