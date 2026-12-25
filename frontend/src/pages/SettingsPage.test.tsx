@@ -60,6 +60,7 @@ function renderSettings(
           <Route path="/p/:slug">{settingsRoute}</Route>
           <Route path="/p/:slug/pipeline" element={<div>Run page</div>} />
           <Route path="/p/:slug/triage" element={<div>Triage page</div>} />
+          <Route path="/" element={<div>Projects page</div>} />
         </Routes>
       </HostActionsContext.Provider>
     </IsHostContext.Provider>,
@@ -650,3 +651,15 @@ test('changing blank-line messages says to re-import', async () => {
 })
 
 beforeEach(mountToaster)
+
+test('saving another workspace goes to Projects, with no question about unsaved changes', async () => {
+  vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...settings.host, codex_path: null, workspace_root: 'D:/ws' })
+  const { router } = renderSettings('access', { isHost: true })
+  const field = await screen.findByLabelText('Workspace root')
+  await userEvent.clear(field)
+  await userEvent.type(field, 'D:/ws')
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(await screen.findByText('Projects page')).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/')
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})

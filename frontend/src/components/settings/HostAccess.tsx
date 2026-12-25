@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { putHostSettings, putLanHostActions, regenerateToken } from '../../services/api'
 import type { HostSettings } from '../../types'
 import { BusyButton } from '../common/BusyButton'
@@ -32,10 +33,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function HostAccess({
   host,
   onDirtyChange,
+  onWorkspaceChange,
 }: {
   host: HostSettings
   onDirtyChange?: (dirty: boolean) => void
+  onWorkspaceChange?: () => void
 }) {
+  const restartNote = useId()
   const [bindHost, setBindHost] = useState(host.bind_host)
   const [port, setPort] = useState(String(host.port))
   const [workspace, setWorkspace] = useState(host.workspace_root)
@@ -78,16 +82,20 @@ export function HostAccess({
       setAgy(result.agy_path ?? '')
       setCodex(result.codex_path ?? '')
       setToolsDir(result.user_tools_dir ?? '')
-      markSaved([
-        result.bind_host,
-        String(result.port),
-        result.workspace_root,
-        result.locale_emulator_path ?? '',
-        result.agy_path ?? '',
-        result.codex_path ?? '',
-        result.user_tools_dir ?? '',
-      ])
-      setSaved(true)
+      // Flushed, so the page is no longer unsaved when onWorkspaceChange leaves it.
+      flushSync(() => {
+        markSaved([
+          result.bind_host,
+          String(result.port),
+          result.workspace_root,
+          result.locale_emulator_path ?? '',
+          result.agy_path ?? '',
+          result.codex_path ?? '',
+          result.user_tools_dir ?? '',
+        ])
+        setSaved(true)
+      })
+      if (result.workspace_root !== host.workspace_root) onWorkspaceChange?.()
     } catch (err) {
       showError(detailMessage(err, 'Could not save the host settings.'))
     } finally {
@@ -127,11 +135,12 @@ export function HostAccess({
           <div className="@container">
             <div className="grid max-w-xl grid-cols-1 @min-[560px]:grid-cols-2 gap-3">
               <Field label="Bind host">
-                <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
+                <input className={input} aria-describedby={restartNote} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
               </Field>
               <Field label="Port">
-                <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
+                <input className={input} aria-describedby={restartNote} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
               </Field>
+              <p id={restartNote} className="-mt-3 text-meta text-muted @min-[560px]:col-span-2">Bind host and port take effect after restart.</p>
               <div className="@min-[560px]:col-span-2">
                 <Field label="Workspace root">
                   <input className={input} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
@@ -165,13 +174,7 @@ export function HostAccess({
             <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
               Save host settings
             </BusyButton>
-            {saved ? (
-              <span role="status" className="text-muted">
-                Saved. Takes effect after restart.
-              </span>
-            ) : (
-              <span className="text-muted">Takes effect after restart.</span>
-            )}
+            {saved && <span role="status" className="text-muted">Saved.</span>}
           </div>
           {saveError && <NoticeBox tone="error">{saveError}</NoticeBox>}
         </div>

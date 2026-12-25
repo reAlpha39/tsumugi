@@ -82,6 +82,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
   { path: '/new', name: 'new project' },
+  { path: '/settings/access', name: 'host and access outside a project' },
   ...['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),

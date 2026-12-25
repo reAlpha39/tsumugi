@@ -15,7 +15,7 @@ import { Pager } from '../components/common/Pager'
 import { usePageSize } from '../components/common/usePageSize'
 import { useListFilters } from '../components/projects/useListFilters'
 import { useSearchShortcut } from '../hooks/useSearchShortcut'
-import { HostActionsContext } from '../context'
+import { HostActionsContext, IsHostContext } from '../context'
 import { listProjects } from '../services/api'
 import type { ProjectOut } from '../types'
 
@@ -24,6 +24,7 @@ export function ProjectsPage() {
   const [failed, setFailed] = useState(false)
   const [deleting, setDeleting] = useState<ProjectOut | null>(null)
   const hostActions = useContext(HostActionsContext)
+  const isHost = useContext(IsHostContext)
   const filters = useListFilters()
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -61,6 +62,9 @@ export function ProjectsPage() {
         </div>
         {failed && <NoticeBox tone="error">Could not load the projects.</NoticeBox>}
         {projects?.length === 0 && <p className="text-muted">No projects yet.</p>}
+        {isHost && (failed || projects?.length === 0) && (  // Settings is inside a project, and there is none to open
+          <Link to="/settings/access" className="self-start text-indigo hover:underline">Host and access</Link>
+        )}
         {projects && total > 0 && (
           <>
             <Card as="section" aria-labelledby="all-projects">

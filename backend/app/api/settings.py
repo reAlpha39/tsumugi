@@ -6,23 +6,26 @@ Runner routes are open to any session (the Settings screen is usable from the LA
 the data: a stored key is bound to the base_url it was entered for (see core.secrets), runner names are
 unique case-insensitively and restricted to safe characters. A rename carries its key only when the
 base_url and type stay the same. An agy runner has no base_url and no key.
-Host settings (paths the host later executes) are host-only, and are only saved to settings.json: the
-running server keeps its own until it restarts. The one exception is the LAN host-actions switch, which
-is also host-only but applies at once. The CLI custom agent switch is open to any session, as runners are,
-and applies at once."""
+Host settings (paths the host later executes) are host-only. The paths and the LAN host-actions switch apply at
+once; the bind host and port are only saved to settings.json, and the running server keeps its own until it
+restarts. The CLI custom agent switch is open to any session, as runners are, and applies at once."""
 
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.agy_usage import UsageSnapshot
 from app.core.config import AssistantSettings, RunnerConfig, Settings, load_settings, save_changes
+from app.core.proc import drop_all_owners
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
+from app.db.session import has_live_job, open_db
 from app.translation.prepare_style import BASE_GUIDE_CUT, BASE_STYLE_GUIDE, base_style_guide_text
 from app.translation.runners import is_openrouter
+from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/settings")
 
@@ -64,6 +67,9 @@ class CliGuardBody(BaseModel):
 
 
 _CLEARABLE = {"locale_emulator_path", "agy_path", "codex_path", "user_tools_dir"}
+_LIVE = _CLEARABLE | {"workspace_root"}  # the host settings that apply on save; the server listens on the other two
+WORKSPACE_BUSY = ("a job is queued, running or paused, or the assistant or a prompt try is working; "
+                  "stop it or let it finish before changing the workspace")
 
 
 def _runners_view(settings: Settings) -> list[dict]:
@@ -254,8 +260,22 @@ def remove_key(name: str, request: Request) -> None:
             delete_key(name)
 
 
+def _check_new_workspace(app: FastAPI, root: Path) -> None:
+    if not root.is_absolute() or (root.exists() and not root.is_dir()):
+        raise HTTPException(status_code=422, detail="Workspace root must be the full path to a folder")
+    try:
+        busy = app.state.assistant_turns.busy() or has_active_try() or has_live_job()
+    except SQLAlchemyError:
+        if app.state.settings.workspace_root.is_dir():
+            raise
+        busy = False  # the old workspace's drive is gone: nothing there to protect, and it must be possible to leave
+    if busy:  # it would go on in the old workspace, where no page can show or stop it
+        raise HTTPException(status_code=409, detail=WORKSPACE_BUSY)
+
+
 @router.put("/host", dependencies=[Depends(require_host)])
 def put_host(body: HostBody, request: Request) -> dict:
+    app = request.app
     sent = body.model_dump(exclude_unset=True)
     update = {k: v for k, v in sent.items() if v is not None or k in _CLEARABLE}
     le = update.get("locale_emulator_path")
@@ -263,8 +283,17 @@ def put_host(body: HostBody, request: Request) -> dict:
         path = Path(le)
         if not (path.is_file() and path.suffix.lower() == ".exe"):
             raise HTTPException(status_code=422, detail="Locale Emulator must be the path to LEProc.exe, an existing .exe file")
-    with request.app.state.settings_lock:  # app.state.settings is left alone: these take effect after a restart
-        return _host_view(save_changes(**update))
+    with app.state.settings_lock:
+        # compared, because the form sends every field on each save
+        moved = update.get("workspace_root", app.state.settings.workspace_root) != app.state.settings.workspace_root
+        if moved:
+            _check_new_workspace(app, update["workspace_root"])
+        saved = save_changes(**update)
+        app.state.settings = app.state.settings.model_copy(update={k: v for k, v in update.items() if k in _LIVE})
+        if moved:
+            drop_all_owners()
+            open_db.cache_clear()  # Windows cannot move or delete the old workspace while its databases are open
+        return _host_view(saved)
 
 
 @router.put("/lan-host-actions", dependencies=[Depends(require_host)])

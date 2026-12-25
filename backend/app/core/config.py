@@ -104,8 +104,8 @@ def save_settings(s: Settings) -> None:
 
 
 def save_changes(**changes) -> Settings:
-    """Writes the changes on top of what settings.json holds, not on top of the running settings, so host
-    settings saved for the next start survive any other save. Returns the settings as saved."""
+    """Writes the changes on top of what settings.json holds, not on top of the running settings, so a bind host
+    and port saved for the next start survive any other save. Returns the settings as saved."""
     saved = load_settings().model_copy(update=changes)
     save_settings(saved)
     return saved

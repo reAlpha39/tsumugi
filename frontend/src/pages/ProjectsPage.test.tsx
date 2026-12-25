@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router'
-import { HostActionsContext } from '../context'
+import { HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
 import { project } from '../test/factories'
 import type { ProjectOut } from '../types'
@@ -256,6 +256,21 @@ test('no projects shows only No projects yet and New project', async () => {
   expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new')
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   expect(screen.queryByRole('region')).not.toBeInTheDocument()
+})
+
+test.each([[[], true], [[], false], [[project()], true]])('Host and access is offered to the host when there is no project to open it from', async (list, isHost) => {
+  vi.spyOn(api, 'listProjects').mockResolvedValue(list)
+  render(<MemoryRouter><IsHostContext.Provider value={isHost}><ProjectsPage /></IsHostContext.Provider></MemoryRouter>)
+  await screen.findByText(list.length ? 'Sample' : 'No projects yet.')
+  const link = screen.queryByRole('link', { name: 'Host and access' })
+  if (isHost && !list.length) expect(link).toHaveAttribute('href', '/settings/access')
+  else expect(link).not.toBeInTheDocument()
+})
+
+test('a workspace that cannot be read still offers Host and access to the host', async () => {
+  vi.spyOn(api, 'listProjects').mockRejectedValue(new api.ApiError(500, {}))
+  render(<MemoryRouter><IsHostContext.Provider value><ProjectsPage /></IsHostContext.Provider></MemoryRouter>)
+  expect(await screen.findByRole('link', { name: 'Host and access' })).toHaveAttribute('href', '/settings/access')
 })
 
 test('a project with no lines reads 0 of 0 lines and Not started', async () => {
