@@ -41,7 +41,7 @@ def test_nothing_changed_gives_the_same_bytes():
         ("LOOP", [var(), number(0)]), gosub("ES.SEL.SET", "はい"), ("CG", [const("絵")]), ("RETURN", []),
     ])
     done = write(source, {}, {}, ())
-    assert done == (source.blob, (), ())
+    assert done == (source.blob, (), (), ())
 
 
 @pytest.mark.parametrize("original,english,listed,expected", [
@@ -57,7 +57,7 @@ def test_nothing_changed_gives_the_same_bytes():
     ("朝だ。", "Morning.", (), "Morning."),
     ("（朝か。）", "(Morning?)", (), "(Morning?)"),
     ("脩平「うん」", "Yeah.", (), "脩平「Yeah.」"),
-    ("よちよち（泣）", "(There, there.)", ("【脩平】",), "(There, there.)"),
+    ("よちよち（泣）", "(There, there.)", ("【脩平】",), "よちよち（There, there.）"),
     ("　「うん」", "Yeah.", ("【脩平】",), "　「Yeah.」"),
 ])
 def test_only_the_sentence_changes(original, english, listed, expected):
@@ -287,14 +287,41 @@ def raw_const(body):
     return 3, b"M" + struct.pack("<H", len(quoted)) + quoted
 
 
-@pytest.mark.parametrize("original", [
-    "【脩平】（ため息）「はい」", "【脩平】「え」（笑）", "【脩平】ため息", f"{CODE}【脩平】（ため息）「はい」",
-])
-def test_a_tag_that_cannot_be_placed_leaves_the_line(original):
-    source = read(line(original))
+def test_a_tag_that_cannot_be_placed_leaves_the_line():
+    source = read(line("【脩平】ため息"))
     done = write(source, {0: "Yes."}, {}, ("【脩平】",))
     assert done.blob == source.blob
     assert done.skipped == (0,)
+
+
+@pytest.mark.parametrize("original,expected", [
+    ("通行人「こんにちは」", "通行人「Hello.」"),
+    ("【脩平】（ため息）「はい」", "【脩平】（ため息）「Hello.」"),
+    ("【脩平】「え」（笑）", "【脩平】「え」（Hello.）"),
+    (f"{CODE}【脩平】（ため息）「はい」", f"{CODE_00}【脩平】（ため息）「Hello.」"),
+    ("　【脩平】（ため息）「はい」", "　【脩平】（ため息）「Hello.」"),
+    ("　【脩平】「はい」", "　【脩平】「Hello.」"),
+])
+def test_ordinary_text_before_the_marks_stays_and_is_listed(original, expected):
+    done, values = written(read(line(original)), {0: "Hello."}, listed=("【脩平】",))
+    assert values[0] == text(expected)
+    assert (done.skipped, done.kept) == ((), (0,))
+
+
+@pytest.mark.parametrize("command,english,expected", [
+    (gosub("ES.SEL.SET", "一緒に帰る（好感度が上がる）"), "(Affection up)", "一緒に帰る（Affection up）"),
+    (("LET", [var(), const("削除しますか「はい」")]), "Yes", "削除しますか「Yes」"),
+])
+def test_only_the_marked_part_of_a_choice_or_string_is_replaced(command, english, expected):
+    done, values = written(read([command]), {0: english}, listed=("【脩平】",))
+    assert values[1] == const(expected)[1]
+    assert done.kept == (0,)
+
+
+@pytest.mark.parametrize("original", ["【脩平】「うん」", "　「うん」", f"{CODE}「うん」"])
+def test_a_speaker_a_blank_or_a_voice_code_is_not_listed(original):
+    done, _ = written(read(line(original)), {0: "Yeah."}, listed=("【脩平】",))
+    assert done.kept == ()
 
 
 @pytest.mark.parametrize("original,listed,expected", [
@@ -346,8 +373,43 @@ def test_a_spelled_mark_with_an_unknown_code_is_left_alone():
     assert (done.blob, done.skipped) == (source.blob, (0,))
 
 
-@pytest.mark.parametrize("original", ["　【脩平】（ため息）「はい」", "　【脩平】「はい」"])
-def test_an_indented_line_keeps_its_name_tag(original):
-    source = read(line(original))
-    done, _ = written(source, {0: "Yes."}, listed=("【脩平】",))
-    assert (done.blob, done.skipped) == (source.blob, (0,))
+@pytest.mark.parametrize("pieces,english,expected", [
+    ((var(), "「やあ」"), "Hi.", "「Hi.」"),
+    ((var(), "「やあ」"), "「Hi.」", "「Hi.」"),
+    ((var(), "『やあ』"), "『Hi.』", "『Hi.』"),
+    ((var(), "（やあ）"), "(Hi.)", "（Hi.）"),
+    ((var(), "「「え」と言った」"), "I said 'huh'.", "「I said 'huh'.」"),
+])
+def test_a_variable_before_the_marks_is_the_speaker(pieces, english, expected):
+    done, values = written(read(line(*pieces)), {0: english}, listed=("【脩平】",))
+    assert values[:2] == [var()[1], text(expected)]
+    assert (done.dropped, done.skipped, done.kept) == ((), (), ())
+
+
+def test_a_variable_before_a_quote_that_ends_early_is_in_the_sentence():
+    done, values = written(read(line(var(), "「あ」だ")), {0: "Ah."})
+    assert values[:2] == [b"", text("Ah.")]
+    assert done.dropped == (0,)
+
+
+@pytest.mark.parametrize("shown", [var()[1], const("Yui")[1], const("？？？")[1], const("BGM\\name")[1]],
+                         ids=["a variable", "plain English", "marks", "a path"])
+def test_a_shown_name_that_is_no_japanese_constant_is_not_written(shown):
+    source = read([("GOSUB", [const("ES.CHAR.NAME"), const("【脩平】"), (3, shown)])])
+    done = write(source, {}, {"脩平": "Shuhei"}, ())
+    assert done.blob == source.blob
+    assert unnamed_names(source, {"脩平": "Shuhei"}) == ["【脩平】"]
+
+
+@pytest.mark.parametrize("value", ["BGM\\日常.ogg", "立ち絵/ユイ.png", "動画.mp4", "明朝", "メイリオ", "游明朝"])
+def test_a_file_name_or_a_font_is_a_setting(value):
+    source = read([("LET", [var(), const(value)])])
+    done = write(source, {0: "x"}, {}, ())
+    assert done.blob == source.blob
+    assert done.skipped == (0,)
+
+
+@pytest.mark.parametrize("value", ["明朝は早いぞ", "版は1.0です"])
+def test_a_sentence_that_looks_like_a_setting_is_written(value):
+    _, values = written(read([("LET", [var(), const(value)])]), {0: "Early."})
+    assert values[1] == const("Early.")[1]

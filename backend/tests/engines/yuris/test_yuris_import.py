@@ -242,3 +242,16 @@ def test_a_bad_command_list_is_an_import_failure_naming_it(tmp_path):
     with pytest.raises(ImportFailed, match="not a command list") as e:
         import_folder(pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES}, command_list=b"YSCM"), tmp_path)
     assert e.value.relative_path == "ysbin/ysc.ybn"
+
+
+@pytest.mark.parametrize("broken,sidecar,reason", [
+    (b"junk", None, "not a YSTB script"),
+    (build_ybn([("WORD", [text("一")]), ("WORD", [])]), [], "a text command has no value"),
+    (None, None, "its JSON is missing or unusable; run Extract with bundled tools again"),
+], ids=["not a script", "no entries can be read", "no JSON"])
+def test_an_unreadable_script_has_a_reason(tmp_path, broken, sidecar, reason):
+    folder = pairs(tmp_path, {"ysbin/yst00001.ybn": ENTRIES, "ysbin/yst00002.ybn": sidecar},
+                   blobs={"ysbin/yst00002.ybn": broken} if broken else None)
+    res = import_folder(folder, tmp_path)
+    assert res.unreadable_reasons == {"ysbin/yst00002.ybn": reason}
+    assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn"]

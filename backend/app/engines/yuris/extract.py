@@ -23,12 +23,13 @@ class Extracted:
     """What an extraction read. `scripts` and `entries` hold every story script that could be read, by entry
     name with its folder (`ysbin/yst00001.ybn`): the raw bytes, and its entries (`[]` for a script with no text).
     `command_list` is `ysc.ybn` at its own entry name. `archives` are the ones that held scripts, in read order, and
-    `unreadable` the story scripts that could not be read, sorted."""
+    `unreadable` the story scripts that could not be read, sorted, with their own bytes in `raw_unreadable`."""
     scripts: dict[str, bytes]
     entries: dict[str, list[dict]]
     command_list: tuple[str, bytes]
     archives: list[Path]
     unreadable: list[str]
+    raw_unreadable: dict[str, bytes]
 
 
 def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
@@ -100,4 +101,4 @@ def extract_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log)
         first, reason = next(iter(unreadable.items()))
         raise ImportFailed(first, 0, f"no script could be read: {reason}")
     return Extracted({rel: scripts[rel] for rel in entries}, entries, (command_rel, scripts[command_rel]), archives,
-                     sorted(unreadable))
+                     sorted(unreadable), {rel: scripts[rel] for rel in unreadable})

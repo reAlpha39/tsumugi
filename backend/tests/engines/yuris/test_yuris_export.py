@@ -5,6 +5,7 @@ The scripts are small real `.ybn` files (`tests/helpers/ybn.py`), so a build is 
 
 import json
 import logging
+import struct
 import subprocess
 from pathlib import Path
 
@@ -263,8 +264,8 @@ def test_the_build_log_names_what_was_left(tmp_path, caplog):
 
 
 @pytest.mark.parametrize("names,expected", [
-    ({}, "2 names in the game's name list have no English: 【脩平】, 【少女】"),
-    ({"脩平": "Shuhei"}, "1 name in the game's name list has no English: 【少女】"),
+    ({}, "2 names in the game's name list stay Japanese: 【脩平】, 【少女】"),
+    ({"脩平": "Shuhei"}, "1 name in the game's name list stays Japanese: 【少女】"),
 ])
 def test_names_left_in_japanese_are_logged_once(tmp_path, caplog, names, expected):
     """Also when no name has English, so the script with the list is not written at all."""
@@ -301,20 +302,6 @@ def test_the_export_runs_no_program(tmp_path, monkeypatch):
     monkeypatch.setattr(scn, "run_tool", never)
     monkeypatch.setattr(subprocess, "Popen", never)
     assert exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Shuhei"})
-
-
-def test_a_failed_tool_copy_leaves_no_temp_directory(tmp_path, monkeypatch):
-    """A missing `tool_dir` or a full disk fails the copy, and an empty temp folder must not be left behind."""
-    stage = tmp_path / "stage"
-    monkeypatch.setattr(adapter_module.tempfile, "mkdtemp", lambda: stage.mkdir() or str(stage))
-
-    def full_disk(*args, **kwargs):
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(adapter_module.shutil, "copytree", full_disk)
-    with pytest.raises(OSError, match="no space"):
-        adapter_module._nowrap_settings(load_settings())
-    assert not stage.exists()
 
 
 def one(ordinal, body, speaker=None):
@@ -408,3 +395,67 @@ def test_export_with_no_messages_is_nothing_to_export(tmp_path):
     _, w = imported(tmp_path)
     with pytest.raises(RuntimeError, match="nothing to export"):
         exported(w, {})
+
+
+def test_the_build_log_names_the_lines_that_keep_japanese_in_front(tmp_path, caplog):
+    files = {SCENARIO: ybn(line("通行人「やあ」"), line("こんにちは"), line("通行人「ね」")),
+             NAME_LIST: name_list("【脩平】")}
+    _, w = imported(tmp_path, files)
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, i, "Hi") for i in range(3)]}, names={"脩平": "Shuhei"})
+    assert caplog.messages == [f"{SCENARIO}: 2 lines keep the Japanese in front of their sentence (entries 0, 2)"]
+
+
+def test_a_variable_shown_name_takes_no_script_into_the_patch(tmp_path):
+    """Its English cannot be written, so a letter Shift-JIS cannot store refuses nothing either."""
+    calls = ybn([("GOSUB", [const("ES.CHAR.NAME"), const("【脩平】"), var()])])
+    _, w = imported(tmp_path, {SCENARIO: STORY_BLOB, NAME_LIST: calls})
+    written = exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Søren"})
+    assert [p.name for p in written] == ["yst00001.ybn"]
+
+
+@pytest.mark.parametrize("names,expected", [
+    ({"脩平": "Shuhei"}, ["The game has no list of names that we know, so the speakers' names stay Japanese"]),
+    ({}, []),
+])
+def test_a_game_with_no_name_list_is_said_once(tmp_path, caplog, names, expected):
+    files = {SCENARIO: ybn(line("こんにちは")), "ysbin/yst00003.ybn": ybn(line("二"))}
+    _, w = imported(tmp_path, files)
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names=names)
+    assert caplog.messages == expected
+
+
+OUT_OF_ORDER = "ysbin/yst00003.ybn"
+
+
+def unjoinable(blob):
+    """`blob` with a byte in its values that no attribute holds, so they cannot be joined again."""
+    end = 32 + sum(struct.unpack_from("<3I", blob, 12))  # header, commands, descriptors, values
+    size = struct.pack("<I", struct.unpack_from("<I", blob, 0x14)[0] + 1)
+    return blob[:0x14] + size + blob[0x18:end] + b"\0" + blob[end:]
+
+
+def test_a_script_that_cannot_be_written_back_says_what_to_do(tmp_path):
+    files = {SCENARIO: STORY_BLOB, OUT_OF_ORDER: unjoinable(ybn(line("一")))}
+    _, w = imported(tmp_path, files)
+    ours = {SCENARIO: [msg(w, 0, "Hello")]}
+    with pytest.raises(RuntimeError) as error:
+        exported(w, {**ours, OUT_OF_ORDER: [msg(w, 0, "One", rel=OUT_OF_ORDER)]})
+    assert str(error.value) == (
+        f"{OUT_OF_ORDER}: it cannot be written back unchanged, so its lines have to stay Japanese; "
+        "discard its translations to build the rest")
+    assert [p.name for p in exported(w, ours)] == ["yst00001.ybn"]
+
+
+@pytest.mark.parametrize("translated_list_line", [False, True])
+def test_a_name_list_that_cannot_be_written_back_stays_out(tmp_path, caplog, translated_list_line):
+    files = {SCENARIO: STORY_BLOB, NAME_LIST: unjoinable(name_list("【脩平】"))}
+    _, w = imported(tmp_path, files)
+    messages = {SCENARIO: [msg(w, 0, "Hello")]}
+    if translated_list_line:  # a name-list line is not used, so there is nothing to discard
+        messages[NAME_LIST] = [msg(w, 0, "Shuhei", rel=NAME_LIST)]
+    with caplog.at_level(logging.WARNING, logger=adapter_module.__name__):
+        written = exported(w, messages, names={"脩平": "Shuhei"})
+    assert [p.name for p in written] == ["yst00001.ybn"]
+    assert caplog.messages == [f"{NAME_LIST}: it cannot be written back unchanged, so its names stay Japanese"]

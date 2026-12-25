@@ -3,6 +3,7 @@ shared import follows."""
 
 import hashlib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -140,7 +141,8 @@ def test_an_unreadable_script_is_logged_and_reported_by_the_import_and_not_writt
     [warning] = [e for e in events if e.kind == "guard"]
     assert "yst00002" in warning.message and warning.data == {"unreadable": ["ysbin/yst00002.ybn"]}
     assert imported(events).data["unreadable"] == ["ysbin/yst00002.ybn"]
-    assert not (dump_dir(ctx) / "ysbin/yst00002.ybn").exists()
+    assert (dump_dir(ctx) / "ysbin/yst00002.ybn").read_bytes() == BROKEN  # so the import can say why
+    assert not (dump_dir(ctx) / "ysbin/yst00002.ybn.json").exists()
 
 
 def test_nothing_readable_ends_done_with_errors_without_importing(make, run_job):
@@ -285,3 +287,19 @@ def test_start_creates_an_extract_job_and_its_thread(make, tools, monkeypatch):
     assert started[0]["args"] == (ctx, tools.settings, job_id)
     job, _ = job_of(ctx, job_id)
     assert (job.stage, job.status, job.options) == ("extract", "queued", {"extract": True, "method": "cxdec"})
+
+
+@pytest.mark.parametrize("wiped", [False, True], ids=["old dump", "dump wiped"])
+def test_a_script_with_lines_that_can_no_longer_be_read_orphans_nothing(make, run_job, wiped):
+    ctx, game = make({**STORY, "ysbin/yst00002.ybn": story(OTHER)})
+    run_job(ctx)
+    with ctx.Session() as db:
+        before = [(x.id, x.status) for x in db.query(Line).order_by(Line.id)]
+    build_ypf(game / "pac" / "data.ypf", {**STORY, "ysbin/yst00002.ybn": BROKEN})
+    if wiped:
+        shutil.rmtree(dump_dir(ctx))
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert "nothing was imported" in [e for e in events if e.kind == "failed"][-1].message
+    with ctx.Session() as db:
+        assert [(x.id, x.status) for x in db.query(Line).order_by(Line.id)] == before

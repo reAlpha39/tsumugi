@@ -23,7 +23,6 @@ import logging
 import os
 import re
 import shutil
-import tempfile
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -42,9 +41,8 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import exportable, unstorable
-from app.engines.kirikiri import scn
 from app.engines.yuris import script as ybn
-from app.engines.yuris.script_write import Written, name_calls, name_english, unnamed_names, write
+from app.engines.yuris.script_write import Unchangeable, Written, name_writes, unnamed_names, write
 from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
@@ -71,35 +69,6 @@ def archive_order(path: Path) -> tuple:
     if m := _UPDATE_NAME.fullmatch(name):
         return (2, int(m[1]), "")
     return (1, 0, name)
-
-
-_NO_WRAP = 1_000_000
-_WRAP_SETTING = re.compile(r'(MonospaceCharactersPerLine"\s+value=")[^"\r\n]*(\")')
-
-
-def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
-    """Settings whose `tool_dir` is a copy of the bundled tools with VNTextPatch's re-wrapping turned off, and the
-    folder to delete afterwards. For the Artemis and AdvHD exports; Yu-ris writes its scripts itself.
-
-    VNTextPatch rewrites every message it writes, including the ones it was not asked to change: at the bundled
-    `MonospaceCharactersPerLine` of 50 it inserts a break into any message longer than that, so a script with one
-    translated line ships eleven lines nobody reviewed. Turning that setting off makes its writer leave a message
-    alone, which is what an untouched entry has to be. It is a setting of the tool, not an argument, so the tool is
-    copied beside a rewritten config; the bundled folder is never touched.
-    """
-    stage = Path(tempfile.mkdtemp())
-    try:
-        shutil.copytree(settings.tool_dir, stage / "tools")
-    except OSError:  # a missing `tool_dir`, a full disk: do not leave the empty folder behind
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    config = stage / "tools" / f"{scn.VNTEXTPATCH}.config"
-    text = config.read_text(encoding="utf-8-sig")
-    if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
-        shutil.rmtree(stage, ignore_errors=True)
-        raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
-    config.write_text(_WRAP_SETTING.sub(rf"\g<1>{_NO_WRAP}\g<2>", text), encoding="utf-8")
-    return settings.model_copy(update={"tool_dir": stage / "tools"}), stage
 
 
 def _is_script(rel: str) -> bool:
@@ -167,25 +136,32 @@ def _command_names(rel: str, data: bytes) -> tuple[str, ...]:
         raise ImportFailed(rel, 0, str(e)) from e
 
 
+_NO_SIDECAR = "its JSON is missing or unusable; run Extract with bundled tools again"
+
+
 def _read_scripts(folder: Path, story: list[str], names: Sequence[str]
-                  ) -> tuple[dict[str, tuple[bytes, bytes]], frozenset[str], list[str]]:
+                  ) -> tuple[dict[str, tuple[bytes, bytes]], frozenset[str], dict[str, str]]:
     """Each script that can be imported, as its own bytes and its JSON's, the names those scripts list for their
-    speakers, and the scripts with no usable JSON or that cannot be read."""
+    speakers, and why each of the others cannot be. The entries are taken here too: a script the export could not
+    take them from must not be staged, or it would refuse every build."""
     found: dict[str, tuple[bytes, bytes]] = {}
     listed: frozenset[str] = frozenset()
-    unreadable = []
+    unreadable: dict[str, str] = {}
     for rel in story:
-        raw = _read_sidecar(folder / f"{rel}.json")
-        if raw is None:
-            unreadable.append(rel)
-            continue
         data = (folder / rel).read_bytes()
         try:
-            listed |= ybn.listed_names([ybn.read(data, names)])
-        except ybn.ScriptError:
-            unreadable.append(rel)
+            script = ybn.read(data, names)
+            ybn.entries(script)
+            own = ybn.listed_names([script])
+        except ybn.ScriptError as e:
+            unreadable[rel] = str(e)
+            continue
+        raw = _read_sidecar(folder / f"{rel}.json")
+        if raw is None:
+            unreadable[rel] = _NO_SIDECAR
             continue
         found[rel] = data, raw
+        listed |= own
     return found, listed, unreadable
 
 
@@ -211,13 +187,12 @@ def _source_scripts(source: Path) -> tuple[dict[str, ybn.Script], frozenset[str]
 
 
 def _uses_english(script: ybn.Script, shown: Mapping[str, str]) -> bool:
-    """Whether the script's name list asks for a name that has English; refuses one the game cannot store."""
+    """Whether the script's name list gets an English name; refuses one the game cannot store."""
     used = False
-    for name, _ in name_calls(script):
-        english = name_english(name, shown)
-        if english and unstorable(english):
+    for name, _, english in name_writes(script, shown):
+        if unstorable(english):
             raise RuntimeError(f'the English name "{english}" for {name} has a letter Shift-JIS cannot store')
-        used = used or bool(english)
+        used = True
     return used
 
 
@@ -225,8 +200,8 @@ def _log_unnamed(scripts: Iterable[ybn.Script], shown: Mapping[str, str]) -> Non
     """One line for the whole build, from every name list, written or not."""
     names = list(dict.fromkeys(name for script in scripts for name in unnamed_names(script, shown)))
     if names:
-        logger.warning("%d %s no English: %s", len(names),
-                       "name in the game's name list has" if len(names) == 1 else "names in the game's name list have",
+        logger.warning("%d %s Japanese: %s", len(names),
+                       "name in the game's name list stays" if len(names) == 1 else "names in the game's name list stay",
                        ", ".join(names))
 
 
@@ -239,6 +214,8 @@ def _log_lines(rel: str, script: ybn.Script, written: Written) -> None:
          "translations left out, the game needs these lines as they are"),
         (written.dropped, "line written without the name variable in it",
          "lines written without the name variable in them"),
+        (written.kept, "line keeps the Japanese in front of its sentence",
+         "lines keep the Japanese in front of their sentence"),
     ):
         if found:
             logger.warning("%s: %d %s (%s %s)", rel, len(found), one if len(found) == 1 else many,
@@ -261,11 +238,20 @@ def _texts(source: Path, rel: str, script: ybn.Script, msgs: list[ExportMessage]
 
 
 def _write_script(source: Path, rel: str, script: ybn.Script, msgs: list[ExportMessage],
-                  shown: Mapping[str, str], listed: frozenset[str]) -> tuple[Written, int]:
-    """The script written in memory, and how many of its messages are in it."""
+                  shown: Mapping[str, str], listed: frozenset[str]) -> tuple[Written, int] | None:
+    """The script written in memory, and how many of its messages are in it. None for one that only the English names
+    would change and that cannot be written back: it stays out of the patch."""
+    texts: dict[int, str] = {}
     try:
         texts = _texts(source, rel, script, msgs)
         written = write(script, texts, shown, listed)
+    except Unchangeable as e:
+        found = ybn.entries(script)
+        if any(found[i].kind != "name" for i in texts):  # a name-list line is not used, so it is no translation
+            raise RuntimeError(f"{rel}: {e}, so its lines have to stay Japanese; "
+                               "discard its translations to build the rest") from e
+        logger.warning("%s: %s, so its names stay Japanese", rel, e)
+        return None
     except ybn.ScriptError as e:
         raise RuntimeError(f"{rel}: {e}") from e
     _log_lines(rel, script, written)
@@ -369,13 +355,15 @@ class YurisAdapter(EngineAdapter):
                 (stage / MANIFEST).write_bytes(manifest.read_bytes())
             scripts, listed, unreadable = _read_scripts(extracted_dir, story, names)
             if not scripts:
-                raise ImportFailed(unreadable[0], 0, f"no script could be read: {unreadable[0]} or its JSON is "
-                                                     "unusable; run Extract with bundled tools again")
+                first = next(iter(unreadable))
+                raise ImportFailed(first, 0, f"no script could be read: {first} or its JSON is "
+                                             "unusable; run Extract with bundled tools again")
             files = self._stage_scripts(stage, scripts, listed)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=sorted(unreadable))
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=list(unreadable),
+                            unreadable_reasons=unreadable)
 
     def _stage_scripts(self, stage: Path, scripts: dict[str, tuple[bytes, bytes]], listed: frozenset[str]
                        ) -> list[ExtractedFile]:
@@ -412,11 +400,15 @@ class YurisAdapter(EngineAdapter):
             if msgs and rel not in scripts:
                 raise StaleExport(rel)
         _log_unnamed(scripts.values(), shown)
+        if shown and not listed:
+            logger.warning("The game has no list of names that we know, so the speakers' names stay Japanese")
         built, total = {}, 0
         for rel, script in scripts.items():
             msgs = messages.get(rel, [])
             if _uses_english(script, shown) or msgs:
-                written, count = _write_script(source, rel, script, msgs, shown, listed)
+                if (got := _write_script(source, rel, script, msgs, shown, listed)) is None:
+                    continue
+                written, count = got
                 total += count
                 if count or written.blob != script.blob:
                     built[out_dir / rel.rsplit("/", 1)[-1]] = written.blob  # basenames are unique (the import checked)

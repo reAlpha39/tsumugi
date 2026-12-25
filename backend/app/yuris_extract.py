@@ -59,8 +59,11 @@ def _excluded(ctx: ProjectContext, game_path: Path) -> frozenset[str]:
 
 
 def _write_stage(stage: Path, got: extract.Extracted) -> None:
-    """The job's folder layout, entry names being already validated and `/`-separated."""
-    files = {**got.scripts, got.command_list[0]: got.command_list[1]}
+    """The job's folder layout, entry names being already validated and `/`-separated.
+
+    A script that cannot be read is written too, without a JSON: the import then says why, and refuses when the
+    project has lines from it. Left out, its lines would be orphaned, or an older copy in dump/ would pass as it."""
+    files = {**got.scripts, **got.raw_unreadable, got.command_list[0]: got.command_list[1]}
     for rel, data in files.items():
         target = stage / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +100,7 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> t
         return "done_with_errors", []
     messages = sum(len(entries) for entries in got.entries.values())
     _log(ctx, job_id, "info", f"Read {messages} messages from {len(got.scripts)} scripts")
-    if got.unreadable:  # not written: a raw `.ybn` with no JSON beside it would be a script nobody can import
+    if got.unreadable:
         _log(ctx, job_id, "guard", f"{len(got.unreadable)} could not be read: {named(got.unreadable)}",
              {"unreadable": list(got.unreadable)})
     stage = work / "stage"
