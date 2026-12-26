@@ -615,6 +615,10 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 **Status: merged to `main` `3b023013` from `fix/tyranoscript-integrity`, pushed and deployed on Windows 2026-12-25.** Spec `specs/2026-12-25-tyranoscript-integrity-design.md`; plan `plans/2026-12-25-tyranoscript-integrity.md`. Built: a new hash for each changed script that had one, and a game whose exe checks its archive refused at the import and at Install. Checked on a real Electron 33 app on Windows; no real game with such hashes has been tried (see AGENTS.md).
 
+## GARbro-Mod and msg-tool (2026-12-26)
+
+**Status: built and field-checked on a second Windows server, on `feat/garbro-mod-msg-tool`.** Spec `specs/2026-12-26-garbro-mod-and-msg-tool-design.md`; plan `plans/2026-12-26-garbro-mod-and-msg-tool.md`. GARbro-Mod replaces GARbro, and msg-tool from our own fork runs before Cxdec_Tools and as the fallback for BGI and Artemis archives.
+
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 

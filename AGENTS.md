@@ -76,7 +76,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS, 2026-12-26, branch `chore/remove-vntextpatch`): backend 9,327 passed, 9 failed, 16 skipped; frontend, from the part before, 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
+**Last test counts** (macOS, 2026-12-26, branch `fix/yuris-ypf-v500`): backend 9,448 passed, 9 failed, 16 skipped; frontend 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -178,6 +178,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
+- **Yu-ris games with a `.ypf` our reader could not open**: import one of the two Japanese games it opens, then a Build and a scene.
 - **NScripter2 text checks, build and install**: every game but 絶頂病棟2, a choice, a save from before the install.
 - **CatSystem2 build and install**: アマカノ+, 黒獣外伝, a line from the scene `UPDATE01` replaces.
 - **TyranoScript build, install and uninstall**, **TyranoScript games with file hashes**: a second game, a choice, a game with hashes.
@@ -189,6 +190,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **Artemis scenario Lua**: first find out whether the engine reads a loose `scenario/*.lua`.
 - **Siglus full-game import**, **SiglusEngine parts 1 and 2**: extract Sana-chan and the trial again, then the full anemoi; the case-renamed scenes.
 - **X3**, **X4**, **X5**, **Project deletion**: extraction by an API agent, the tool chain, xp3-brute on `rearo`; deleting a project.
+- **GARbro-Mod in place of GARbro**: a game no tool could open before; an extract agent run that uses msg-tool.
 
 **Server and runners**
 
