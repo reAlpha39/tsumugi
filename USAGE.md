@@ -1,88 +1,114 @@
 # Using Tsumugi
 
-This guide walks through translating one game, from a new project to an English patch in the game. To install and start the server, see [README.md](README.md).
+This guide takes one game from a new project to an English patch. To install and start Tsumugi, see [README.md](README.md).
 
-## 1. Add a runner
-
-Runners are the models that do the work. Create a project first (step 2), then open its Settings > Runners.
-
-- Click Add runner and choose the kind: AGY (the `agy` agent CLI), Codex CLI (OpenAI's `codex`), or API (any OpenAI-compatible endpoint, with its model and API key). The two CLIs must be signed in on the server machine; set their paths in Settings > Host and access. API keys are kept in the OS keyring, never in a file.
-- Runners are shared by every project. Each project then picks which runner does which stage.
-
-## 2. Create a project
+## 1. Create a project
 
 On the Projects page, click New project.
 
-1. **Point at the game.** Give a title, the game folder (the one with the game's `.exe` and its archives) and the game exe. Your game files are never changed by this step.
-2. **Get the raw scripts.** Tsumugi detects the engine and offers what works for it:
-   - **Extract with bundled tools:** reads the scripts out of the archives without running the game. This is the usual way, and the only way for BGI, Yu-ris, Artemis, SiglusEngine and AdvHD.
-   - **Import raw scripts** (Hibiki, CatSystem2, NScripter2 and TyranoScript): reads the scripts straight from the game's files.
-   - **Dump by playing** (Kirikiri): starts the game and saves the scripts it reads while you play. Use it for protected Kirikiri Z games the tools cannot open.
-   - **Let an agent extract** (Kirikiri): an agent tries to extract them, asking you to Allow or Deny each tool it wants to run.
-   - If you already have the raw scripts, set the raw scripts folder under More options instead.
-3. **Open the project.** The scripts are imported and split into lines with their speakers. Scripts the importer could not read are listed so you know what is missing.
+1. **Point at the game.** Enter a title, the game folder and the game exe.
+2. **Get the raw scripts.** Pick one of the choices shown for the game's engine (see the table).
+3. **Open the project.** Any script that could not be read is listed.
 
-Extracting again later keeps every translation.
+| Choice | Engines | What it does |
+|---|---|---|
+| Extract with bundled tools | Kirikiri, BGI, Yu-ris, Artemis, SiglusEngine, AdvHD | Reads the scripts from the game's archives. |
+| Import raw scripts | Hibiki, CatSystem2, NScripter2, TyranoScript | Reads the scripts straight from the game's files. |
+| Dump by playing | Kirikiri | Starts the game and saves the scripts it opens while you play. For protected games the tools cannot open. |
+| Let an agent extract | Kirikiri | An agent tries to extract them. It asks you to Allow or Deny each tool it wants to run. |
 
-## 3. Check the project settings
+If you already have the raw scripts, enter their folder under More options in the first step.
 
-Open Settings in the project before the first run.
+Extracting again later keeps your translations.
 
-- **Text box and parser:** the message box size in characters per line and lines per box. Check it against the game; English is wrapped to this box.
-- **Pipeline:** pick a runner for Draft (required) and, optionally, Review, Fluency, Escalate, the Judge and a Fallback runner. Each optional stage can be Off. Keep Review on whenever Fluency is on, because Fluency can change meaning.
-- **Prompts:** see and edit the prompt each stage sends.
-- **Game and raw scripts** (Kirikiri): if the game refuses to start with the patch's `version.dll`, set Patch loader to KrkrPatch.
+## 2. Add a runner
+
+A runner is the AI model that does the work. In the project, open Settings > Runners and click Add runner. There are three kinds:
+
+- **AGY:** the `agy` CLI.
+- **Codex CLI:** OpenAI's `codex`.
+- **API:** any OpenAI-compatible service. Enter its address, the model and your API key.
+
+For AGY and Codex CLI, sign in to the CLI on the computer that runs Tsumugi, then set its path in Settings > Host and access.
+
+All your projects share the same runners. API keys are kept in the system's keyring, never in a file.
+
+## 3. Check the settings
+
+Open Settings before the first run.
+
+- **Pipeline:** pick a runner for Draft. The others are optional: Review, Fluency, Escalate, the Judge and a Fallback runner. If you use Fluency, keep Review on too, because Fluency can change the meaning of a line.
+- **Text box and parser:** set how many characters fit on a line and how many lines fit in the message box. The English is wrapped to this size.
+- **Prompts:** read or change what each stage is told.
+- **Game and raw scripts** (Kirikiri): if the game does not start with the patch, set Patch loader to KrkrPatch.
 
 ## 4. Build the Reference
 
-Open Reference and click Run Reference. Agents read the scripts and propose:
+The Reference keeps names and style the same through the whole game. Open Reference and click Run Reference. Agents read the scripts and propose:
 
-- a **style guide** (written from the app's base style guide when the project has none),
-- **characters** with English names, gender and speaking style,
-- **glossary** terms.
+- a **style guide**
+- **characters**, with English names, gender and speaking style
+- **glossary** terms
 
-Accept, edit or reject each proposal. This is the one-time setup approval; the pipeline uses what you accept in every prompt. You can also import characters from VNDB on the Characters tab, and edit characters, the glossary and the style guide on their tabs at any time.
+Accept, edit or reject each proposal. You can change them at any time.
 
-Later, Audit terms finds names rendered more than one way in translated lines and asks you to settle them.
+Two extras:
+
+- **Import from VNDB**, on the Characters tab, brings in the characters of a known game.
+- **Audit terms** finds names that were translated in more than one way and asks you to choose. Use it after a run.
 
 ## 5. Run the pipeline
 
-Open Pipeline and click Run pipeline. The stages run in order over the project's lines:
+Open Pipeline and click Run pipeline. The stages run in this order:
 
-1. **Draft** translates.
-2. **Review** checks each draft against the Japanese and fixes or flags it.
-3. **Fluency** makes the English read naturally, keeping honorifics and cultural terms.
-4. **QC** checks rules such as tags, glossary terms and text that overflows the box.
-5. **Auto-fix** repairs QC problems, and **re-review** checks the fixes.
-6. **Escalate** gives the hardest lines to a stronger runner.
+| Stage | What it does |
+|---|---|
+| Draft | Translates the line. |
+| Review | Checks it against the Japanese, then fixes or flags it. |
+| Fluency | Makes the English natural, and keeps honorifics and cultural terms. |
+| QC | Checks tags, glossary terms and text that does not fit the box. |
+| Auto-fix | Repairs what QC found. |
+| Re-review | Checks the changes. |
+| Escalate | Gives the hardest lines to a stronger runner. |
 
-Lines that come through clean are accepted automatically. The live log shows each decision and its reason; switch between Decisions and Verbose for more or less detail. Pause and Stop work at any time, and Resume picks up a paused, stopped or failed run where it left off. The three-dots menu beside Run pipeline lets you send already accepted lines through Review or Fluency again.
+Clean lines are accepted automatically. The rest go to Triage.
 
-If a runner runs out of quota, the run waits or switches to the Fallback runner, depending on your setting. Past runs are on the Logs page.
+While it runs:
+
+- The live log shows each decision and its reason. Verbose shows more, Decisions shows less.
+- You can Pause or Stop at any time. Resume continues where it left off.
+- If a runner has no quota left, the run waits or moves to the Fallback runner. You choose which in Settings > Pipeline.
+
+To send accepted lines through Review or Fluency again, use the three-dots menu beside Run pipeline. Past runs are on the Logs page.
 
 ## 6. Clear Triage
 
-Triage holds the lines that need you, grouped by reason, with the scene around each line and why it is here. For each one, edit the English if needed and Approve, or click Re-translate for a new version. Approve and next (`Ctrl+Enter`) moves through the list. A line you approved or edited is never overwritten by a later run.
+Triage holds the lines that need you. Each one shows its scene and the reason it is there. For each line, do one of these:
+
+- **Approve** it, after an edit if it needs one.
+- **Re-translate** it to get a new version.
+
+Approve and next (`Ctrl+Enter`) goes straight to the next line. A later run never overwrites a line you approved or edited.
 
 ## 7. Spot-check
 
-Spot-check draws a sample of automatically accepted lines. Mark each one Looks good, or Send back with a reason. Use `J` and `K` to move through the sample.
+Spot-check shows a sample of the lines that were accepted automatically. Mark each one Looks good, or Send back with a reason. `J` and `K` move through the sample.
 
-## 8. Browse and edit lines
+## 8. Read and edit lines
 
-Scripts lists every scene with its progress. Open a line to edit it, preview it in a game-window mock-up, and see its full History: every version, which stage or person wrote it, and the note on why. Search covers the whole project, in Japanese or English.
+Scripts lists every scene and its progress. Open a line to edit it, see it in a preview of the game window, or read its History: every version, who wrote it and why. Search covers the whole project, in Japanese or English.
 
 ## 9. Build, install and play
 
 Open Patch.
 
-- **Build** collects the translated lines, wraps them to the text box and builds a patch for the engine. Untranslated lines stay Japanese.
-- **Install** puts the patch into the game. Anything it replaces is kept beside it as a backup.
-- **Launch** starts the game, so you can play-test in English.
-- **Uninstall** restores the original files.
+1. **Build** makes the patch from the translated lines. Lines without a translation stay Japanese.
+2. **Install** puts the patch into the game. Files it replaces are kept as a backup.
+3. **Launch** starts the game, so you can play-test.
 
-Launch and Dump by playing work only on the machine that runs the server. Install, Uninstall and other host actions work from another device on the LAN only while Settings > Host and access allows host actions from the LAN.
+**Uninstall** puts the original files back.
 
-## Assistant
+## Good to know
 
-The Assistant button in the navigation opens a chat that can look things up and make changes in the project for you. Changes that matter ask for your approval first.
+- **From another device:** Launch and Dump by playing work only on the computer that runs Tsumugi. Creating a project, Let an agent extract, Install and Uninstall work from another device only after you turn on Allow host actions from the LAN, in Settings > Host and access on that computer.
+- **Assistant:** this button in the navigation opens a chat that can look things up and change things in the project for you. It asks first when a change matters.

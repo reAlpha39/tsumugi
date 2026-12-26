@@ -1,22 +1,49 @@
 # Tsumugi
 
-Tsumugi is a local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It runs on Windows.
+Translates Japanese visual novels into English and turns the result into a patch for the game. Runs on your own Windows PC and opens in your browser.
 
-It is built around agents. Agents draft, review, check and fix the lines, and lines that come through clean are accepted and shipped without per-line approval. You handle the exceptions: you approve the setup once, clear the Triage queue, spot-check a sample, and play-test in the game.
+AI agents translate, review and fix the lines. Lines that come through clean are accepted automatically. You approve the setup once, look at the lines the agents could not settle, and play-test.
 
-For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAGE.md).
+## How it works
 
-## What it does
+1. **Extract:** reads the scripts out of the game.
+2. **Reference:** agents propose a style guide, characters and a glossary. You accept, edit or reject them.
+3. **Pipeline:** agents translate, review and fix every line.
+4. **Triage:** you decide on the lines that need a person.
+5. **Patch:** builds the patch and installs it. Uninstall puts the original files back.
 
-- **Extract:** pulls the scripts out of the game with bundled tools (or a runtime dump or an agent, for Kirikiri) and imports every line with its speaker. Re-extracting never loses translations.
-- **Reference:** a style guide, characters and glossary per project, with optional VNDB import.
-- **Translate:** a pipeline of agent stages (draft, review, fluency, QC, auto-fix, re-review, escalate), each on a runner you pick: the `agy` CLI, the Codex CLI or any OpenAI-compatible API. Clean lines are accepted automatically; the rest go to Triage.
-- **Patch:** wraps text to the game's message box, builds a patch, installs it with a backup, uninstalls it and launches the game.
-- **UI:** a browser UI on the LAN behind an access token, with a live run log, line editor with game-window preview, Light and Dark themes and a phone layout.
+[USAGE.md](USAGE.md) walks through each step.
+
+## What you need
+
+- Windows 10 or 11
+- .NET Framework 4.7.2 or newer (included in current Windows)
+- At least one AI runner: the `agy` CLI or the Codex CLI, signed in, or the API key of any OpenAI-compatible service. The game's text is sent to the runners you pick.
+
+## Install
+
+1. Download the zip from [Releases](https://github.com/reAlpha39/tsumugi/releases) and unpack it.
+2. Double-click `Tsumugi.exe`. If Windows shows "Windows protected your PC", choose More info, then Run anyway: the exe is not code-signed.
+3. Tsumugi opens in your browser.
+
+Closing the browser tab does not stop Tsumugi. Use its icon near the clock to open it again or quit.
+
+If your antivirus removes the exe, use `start.bat` instead.
+
+**To update:** quit Tsumugi, unpack the new zip into a new folder and start it. Your projects and settings are kept in:
+
+- Settings: `%APPDATA%\GameTranslator` (change it with `GT_CONFIG_DIR`)
+- Projects: `%LOCALAPPDATA%\GameTranslator\workspace` (change it with `GT_WORKSPACE`)
+
+## Use it from a phone or another computer
+
+Click the icon near the clock, choose Copy link for another device, and open the link on a device in the same network. If Windows Firewall asks, allow private networks only.
+
+The link holds your access token, so share it only with people you trust. The connection is not encrypted: never expose Tsumugi to the internet.
 
 ## Supported engines
 
-| Engine | Scripts | Patch |
+| Engine | Reads | Patch |
 |---|---|---|
 | Kirikiri / Kirikiri Z | `.ks`, `.scn` in `.xp3` | `.xp3` |
 | BGI / Ethornell | compiled scripts in `BURIKO ARC20` archives | loose scripts |
@@ -29,77 +56,54 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 | NScripter2 | `.txt`, loose or in `.ns2` | loose scripts and `system.lua` |
 | TyranoScript | `.ks` in `app.asar` | repacked `app.asar` |
 
-## Requirements
+## Limits
 
-- Windows 10 or 11 (the bundled tools and the game launcher are Windows only)
-- .NET Framework 4.7.2 or newer (for GARbro; current Windows 10 and 11 include it)
-- At least one runner: `agy` or the Codex CLI, signed in, or an OpenAI-compatible API key
-- Only for a source checkout: Python 3.12 or newer, Node.js and npm (a release zip has everything built in)
+- Japanese to English only, one game per project.
+- Text in images and in `.tjs` code is not translated.
+- Use it on games you own.
 
-## Run it
+## Run from source
 
-**From a release:** download the zip from [Releases](https://github.com/reAlpha39/tsumugi/releases), unpack it and double-click `Tsumugi.exe`. The browser opens Tsumugi, and an icon appears near the clock (Windows may keep it behind the `^` arrow). Click the icon to open Tsumugi again, copy the link for another device, open the log or quit; closing the browser tab does not stop Tsumugi. The exe is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway. If your antivirus removes the exe, `start.bat` starts the same thing in a terminal window, which stops Tsumugi when you close it.
+You need Python 3.12 or newer, Node.js and npm.
 
-**From source:** clone this repository and double-click `start.bat`. It sets up the backend, builds the frontend if it is missing or out of date, and starts the server. The first start needs an internet connection to install the packages. On macOS or Linux, run `./start.sh`; everything except the Windows game tools works there.
+- **Windows:** clone the repository and double-click `start.bat`.
+- **macOS or Linux:** run `./start.sh`. Everything works except the Windows game tools.
 
-Start it from the desktop session, not over ssh, since it launches the game. To open Tsumugi on a phone or another computer in your network, use Copy link for another device in the icon's menu; `start.bat` and `start.sh` list the links in the terminal. Each link carries the access token, so share it only with people you trust. Windows Firewall may ask for access on the first start: allow private networks only. The server listens on the local network over plain HTTP: do not expose it to the internet.
-
-To update, quit Tsumugi first: while the old version runs, starting the new one only opens the old one. Then `git pull` or unpack the new zip into a new folder, and start it again.
-
-Settings live in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE` (default `%LOCALAPPDATA%\GameTranslator\workspace`), both outside the program folder, so an update keeps them.
+To update, stop Tsumugi, run `git pull` and start it again.
 
 ## Develop
+
+Set up:
 
 ```
 python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements-dev.txt   # Windows: backend\.venv\Scripts\
 cd frontend && npm ci
 ```
 
+Run and test:
+
 ```
+python backend/main.py --no-browser                # start the server
 cd backend && .venv/bin/python -m pytest -n auto   # backend tests, in parallel
 cd frontend && npm test                            # vitest
 cd frontend && npm run build                       # tsc -b + vite build
 cd frontend && npm run lint                        # oxlint
 cd frontend && npm run e2e                         # Playwright smoke (builds first)
-python backend/main.py --no-browser                # start the server
 ```
 
-## Layout
+Folders:
 
 ```
 backend/    FastAPI, SQLAlchemy, SQLite: engines, import, pipeline, runners, patching
 frontend/   React, Vite, Tailwind, Lucide
-tools/      bundled Windows tools (see tools/README.md)
+tools/      bundled Windows tools
 packaging/  what release.sh needs to build the release zip
 docs/       design specs and plans, test results, known limits
 AGENTS.md   hand-off notes and the owner's working rules
 ```
 
-## Bundled tools
-
-Tsumugi ships third-party binaries, each under its own license:
-
-| Tool | License |
-|---|---|
-| [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`) | MIT |
-| Cxdec_Tools by bfloat16 | MIT |
-| [GARbro-Mod](https://github.com/crskycode/GARbro) console, a fork of [GARbro](https://github.com/morkt/GARbro) | MIT; its libraries are listed in `tools/GARbro/LICENSES-libraries.txt` |
-| [msg-tool](https://github.com/lifegpc/msg-tool), from [our fork](https://github.com/reAlpha39/msg-tool) | GPL-3.0 (source on the release page) |
-| [KrkrPatch](https://github.com/crskycode/KrkrPatch) | GPL-3.0 (source included) |
-| [xp3-brute](https://github.com/xmoezzz/xp3-brute), from [our fork](https://github.com/reAlpha39/xp3-brute) | GPL-2.0 (source on the release page); it includes [Unicorn](https://github.com/unicorn-engine/unicorn) |
-
-A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license), with Tsumugi's icon in place of its own (`packaging/exe_icon.py`).
-
-Tsumugi's readers for BGI, AdvHD, Yu-ris, Artemis and Kirikiri `.scn` scripts follow `VNTextPatch` from [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (MIT, `tools/LICENSE-VNTranslationTools.txt`); the program itself is not included.
-
-Which tool runs when, versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
-
 ## License
 
-Tsumugi's own code is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE).
+Tsumugi is free software under the GNU General Public License, version 3 or any later version. It comes with no warranty. See [LICENSE](LICENSE).
 
-The bundled tools are separate programs under the licenses listed above.
-
-## Scope
-
-Japanese to English, one game per project. No `.tjs` code strings and no image translation. Use it on games you own.
+It ships with third-party tools, each under its own license. [tools/README.md](tools/README.md) lists them.

@@ -11,12 +11,14 @@ def test_cxdec_tools_is_bundled_with_its_license_and_provenance():
     assert (tool_dir / "Cxdec_Tools" / "cxdec-tools.exe").is_file()
     assert "MIT License" in (tool_dir / "Cxdec_Tools" / "LICENSE-Cxdec_Tools.txt").read_text(encoding="utf-8")
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
-    assert SHA in readme.lower() and "c25804340610" in readme and "rustc 1.97.1" in readme
+    assert _listed("Cxdec_Tools") == {"cxdec-tools.exe": SHA}
+    assert "c25804340610" in readme and "rustc 1.97.1" in readme
 
 
-def _listed(readme: str, folder: str) -> dict[str, str]:
-    """The `<sha256>  tools/<folder>/<file>` lines of tools/README.md, by file."""
-    return {m[2]: m[1] for m in re.finditer(rf"^([0-9a-f]{{64}})  tools/{folder}/(.+)$", readme, re.MULTILINE)}
+def _listed(folder: str) -> dict[str, str]:
+    """The `<sha256>  tools/<folder>/<file>` lines of tools/SHA256SUMS, by file."""
+    sums = (Path(__file__).resolve().parents[2] / "tools" / "SHA256SUMS").read_text(encoding="utf-8")
+    return {m[2]: m[1] for m in re.finditer(rf"^([0-9a-f]{{64}})  tools/{folder}/(.+)$", sums, re.MULTILINE)}
 
 
 def _on_disk(folder: Path) -> dict[str, str]:
@@ -35,7 +37,7 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
     files = _on_disk(tool_dir / "GARbro")
-    assert _listed(readme, "GARbro") == files
+    assert _listed("GARbro") == files
     assert {"GARbro.Console.exe", "ArcFormats.dll", "GameData/Formats.dat"} <= files.keys()
     # Microsoft's cabinet package names no license, so its two DLLs stay out
     assert not [name for name in files if "cab" in name.lower()]
@@ -60,7 +62,7 @@ def test_msg_tool_is_our_build_with_its_licenses_and_source():
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
     files = _on_disk(tool_dir / "msg-tool")
-    assert _listed(readme, "msg-tool") == files
+    assert _listed("msg-tool") == files
     assert {"msg_tool.exe", "COPYING", "LICENSES.txt", "CHANGES-TSUMUGI.md", "names.txt.gz"} == files.keys()
     exe = (tool_dir / "msg-tool" / "msg_tool.exe").read_bytes()
     assert exe[:2] == b"MZ" and b"steamless" not in exe.lower()  # its license does not go with the GPL
@@ -78,8 +80,7 @@ def test_the_names_list_is_bundled_and_names_a_hashed_file(tmp_path):
     from app.core.config import Settings
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
     packed = (tool_dir / msg_tool.NAMES).read_bytes()
-    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
-    assert _listed(readme, "msg-tool")["names.txt.gz"] == hashlib.sha256(packed).hexdigest()
+    assert _listed("msg-tool")["names.txt.gz"] == hashlib.sha256(packed).hexdigest()
     names = gzip.decompress(packed).decode("utf-8").split("\n")
     assert names == sorted(set(names)) and len(names) == 194_913
     assert not [name for name in names if re.search(r'[\\/:*?"<>|\0]', name) or name[-1] in " ."]  # each is a file name
@@ -91,11 +92,10 @@ def test_the_names_list_is_bundled_and_names_a_hashed_file(tmp_path):
 def test_xp3_brute_is_the_shareable_build_with_its_licenses():
     """An exe built from upstream may not be passed on (GPL-2.0 Unicorn beside Apache-2.0-only code): only our fork's may."""
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
-    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
     for name in ("xp3brute.exe", "COPYING", "LICENSES.txt", "THIRD_PARTY_NOTICES.md"):
         path = tool_dir / "xp3-brute" / name
         assert path.is_file(), name
-        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/xp3-brute/{name}" in readme, name
+        assert _listed("xp3-brute")[name] == hashlib.sha256(path.read_bytes()).hexdigest(), name
     assert "Version 2, June 1991" in (tool_dir / "xp3-brute" / "COPYING").read_text(encoding="utf-8")
     exe = (tool_dir / "xp3-brute" / "xp3brute.exe").read_bytes()
     assert not [word for word in (b"codespan", b"spirv", b"pure-magic", b"fs-walk", b"retrowin32") if word in exe]
@@ -115,7 +115,7 @@ def test_krkrpatch_is_bundled_with_its_license_source_and_provenance():
     for name in ("KrkrPatchLoader.exe", "KrkrPatch.dll", "LICENSE-KrkrPatch.txt", "KrkrPatch-1.2-source.zip"):
         path = tool_dir / "KrkrPatch" / name
         assert path.is_file(), name
-        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/KrkrPatch/{name}" in readme, name
+        assert _listed("KrkrPatch")[name] == hashlib.sha256(path.read_bytes()).hexdigest(), name
         if name in sizes:
             assert path.stat().st_size == sizes[name], name
     assert "GNU GENERAL PUBLIC LICENSE" in (tool_dir / "KrkrPatch" / "LICENSE-KrkrPatch.txt").read_text(encoding="utf-8")
