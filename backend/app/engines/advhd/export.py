@@ -49,7 +49,7 @@ def _translated(source: Path, rel: str, msgs: list[ExportMessage], reader: str) 
     """The staged script with the messages in it, checked. Every refusal starts with the script's name."""
     try:
         script = ws2.read(source.read_bytes(), reader)
-        edits = {m.ordinal: _edit(script, rel, m) for m in msgs}
+        edits = {m.ordinal: _edit(script, rel, m, reader) for m in msgs}
         data = ws2.write(script, edits)
         ws2.check(script, data, edits)
     except ws2.Ws2Error as e:
@@ -59,7 +59,7 @@ def _translated(source: Path, rel: str, msgs: list[ExportMessage], reader: str) 
     return data
 
 
-def _edit(script: ws2.Script, rel: str, m: ExportMessage) -> tuple[str | None, str]:
+def _edit(script: ws2.Script, rel: str, m: ExportMessage, reader: str) -> tuple[str | None, str]:
     """`m` as `ws2.write` takes it. The line's hash is checked against the script's own entry first, so a source that
     changed since the import is a `StaleExport`, not a wrong write."""
     entry = script.entries[m.ordinal] if 0 <= m.ordinal < len(script.entries) else None
@@ -67,4 +67,4 @@ def _edit(script: ws2.Script, rel: str, m: ExportMessage) -> tuple[str | None, s
     if entry is None or scn.entry_hash(name, entry.message.shown) != m.source_hash:
         raise StaleExport(rel)
     body = re.sub(r"\r\n?|\n", "\r\n", m.body)  # Enter in the editor stores a lone LF; the game reads only CR LF
-    return m.speaker or None, from_plain(body, to_plain(entry.message.shown)[1])
+    return m.speaker or None, from_plain(body, to_plain(entry.message.shown, reader)[1], reader)

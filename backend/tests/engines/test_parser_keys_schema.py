@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from app.engines.kirikiri import ks_parser
 
 
@@ -35,3 +37,10 @@ def test_cs2_normal_chars_is_checked_and_written_only_when_set():
     for bad in (0, 19, 201, "68", True):
         with pytest.raises(ValueError, match="cs2_normal_chars"):
             ks_parser.ParserConfig.from_dict({"cs2_normal_chars": bad})
+
+
+def test_the_symbols_of_a_game_are_text_and_saved_only_when_set():
+    assert ks_parser.ParserConfig.from_dict({"game_symbols": "❤"}).to_dict()["game_symbols"] == "❤"
+    assert "game_symbols" not in ks_parser.ParserConfig.from_dict({"game_symbols": ""}).to_dict()
+    with pytest.raises(ValueError, match="game_symbols"):
+        ks_parser.ParserConfig.from_dict({"game_symbols": ["❤"]})

@@ -40,6 +40,7 @@ describe('parser form rules', () => {
     expect(formProblem({ speaker_pattern: null, speaker_tag_pattern: null, speaker_tag: null,
       siglus_const_profile: 2, siglus_game_font: null, advhd_reader: 'cp932-3', hibiki_row_cap: 61 })).toBeNull()
     expect(EXTRACTION_KEYS).toContain('siglus_font')
+    expect(EXTRACTION_KEYS).toContain('game_symbols')
     expect(EXTRACTION_KEYS).not.toContain('hibiki_row_cap')
   })
 

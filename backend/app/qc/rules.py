@@ -88,6 +88,7 @@ class QcEnv:
     glossary: tuple[GlossaryTerm, ...] = ()
     engine: str = "kirikiri"
     cp932: bool = False  # the engine's scripts are cp932 (EngineAdapter.writes_cp932), so a build refuses what it cannot store
+    symbols: str = ""  # apart from these, which the game's own text uses (EngineAdapter.game_symbols)
     overflow_stops_game: bool = False  # EngineAdapter.overflow_stops_game
     holder_groups: tuple[tuple[int, frozenset[int]], ...] = ()  # (group speaker's character id, the holder ids it includes)
 
@@ -201,7 +202,7 @@ def run_qc(
     if env.cp932 and ENCODING not in ignored:
         # Where the export rewrites the text (a heart becomes `〓`), the check reads what it writes.
         written = english.message(translation, width) if env.overflow_stops_game else translation
-        if lost := unstorable(written):
+        if lost := unstorable(written, env.symbols):
             issues.append(Issue(ENCODING, f"The game's text encoding cannot store: {' '.join(lost)}", "error"))
 
     # An answer of a choice is one row the game never wraps, so it has no box to overflow.
@@ -313,8 +314,9 @@ def qc_env(db: Session) -> QcEnv:
 
     engine = project.engine if project is not None else "kirikiri"
     adapter = adapter_for(engine)
+    symbols = adapter.game_symbols(project.parser_config or {}) if project is not None else ""
     return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms, engine=engine,
-                 cp932=adapter.writes_cp932(), overflow_stops_game=adapter.overflow_stops_game(),
+                 cp932=adapter.writes_cp932(), symbols=symbols, overflow_stops_game=adapter.overflow_stops_game(),
                  holder_groups=group_holders({t.holder for t in terms if t.holder is not None}, characters, keys))
 
 

@@ -153,3 +153,38 @@ def test_qc_and_build_agree_on_every_character(ch):
 def test_with_lookalikes_keeps_the_font_size_and_where_it_came_from():
     out = with_lookalikes({"a.bgi": [ExportMessage(1, "h", None, "a\u2014b", font_size=54, font_from=65)]})
     assert (out["a.bgi"][0].font_size, out["a.bgi"][0].font_from) == (54, 65)
+
+
+# --- the symbols a game's own script uses ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("typed", ["❤", "♥", "♡", "❤\ufe0f", "♥\ufe0f"])
+def test_every_heart_becomes_the_games_own(typed):
+    assert exportable(f"Ah{typed}!", "❤") == "Ah❤!"
+    assert unstorable(f"Ah{typed}!", "❤") == []
+
+
+def test_a_heart_the_game_also_uses_stays_and_loses_its_invisible_tail():
+    assert exportable("♥\ufe0f ♡ ❤", "♡♥") == "♥ ♡ ♥"
+
+
+def test_without_a_heart_of_its_own_every_heart_is_refused():
+    assert unstorable("❤♥", "☃") == ["❤", "♥"]
+    assert unstorable("❤\ufe0f") == ["❤", "\ufe0f"]
+
+
+def test_a_symbol_the_game_uses_is_stored_as_it_is_and_another_is_refused():
+    assert exportable("☃ — é", "é☃—") == "☃ — é"
+    assert unstorable("☃☂", "☃") == ["☂"]
+
+
+def test_the_swaps_stay_when_the_game_has_a_heart():
+    assert exportable("Café — ❤", "❤") == "Cafe ― ❤"
+
+
+def test_the_build_check_takes_the_symbols_in_a_body_but_not_in_a_speaker():
+    body, speaker = ExportMessage(0, "h", "Yui", "Ah♥"), ExportMessage(1, "h", "Yui❤", "Ah")
+    got = with_lookalikes({"a": [body, speaker]}, "❤")
+    assert [m.body for m in got["a"]] == ["Ah❤", "Ah"]
+    assert unencodable(got, "❤") == [("a", 1)]
+    assert unencodable(got) == [("a", 0), ("a", 1)]

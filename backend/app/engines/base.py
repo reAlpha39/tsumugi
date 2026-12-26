@@ -114,6 +114,13 @@ class EngineAdapter(ABC):
         return True
 
     @classmethod
+    def game_symbols(cls, config: dict) -> str:
+        """The characters the cp932 check refuses that this game's own script uses, from the project's stored
+        `parser_config`; message text may hold them. Defaults to none: a project pointed at another engine's game keeps
+        its config, so only an engine whose import stores them and whose writer can write them reads the key."""
+        return ""
+
+    @classmethod
     def overflow_stops_game(cls) -> bool:
         """True when the game stops on text that does not fit its box. QC and the preview then measure the text in
         the game's own cells, and a line that is too long is an error instead of a warning."""

@@ -21,6 +21,7 @@ from app.engines.base import (
     EngineAdapter, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult, InstallConflict, InstallResult,
     NeedsExtraction,
 )
+from app.engines.bgi.encoding import unstorable
 from app.engines.kirikiri import scn
 from app.engines.yuris.adapter import _copy_in_place, _inside, _sha256
 
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 ARCHIVE_SUFFIX = ".arc"  # a script archive's own suffix: the job's copy of each one keeps it
 MANIFEST = "archives.json"  # the job's record of the archives it read
 READER_KEY = "advhd_reader"  # the parser_config key holding the reader the game's scripts are read and written with
+SYMBOLS_KEY = "game_symbols"  # and the one holding the characters `game_symbols` hands out
 
 
 def _arc_files(game_path: Path) -> list[Path]:
@@ -106,6 +108,10 @@ class AdvhdAdapter(EngineAdapter):
         return True  # a `.ws2` message is cp932 (1.9.x) or UTF-16LE (2.1.x); both are checked against cp932
 
     @classmethod
+    def game_symbols(cls, config: dict) -> str:
+        return config.get(SYMBOLS_KEY) or ""
+
+    @classmethod
     def plain_text(cls) -> bool:
         return True  # a `.ws2` message is plain: a break is a real CR LF, as in BGI and Artemis
 
@@ -156,9 +162,13 @@ class AdvhdAdapter(EngineAdapter):
             raise
         if reasons:
             logger.warning("Import could not read %d scripts: %s", len(reasons), ", ".join(reasons))
-        note = None if reader == config.get(READER_KEY) else f"The game's script reader is {reader}."
+        symbols, known = _symbols(files), self.game_symbols(config)
+        # Stored only when there is something to say: the key is part of what marks a built patch out of date.
+        keys = {READER_KEY: reader, **({SYMBOLS_KEY: symbols} if symbols or known else {})}
+        notes = [*([f"The game's script reader is {reader}."] if reader != config.get(READER_KEY) else []),
+                 *([f"Symbols of its own: {' '.join(symbols)}."] if symbols and symbols != known else [])]
         return ImportResult(
-            sorted(files, key=lambda f: f.relative_path), False, {READER_KEY: reader}, note,
+            sorted(files, key=lambda f: f.relative_path), False, keys, " ".join(notes) or None,
             unreadable=list(reasons), unreadable_reasons=reasons,
         )
 
@@ -360,7 +370,12 @@ def _speaker(name: str | None) -> str | None:
     return None if not name or name.startswith("<@") else name
 
 
-def _messages(entries: tuple[ws2.Entry, ...]) -> list[ExtractedMessage]:
+def _symbols(files: list[ExtractedFile]) -> str:
+    """The characters of the game's message text the cp932 check refuses, each once, sorted: the font draws them."""
+    return "".join(unstorable("".join(sorted({ch for f in files for m in f.messages for ch in m.source_raw}))))
+
+
+def _messages(entries: tuple[ws2.Entry, ...], reader: str) -> list[ExtractedMessage]:
     """One message per entry, `ordinal` being its index. `source_raw` is the masked view (`advhd.markup`): ruby becomes
     a `base《reading》` hint and a `%` code a `[Tn]` token. Markup it does not know raises `UnknownMarkup`. A macro
     speaker is still dialogue; `source_hash` is over the raw entry, macro and markup included, so the export's stale
@@ -372,7 +387,7 @@ def _messages(entries: tuple[ws2.Entry, ...]) -> list[ExtractedMessage]:
             i,
             "dialogue" if name else "narration",
             _speaker(name),
-            to_plain(entry.message.shown)[0],
+            to_plain(entry.message.shown, reader)[0],
             scn.entry_hash(name, entry.message.shown),
         ))
     return messages
@@ -388,7 +403,7 @@ def _stage(stage: Path, scripts: dict[str, bytes], reader: str) -> tuple[list[Ex
             unreadable[rel] = "it is not inside an archive folder"
             continue
         try:
-            messages = _messages(ws2.read(data, reader).entries)
+            messages = _messages(ws2.read(data, reader).entries, reader)
         except (ws2.Ws2Error, UnknownMarkup) as e:  # markup we do not know is never translated around
             logger.warning("%s: %s", rel, e)
             unreadable[rel] = str(e)
