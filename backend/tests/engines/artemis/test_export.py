@@ -88,8 +88,7 @@ def test_a_two_slot_speaker_with_no_english_keeps_the_japanese_and_warns(tmp_pat
 
 def test_a_padded_slot_two_still_finds_its_english(tmp_path, workdir):
     staged = [{**SCENE_A[2], "names": ["鈴芽", "幼い鈴芽 "]}]
-    (workdir / "source" / REL).write_bytes(ast_bytes(staged))
-    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    stage(workdir, REL, ast_bytes(staged))
     msg = ExportMessage(0, hash_of(staged, 0), "Suzume", "Hey, wait!")
     out = tmp_path / "patch"
     export(workdir, out, {REL: [msg]}, names={"幼い鈴芽": "Girl"})
@@ -134,10 +133,9 @@ def test_a_stale_source_refuses(tmp_path, workdir, ordinal, source_hash):
 def test_a_three_slot_table_is_refused_rather_than_cut_down_to_two(tmp_path, workdir):
     # the name box shows at most two slots, so a third would be dropped
     staged = [{**SCENE_A[2], "names": ["鈴芽", "幼い鈴芽", "鈴芽２"]}]
-    (workdir / "source" / REL).write_bytes(ast_bytes(staged))
-    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    stage(workdir, REL, ast_bytes(staged))
     out = tmp_path / "patch"
-    with pytest.raises(RuntimeError, match="name box holds at most two"):
+    with pytest.raises(RuntimeError, match=r"script/scene_a\.ast line 0: .*name box holds at most two"):
         export(workdir, out, {REL: [ExportMessage(0, hash_of(staged, 0), "Suzume", "Hey, wait!")]},
                names={"幼い鈴芽": "Girl"})
     assert not (out / REL).exists()
@@ -146,8 +144,7 @@ def test_a_three_slot_table_is_refused_rather_than_cut_down_to_two(tmp_path, wor
 def test_an_untouched_three_slot_table_is_carried_through_whole(tmp_path, workdir):
     # it is not ours to write, so the refusal must not reach a table the export was never asked to change
     staged = [{"names": ["鈴芽", "少女", "鈴芽２"], "message": "「もう帰るの？」"}, *SCENE_A[1:]]
-    (workdir / "source" / REL).write_bytes(ast_bytes(staged))
-    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    stage(workdir, REL, ast_bytes(staged))
     out = tmp_path / "patch"
     export(workdir, out, {REL: [ExportMessage(1, hash_of(staged, 1), "Suzume", "Going home already?")]})
     assert slots(written(out)[0]) == ["鈴芽", "少女", "鈴芽２"]
@@ -156,8 +153,7 @@ def test_an_untouched_three_slot_table_is_carried_through_whole(tmp_path, workdi
 def test_an_untouched_entry_whose_name_holds_a_backslash_is_left_alone(tmp_path, workdir):
     # it is not ours to write, so a build must neither fail on it nor change it
     staged = [{"name": "a\\b", "message": "「静かに」"}, *SCENE_A[1:]]
-    (workdir / "source" / REL).write_bytes(ast_bytes(staged))
-    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    stage(workdir, REL, ast_bytes(staged))
     out = tmp_path / "patch"
     export(workdir, out, {REL: [ExportMessage(1, hash_of(staged, 1), "Suzume", "Going home already?")]})
     assert slots(written(out)[0]) == ["a\\b"]
@@ -210,7 +206,16 @@ def test_an_invisible_second_name_keeps_the_japanese(tmp_path, workdir, caplog):
     with caplog.at_level("WARNING"):
         export(workdir, out, {REL: [line(1, "Hi", "\u200b")]})
     assert written(out)[1] == {"name": "鈴芽", "message": "Hi"}
-    assert f"{REL} line 1: slot 2 '鈴芽' has no glossary entry or character; kept in Japanese" in caplog.messages
+    assert caplog.messages == [f"{REL} line 1: the English name of '鈴芽' has no visible character; kept in Japanese"]
+
+
+def test_an_invisible_english_for_a_second_name_keeps_the_japanese(tmp_path, workdir, caplog):
+    out = tmp_path / "patch"
+    with caplog.at_level("WARNING"):
+        export(workdir, out, {REL: [line(2, "Hi")]}, names={"幼い鈴芽": "\u200b"})
+    assert slots(written(out)[2]) == ["鈴芽", "幼い鈴芽"]
+    warning = f"{REL} line 2: the English name of '幼い鈴芽' has no visible character; kept in Japanese"
+    assert caplog.messages == [warning]
 
 
 def test_a_second_name_that_is_already_there_is_not_touched(tmp_path, workdir):
@@ -230,10 +235,11 @@ def test_a_font_tag_written_as_text_refuses(tmp_path, workdir):
     assert not (out / REL).exists()
 
 
-def test_a_control_character_names_the_line(tmp_path, workdir):
+@pytest.mark.parametrize("msg", [line(1, "a\x07b"), line(1, "Hi", "Su\x07zu")], ids=["text", "name"])
+def test_a_control_character_names_the_line(tmp_path, workdir, msg):
     out = tmp_path / "patch"
     with pytest.raises(RuntimeError, match=r"script/scene_a\.ast line 1: .*U\+0007"):
-        export(workdir, out, {REL: [line(1, "a\x07b")]})
+        export(workdir, out, {REL: [msg]})
     assert not (out / REL).exists()
 
 
@@ -265,9 +271,9 @@ def test_a_choice_is_one_string(tmp_path, workdir):
 def test_a_stored_font_tag_reaches_the_script(tmp_path):
     """From the database: the tags are `[T0]` and `[T1]`, and a literal `[` is `[[`."""
     folder = tmp_path / "dump"
-    stage_folder = folder / REL_B
-    stage_folder.parent.mkdir(parents=True)
-    stage_folder.write_bytes(ast_bytes(SCENE_B))
+    script = folder / REL_B
+    script.parent.mkdir(parents=True)
+    script.write_bytes(ast_bytes(SCENE_B))
     (folder / f"{REL_B}.json").write_text(json.dumps(SCENE_B, ensure_ascii=False), encoding="utf-8")
     ctx = create_project(load_settings(), title="artemis", game_path=tmp_path, extracted_dir=folder,
                          game_exe="game.exe", engine="artemis")

@@ -41,6 +41,21 @@ class Extracted:
     unreadable: list[str]
 
 
+def _read_script(rel: str, data: bytes, log: Log) -> tuple[list[dict] | None, bool]:
+    """One script's entries, None when its reader refused it, and whether it is in the older `.ast` layout."""
+    if rel.lower().endswith(".lua"):
+        found = lua_scenario.read_entries(data)
+        if found is None:
+            log(f"The Lua reader could not read {rel}: not a scenario this reader understands")
+        return found, False
+    try:
+        script = parse(data)
+    except AstError as e:
+        log(f"Could not read {rel}: {e}")
+        return None, False
+    return script.entries(), script.older_layout
+
+
 def extract_scripts(
     settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run
 ) -> Extracted:
@@ -114,24 +129,13 @@ def extract_scripts(
     older: list[str] = []  # read, but in a layout without entries we can take
     for key in sorted(taken):
         rel = rels[key]
-        if rel.lower().endswith(".lua"):
-            if not lua_scenario.is_scenario(rel, taken[key]):  # `scenario/label.lua` is a label index, not a script
-                log(f"Skipped {rel}: not a scenario table")
-                not_scripts.append(rel)
-                continue
-            found = lua_scenario.read_entries(taken[key])
-            if found is None:
-                log(f"The Lua reader could not read {rel}: not a scenario this reader understands")
-        else:
-            try:
-                script = parse(taken[key])
-            except AstError as e:
-                found = None
-                log(f"Could not read {rel}: {e}")
-            else:
-                found = script.entries()
-                if script.older_layout:
-                    older.append(rel)
+        if rel.lower().endswith(".lua") and not lua_scenario.is_scenario(rel, taken[key]):
+            log(f"Skipped {rel}: not a scenario table")  # `scenario/label.lua` is a label index, not a script
+            not_scripts.append(rel)
+            continue
+        found, older_layout = _read_script(rel, taken[key], log)
+        if older_layout:
+            older.append(rel)
         if found is None:
             unreadable.append(rel)
             continue

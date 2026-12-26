@@ -198,13 +198,17 @@ def _check_lua(rel: str, data: bytes, asked: list[dict]) -> None:
 
 def _second_name(rel: str, m: ExportMessage, own: list[str], names: Mapping[str, str]) -> str | None:
     """The second name to write, or None to leave the name table alone. A name with no English is logged."""
-    shown, kept = shown_names(own, m.speaker, names)
+    try:
+        shown, kept = shown_names(own, m.speaker, names)
+    except RuntimeError as e:
+        raise RuntimeError(f"{rel} line {m.ordinal}: {e}") from e
     if shown != own:
         second = final(shown[1])
         if second.strip():
             return second
-        kept = own[-1]
-    if kept is not None:
+        logger.warning("%s line %d: the English name of '%s' has no visible character; kept in Japanese",
+                       rel, m.ordinal, own[-1])
+    elif kept is not None:
         logger.warning("%s line %d: slot 2 '%s' has no glossary entry or character; kept in Japanese",
                        rel, m.ordinal, kept)
     return None
@@ -276,9 +280,9 @@ def _messages(entries: list[dict]) -> list[ExtractedMessage]:
     """One message per sidecar entry, `ordinal` being its index.
 
     `source_raw` is the masked view (`app.engines.artemis.markup`): ruby becomes a `base《reading》` hint and a font tag
-    a `[Tn]` placeholder, so that no game markup is translated as text. `source_hash` stays over the raw message, so the export's
-    stale check compares like with like. A message holding markup this engine does not know raises `UnknownMarkup`: it
-    would otherwise be translated around and written back over the game's own markup.
+    a `[Tn]` placeholder, so that no game markup is translated as text. `source_hash` stays over the raw message, so the
+    export's stale check compares like with like. A message holding markup this engine does not know raises
+    `UnknownMarkup`: it would otherwise be translated around and written back over the game's own markup.
 
     The speaker is slot one. A message's slots are alternative display names for one character (`鈴芽` / `少女`), and
     slot one is the identity the game looks a character up by, so it is what a `Line` resolves on.
