@@ -63,8 +63,8 @@ The GPL asks for the source of the programs we changed, so put these two files b
 ## Also in the release zip
 
 - Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`.
-- `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license), with Tsumugi's
-  icon in place of its own.
+- `Tsumugi.exe` and `python\TsumugiServer.exe` are ours, built from `packaging/host.rs`. They stand in for `pythonw.exe`
+  and `python.exe`, which the zip leaves out.
 
 ## VNTranslationTools (not bundled any more)
 

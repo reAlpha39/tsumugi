@@ -28,7 +28,7 @@ AI agents translate, review and fix the lines. Lines that come through clean are
 
 Closing the browser tab does not stop Tsumugi. Use its icon near the clock to open it again or quit.
 
-If your antivirus removes the exe, use `start.bat` instead.
+If your antivirus removes `Tsumugi.exe`, use `start.bat` instead. If it removes `python\TsumugiServer.exe` too, install Python 3.12 or newer first.
 
 **To update:** quit Tsumugi, unpack the new zip into a new folder and start it. Your projects and settings are kept in:
 
