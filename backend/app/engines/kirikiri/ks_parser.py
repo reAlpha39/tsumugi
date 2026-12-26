@@ -100,8 +100,10 @@ def _check_tag_classes(v: Any) -> bool:
 
 
 def _check_const_profile(v: Any) -> bool:
-    """Siglus's `--const-profile 0` to `10`. `isinstance(True, int)` is true, so a bool is rejected by name."""
-    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10)
+    """Siglus's `--const-profile`. `isinstance(True, int)` is true, so a bool is rejected by name."""
+    from app.engines.siglus.extract import MAX_PROFILE  # not at module level: siglus imports this module
+
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= MAX_PROFILE)
 
 
 def _check_font(v: Any) -> bool:
