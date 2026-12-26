@@ -97,6 +97,20 @@ def test_older_layout_scripts_are_kept_empty_and_logged_once(tmp_path, tools):
     ]
 
 
+def test_text_in_an_unknown_form_is_logged_once(tmp_path, tools):
+    odd = b'astver = 2.0\r\nast = {a={text="x"},b={select={}}}\r\n'
+    archive = {r"script\a.ast": odd, r"script\b.ast": odd, r"script\c.ast": ast_bytes(SCENE_A)}
+    _, log = extract(tmp_path, tools, game(tmp_path, tools, {"game.pfs": archive}))
+    assert [line for line in log if "does not read" in line] == [
+        "4 blocks in 2 scripts hold text or choices in a form Tsumugi does not read: script/a.ast, script/b.ast"
+    ]
+
+
+def test_nothing_unread_is_not_logged(tmp_path, tools):
+    _, log = extract(tmp_path, tools, game(tmp_path, tools, {"game.pfs": {r"script\a.ast": ast_bytes(SCENE_A)}}))
+    assert not [line for line in log if "does not read" in line]
+
+
 def test_unsafe_names_are_refused(tmp_path, tools):
     folder = game(
         tmp_path,

@@ -18,6 +18,11 @@ BIG, PLAIN = '{"exfont",size="f4"}', '{"exfont"}'
         ("a\u2060b\ufeff", "ab"),
         ("\t$5", " $5"),
         ('"Hi" \\ [world]', '"Hi" \\ [world]'),
+        ("\u2665\ufe0f a", "\u2665 a"),
+        ("\ufe0f$5", " $5"),
+        ("a\u2028b", "a b"),
+        ("a\u2029b", "a b"),
+        ("e\u0301", "e\u0301"),
     ],
 )
 def test_final(text, want):
@@ -66,6 +71,10 @@ def test_a_row_of_only_a_tag_stays_beside_text():
 @pytest.mark.parametrize("body", ["《x》", "《x》\r\n ", "\u200b", "[T0] \r\n[T0]"])
 def test_nothing_left_is_no_rows(body):
     assert message_rows(body, [BIG]) == ()
+
+
+def test_a_row_of_only_spaces_is_left_out():
+    assert message_rows("a\r\n   \r\nb", []) == (("a",), ("b",))
 
 
 def test_a_row_of_invisible_characters_is_left_out():

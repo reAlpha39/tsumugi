@@ -41,19 +41,20 @@ class Extracted:
     unreadable: list[str]
 
 
-def _read_script(rel: str, data: bytes, log: Log) -> tuple[list[dict] | None, bool]:
-    """One script's entries, None when its reader refused it, and whether it is in the older `.ast` layout."""
+def _read_script(rel: str, data: bytes, log: Log) -> tuple[list[dict] | None, bool, int]:
+    """One script's entries (None when its reader refused it), whether it is in the older `.ast` layout, and how
+    many of its `text` and `select` parts gave no entry."""
     if rel.lower().endswith(".lua"):
         found = lua_scenario.read_entries(data)
         if found is None:
             log(f"The Lua reader could not read {rel}: not a scenario this reader understands")
-        return found, False
+        return found, False, 0
     try:
         script = parse(data)
     except AstError as e:
         log(f"Could not read {rel}: {e}")
-        return None, False
-    return script.entries(), script.older_layout
+        return None, False, 0
+    return script.entries(), script.older_layout, script.unread
 
 
 def extract_scripts(
@@ -127,13 +128,16 @@ def extract_scripts(
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
     older: list[str] = []  # read, but in a layout without entries we can take
+    unread: dict[str, int] = {}  # rel -> its parts that gave no entry
     for key in sorted(taken):
         rel = rels[key]
         if rel.lower().endswith(".lua") and not lua_scenario.is_scenario(rel, taken[key]):
             log(f"Skipped {rel}: not a scenario table")  # `scenario/label.lua` is a label index, not a script
             not_scripts.append(rel)
             continue
-        found, older_layout = _read_script(rel, taken[key], log)
+        found, older_layout, skipped = _read_script(rel, taken[key], log)
+        if skipped:
+            unread[rel] = skipped
         if older_layout:
             older.append(rel)
         if found is None:
@@ -143,6 +147,9 @@ def extract_scripts(
         entries[rel] = found
     if older:
         log(f"{len(older)} scripts are in an older layout without astver, which Tsumugi does not read: {named(older)}")
+    if unread:
+        count, where = sum(unread.values()), named(list(unread))
+        log(f"{count} blocks in {len(unread)} scripts hold text or choices in a form Tsumugi does not read: {where}")
     unreadable.extend(reported)
     if not scripts:  # nothing readable at all: say so rather than import an empty project
         raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable) or not_scripts))}")

@@ -47,8 +47,8 @@ NOTHING_TO_EXTRACT = (
 # Every script came back as a stub: the text is in the scripts but in a layout nothing here can read, so BGI's
 # "nothing read" would be built from an empty `unreadable` list and explain nothing.
 NO_TEXT = (
-    "no script in a layout Tsumugi reads: this game's .ast files hold their text in an older layout (text[N].ja), "
-    "and its .lua scripts hold no message"
+    "no script in a layout Tsumugi reads: this game's .ast files hold their text "
+    "in another layout (the extraction log names it), and its .lua scripts hold no message"
 )
 
 logger = logging.getLogger(__name__)

@@ -28,7 +28,7 @@ def _compare(source: Script, written: Script, wanted: Mapping[int, Wanted]) -> N
         _expect(expected, source.places[index], want)
     for index, (old, new) in enumerate(zip(source.places, written.places)):
         if _shape(old.node, expected) != _shape(new.node, {}):
-            raise AstError(f"entry {index + 1}: not written as meant")
+            raise AstError(f"line {index}: not written as meant")
     if _items(written.items, {}) != _items(source.items, expected):
         raise AstError("the written script differs from its source outside the translated lines")
 
@@ -37,11 +37,11 @@ def _refuse_wanted(index: int, place: Place, want: Wanted) -> None:
     """What would compare equal and still be wrong on screen."""
     strings = [part for row in want.rows for part in row if isinstance(part, str)]
     if not any(text.strip() for text in strings):
-        raise AstError(f"entry {index + 1}: no text to write")
+        raise AstError(f"line {index}: no text to write")
     if want.second_name is not None and (place.names is None or not place.names.value):
-        raise AstError(f"entry {index + 1}: a second name without a first one")
+        raise AstError(f"line {index}: a second name without a first one")
     if any(text.startswith("$") for text in [*strings, want.second_name or ""]):
-        raise AstError(f"entry {index + 1}: a string starts with $, which the game does not show")
+        raise AstError(f"line {index}: a string starts with $, which the game does not show")
 
 
 def _expect(expected: dict[int, _Shape], place: Place, want: Wanted) -> None:

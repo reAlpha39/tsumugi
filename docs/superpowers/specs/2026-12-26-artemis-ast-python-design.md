@@ -97,6 +97,8 @@ Done on 2026-12-26 in a copy of Toshiue Kanojo 2 with an empty save folder, with
   step, each string of a text, a name or a choice gets these rules: invisible format characters (Unicode class Cf, such
   as a zero-width space) are dropped, a tab becomes a space, and a string that starts with `$` gets one space in front.
   Any other control character (class Cc) refuses the build and names the line.
+  Added after the final review: the variation marks (U+FE00 to U+FE0F) are dropped too, and the line and paragraph
+  separators (U+2028, U+2029) become a space.
 - The space for `$` is on purpose. Writing the `$` as `$'$'` also shows it in the text box, but the save list joins all
   strings of a message into one, and there it would show as typed or break the text.
 - A translation with nothing left after its `《…》` is dropped is not written. The line keeps its Japanese text and name
@@ -189,7 +191,7 @@ only user, which then calls `run_tool` directly. `to_psb` stays: `scn.write` use
    meant. It runs in temporary projects with their own config folder, because no project holds `.ast` lines. For a copy
    of `rearohx3-2`, old and new code give the same 32,156 entries and, with the same test text, the same written files.
 4. **Field check on Aibeya 3, with the owner's OK:** Extract, Build, Install, a scene with a face and a two-name line,
-   a row that starts with `"` and one with `$`, the save list, then Uninstall.
+   a row that starts with `"` and one with `$`, a line with `♥️`, the save list, then Uninstall.
 
 ## Tests
 

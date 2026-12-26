@@ -15,7 +15,7 @@ SOURCE = "\r\n".join(
         "ast = {",
         'b0={text={ja={{vo={{file="v1"}},name={"鈴芽"},{"exfont", size="f4"},"大",{"exfont"},{"rt2"},"二",{"rt2"}}}}},',
         'b1={select={ja={"行く","帰る"}},text={ja={{name={"玲那"},"三"}}}},',
-        'label={top={block="b0"}},',
+        'label={top={block="b0",id=5}},',
         "}",
         "",
     ]
@@ -45,19 +45,20 @@ def test_nothing_wanted_passes():
 @pytest.mark.parametrize(
     ("old", "new", "reason"),
     [
-        ('"三"', '"四"', "entry 4"),
-        ('"行く"', '"残る"', "entry 2"),
-        ('"two"', '{"two"}', "entry 1"),
-        ('"BIG"', '"big"', "entry 1"),
-        ('size="f4"', 'size="f5"', "entry 1"),
-        ('{"鈴芽","Suzume"}', '{"雀","Suzume"}', "entry 1"),
-        ('{"鈴芽","Suzume"}', '{"Suzume","鈴芽"}', "entry 1"),
-        ('{"玲那"}', '{"玲奈"}', "entry 4"),
-        ('"Leave"', '"Stay"', "entry 3"),
-        ('"two",\r\n{"rt2"},\r\n', '"two",\r\n', "entry 1"),
-        ('file="v1"', 'file="v2"', "entry 1"),
-        ('vo={{file="v1"}},name={"鈴芽","Suzume"}', 'name={"鈴芽","Suzume"},vo={{file="v1"}}', "entry 1"),
-        ('label={top={block="b0"}},', "", "outside the translated lines"),
+        ('"三"', '"四"', "line 3:"),
+        ('"行く"', '"残る"', "line 1:"),
+        ('"two"', '{"two"}', "line 0:"),
+        ('"BIG"', '"big"', "line 0:"),
+        ('size="f4"', 'size="f5"', "line 0:"),
+        ('{"鈴芽","Suzume"}', '{"雀","Suzume"}', "line 0:"),
+        ('{"鈴芽","Suzume"}', '{"Suzume","鈴芽"}', "line 0:"),
+        ('{"玲那"}', '{"玲奈"}', "line 3:"),
+        ('"Leave"', '"Stay"', "line 2:"),
+        ('"two",\r\n{"rt2"},\r\n', '"two",\r\n', "line 0:"),
+        ('file="v1"', 'file="v2"', "line 0:"),
+        ('vo={{file="v1"}},name={"鈴芽","Suzume"}', 'name={"鈴芽","Suzume"},vo={{file="v1"}}', "line 0:"),
+        ('label={top={block="b0",id=5}},', "", "outside the translated lines"),
+        ("id=5", 'id="5"', "outside the translated lines"),
         ('block="b0"', 'block="b1"', "outside the translated lines"),
         ("astver = 2.0", "astver = 2", "outside the translated lines"),
         ('b1={select={ja={"行く","Leave"}},text={ja={{name={"玲那"},"三"}}}},\r\n', "", "outside the translated"),
@@ -73,7 +74,7 @@ def test_damage_is_refused(old, new, reason):
 
 @pytest.mark.parametrize("want", [Wanted(()), Wanted(((),)), Wanted((("", " "),)), Wanted(((Tag('{"exfont"}'),),))])
 def test_a_translation_without_text_is_refused(want):
-    with pytest.raises(AstError, match="entry 1: no text to write"):
+    with pytest.raises(AstError, match="line 0: no text to write"):
         check(parse(SOURCE), SOURCE, {0: want})
 
 
@@ -86,7 +87,7 @@ def test_a_translation_without_text_is_refused(want):
     ],
 )
 def test_a_second_name_without_a_first_one_is_refused(source, index):
-    with pytest.raises(AstError, match=f"entry {index + 1}: a second name without a first one"):
+    with pytest.raises(AstError, match=f"line {index}: a second name without a first one"):
         check(parse(source), source, {index: Wanted((("y",),), "Suzume")})
 
 
@@ -106,7 +107,7 @@ def test_a_message_without_its_last_break_gets_none(end_break):
     check(parse(data), out, want)
     if not end_break:
         added = out.replace(b'"One",\r\n', b'"One",\r\n{"rt2"},\r\n')
-        with pytest.raises(AstError, match="entry 1"):
+        with pytest.raises(AstError, match="line 0:"):
             check(parse(data), added, want)
 
 
@@ -124,5 +125,5 @@ def test_a_third_name_stays():
 )
 def test_a_string_that_starts_with_a_dollar_is_refused_even_when_the_bytes_match(want):
     data = write(parse(SOURCE), {0: want})
-    with pytest.raises(AstError, match=r"entry 1: .*\$"):
+    with pytest.raises(AstError, match=r"line 0: .*\$"):
         check(parse(SOURCE), data, {0: want})

@@ -227,3 +227,44 @@ def test_bytes_that_are_refused_say_line_1(source, reason):
 def test_a_file_without_ast_is_refused():
     with pytest.raises(AstError, match="line 1: `ast` must be a table"):
         parse(b"astver = 2.0")
+
+
+@pytest.mark.parametrize("number", [".5", "5.", "1e+15", "1e-05", "2E3", "0xff", "0XFF"])
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_every_form_of_number_keeps_its_text(sign, number):
+    node = parse_table("{" + sign + number + ",a=" + sign + number + "}")
+    assert [(i.value.kind, i.value.value) for i in node.value] == [("number", sign + number)] * 2
+
+
+@pytest.mark.parametrize("text", ["2.0ast", "1.2.3", ".", "1e", "0x", "1e+"])
+def test_what_is_no_number_is_refused(text):
+    with pytest.raises(AstError):
+        parse_table("{" + text + "}")
+
+
+@pytest.mark.parametrize("version", ["0x2", "1e5", "2e0", "-2", "3"])
+def test_another_astver_is_refused_by_name(version):
+    with pytest.raises(AstError, match="line 1: astver is not 2.0"):
+        parse(f"astver = {version}\r\nast = {{}}".encode())
+
+
+def test_a_script_without_astver_gives_no_entries_from_version_2_blocks():
+    data = ast_bytes(SCENE_A).replace(b"astver = 2.0\r\n", b"")
+    assert parse(data).entries() == []
+    assert parse(data).older_layout and parse(data).unread == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "unread"),
+    [
+        ('select={ja={"a"}},text={ja={{"x"}}}', 0),
+        ('{"text"}', 0),
+        ('text={ja={{"x"},{"y"}}}', 1),
+        ('text="x"', 1),
+        ('text={en={{"x"}}}', 1),
+        ('select={ja={a="x"}}', 1),
+        ('select={},text={}', 2),
+    ],
+)
+def test_a_part_that_gives_no_place_is_counted(body, unread):
+    assert parse(block(body)).unread == unread

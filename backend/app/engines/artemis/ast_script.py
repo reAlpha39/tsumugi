@@ -5,7 +5,6 @@ reader does not know makes the script unreadable, named with its line, rather th
 """
 
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 
 _SPACE = re.compile(r"[ \t\r\n]*")
@@ -13,7 +12,8 @@ _SPACE = re.compile(r"[ \t\r\n]*")
 _QUOTED = re.compile(r'"[^"\\\r\n]*(?:\\["\\][^"\\\r\n]*)*')
 _ESCAPE = re.compile(r'\\(["\\])')
 _LONG_OPEN = re.compile(r"\[(=*)\[(?:\r\n|\n\r|\n|\r)?")
-_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?![\w.])", re.ASCII)
+# every form Lua 5.1 writes, and not run into a name or another dot
+_NUMBER = re.compile(r"-?(?:0[xX][0-9a-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?![\w.])", re.ASCII)
 _INTEGER = re.compile(r"-?\d+", re.ASCII)
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _WORDS = ("true", "false", "nil")
@@ -52,6 +52,7 @@ class Script:
     items: tuple[Item, ...]
     places: tuple[Place, ...]
     older_layout: bool
+    unread: int  # `text` and `select` parts that gave no place
 
     def entries(self) -> list[dict]:
         return [_entry(place) for place in self.places]
@@ -69,12 +70,13 @@ def parse(data: bytes) -> Script:
     except RecursionError:
         raise AstError(_TOO_DEEP) from None
     version, ast = _find(items, "astver"), _find(items, "ast")
-    if version is not None and (version.kind != "number" or float(version.value) != 2.0):
+    if version is not None and (version.kind != "number" or version.value not in ("2", "2.0")):
         raise _error(text, version.start, "astver is not 2.0")
     if ast is None or ast.kind != "table":
         raise _error(text, ast.start if ast else 0, "`ast` must be a table")
     older = version is None
-    return Script(text, items, () if older else tuple(_places(text, ast)), older)
+    places, unread = ((), 0) if older else _places(text, ast)
+    return Script(text, items, places, older, unread)
 
 
 def parse_table(text: str) -> Node:
@@ -234,18 +236,32 @@ def _child(node: Node | None, key: str) -> Node | None:
     return _find(node.value, key) if node is not None and node.kind == "table" else None
 
 
-def _places(text: str, ast: Node) -> Iterator[Place]:
+def _places(text: str, ast: Node) -> tuple[tuple[Place, ...], int]:
+    """The places, and how many `text` and `select` parts gave none."""
+    places: list[Place] = []
+    unread = 0
     for block in ast.value:
         if not block.keyed or block.value.kind != "table":
             continue
-        for item in _language(text, block.value, "select"):
-            if not item.keyed and item.value.kind == "string":
-                yield Place("choice", item.value, None)
-        spoken = _language(text, block.value, "text")
-        if len(spoken) == 1 and not spoken[0].keyed and spoken[0].value.kind == "table":
-            message = spoken[0].value
-            _check_message(text, message)
-            yield Place("message", message, _child(message, "name"))
+        for part, read in (("select", _choices), ("text", _message)):
+            found = read(text, block.value)
+            places += found
+            unread += not found and _child(block.value, part) is not None
+    return tuple(places), unread
+
+
+def _choices(text: str, block: Node) -> list[Place]:
+    items = _language(text, block, "select")
+    return [Place("choice", item.value, None) for item in items if not item.keyed and item.value.kind == "string"]
+
+
+def _message(text: str, block: Node) -> list[Place]:
+    spoken = _language(text, block, "text")
+    if len(spoken) != 1 or spoken[0].keyed or spoken[0].value.kind != "table":
+        return []
+    message = spoken[0].value
+    _check_message(text, message)
+    return [Place("message", message, _child(message, "name"))]
 
 
 def _language(text: str, block: Node, part: str) -> tuple[Item, ...]:

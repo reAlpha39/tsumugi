@@ -209,6 +209,14 @@ def test_an_invisible_second_name_keeps_the_japanese(tmp_path, workdir, caplog):
     assert caplog.messages == [f"{REL} line 1: the English name of '鈴芽' has no visible character; kept in Japanese"]
 
 
+def test_an_english_name_of_only_spaces_keeps_the_japanese(tmp_path, workdir, caplog):
+    out = tmp_path / "patch"
+    with caplog.at_level("WARNING"):
+        export(workdir, out, {REL: [line(1, "Going home?", "   ")]})
+    assert slots(written(out)[1]) == ["鈴芽"]
+    assert caplog.messages == [f"{REL} line 1: the English name of '鈴芽' has no visible character; kept in Japanese"]
+
+
 def test_an_invisible_english_for_a_second_name_keeps_the_japanese(tmp_path, workdir, caplog):
     out = tmp_path / "patch"
     with caplog.at_level("WARNING"):

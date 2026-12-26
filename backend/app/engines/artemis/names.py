@@ -15,7 +15,7 @@ def shown_names(source: list[str], speaker: str | None, names: Mapping[str, str]
     `source` is the entry's own slots. No speaker (narration) and no slots leave it alone. One slot gains the speaker
     as slot two. Two slots keep slot one and take slot two from `names`; a slot two the map does not hold stays
     Japanese, which is a name the owner has not translated yet, not a failure. More than two slots is refused: the
-    name box shows at most two, so anything past the second would be dropped with nothing saying so.
+    name box shows at most two, so a table of three is refused rather than guessed at.
 
     The map is keyed on the trimmed tag (`app/characters.py` `_tag`), while a slot is stored verbatim, so a slot with
     padding is looked up both ways: otherwise it would keep Japanese with nothing saying why.

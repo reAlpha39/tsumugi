@@ -8,6 +8,8 @@ from dataclasses import dataclass
 _READING = re.compile(r"《[^》]*》")  # the pattern `markup.from_plain` drops
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")  # not `splitlines`: it also splits at control characters
 _PLACEHOLDER = re.compile(r"\[T(\d+)\]", re.ASCII)
+_VARIATION = re.compile("[\ufe00-\ufe0f]")  # models put U+FE0F after a heart; other marks, as accents, stay
+_AS_SPACE = str.maketrans("\t\u2028\u2029", "   ")
 
 
 class TextError(ValueError):
@@ -30,7 +32,7 @@ class Wanted:
 
 def final(text: str) -> str:
     """Invisible characters and tabs show as a box, and the engine calculates a string that starts with `$`."""
-    kept = "".join(c for c in text if unicodedata.category(c) != "Cf").replace("\t", " ")
+    kept = "".join(c for c in _VARIATION.sub("", text) if unicodedata.category(c) != "Cf").translate(_AS_SPACE)
     for char in kept:
         if unicodedata.category(char) == "Cc":
             raise TextError(f"a control character the game cannot show: U+{ord(char):04X}")

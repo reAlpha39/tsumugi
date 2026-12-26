@@ -110,8 +110,8 @@ def test_every_script_empty_says_no_text(tmp_path):
     assert failed.value.reason == artemis_adapter.NO_TEXT
     assert failed.value.reason != _nothing_read([])
     assert "story text outside its scripts" not in failed.value.reason  # the false claim
-    assert "text[N].ja" in failed.value.reason
-    assert "a layout Tsumugi reads" in failed.value.reason
+    assert "the extraction log names it" in failed.value.reason
+    assert "a layout Tsumugi reads" in failed.value.reason and "another layout" in failed.value.reason
     assert not (tmp_path / "w/source.new").exists()
 
 
