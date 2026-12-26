@@ -32,7 +32,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 ## Requirements
 
 - Windows 10 or 11 (the bundled tools and the game launcher are Windows only)
-- .NET Framework 4.8 (for VNTextPatch and GARbro)
+- .NET Framework 4.8 (for GARbro)
 - At least one runner: `agy` or the Codex CLI, signed in, or an OpenAI-compatible API key
 - Only for a source checkout: Python 3.12 or newer, Node.js and npm (a release zip has everything built in)
 
@@ -82,7 +82,6 @@ Tsumugi ships third-party binaries, each under its own license:
 | Tool | License |
 |---|---|
 | [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`) | MIT |
-| [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (`VNTextPatch`, with our changes for BGI and AdvHD) | MIT; it includes [FreeMote](https://github.com/UlyssesWu/FreeMote), CC BY-NC-SA 4.0 (non-commercial) |
 | Cxdec_Tools by bfloat16 | MIT |
 | [GARbro](https://github.com/morkt/GARbro) console | MIT; it includes NAudio, Ms-PL |
 | [KrkrPatch](https://github.com/crskycode/KrkrPatch) | GPL-3.0 (source included) |
@@ -90,13 +89,15 @@ Tsumugi ships third-party binaries, each under its own license:
 
 A release zip also holds Python (PSF license) and the Python packages the backend uses, each with its license in `python\Lib\site-packages`. `Tsumugi.exe` starts through the launcher from [distlib](https://github.com/pypa/distlib) (PSF license), with Tsumugi's icon in place of its own (`packaging/exe_icon.py`).
 
+Tsumugi's readers for BGI, AdvHD, Yu-ris, Artemis and Kirikiri `.scn` scripts follow `VNTextPatch` from [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (MIT, `tools/LICENSE-VNTranslationTools.txt`); the program itself is not included.
+
 Versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
 
 ## License
 
 Tsumugi's own code is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE).
 
-The bundled tools are separate programs under the licenses listed above. FreeMote, inside VNTextPatch, is for non-commercial use only, so anyone who sells a copy of Tsumugi must leave VNTextPatch out.
+The bundled tools are separate programs under the licenses listed above.
 
 ## Scope
 

@@ -196,7 +196,8 @@ def test_instructions_content(ctx, settings, sample_game):
     assert "Leave `cxdec-in` and `cxdec-out` in place" in text
     assert "dump <input_dir> <output_dir>" in text
     assert "## Bundled tools: how to use" in text
-    assert "VNTextPatch.exe extractlocal" in text and "KirikiriDescrambler.exe" in text and "Xp3Pack.exe" in text
+    assert "KirikiriDescrambler.exe" in text and "Xp3Pack.exe" in text
+    assert "VNTextPatch" not in text  # not bundled any more
     assert "the importer reads `.scn` itself" in text and "Used by the importer itself" not in text
     assert KNOWN_TOOLS.splitlines()[2].startswith("| Cxdec_Tools")
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
