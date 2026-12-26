@@ -81,8 +81,13 @@ def kill_tree(proc: subprocess.Popen) -> None:
         if done.returncode and proc.poll() is None:  # a failure other than "it already exited"
             raise OSError(f"taskkill failed: {(done.stderr or done.stdout).strip()}")
     else:
-        with suppress(ProcessLookupError):  # the whole group already ended
+        try:
             os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made the process its group's leader
+        except ProcessLookupError:  # the whole group already ended
+            pass
+        except PermissionError:  # macOS says this of a group whose last process ended but was not waited for yet
+            if proc.poll() is None:
+                raise
 
 
 @contextmanager
