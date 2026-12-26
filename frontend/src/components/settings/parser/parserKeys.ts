@@ -98,6 +98,7 @@ export const EXTRACTION_KEYS: readonly string[] = [
   'siglus_font',
   'siglus_game_font',
   'advhd_reader',
+  'game_symbols',
   'bgi_default_font_size',
   'cs2_normal_chars',
 ]

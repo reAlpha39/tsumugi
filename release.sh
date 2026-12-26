@@ -37,12 +37,13 @@ pip=(python3 -m pip install --quiet --disable-pip-version-check --no-deps --no-c
   --target "$stage/python/Lib/site-packages" -r "$src/packaging/requirements-windows.txt"
 rm -rf "$stage/python/Lib/site-packages/bin"  # macOS launchers of the packages' commands
 
-# Tsumugi.exe: distlib's console launcher, the interpreter it starts, and a zip with our __main__.py
+# Tsumugi.exe: distlib's windowless launcher with our icon, the interpreter it starts, and a zip with our __main__.py
 echo "$distlib" > "$work/distlib.txt"
 "${pip[@]}" --target "$work/distlib" -r "$work/distlib.txt"
 cp "$src/packaging/launcher.py" "$work/__main__.py"
 (cd "$work" && zip -q -X main.zip __main__.py)
-{ cat "$work/distlib/distlib/t64.exe"; printf '#!"<launcher_dir>\\python\\python.exe"\r\n'; cat "$work/main.zip"; } > "$stage/Tsumugi.exe"
+python3 "$src/packaging/exe_icon.py" "$work/distlib/distlib/w64.exe" "$src/backend/app/tray.ico" "$work/launcher.exe"
+{ cat "$work/launcher.exe"; printf '#!"<launcher_dir>\\python\\pythonw.exe"\r\n'; cat "$work/main.zip"; } > "$stage/Tsumugi.exe"
 cp "$work/distlib/"distlib-*.dist-info/LICENSE.txt "$stage/python/LICENSE-distlib-launcher.txt"
 
 rm -f "$out/$name.zip"

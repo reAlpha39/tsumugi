@@ -76,10 +76,10 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS, 2026-12-26): backend 9,085 passed, 9 failed, 17 skipped at `efeb528f`. From the last parts that ran them, not rerun there: frontend 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`, e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
+**Last test counts** (macOS, 2026-12-26, branch `feat/advhd-game-symbols`): backend 9,149 passed, 9 failed, 17 skipped; frontend 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
-- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits".
+- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
 
 ## Code conventions that matter here
 
@@ -130,7 +130,7 @@ An AdvHD project's Extract with bundled tools is its own job (`app/advhd_extract
 - Export speaker is `speaker_en`, else `given_en`, else `name_en`, else the original tag. Only translated lines export.
 - `Project.engine` is `kirikiri`, `bgi`, `yuris`, `artemis`, `siglus`, `hibiki`, `catsystem2`, `nscripter2`, `tyranoscript` or `advhd`: `create_project` writes it from `detect()`, `update_game` from the adapter that accepted the new game folder. A folder holding both a `.xp3` and a `Scene.pck` keeps resolving as Kirikiri.
 - A Siglus project stores its game's const profile in `Project.parser_config["siglus_const_profile"]` (an int, `0` to `10`), written by the extraction job; `ParserConfig` in `engines/kirikiri/ks_parser.py` declares it so every route that reads the config still works.
-- An AdvHD project stores its game's script reader in `Project.parser_config["advhd_reader"]` (one of `cp932-1` to `cp932-3`, `utf16-1` to `utf16-3`), picked and written by the import and declared on `ParserConfig`; the export uses it, and a project without one must be imported again before its next Build.
+- An AdvHD project stores its game's script reader in `Project.parser_config["advhd_reader"]` (one of `cp932-1` to `cp932-3`, `utf16-1` to `utf16-3`), picked and written by the import and declared on `ParserConfig`; the export uses it, and a project without one must be imported again before its next Build. Beside it, `game_symbols` holds the characters of the game's own message text that the cp932 check would refuse (such as `❤`; absent when there are none): QC and Build accept those in message text.
 - A BGI or Artemis import answers with `unreadable` (the scripts it could not read, including the ones the extraction job could not read; empty for Kirikiri), or fails with `needs_extraction` when `extracted_dir` holds no `.bgi` (BGI) or neither an `.ast` nor a `scenario/*.lua` (Artemis). A BGI or Artemis install records one hash per file in `Project.installed_files` (`{entry name: sha256}`), so uninstall deletes only files still ours; a key ending in `/` marks a folder the install itself made, so uninstall can remove it again without a new column. `ImportResult.unreadable` and `InstallResult.files` are the same two facts on the adapter side.
 - An AdvHD import answers with `unreadable` too, each with a reason (a script `ws2.py` cannot read, a script outside an archive folder, or markup `advhd/markup.py` does not know), reads no `.ws2.json`, and fails with `needs_extraction` when `extracted_dir` holds no `.ws2`. A file's `relative_path` is `<archive stem>/<entry name>` (`Rio1/01_00.ws2`). An AdvHD install records two hashes per archive in `Project.installed_files` (`{rel: patch sha256, rel + ".tsumugi-orig": original sha256}`), `installed_patch_name` is `"advhd"` and names no path, and `installed_patch_sha256` is the sha256 of `json.dumps(files, sort_keys=True)`.
 - VNDB import writes the English name group as one, is blocked by any owner edit and never writes `speaker_en`.
@@ -166,8 +166,8 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `866717b5` (2026-12-25). No experiment is scheduled; next are the checks below.
-- **Local branches not on `main`:** `feat/tray-icon` (waits for the owner's try), `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
+- The Windows server runs `21e34c7d` (2026-12-26). No experiment is scheduled; next are the checks below.
+- **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
 ### Open field checks
@@ -176,8 +176,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Play or patch a game**
 
-- **AdvHD `.ws2` in our own Python**: play `tengoku-no-vinea` (new patch installed) past lines #10434 and #13680; then `eromanga`: a test line, an untranslated heart, Build, Install, Uninstall. An old save can land on the wrong line after a new patch.
-- **Repeated scenes are translated once**: job 6 of `tengoku-no-vinea` was cut off by a server restart and the owner decides on Resume; once it has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
+- **AdvHD: the symbols a game's own script uses**: import `eromanga` again (every line kept), a test line with a `❤`, Build, Install, read it, Uninstall, discard the line. `tengoku-no-vinea` is done.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
@@ -195,6 +194,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
+- **Tray icon instead of a terminal window**: no exe has been built from `main` yet; build one, then Quit during a run and with a job page open; a launched game keeps running after Quit.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
 - **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
 - **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.

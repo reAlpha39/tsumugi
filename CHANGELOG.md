@@ -23,7 +23,7 @@ You need Windows 10 or 11 (64-bit) with .NET Framework 4.8. Python is included.
 
 1. Unpack `tsumugi-v0.1.0.zip`.
 2. Double-click `Tsumugi.exe`. It is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway.
-3. The browser opens Tsumugi. Follow `USAGE.md`. Closing the Tsumugi window stops it.
+3. The browser opens Tsumugi. Follow `USAGE.md`. To stop it, click its icon near the clock (Windows may keep it behind the `^` arrow) and choose Quit.
 
 ### Known limits
 

@@ -14,8 +14,12 @@ per character over all 9,376 codepoints cp932 accepts, 2,262 of them survive the
 come back as `?`: the 1,883 PUA codepoints, 373 in the NEC/IBM extension rows, and six in JIS row 1. The one
 that bites in practice is `〜` U+301C, which Japanese text round-tripped through EUC-JP produces instead of `～` U+FF5E.
 So a character must both round-trip through cp932 *and* use only lead bytes VNTextPatch decodes.
+
+`symbols` in the functions below are the exception: the characters this limit refuses that the game's own script uses
+(`EngineAdapter.game_symbols`). The game draws them and its engine's writer stores them, so message text may hold them.
 """
 
+import re
 import unicodedata
 from dataclasses import replace
 from functools import lru_cache
@@ -27,6 +31,7 @@ MAX_NAMED = 20  # enough to act on; a broken glossary can put hundreds of lines 
 # the source's `――`; `―` U+2015 is the dash the Japanese text itself uses. A no-break space and an en dash become a
 # space and a hyphen. An accented letter is swapped by `exportable`; anything else unencodable fails the build.
 LOOKALIKES = str.maketrans({"\u2014": "\u2015", "\u00a0": " ", "\u2013": "-"})
+HEART = re.compile("([❤♥♡])\ufe0f?")  # models often put the invisible U+FE0F after a heart
 
 
 class UnencodableText(ValueError):
@@ -51,24 +56,29 @@ def _plain_letter(ch: str) -> str:
     return base if len(base) == 1 and base.isascii() and base.isalpha() else ch
 
 
-def exportable(text: str) -> str:
-    """The text as the export writes it: `LOOKALIKES` applied, then each swappable letter made its plain letter."""
-    return "".join(_plain_letter(ch) for ch in text.translate(LOOKALIKES))
+def exportable(text: str, symbols: str = "") -> str:
+    """The text as the export writes it: `LOOKALIKES` applied, then each swappable letter made its plain letter. One of
+    the game's own `symbols` stays, and when a heart is among them, every other heart becomes that one."""
+    if own := next((heart for heart in "❤♥♡" if heart in symbols), None):
+        text = HEART.sub(lambda m: m[1] if m[1] in symbols else own, text)
+    return "".join(ch if ch in symbols else _plain_letter(ch.translate(LOOKALIKES)) for ch in text)
 
 
-def with_lookalikes(messages: dict[str, list[ExportMessage]]) -> dict[str, list[ExportMessage]]:
-    """The messages with `exportable` applied to body and speaker, as a new mapping."""
+def with_lookalikes(messages: dict[str, list[ExportMessage]], symbols: str = "") -> dict[str, list[ExportMessage]]:
+    """The messages with `exportable` applied to body and speaker, as a new mapping. `symbols` count in a body only: no
+    game is known to show one in a name box."""
     return {
         rel: [
-            replace(m, body=exportable(m.body), speaker=None if m.speaker is None else exportable(m.speaker))
+            replace(m, body=exportable(m.body, symbols), speaker=None if m.speaker is None else exportable(m.speaker))
             for m in msgs
         ]
         for rel, msgs in messages.items()
     }
 
 
-def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int]]:
-    """Every `(relative_path, ordinal)` whose body or speaker cp932 cannot store, in export order.
+def unencodable(messages: dict[str, list[ExportMessage]], symbols: str = "") -> list[tuple[str, int]]:
+    """Every `(relative_path, ordinal)` whose body, apart from the game's own `symbols`, or speaker cp932 cannot store,
+    in export order.
 
     The speaker counts: it is written as the entry's `name`, which is script text like any message.
     """
@@ -76,14 +86,15 @@ def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int
         (rel, m.ordinal)
         for rel, msgs in messages.items()
         for m in msgs
-        if not all(_stores(t) for t in (m.body, m.speaker) if t is not None)
+        if not (_stores("".join(ch for ch in m.body if ch not in symbols)) and _stores(m.speaker or ""))
     ]
 
 
-def unstorable(text: str) -> list[str]:
+def unstorable(text: str, symbols: str = "") -> list[str]:
     """The distinct characters of `text` a cp932 build cannot store, in order of first appearance, after the swap
-    the export makes (`exportable`). QC reports them before a build would refuse the line."""
-    return list(dict.fromkeys(ch for ch in exportable(text) if not _stores(ch)))
+    the export makes (`exportable`) and apart from the game's own `symbols`. QC reports them before a build would refuse
+    the line."""
+    return list(dict.fromkeys(ch for ch in exportable(text, symbols) if ch not in symbols and not _stores(ch)))
 
 
 def _stores(text: str) -> bool:

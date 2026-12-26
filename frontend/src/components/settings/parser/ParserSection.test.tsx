@@ -158,7 +158,7 @@ test('updates the open menu height when the viewport or its position changes', a
 
 test.each(['save', 'apply'])('preserves updated extraction keys on form %s', async (action) => {
   const initial = { blank_line_ends_message: false, siglus_font: 'old', advhd_reader: 'old' }
-  const latest = { blank_line_ends_message: false, siglus_font: 'new', siglus_game_font: 'game' }
+  const latest = { blank_line_ends_message: false, siglus_font: 'new', siglus_game_font: 'game', game_symbols: '❤' }
   const p = { ...project(), reads_ks: true, parser_config: initial }
   const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...p, ...body }))
   vi.spyOn(api, 'detectSpeakers').mockResolvedValue({ applies: true, keys: { speaker_tag_pattern: 'x' }, messages: 2, named: 2, names: 1, summary: 'Found speakers.', skipped: 0, reason: null })

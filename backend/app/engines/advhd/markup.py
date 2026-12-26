@@ -10,6 +10,9 @@ in the 2.1.x one, and no `[`, `<` or `\\` in any message.
 - A `%` code (`%` then capitals, then digits) is kept: the view carries `[Tn]` and export writes the code back
   verbatim. `[Tn]`, not `[[Tn]]`, for the reason in `bgi/markup.py`: the pipeline reads this source with the Kirikiri
   parser, which masks `[Tn]` into a kept tag QC checks. A `%` with no capital after it is a percent sign.
+- A Shift-JIS script holds its heart as the private character U+E63E (`F8 9F`), which says nothing to a model and shows as
+  an empty box on screen: the view carries `❤` and export writes the game's character back. It is known to be a heart in
+  `eromanga` only (read in the game 2026-12-26). A UTF-16 script can hold both characters, so there neither changes.
 - Anything else in `{}` or `[]` raises `UnknownMarkup`: it would otherwise be translated around and written back over
   the game's own markup. So does a literal `《` or `》`: the view uses those two characters for a ruby hint, and
   `from_plain` deletes every `《…》` pair, so text holding one would ship with the words inside it cut out.
@@ -22,13 +25,18 @@ EMPHASIS = re.compile(r"\{([^{}:;\[\]]+);・?\}")
 CODE = re.compile(r"%[A-Z]+\d*")
 ANGLE = re.compile(r"[\u300a\u300b]")
 BRACKET = re.compile(r"[{}\[\]]")
+PRIVATE_HEART, HEART = "\ue63e", "❤"
 
 
 class UnknownMarkup(ValueError):
     """Markup this engine does not know. Carries the offending text."""
 
 
-def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
+def _is_shift_jis(reader: str) -> bool:
+    return reader.startswith("cp932")
+
+
+def to_plain(message: str, reader: str) -> tuple[str, tuple[str, ...]]:
     """The message as the pipeline should see it, and the tokens that must come back on export.
 
     `《` and `》` are refused before the ruby is rewritten, so a span can hold neither in its base nor in its reading:
@@ -36,7 +44,8 @@ def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     """
     if found := ANGLE.search(message):
         raise UnknownMarkup(f"unknown AdvHD markup at {message[max(0, found.start() - 5):found.end() + 5]!r}")
-    text = EMPHASIS.sub(r"\1", message)
+    text = message.replace(PRIVATE_HEART, HEART) if _is_shift_jis(reader) else message
+    text = EMPHASIS.sub(r"\1", text)
     text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], text)
     if found := BRACKET.search(text):
         raise UnknownMarkup(f"unknown AdvHD markup at {text[max(0, found.start() - 5):found.end() + 5]!r}")
@@ -49,11 +58,13 @@ def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     return CODE.sub(token, text), tuple(tokens)
 
 
-def from_plain(view: str, tokens: tuple[str, ...]) -> str:
-    """The reverse: `[Tn]` back to its code (an out-of-range `n` is left standing), and every `《reading》` dropped."""
+def from_plain(view: str, tokens: tuple[str, ...], reader: str) -> str:
+    """The reverse: `[Tn]` back to its code (an out-of-range `n` is left standing), every `《reading》` dropped, and the
+    heart as the script stores it."""
 
     def placeholder(m: re.Match[str]) -> str:
         n = int(m.group(1))
         return tokens[n] if n < len(tokens) else m.group(0)
 
-    return re.sub(r"《[^》]*》", "", re.sub(r"\[T(\d+)\]", placeholder, view))
+    text = re.sub(r"《[^》]*》", "", re.sub(r"\[T(\d+)\]", placeholder, view))
+    return text.replace(HEART, PRIVATE_HEART) if _is_shift_jis(reader) else text

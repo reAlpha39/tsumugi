@@ -5,10 +5,9 @@ Text that does not fit stops the game, so QC, the preview and Build all measure 
 
 import re
 
-from app.engines.bgi.encoding import exportable
+from app.engines.bgi.encoding import HEART, exportable
 
 _RUBY = re.compile(r"《[^《》]*》")
-_HEART = re.compile("[♥❤♡]\ufe0f?")  # models often put the invisible U+FE0F after a heart
 _MESSAGE = str.maketrans("&{}\\", "＆｛｝＼")  # the game draws nothing for `&`, and the others are codes
 # The full-width quote `＂` cannot be stored, so `"` becomes `”`. `;` and `//` may start a comment in a command.
 _ANSWER = str.maketrans('"\\&;/', "”＼＆；／")
@@ -22,7 +21,7 @@ def cells(text: str) -> int:
 
 def rows(text: str, width: int) -> list[str]:
     """The rows as a player sees them, at most `width` cells each; a wider word is a row of its own."""
-    text = _HEART.sub("♥", _unescape(text)).translate(_MESSAGE).strip()
+    text = HEART.sub("♥", _unescape(text)).translate(_MESSAGE).strip()
     if text.endswith("_"):
         text = text[:-1] + "＿"  # a final `_` is a code
     out: list[str] = []
@@ -41,7 +40,7 @@ def message(text: str, width: int) -> str:
 
 def answer(text: str) -> str:
     """An answer of a choice. Hearts are left out: only message text is sure to be turned back into one."""
-    return _one_line(_HEART.sub("", _unescape(text)).translate(_ANSWER))
+    return _one_line(HEART.sub("", _unescape(text)).translate(_ANSWER))
 
 
 def name(text: str) -> str:

@@ -68,6 +68,18 @@ def test_ruby_is_dropped_and_a_code_comes_back(tmp_path, workdir):
     assert shown(out / REL)[1] == (None, '%XS20"Akane"')
 
 
+@pytest.mark.parametrize("reader, heart", [("cp932-3", "\ue63e"), ("utf16-3", "❤")])
+def test_a_heart_is_written_the_way_the_game_stores_it(tmp_path, reader, heart):
+    source = build_ws2(name("少女"), message(f"「あっ{heart}」"), reader=reader)
+    target = tmp_path / "w/source" / REL
+    target.parent.mkdir(parents=True)
+    target.write_bytes(source)
+    line = ExportMessage(0, scn.entry_hash("少女", f"「あっ{heart}」"), None, '"Ah❤"')
+    (path,) = export(tmp_path / "w", tmp_path / "out", {REL: [line]}, reader)
+    assert ws2.read(path.read_bytes(), reader).entries[0].message.shown == f'"Ah{heart}"'
+    assert (b"\xf8\x9f" if reader == "cp932-3" else "❤".encode("utf-16-le")) in path.read_bytes()
+
+
 @pytest.mark.parametrize("typed", ["one\ntwo", "one\r\ntwo", "one\rtwo"])
 def test_a_typed_line_break_becomes_the_games(tmp_path, workdir, typed):
     """Enter in the editor, or a model's `\\n`, stores a bare LF."""

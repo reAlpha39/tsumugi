@@ -75,6 +75,36 @@ def test_the_import_picks_the_reader_and_hands_it_back(tmp_path):
     assert other.parser_note == "The game's script reader is utf16-3."
 
 
+def test_the_import_hands_back_the_symbols_of_the_games_own_text(tmp_path):
+    wide = build_ws2(name("少女❤"), message("「☃あっ❤」"), message("❤○—é"), reader="utf16-3")
+    got = imported(tmp_path, {"Rio1/01_00.ws2": wide})
+    assert got.parser_keys == {"advhd_reader": "utf16-3", "game_symbols": "☃❤"}  # sorted, message text only
+    assert got.parser_note == "The game's script reader is utf16-3. Symbols of its own: ☃ ❤."
+    again = imported(tmp_path / "again", {"Rio1/01_00.ws2": wide}, got.parser_keys)
+    assert (again.parser_keys, again.parser_note) == (got.parser_keys, None)
+
+
+def test_a_private_heart_is_shown_as_a_heart_and_the_line_keeps_its_hash(tmp_path):
+    got = imported(tmp_path, {"Rio1/01_00.ws2": build_ws2(name("少女"), message("「あっ\ue63e」"))})
+    (line,) = got.files[0].messages
+    assert (line.source_raw, line.source_hash) == ("「あっ❤」", scn.entry_hash("少女", "「あっ\ue63e」"))
+    assert got.parser_keys == {"advhd_reader": "cp932-3", "game_symbols": "❤"}
+
+
+def test_a_set_that_became_empty_is_stored_empty_and_no_set_is_not_stored(tmp_path):
+    scripts = {"Rio1/01_00.ws2": SCENE_A}
+    assert "game_symbols" not in imported(tmp_path, scripts).parser_keys
+    assert imported(tmp_path / "b", scripts, {"game_symbols": "❤"}).parser_keys["game_symbols"] == ""
+
+
+def test_only_advhd_hands_out_the_stored_symbols():
+    from app.engines import ADAPTERS
+
+    given = {cls.engine_name(): cls.game_symbols({"game_symbols": "❤"}) for cls in ADAPTERS}
+    assert {engine for engine, symbols in given.items() if symbols} == {"advhd"} and given["advhd"] == "❤"
+    assert AdvhdAdapter.game_symbols({}) == ""
+
+
 def test_unreadable_scripts_are_listed_with_their_reasons(tmp_path):
     got = imported(tmp_path, {
         "Rio1/01_00.ws2": SCENE_A, "Rio1/02_00.ws2": DAMAGED, "Rio1/03_00.ws2": MARKUP, "loose.ws2": SCENE_A,

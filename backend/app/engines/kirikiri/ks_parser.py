@@ -158,6 +158,7 @@ _CHECKS = {
     "siglus_font": _check_font,
     "siglus_game_font": lambda v: v is None or _check_font(v),
     "advhd_reader": _check_advhd_reader,
+    "game_symbols": lambda v: isinstance(v, str),
     "hibiki_row_cap": _check_row_cap,
     "bgi_default_font_size": _check_font_size,
     "cs2_normal_chars": _check_normal_chars,
@@ -195,6 +196,8 @@ class ParserConfig:
     siglus_game_font: str | None = None
     # An AdvHD game's script reader, picked by its import; the build writes the scripts with it.
     advhd_reader: str | None = None
+    # The characters of a game's own text that the cp932 check would refuse, found by its import (AdvHD only).
+    game_symbols: str = ""
     # A Hibiki game's per-row character cap the build writes into its exe (the owner's choice); None leaves the exe.
     hibiki_row_cap: int | None = None
     # A BGI game's default message font size (the size the project box is measured at); None leaves every size alone.
@@ -254,6 +257,8 @@ class ParserConfig:
                 out[key] = getattr(self, key)
         if self.advhd_reader is not None:
             out["advhd_reader"] = self.advhd_reader
+        if self.game_symbols:
+            out["game_symbols"] = self.game_symbols
         if self.hibiki_row_cap is not None:
             out["hibiki_row_cap"] = self.hibiki_row_cap
         if self.bgi_default_font_size is not None:

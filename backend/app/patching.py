@@ -259,13 +259,14 @@ def readiness(db: Session) -> dict:
     return {**progress(db), "error_lines": error_lines}
 
 
-def validate_encoding(messages: dict[str, list[ExportMessage]]) -> None:
+def validate_encoding(messages: dict[str, list[ExportMessage]], symbols: str = "") -> None:
     """Refuse text the engine's script encoding cannot store, for an engine whose scripts are cp932 (see
     `EngineAdapter.writes_cp932`). VNTextPatch, which some of them write through, writes an invalid byte pair or a `?`
     for such a character and exits 0, so a patch would ship corrupted text with nothing saying so. `bgi.encoding` does
     the check: it round-trips each character through cp932, and refuses the 2,262 codepoints that VNTextPatch turns
-    into `?` although cp932 accepts them. The body and the speaker are both script text, so both are checked."""
-    if lines := unencodable(messages):
+    into `?` although cp932 accepts them. The body and the speaker are both script text, so both are checked; a
+    body may hold the game's own `symbols` (`EngineAdapter.game_symbols`)."""
+    if lines := unencodable(messages, symbols):
         raise UnencodableText(lines)
 
 
@@ -306,8 +307,9 @@ def _build(ctx: ProjectContext, settings: Settings) -> Path:
         config = dict(project.parser_config)
         names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
-        messages = with_lookalikes(messages)
-        validate_encoding(messages)
+        symbols = adapter.game_symbols(config)
+        messages = with_lookalikes(messages, symbols)
+        validate_encoding(messages, symbols)
     font_lowered = sum(m.font_from is not None or m.small for msgs in messages.values() for m in msgs)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts, names=names)

@@ -32,6 +32,7 @@ from app.engines.base import (
     NeedsExtraction,
     promote_source,
 )
+from app.engines.bgi.encoding import unstorable
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
@@ -482,8 +483,6 @@ def _import(
                 })
             _refuse_unreadable(db, result)
             summary = _apply(db, project, result, adapter)
-            if result.parser_keys:
-                project.parser_config = {**project.parser_config, **result.parser_keys}
             db.commit()
         except BaseException:
             db.rollback()
@@ -565,21 +564,31 @@ def _refuse_unreadable(db: Session, result: ImportResult) -> None:
 
 
 def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineAdapter) -> ImportSummary:
-    """Flushes, never commits. Translated lines whose source text or font size changed get QC re-run."""
+    """Flushes, never commits. Stores the keys the import found, and re-runs QC on the translated lines whose source text
+    or font size changed, or that the game's own symbols now make storable or unstorable."""
     translated = translated_lines(db)
     # A changed font size changes the box a line is checked against only when the game's default size is set.
     # Read from the raw dict: a stored config with a key ParserConfig does not know must not fail the import.
     sized = (project.parser_config or {}).get("bgi_default_font_size") is not None
 
-    def state(line: Line) -> tuple:
-        return (line.source_raw, line.font_size if sized else None)
+    config = {**(project.parser_config or {}), **result.parser_keys}
+    symbols, new_symbols = ((adapter.game_symbols(project.parser_config or {}), adapter.game_symbols(config))
+                            if result.parser_keys else ("", ""))
 
-    old_state = {line.id: state(line) for line in translated}
+    symbols_changed = symbols != new_symbols
+
+    def state(line: Line, symbols: str) -> tuple:
+        refused = unstorable(line.translation, symbols) if symbols_changed else None
+        return (line.source_raw, line.font_size if sized else None, refused)
+
+    old_state = {line.id: state(line, symbols) for line in translated}
+    if result.parser_keys:
+        project.parser_config = config  # before any QC below, which judges with it
     summary = apply_import(db, result)  # updates these same session objects in place
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
     # The row must name the engine the import actually read, or build and install pick the wrong adapter.
     project.engine = adapter.engine_name()
-    changed = [line for line in translated if line.status != ORPHANED and state(line) != old_state[line.id]]
+    changed = [line for line in translated if line.status != ORPHANED and state(line, new_symbols) != old_state[line.id]]
     recheck_lines(db, changed, "re-import")
     return summary

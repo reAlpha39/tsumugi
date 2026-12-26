@@ -393,6 +393,22 @@ def test_an_encoding_issue_can_be_ignored_and_a_unicode_game_has_none():
     assert run_qc("「あ」", '"Café"', SAMPLE_CONFIG, []) == []
 
 
+def test_a_symbol_of_the_games_own_text_has_no_encoding_issue():
+    env = QcEnv(cp932=True, symbols="❤")
+    assert run_qc("「あ❤」", '"Ah♥"', SAMPLE_CONFIG, [], env=env) == []
+    assert [i.message for i in run_qc("「あ❤」", '"Ah☃"', SAMPLE_CONFIG, [], env=env)] == [
+        "The game's text encoding cannot store: ☃"]
+
+
+@pytest.mark.parametrize(("engine", "symbols"), [("advhd", "❤"), ("bgi", "")])
+def test_qc_env_takes_the_symbols_from_the_engine(db, engine, symbols):
+    """A project pointed at another engine's game keeps its parser_config."""
+    project = db.query(Project).one()
+    project.engine, project.parser_config = engine, {"game_symbols": "❤"}
+    db.commit()
+    assert qc_env(db).symbols == symbols
+
+
 @pytest.mark.parametrize(("engine", "cp932"), [("bgi", True), ("siglus", True), ("kirikiri", False), ("artemis", False)])
 def test_qc_env_knows_whether_the_engine_writes_cp932(db, engine, cp932):
     db.query(Project).one().engine = engine
