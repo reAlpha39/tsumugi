@@ -15,11 +15,6 @@ from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
 
-@pytest.fixture(autouse=True)
-def no_vntextpatch(monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda *args, **kwargs: pytest.fail("VNTextPatch ran"))
-
-
 def game(tmp_path, files, name="data.xp3"):
     g = tmp_path / "game"; g.mkdir(exist_ok=True); (g / "game.exe").write_bytes(b"MZ")
     write_xp3(g / name, files); return g

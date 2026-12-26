@@ -11,16 +11,11 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote
 
-from app.core.config import Settings
-from app.core.tools import run_tool
 from app.engines.kirikiri.psb import NULL, Node, Psb, PsbError
 from app.engines.kirikiri.psb import Path as PsbPath
-
-VNTEXTPATCH = "VNTextPatch/VNTextPatch.exe"
 
 # VNTextPatch v0.0.41 `KirikiriScnScript.ControlCodeRegex` without its ruby branch (`ruby` below).
 _CODE = r"""
@@ -91,8 +86,8 @@ def from_kag(text: str) -> str:
 
 
 def to_psb(message: str) -> str:
-    """A message as `insertlocal` must get it: it writes the text raw, and the PSB's own break is the two characters
-    backslash and `n` (as in the game's scenes). `extractlocal` shows that as CR LF, which the game draws as a box."""
+    """A message as the `.scn` holds it: the PSB's own break is the two characters backslash and `n` (as in the game's
+    scenes). `read` shows that as CR LF, and the game draws a written CR LF as a box."""
     return message.replace("\r\n", "\\n")
 
 
@@ -249,8 +244,3 @@ def _fields(psb: Psb, node: Node | None) -> dict[str, Node]:
 
 def _shown(text: str) -> str:
     return text.replace("\\n", "\r\n")
-
-
-def insert(settings: Settings, scn_dir: Path, json_dir: Path, out_dir: Path) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    run_tool(settings, VNTEXTPATCH, ["insertlocal", str(scn_dir), str(json_dir), str(out_dir)])

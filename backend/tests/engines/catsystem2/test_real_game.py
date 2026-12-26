@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings, load_settings
+from app.core.tools import run_tool
 from app.engines import detect
 from app.engines.base import ExportMessage, ExtractedFile, promote_source
 from app.engines.catsystem2.adapter import CatSystem2Adapter, _open_archives, _read_import_record, _winners
@@ -25,11 +26,11 @@ from app.engines.catsystem2.english import changes_for
 from app.engines.catsystem2.kif import Archive, open_archive
 from app.engines.catsystem2.markup import to_plain
 from app.engines.import_log import EventLog
-from app.engines.kirikiri import scn
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
 from tests.engines.catsystem2.helpers import make_cst, write_game
 
+VNTEXTPATCH = "VNTextPatch/VNTextPatch.exe"
 GAMES = [Path(p) for p in os.environ.get("CATSYSTEM2_REAL_GAME", "").split(";") if p]
 _NOT_COMPARED = ("\\@", "\\n", "\r", "\n")  # VNTextPatch and our reader treat breaks differently
 _ENGLISH = '"Test line, isn\'t it?"'
@@ -50,7 +51,7 @@ def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
     stage = Path(tempfile.mkdtemp())
     try:
         shutil.copytree(settings.tool_dir, stage / "tools")
-        config = stage / "tools" / f"{scn.VNTEXTPATCH}.config"
+        config = stage / "tools" / f"{VNTEXTPATCH}.config"
         text = config.read_text(encoding="utf-8-sig")
         if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
             raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
@@ -117,7 +118,7 @@ def test_every_script_reads_the_same_text_as_vntextpatch(tmp_path, game):
 
     settings, stage = _nowrap_settings(load_settings())
     try:
-        scn.run_tool(settings, scn.VNTEXTPATCH, ["extractlocal", str(scripts), str(output)])
+        run_tool(settings, VNTEXTPATCH, ["extractlocal", str(scripts), str(output)])
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 

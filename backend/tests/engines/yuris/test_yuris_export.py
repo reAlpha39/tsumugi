@@ -14,7 +14,6 @@ import pytest
 from app.core.config import load_settings
 from app.engines.base import ExportMessage, StaleExport, promote_source
 from app.engines.bgi.encoding import UnencodableText
-from app.engines.kirikiri import scn
 from app.engines.yuris import adapter as adapter_module
 from app.engines.yuris import script
 from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _hash
@@ -299,7 +298,6 @@ def test_the_export_runs_no_program(tmp_path, monkeypatch):
     def never(*args, **kwargs):
         raise AssertionError("a program was run")
 
-    monkeypatch.setattr(scn, "run_tool", never)
     monkeypatch.setattr(subprocess, "Popen", never)
     assert exported(w, {SCENARIO: [msg(w, 0, "Hello")]}, names={"脩平": "Shuhei"})
 
