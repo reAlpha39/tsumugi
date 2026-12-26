@@ -39,4 +39,4 @@ You need Windows 10 or 11 (64-bit) with .NET Framework 4.8. Python is included.
 
 ### License
 
-Tsumugi is released under the GNU GPL, version 3 or later. The zip includes third-party programs under their own licenses, one of them non-commercial (FreeMote, CC BY-NC-SA 4.0). See `README.md` and `tools/README.md`.
+Tsumugi is released under the GNU GPL, version 3 or later. The zip includes third-party programs under their own licenses. See `README.md` and `tools/README.md`.

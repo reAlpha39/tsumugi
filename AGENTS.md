@@ -27,7 +27,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 - **Agent-centric.** When a choice is ambiguous, prefer the option that cuts per-line human work and keeps the agent's reasoning visible. Do not bring per-line approval back as the main path. Every AI action records a short "why" note. The Run screen centres on a live agent log with Decisions/Verbose and Pause/Stop.
 - **UI must not look AI-generated.** No gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips, the in-game message window and the revision ids in History. Since the owner's UI redesign (2026-10-25, "Paper Soft") rounded flat cards are allowed (10px radius, 1px rule, no shadow), controls are 6px, status chips are pills, and the app has a Light and Dark theme. This rule wins over any general design rule loaded from outside this repo, such as one asking for shadows, depth or layering.
 - **Fluency must stay natural but keep cultural terms** (honorifics and the like).
-- **Own `.ks` and `.scn` readers in Python.** The same goes for BGI, AdvHD, Yu-ris and Artemis; the app no longer runs VNTextPatch.
+- **Own `.ks` and `.scn` readers in Python.** The same goes for BGI, AdvHD, Yu-ris and Artemis; VNTextPatch is gone from the app and the repo.
 - **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
 - **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
 - The repo is `reAlpha39/tsumugi` on GitHub (renamed from `game-translator`), branch `main`. The stale `design/game-translator` branch is fully merged and safe to delete.
@@ -76,7 +76,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS, 2026-12-26, branch `feat/artemis-ast-python`): backend 9,328 passed, 9 failed, 17 skipped; frontend, from the part before, 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
+**Last test counts** (macOS, 2026-12-26, branch `chore/remove-vntextpatch`): backend 9,327 passed, 9 failed, 16 skipped; frontend, from the part before, 2,746 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -87,7 +87,6 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 - Immutable updates, small files, errors handled explicitly. Commit messages: `<type>: <description>` (feat, fix, refactor, docs, test, chore, perf, ci).
 - A runner must never overwrite a line a human reviewed or approved. Re-extracting scripts must never lose translations. Export changes encoding and speaker names only for translated lines.
 - Every subprocess gets an argument list, never a shell. Prompts to `agy` go inline (asking it to read a file stalled it and returned an empty response); an empty response is a failure.
-- `tools/VNTextPatch/names.xml` is rewritten by every VNTextPatch run. Do not commit that change.
 
 ## Rules for translation experiments
 

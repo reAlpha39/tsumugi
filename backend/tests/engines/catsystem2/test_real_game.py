@@ -6,18 +6,13 @@ folder is only read: every write goes into a temporary folder.
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import shutil
-import sys
-import tempfile
 from pathlib import Path
 
 import pytest
 
-from app.core.config import Settings, load_settings
-from app.core.tools import run_tool
+from app.core.config import load_settings
 from app.engines import detect
 from app.engines.base import ExportMessage, ExtractedFile, promote_source
 from app.engines.catsystem2.adapter import CatSystem2Adapter, _open_archives, _read_import_record, _winners
@@ -30,9 +25,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
 from tests.engines.catsystem2.helpers import make_cst, write_game
 
-VNTEXTPATCH = "VNTextPatch/VNTextPatch.exe"
 GAMES = [Path(p) for p in os.environ.get("CATSYSTEM2_REAL_GAME", "").split(";") if p]
-_NOT_COMPARED = ("\\@", "\\n", "\r", "\n")  # VNTextPatch and our reader treat breaks differently
 _ENGLISH = '"Test line, isn\'t it?"'
 _CLICK = "\\@"
 # What `_ENGLISH` must look like in a built message (its last group is left open for a player's name) and in a choice.
@@ -40,32 +33,6 @@ _GROUPED = r'["Test] [line,] [isn\'t] [it?"'
 _SPACED = '"Test\u3000line,\u3000isn\'t\u3000it?"'
 
 needs_game = pytest.mark.skipif(not GAMES, reason="CATSYSTEM2_REAL_GAME is not set in local.env")
-
-
-_WRAP_SETTING = re.compile(r'(MonospaceCharactersPerLine"\s+value=")[^"\r\n]*(\")')
-
-
-def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
-    """Settings whose `tool_dir` is a copy of the bundled tools with VNTextPatch's re-wrapping turned off, and the
-    folder to delete afterwards: it re-wraps every message it writes, also the ones nobody asked it to change."""
-    stage = Path(tempfile.mkdtemp())
-    try:
-        shutil.copytree(settings.tool_dir, stage / "tools")
-        config = stage / "tools" / f"{VNTEXTPATCH}.config"
-        text = config.read_text(encoding="utf-8-sig")
-        if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
-            raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
-        config.write_text(_WRAP_SETTING.sub(r"\g<1>1000000\g<2>", text), encoding="utf-8")
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    return settings.model_copy(update={"tool_dir": stage / "tools"}), stage
-
-
-def _bare(text: str) -> str:
-    for code in _NOT_COMPARED:
-        text = text.replace(code, "")
-    return text
 
 
 def _view_loses_text(source: str) -> bool:
@@ -98,37 +65,6 @@ def test_every_script_imports_and_masks(tmp_path, game):
             if mask(message.source, ParserConfig()).tags != tokens or _view_loses_text(message.source):
                 problems.append((file.relative_path, message.source))
     assert problems == []
-
-
-@needs_game
-@pytest.mark.skipif(sys.platform != "win32", reason="the bundled VNTextPatch runs on Windows")
-@pytest.mark.parametrize("game", GAMES, ids=lambda game: game.name)
-def test_every_script_reads_the_same_text_as_vntextpatch(tmp_path, game):
-    """Every script the import reads, not only those with lines, so a script wrongly taken as empty shows up."""
-    archives, _, _ = _open_archives(game, frozenset(), EventLog())
-    scripts, output = tmp_path / "scripts", tmp_path / "output"
-    scripts.mkdir()
-    output.mkdir()
-    ours = {}
-    for name, archive, entry in _winners(archives).values():
-        data = archive.read(entry)
-        assert Path(name).name == name, f"unexpected entry name {name}"
-        (scripts / name).write_bytes(data)
-        ours[name] = _bare("".join(message.raw for message in read_messages(data)))
-
-    settings, stage = _nowrap_settings(load_settings())
-    try:
-        run_tool(settings, VNTEXTPATCH, ["extractlocal", str(scripts), str(output)])
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
-
-    different = []
-    for name, text in ours.items():
-        sidecar = output / f"{Path(name).stem}.json"
-        entries = json.loads(sidecar.read_text(encoding="utf-8-sig")) if sidecar.exists() else []
-        if _bare("".join(entry["message"] for entry in entries)) != text:
-            different.append(name)
-    assert different == []
 
 
 def _made_up_game(folder: Path) -> Path:

@@ -62,8 +62,7 @@ KNOWN_TOOLS = """\
 | [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. Needs the game running and clicks in its dialogs, so it is out of scope here. |
 | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
 | [KrkrzExtract](https://github.com/xmoezzz/KrkrzExtract) | Next-generation KrkrExtract | On D.C.5 it dumped only startup files (`krkrz_dump\\`, before this design). |
-| [FreeMote](https://github.com/UlyssesWu/FreeMote) | PSB / `.scn` decompile and inspection | For checking `.scn` files, not extraction. |
-| VNTextPatch (bundled, 2.1) | `.scn` text extraction | To look at a `.scn`'s text; the importer reads `.scn` itself. |"""
+| [FreeMote](https://github.com/UlyssesWu/FreeMote) | PSB / `.scn` decompile and inspection | For checking `.scn` files, not extraction; the importer reads `.scn` itself. |"""
 
 _INSTRUCTIONS = """\
 # Get this game's story scripts out
@@ -107,9 +106,9 @@ xp3-brute, then the known-tools table and the web.
 entries. GARbro writes into the current folder, so never run it from the game folder. `<archive>: unknown format` \
 means GARbro does not know this game.
 2. For an archive marked "names hidden", run Cxdec_Tools (the steps below).
-3. Whichever tool extracted the files, check them before copying to {dump}: a `.scn` starts with `PSB` or `mdf` and \
-`VNTextPatch.exe extractlocal` reads it; a `.ks` reads as text, after KirikiriDescrambler on a copy if it starts \
-with `FE FE`. If the check fails, record it in {notes} and try the next tool.
+3. Whichever tool extracted the files, check them before copying to {dump}: a `.scn` starts with `PSB` or `mdf`; \
+a `.ks` reads as text, after KirikiriDescrambler on a copy if it starts with `FE FE`. \
+If the check fails, record it in {notes} and try the next tool.
 
 Cxdec_Tools steps:
 
@@ -124,8 +123,7 @@ these games). The last log line is `final summary ... restored_files=N unrestore
 C3. Output is under `{cxdec_out}`, in `<archive name>/<path inside the archive>`. Named files keep their path \
 (for example `data.xp3/scn/5fd_aik19610325b.ks.scn`); unnamed files have no extension.
 C4. After the check in step 3 passes, copy story scripts flat into `{dump}`, one file per name, choosing by name and size. On D.C.5 FL (the only game \
-tested), the story scripts are `.ks.scn` files under `scn/`; `main/*.ks` and other system scripts are not story. \
-For `.scn` files, `VNTextPatch.exe extractlocal` below shows whether they read.
+tested), the story scripts are `.ks.scn` files under `scn/`; `main/*.ks` and other system scripts are not story.
 C5. Check for scenes left unnamed: a file with no extension whose first four bytes are `PSB\\0` or `mdf\\0` is \
 possibly a scene. Say how many in {notes}; if any, say that running the game (not offered yet) or Dump by playing \
 can name them.
@@ -170,8 +168,6 @@ writes every image). Output goes into the current folder, so run it with the wor
 your working folder. An archive it cannot open prints `<archive>: unknown format` and still exits 0.
 - `xp3brute.exe` (optional, may be missing): use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
-- `VNTextPatch\\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`: turns `.scn` files into JSON. Check that scenes \
-read.
 - `KirikiriDescrambler.exe <file>`: descrambles a scrambled `.ks` or `.tjs` text file in place.
 - `Xp3Pack.exe <folder>`: packs a folder into an `.xp3`. You do not need it; the patch step uses it.
 - `version.dll`: the Dump by playing dump mode goes in the game folder, so do not use it.

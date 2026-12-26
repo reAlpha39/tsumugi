@@ -17,7 +17,7 @@ UNPACK_COMMAND = xp3brute.unpack_command  # the real one; `fake_tools` replaces 
 @pytest.fixture
 def ready(app, client, project_slug, tmp_path, monkeypatch):
     tools = tmp_path / 'tools'
-    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'):
+    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'KirikiriDescrambler.exe'):
         (tools / name).parent.mkdir(parents=True, exist_ok=True)
         (tools / name).write_bytes(b'fake')
     app.state.settings = app.state.settings.model_copy(update={'tool_dir': tools})
@@ -64,12 +64,6 @@ def test_start_needs_every_bundled_tool(ready, client, app, tool):
     url, _ = ready
     (app.state.settings.tool_dir / tool).unlink()
     assert client.post(url + '/cxdec').status_code == 424
-
-
-def test_start_works_without_vntextpatch(ready, client, app):
-    url, _ = ready
-    (app.state.settings.tool_dir / 'VNTextPatch/VNTextPatch.exe').unlink()
-    assert client.post(url + '/cxdec').status_code == 201
 
 
 def test_start_without_the_tool_is_424(ready, client, tmp_path, app):

@@ -167,8 +167,7 @@ def msg(ordinal, body, speaker=None):
 
 
 def test_a_translation_cp932_cannot_hold_names_the_file_and_the_line():
-    """Xp3Pack and VNTextPatch both write an invalid byte pair for such a character and exit 0, so the build has to
-    refuse it itself; the message names the file and the line, or the owner cannot find the text to fix."""
+    """Xp3Pack writes an invalid byte pair for such a character and exits 0, so the build has to refuse it itself; the message names the file and the line, or the owner cannot find the text to fix."""
     with pytest.raises(UnencodableText, match=r"Shift-JIS cannot store.*scenario/first\.ks:1"):
         validate_encoding({"scenario/first.ks": [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
 
@@ -1124,7 +1123,7 @@ def test_a_failed_loose_script_build_is_not_built(tmp_path, monkeypatch):
 
     def export(adapter_self, workdir, config, messages, out_dir, names=None):
         out_dir.mkdir(parents=True, exist_ok=True)
-        raise RuntimeError("VNTextPatch failed: x")
+        raise RuntimeError("the export failed: x")
 
     monkeypatch.setattr(BgiAdapter, "export_scripts", export)
     with pytest.raises(RuntimeError):
