@@ -21,6 +21,12 @@ NEW_GROUP = (
     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
 )
 Owner = tuple[str, int]
+
+
+class ToolStillRunning(OSError):
+    """A process could not be killed: cleanup must not remove the files it holds."""
+
+
 current_owner: ContextVar[Owner | None] = ContextVar("current_owner", default=None)
 _cancelled: ContextVar[Event | None] = ContextVar("owner_cancelled", default=None)
 _live_lock = Lock()

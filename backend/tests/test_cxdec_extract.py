@@ -1302,3 +1302,15 @@ def test_a_decode_hook_reads_cp932_output(worker):
     code = "import sys; sys.stdout.buffer.write('シーン\\n'.encode('cp932'))"
     run = cx._run_tool(ctx, job_id, _python(code), label='GARbro', deadline=time.monotonic() + 60, decode=_decode)
     assert run.lines == ['シーン']
+
+
+def test_the_last_line_of_msg_tool_is_kept_past_the_line_cap(worker, monkeypatch, tmp_path):
+    """It reports each entry it cannot read (2,688 lines on one game), and only its last line says how it went."""
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    monkeypatch.setattr(cx, 'OUTPUT_LINES_KEPT', 3)
+    last = 'OK: 1, Ignored: 0, Error: 5, Warning: 0'
+    code = f"[print('line', n) for n in range(9)]; print({last!r})"
+    done = cx._run_tool(ctx, job_id, [sys.executable, '-c', code], label='msg-tool', cwd=tmp_path, deadline=time.monotonic() + 30)
+    assert done.lines == ['line 0', 'line 1', 'line 2', last]
