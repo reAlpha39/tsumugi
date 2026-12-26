@@ -262,6 +262,7 @@ def test_open_outside_the_server_leaves_jobs_and_live_processes_alone(tmp_path, 
         db.add(Job(stage="draft", status="running", runner={}, scope={}, options={}, log=[]))
         db.commit()
     killed = []
+    monkeypatch.setattr(session, "_server_process", False)  # a test of main() in this process sets it
     monkeypatch.setattr(proc, "kill_tree_by_pid", killed.append)
     monkeypatch.setattr(proc, "_pid_file", lambda: tmp_path / "live_pids.json")
     (tmp_path / "live_pids.json").write_text("[4242]", encoding="utf-8")
@@ -279,3 +280,20 @@ def test_open_db_adds_escalate_group_size_as_5(tmp_path):
         conn.execute("INSERT INTO project (id, title, game_path) VALUES ('old', 'Old', '/g')")
     with open_db(path)() as db:
         assert db.get(Project, "old").escalate_group_size == 5
+
+
+@pytest.mark.parametrize("status, finished, live", [
+    ("queued", False, True), ("running", False, True), ("paused", False, True), ("cancelled", False, True),
+    ("cancelled", True, False), ("done", True, False), ("failed", True, False),
+])
+def test_has_live_job_looks_at_every_open_project(tmp_path, status, finished, live):
+    open_db.cache_clear()  # projects of other tests
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="x", game_path=game, extracted_dir=None, game_exe=None)
+    create_project(load_settings(), title="idle", game_path=game, extracted_dir=None, game_exe=None)
+    with ctx.Session() as db:
+        db.add(Job(stage="draft", status=status, runner={}, scope={}, options={}, log=[],
+                   finished_at=datetime.now(UTC) if finished else None))
+        db.commit()
+    assert session.has_live_job() is live

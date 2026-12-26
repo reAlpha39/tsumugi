@@ -622,3 +622,13 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - Ctrl+C waits for open requests, so a Build, an Install or a usage read (up to 30 s) holds the exit until it is done. A second Ctrl+C does not cut it short.
 - Ctrl+C during a run loses the answers of the calls that are out. They may still be billed, and Resume asks again.
 - A tool that a worker starts in the very last moment of the exit can outlive the server. The next start ends it.
+
+## Tray icon (2026-12-24)
+
+- Quit gives an Install 15 seconds. A Kirikiri `patch.xp3` still being copied then stays cut off in the game folder, and
+  the next Install takes it for another program's file: delete it by hand. Closing the terminal of `start.bat` does the
+  same at once.
+- Starting an updated copy while the old one runs opens the old one.
+- Copy link gives one address, the one this computer reaches its network by. For another one, such as a VPN's, change the
+  address in the link by hand, or read all of them in the terminal of `start.bat`.
+- Task Manager and the Windows Firewall question show the program as Python.
