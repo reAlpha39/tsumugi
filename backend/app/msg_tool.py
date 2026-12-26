@@ -59,9 +59,13 @@ def name_hashed_files(settings: Settings, folder: Path) -> int:
     named = 0
     for path in hashed:
         name = names.get(path.name.lower())
-        if name and not path.with_name(name).exists():
+        if not name or path.with_name(name).exists():
+            continue
+        try:
             path.rename(path.with_name(name))
             named += 1
+        except OSError as e:  # it keeps its hash, and the scene check that follows counts it
+            logger.warning("%s could not be renamed to %s: %s", path.name, name, e)
     return named
 
 

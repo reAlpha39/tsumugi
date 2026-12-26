@@ -1,4 +1,5 @@
-"""The extract chain: GARbro, then Cxdec_Tools recover and dump, then other archives that hide their names, then xp3-brute.
+"""The extract chain: GARbro, then msg-tool and Cxdec_Tools (recover, dump) on the data archives and on each other archive
+that hides its names, then xp3-brute.
 Stops at the first attempt whose files pass `check_scripts`; only then do they reach dump\\."""
 
 import math
@@ -9,14 +10,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import cxdec_extract as cx
-from app import garbro, script_check, xp3brute
+from app import garbro, msg_tool, script_check, xp3brute
 from app.core.config import Settings
 from app.core.tools import ToolMissing
 from app.dumping import count_scripts, dump_dir
-from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text
+from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text, names_hidden
 from app.engines.kirikiri.psb import MAGICS
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
-from app.extract_checks import SCAN_LIMIT, _is_link, name_unnamed_scenes, remove_leftover, scan_unnamed
+from app.extract_checks import (
+    SCAN_LIMIT, _is_link, name_unnamed_scenes, remove_leftover, scan_unnamed, unnamed_scenes_with_text,
+)
 from app.projects import ProjectContext
 
 SKIP_PREFIXES = ("bgimage", "fgimage", "voice", "bgm", "sound", "se", "image", "evimage", "unencrypted", "patch")
@@ -24,11 +27,12 @@ SPACE_FACTOR = 2.2
 FINAL_FAILURE = "No bundled tool could extract the scripts. Try Let an agent extract or Dump by playing."
 # An attempt's `ended` that stops the chain, and the job status it gives.
 TERMINAL = {"cancelled": "cancelled", "timed_out": "failed", "deadline": "failed"}
+UNAVAILABLE = "unavailable"  # an `ended` of msg-tool: it cannot run or it hangs, so this job does not try it again
 
 
 @dataclass(frozen=True)
 class Attempt:
-    """ended: None (the tool ran; check `files`), "failed" (it failed and said why), or a terminal outcome."""
+    """ended: None (the tool ran; check `files`), "failed" or UNAVAILABLE (it failed and said why), or a terminal outcome."""
     label: str
     files: list[Path]
     ended: str | None
@@ -48,9 +52,9 @@ class Run:
         cx._log(self.ctx, self.job_id, kind, message, data)
 
     def tool(self, command: list[str], label: str, cwd: Path | None = None, fails=cx.nonzero_exit,
-             listing: bool = False, timeout_s: float | None = None) -> "cx.ToolRun":
+             listing: bool = False, timeout_s: float | None = None, quiet: bool = False) -> "cx.ToolRun":
         return cx._run_tool(self.ctx, self.job_id, command, label=label, cwd=cwd, deadline=self.deadline,
-                            fails=fails, listing=listing, timeout_s=timeout_s)
+                            fails=fails, listing=listing, timeout_s=timeout_s, quiet=quiet)
 
 
 def other_hidden_archives(settings: Settings, game_path: Path) -> list[Path]:
@@ -84,10 +88,10 @@ def _has_link(folder: Path) -> Path | None:
     return None
 
 
-def _failed(r: Run, label: str, message: str, done: "cx.ToolRun | None" = None) -> Attempt:
+def _failed(r: Run, label: str, message: str, done: "cx.ToolRun | None" = None, ended: str = "failed") -> Attempt:
     tail = done.tail if done else []
     r.log("failed", message, {"detail": "\n".join(tail)} if tail else None)
-    return Attempt(label, [], "failed", tail=tail)
+    return Attempt(label, [], ended, tail=tail)
 
 
 def attempt_garbro(r: Run, archives: list[Path]) -> Attempt:
@@ -104,23 +108,73 @@ def attempt_garbro(r: Run, archives: list[Path]) -> Attempt:
             return Attempt(label, [], done.outcome)
         listings[archive] = garbro.parse_listing(done.lines)
         r.log("info", f"GARbro listed {len(listings[archive])} entries in {archive.name}")
+        if names_hidden(listings[archive]):  # its scenes would be missed while another archive's pass as the game
+            return _failed(r, label, f"GARbro reads {archive.name} without its real names")
     picked = garbro.pick_scripts([n for names in listings.values() for n in names])
     if unsafe := garbro.unsafe_names(picked):
         return _failed(r, label, f"GARbro: unsafe entry name {unsafe[0]}")
-    wanted = set(picked)
-    for archive, names in listings.items():
+    scripts = set(picked)
+    wanted = {archive: [n for n in names if n in scripts] for archive, names in listings.items()}
+    for archive, names in wanted.items():
         folder = r.work / "garbro" / archive.name
         folder.mkdir(parents=True, exist_ok=True)
-        for command in garbro.extract_commands(r.settings, archive, [n for n in names if n in wanted]):
-            done = r.tool(command, label, cwd=folder)
+        for command in garbro.extract_commands(r.settings, archive, names):
+            done = r.tool(command, label, cwd=folder, fails=garbro.extract_failed)
             if done.outcome == "failed":
                 return _failed(r, label, f"GARbro could not extract from {archive.name}", done)
             if done.outcome:
                 return Attempt(label, [], done.outcome)
     if link := _has_link(r.work / "garbro"):
         return _failed(r, label, f"GARbro: its output holds a link: {link.name}")
+    for archive, names in wanted.items():
+        if missing := garbro.not_written(r.work / "garbro" / archive.name, names):
+            return _failed(r, label, f"GARbro did not write {len(missing)} of {len(names)} scripts from {archive.name}, "
+                                     f"for example {missing[0]}")
     taken, _, _ = cx._select_scripts(r.work / "garbro", archives)
     return Attempt(label, list(taken.values()), None)
+
+
+def attempt_msg_tool(r: Run, archives: list[Path]) -> Attempt:
+    """Unpacks the archives where they are: it takes the key from the exe beside them and writes only to the work folder."""
+    label = "msg-tool"
+    r.log("info", f"Trying {label} on {_names(archives)}")
+    out = r.work / "msg"
+    out.mkdir(parents=True)
+    for archive in archives:
+        try:
+            command = msg_tool.unpack_command(r.settings, archive, out / archive.name, *msg_tool.KIRIKIRI_FLAGS)
+            done = r.tool(command, label, cwd=out, fails=msg_tool.failed, timeout_s=msg_tool.LIMIT_S, quiet=True)
+        except ToolMissing:
+            return _failed(r, label, f"{msg_tool.MISSING}, so its step is skipped (see tools/README.md)", ended=UNAVAILABLE)
+        except cx._ToolStillRunning:
+            raise
+        except OSError as e:
+            return _failed(r, label, f"msg-tool could not run: {e}", ended=UNAVAILABLE)
+        if done.outcome == "timed_out":  # already logged; the job's time is for the tools after it
+            return Attempt(label, [], UNAVAILABLE)
+        if done.outcome == "failed":
+            last = done.lines[-1] if done.lines else "no output"
+            return _failed(r, label, f"msg-tool could not unpack {archive.name}: {last}", done)
+        if done.outcome:
+            return Attempt(label, [], done.outcome)
+        r.log("info", f"msg-tool on {archive.name}: {done.lines[-1]}")
+    return _msg_tool_scenes(r, label, out, archives)
+
+
+def _msg_tool_scenes(r: Run, label: str, out: Path, archives: list[Path]) -> Attempt:
+    """Names what msg-tool left under hashes. It passes only with every scene named: Cxdec_Tools may know more names."""
+    if named := msg_tool.name_hashed_files(r.settings, out) + name_unnamed_scenes(out):
+        r.log("info", f"Named {named} files that msg-tool left under a hash")
+    with_text, unreadable = unnamed_scenes_with_text(out)
+    if with_text:
+        return _failed(r, label, f"msg-tool left {with_text} scenes with text without a name")
+    taken, kind, left = cx._select_scripts(out, archives)
+    if kind != ".scn":  # `.ks` alone: a few known menu names would import as the whole game
+        return _failed(r, label, "msg-tool found no .scn with a real name")
+    if unreadable:
+        r.log("guard", f"{unreadable} files without a name could not be read; any of them may be a scene",
+              {"unnamed_scenes": unreadable})
+    return Attempt(label, list(taken.values()), None, left)
 
 
 def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> Attempt:
@@ -302,7 +356,7 @@ def _step(r: Run, attempt: Attempt) -> str | None:
         if ended == "deadline":
             r.log("failed", cx.TIMEOUT_MESSAGE)
         return TERMINAL[ended]
-    if ended == "failed":
+    if ended in ("failed", UNAVAILABLE):
         return None
     if check.passed:
         r.log("info", f"{attempt.label} passed: {len(attempt.files)} {attempt.files[0].suffix.lower()}")
@@ -366,10 +420,17 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
         yield data
         yield from ([a] for a in other_hidden_archives(settings, game_path))
 
+    has_msg_tool = True
     for n, archives in enumerate(groups()):
         if n and (left := cx._cleanup(ctx, job_id)):
             r.log("failed", left[1])
             return "failed"
+        if has_msg_tool:
+            attempt = attempt_msg_tool(r, archives)
+            if end := _step(r, attempt):
+                return end
+            has_msg_tool = attempt.ended != UNAVAILABLE
+            _remove(r, "msg")  # if it stays, that is logged and costs only space
         for mode in ("recover", "dump"):
             if mode == "dump" and not _remove(r, "out"):
                 return "failed"

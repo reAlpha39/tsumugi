@@ -149,6 +149,7 @@ def test_stub_preserves_stop(ready, client, project_slug, db_for):
 
 FAKE_CXDEC = Path(__file__).parent / 'fake_cxdec.py'
 FAKE_GARBRO = Path(__file__).parent / 'fake_garbro.py'
+FAKE_MSG_TOOL = Path(__file__).parent / 'fake_msg_tool.py'
 
 
 def cxdec_output(events):
@@ -167,12 +168,18 @@ def fake_cxdec_command(settings, work, mode='recover'):
 
 @pytest.fixture
 def fake_tools(tmp_path, monkeypatch):
-    """GARbro, Cxdec_Tools and xp3-brute replaced by fakes; returns a setter for GARbro's plan (default: unknown format)."""
+    """GARbro, msg-tool, Cxdec_Tools and xp3-brute replaced by fakes; returns a setter for GARbro's plan (default: unknown
+    format). msg-tool's plan is `tmp_path / 'msg-plan.json'` (default: an error for every archive)."""
     garbro_plan = tmp_path / 'garbro-plan.json'
     garbro_plan.write_text('{}')
     monkeypatch.setenv('FAKE_GARBRO_PLAN', str(garbro_plan))
     monkeypatch.setattr('app.garbro.list_command', lambda settings, archive: [sys.executable, str(FAKE_GARBRO), str(archive)])
     monkeypatch.setattr('app.cxdec_extract.tool_command', fake_cxdec_command)
+    msg_plan = tmp_path / 'msg-plan.json'
+    msg_plan.write_text('{}')
+    monkeypatch.setenv('FAKE_MSG_TOOL_PLAN', str(msg_plan))
+    monkeypatch.setattr('app.msg_tool.unpack_command', lambda settings, archive, folder, *flags: [
+        sys.executable, str(FAKE_MSG_TOOL), 'unpack', *flags, str(archive), f'{folder}.x'])
     brute_plan = tmp_path / 'brute-plan.json'
     brute_plan.write_text('{}')
     monkeypatch.setenv('FAKE_XP3BRUTE_PLAN', str(brute_plan))
@@ -238,7 +245,7 @@ def test_stop_during_the_copy(worker, monkeypatch):
                     db.commit()
         return original_status(ctx, job_id)
     def tool(*args, **kw):
-        assert kw['label'] == 'GARbro', 'Cxdec_Tools started'
+        assert kw['label'] in ('GARbro', 'msg-tool'), 'Cxdec_Tools started'
         return original_run(*args, **kw)
     monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
     monkeypatch.setattr(cx, '_status', stop)
@@ -900,7 +907,8 @@ def test_other_hidden_archives_tried_smallest_first_and_skips_media(worker, samp
     assert job.status == 'done_with_errors'
     assert messages(events, 'Trying') == [
         'Trying GARbro on data.xp3',
-        *(f'Trying Cxdec_Tools {mode} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3') for mode in ('recover', 'dump')),
+        *(f'Trying {tool} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3')
+          for tool in ('msg-tool', 'Cxdec_Tools recover', 'Cxdec_Tools dump')),
         'Trying xp3-brute on data.xp3']
 
 

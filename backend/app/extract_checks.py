@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.dumping import count_scripts
 from app.engines.base import ImportFailed
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.kirikiri.psb import Psb, PsbError
 
@@ -45,6 +46,22 @@ def name_unnamed_scenes(output: Path) -> int:
             except OSError:
                 pass
     return named
+
+
+def unnamed_scenes_with_text(output: Path) -> tuple[int, int]:
+    """Files still without a name: how many are scenes with text, and how many are PSB files we cannot open."""
+    with_text = unreadable = 0
+    for path in _files(output):
+        if path.suffix:
+            continue
+        try:
+            with path.open("rb") as f:
+                if f.read(4) not in (b"PSB\0", b"mdf\0"):
+                    continue
+            with_text += bool(scn.read(path.read_bytes()))
+        except (PsbError, OSError):
+            unreadable += 1
+    return with_text, unreadable
 
 
 def _is_link(path: Path) -> bool:

@@ -99,6 +99,19 @@ def test_a_taken_name_is_not_overwritten(tool, tmp_path):
     assert (tmp_path / "out" / "a.ks").read_text() == "mine" and hashed.read_text() == "hashed"
 
 
+def test_a_file_windows_will_not_rename_keeps_its_hash(tool, tmp_path, monkeypatch):
+    names_list(tool, "a.ks")
+    hashed = tmp_path / "out" / msg_tool.hashed_name("a.ks")
+    hashed.parent.mkdir()
+    hashed.write_text("x")
+
+    def refuse(self, target):
+        raise PermissionError(13, "in use")
+    monkeypatch.setattr(Path, "rename", refuse)
+    assert msg_tool.name_hashed_files(tool.settings, tmp_path / "out") == 0
+    assert hashed.exists()
+
+
 def test_a_missing_or_damaged_names_list_names_nothing(tool, tmp_path):
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / msg_tool.hashed_name("a.ks")).write_text("x")

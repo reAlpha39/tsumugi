@@ -30,6 +30,17 @@ def unsafe_names(names: Iterable[str]) -> list[str]:
     return [n for n in names if unsafe(n)]
 
 
+def extract_failed(returncode: int, lines: list[str], summary: dict | None = None) -> bool:
+    """An error ends an extracting call early, and only the last line says so: GARbro exits 0. The script before that
+    line may be cut off. A healthy call prints nothing but `Extracting <name> ...`."""
+    return returncode != 0 or bool(lines) and not lines[-1].startswith("Extracting ")
+
+
+def not_written(folder: Path, names: Iterable[str]) -> list[str]:
+    """The entries GARbro was asked for under `folder` and did not write. A `\\` in a name is a folder on every OS."""
+    return [n for n in names if not folder.joinpath(*n.replace("\\", "/").split("/")).is_file()]
+
+
 def pick_scripts(names: list[str]) -> list[str]:
     for ext in (".scn", ".ks"):
         found = [n for n in names if n.lower().endswith(ext)]
