@@ -74,15 +74,13 @@ class _RawEntry:
 
 
 def is_ypf(path: Path) -> bool:
-    """True when the file's header parses as YPF, from its first 32 bytes: a game's 1.6 GB
-    `cg.ypf` is never read whole just to tell whether it is one."""
+    """Whether the file starts as a YPF archive, so a video named `op.ypf` is not one. No more is asked: a header our
+    reader rejects must reach the extraction, which has GARbro and msg-tool to try."""
     try:
         with path.open("rb") as f:
-            head = f.read(_HEADER_SIZE)
-        _parse_header(head, path.stat().st_size)
-    except (OSError, YpfFormatError):
+            return f.read(len(MAGIC)) == MAGIC
+    except OSError:
         return False
-    return True
 
 
 def read_names(path: Path) -> list[str]:

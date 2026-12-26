@@ -274,8 +274,10 @@ def _originals(workdir: Path) -> dict[str, tuple[YpfArchive, YpfEntry]]:
     for path in _archives(workdir):
         try:
             archive = read_ypf(path)
-        except (OSError, YpfFormatError) as e:
+        except OSError as e:
             raise RuntimeError(f"cannot read {path} to build the patch from it; re-import the game: {e}") from e
+        except YpfFormatError as e:  # another tool had to open it for the import, and importing again changes nothing
+            raise RuntimeError(f"cannot read {path} to build the patch from it: {e}") from e
         for entry in archive.entries:
             if _is_script(entry.name) and not _is_engine_file(entry.name):
                 found[_basename(entry.name)] = (archive, entry)

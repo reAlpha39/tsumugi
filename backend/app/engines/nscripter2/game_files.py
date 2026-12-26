@@ -16,6 +16,7 @@ from pathlib import Path
 from app.engines.archive_swap import BACKUP_SUFFIX, original_for_read
 from app.engines.base import ImportFailed
 from app.engines.nscripter2.archive import Archive, Ns2Error, open_archive
+from app.engines.unpack import Unpack, all_failed, no_tools
 
 MARKER = "-- Patched by Tsumugi"  # the first line of every `system.lua` we install
 META_FILE = "nscripter2-import.json"  # what the import records beside the staged scripts
@@ -52,9 +53,10 @@ def is_game_folder(folder: Path) -> bool:
     return any(_ARCHIVE_NAME.fullmatch(name) for name in names) or {"root.lua", "system.lua"} <= names.keys()
 
 
-def read_game_files(folder: Path, installed: Mapping[str, str]) -> GameFiles:
+def read_game_files(folder: Path, installed: Mapping[str, str], unpack: Unpack = no_tools) -> GameFiles:
+    """`unpack` is asked for the scripts of an archive our reader cannot open."""
     try:
-        return _read(_listing(folder), folder, installed)
+        return _read(_listing(folder), folder, installed, unpack)
     except OSError as error:
         raise ImportFailed("", 0, str(error)) from error
 
@@ -72,12 +74,12 @@ def _listing(folder: Path) -> dict[str, Path]:
     return {path.name.lower(): path for path in folder.iterdir() if path.is_file()}
 
 
-def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str]) -> GameFiles:
+def _read(names: Mapping[str, Path], folder: Path, installed: Mapping[str, str], unpack: Unpack) -> GameFiles:
     # Before any backup is judged: that message offers to delete it, and it is the only copy of the game's own file.
     loose = names.get("system.lua")
     if loose and "system.lua" not in installed and loose.read_bytes().startswith(MARKER.encode()):
         raise ImportFailed("system.lua", 0, _NOT_OURS)
-    archives = [_open(names[name]) for name in sorted(names) if _ARCHIVE_NAME.fullmatch(name)]
+    archives = _open_all([names[name] for name in sorted(names) if _ARCHIVE_NAME.fullmatch(name)], unpack)
     held = {name: archive for archive in archives for name in archive.entries if _SCRIPT_NAME.fullmatch(name)}
     files = {name: _from_archive(archive, name) for name, archive in held.items()}
     skipped = []
@@ -120,14 +122,37 @@ def past_our_install(path: Path, backup: Path | None, name: str,
     return kept, ours
 
 
-def _open(path: Path) -> Archive:
+@dataclass(frozen=True)
+class _Unpacked:
+    """An archive another tool opened, in the shape of `Archive`: only its scripts, by lower-case name."""
+    path: Path
+    entries: Mapping[str, bytes]
+
+    def read(self, name: str) -> bytes:
+        return self.entries[name]
+
+
+def _open_all(paths: list[Path], unpack: Unpack) -> list[Archive | _Unpacked]:
+    archives, failures = [], []
+    for path in paths:
+        try:
+            archives.append(_open(path, unpack))
+        except ImportFailed as failed:
+            failures.append(failed)
+    if failures:
+        raise all_failed(failures)
+    return archives
+
+
+def _open(path: Path, unpack: Unpack) -> Archive | _Unpacked:
     try:
         return open_archive(path)
     except Ns2Error as error:
-        raise ImportFailed(path.name, 0, str(error)) from error
+        found = unpack(path, lambda name: bool(_SCRIPT_NAME.fullmatch(name.lower())), str(error))
+        return _Unpacked(path, {name.lower(): data for name, data in found.items()})
 
 
-def _from_archive(archive: Archive, name: str) -> GameFile:
+def _from_archive(archive: Archive | _Unpacked, name: str) -> GameFile:
     try:
         return GameFile(name, archive.read(name), archive.path.name)
     except Ns2Error as error:

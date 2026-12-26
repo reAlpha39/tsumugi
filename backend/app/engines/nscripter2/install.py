@@ -40,7 +40,8 @@ def install(patch: Path, game_path: Path, installed: Mapping[str, str]) -> Insta
     recorded = _recorded_state(patch.parent / META_FILE)
     new = _patch_files(patch)
     try:
-        game = read_game_files(game_path, installed)
+        # The patch is loose files: only the names and sizes of the archives matter here, not what is in them.
+        game = read_game_files(game_path, installed, lambda *_: {})
         if game_state(game) != recorded:
             raise InstallConflict(CHANGED)
         names = _listing(game_path)

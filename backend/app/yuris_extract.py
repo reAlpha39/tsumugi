@@ -17,10 +17,13 @@ from sqlalchemy import update
 
 from app import cxdec_extract as cx
 from app.api.projects import _project_lock
+from app.bgi_extract import Stopped, job_runner
 from app.core.config import Settings
+from app.core.proc import ToolStillRunning
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
+from app.engines import unpack
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
 from app.engines.yuris import extract
@@ -89,12 +92,15 @@ def _copy_tree(stage: Path, dump: Path) -> None:
         shutil.copyfile(source, target)
 
 
-def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> tuple[str, list[str]]:
+def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path) -> tuple[str, list[str]]:
     """Reads the scripts and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status, and the
     names that could not be read."""
+    def log(message: str) -> None:
+        _log(ctx, job_id, "info", message)
+
     try:
-        got = extract.extract_scripts(game_path, _excluded(ctx, game_path),
-                                      lambda message: _log(ctx, job_id, "info", message))
+        got = extract.extract_scripts(game_path, _excluded(ctx, game_path), log,
+                                      unpack.with_tools(settings, work / "tools", job_runner(ctx, job_id), log))
     except ImportFailed as e:
         _log(ctx, job_id, "failed", f"{e.relative_path}: {e.reason}" if e.relative_path else e.reason)
         return "done_with_errors", []
@@ -103,6 +109,8 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> t
     if got.unreadable:
         _log(ctx, job_id, "guard", f"{len(got.unreadable)} could not be read: {named(got.unreadable)}",
              {"unreadable": list(got.unreadable)})
+    if got.by_tool:
+        _log(ctx, job_id, "guard", unpack.build_refuses(got.by_tool))
     stage = work / "stage"
     _write_stage(stage, got)
     if cx._status(ctx, job_id) == "cancelled":
@@ -113,7 +121,7 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> t
 
 def run_yuris_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
     with _fails_job_on_error(ctx, job_id):
-        outcome, unreadable = "cancelled", []
+        cleanup, outcome, unreadable = True, "cancelled", []
         try:
             with ctx.Session() as db:
                 db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running", started_at=datetime.now(UTC)))
@@ -125,12 +133,18 @@ def run_yuris_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> N
                     outcome = "failed"
                 else:
                     try:
-                        outcome, unreadable = _extract(ctx, job_id, game_path, ctx.dir / WORK)
+                        outcome, unreadable = _extract(ctx, settings, job_id, game_path, ctx.dir / WORK)
+                    except Stopped:
+                        outcome = "cancelled"
+                    except ToolStillRunning:
+                        cleanup = False
+                        raise
                     except OSError as e:
                         _log(ctx, job_id, "failed", f"The scripts could not be read or saved: {e}")
                         outcome = "done_with_errors"
         finally:
-            cx._cleanup(ctx, job_id, WORK)
+            if cleanup:
+                cx._cleanup(ctx, job_id, WORK)
         if outcome == "import":
             outcome = "cancelled" if cx._status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id, unreadable=unreadable)
         with ctx.Session() as db:

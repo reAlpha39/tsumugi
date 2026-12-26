@@ -217,7 +217,7 @@ def run_siglus_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> 
                         cleanup = False
                         raise
                     except ImportFailed as e:
-                        _log(ctx, job_id, "failed", e.reason)
+                        _log(ctx, job_id, "failed", f"{e.relative_path}: {e.reason}" if e.relative_path else e.reason)
                         outcome = "done_with_errors"
                     except OSError as e:
                         _log(ctx, job_id, "failed", f"The bundled tools could not run: {e}")

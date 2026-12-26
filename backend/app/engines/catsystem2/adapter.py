@@ -11,6 +11,7 @@ import hashlib
 import json
 import shutil
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.config import Settings
@@ -35,10 +36,13 @@ from app.engines.catsystem2.cst import (
 )
 from app.engines.catsystem2.english import changes_for
 from app.engines.catsystem2.install import META_FILE, SCENE, UPDATE_NAME, install, uninstall
-from app.engines.catsystem2.kif import OUR_KEY_SEED, Archive, Entry, KifError, build_archive, find_seed, open_archive
+from app.engines.catsystem2.kif import (
+    OUR_KEY_SEED, Archive, Entry, KifError, build_archive, find_seed, key_seed_of, open_archive,
+)
 from app.engines.catsystem2.markup import UnknownMarkup
 from app.engines.hibiki.adapter import _stage_script
 from app.engines.import_log import EventLog, ImportCancelled
+from app.engines.unpack import Unpack, all_failed, build_refuses, for_import, no_tools, none_found
 
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a CatSystem2 game's scripts are read directly from its "
@@ -47,8 +51,22 @@ NOTHING_TO_EXTRACT = (
 PROGRESS_EVERY = 50  # scripts between progress events and Stop checks
 HIDDEN_NAME = "？？？"
 
+@dataclass(frozen=True)
+class _Unpacked:
+    """An archive another tool opened, in the shape of `Archive`: only its scripts."""
+    path: Path
+    files: Mapping[str, bytes]
+
+    @property
+    def entries(self) -> tuple[Entry, ...]:
+        return tuple(Entry(name, 0, len(data)) for name, data in self.files.items())
+
+    def read(self, entry: Entry) -> bytes:
+        return self.files[entry.name]
+
+
 # Lower-cased script name to the name it was first seen under, and the archive and entry that hold its latest version.
-Winners = dict[str, tuple[str, Archive, Entry]]
+Winners = dict[str, tuple[str, Archive | _Unpacked, Entry]]
 
 
 def _scene(game_path: Path) -> Path | None:
@@ -60,15 +78,35 @@ def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
         raise ImportCancelled()
 
 
-def _open(path: Path, seed: int) -> Archive:
+def _open(path: Path, seed: int | None, no_seed: str, unpack: Unpack) -> Archive | _Unpacked:
+    """`no_seed` is why there is no `seed`; without one our reader cannot read a name."""
     try:
+        if seed is None:
+            raise KifError(no_seed)
         return open_archive(path, seed)
-    except (KifError, OSError) as e:
+    except KifError as e:
+        files = unpack(path, lambda name: name.lower().endswith(".cst"), str(e))
+        if not files and path.name.lower() == SCENE:
+            raise none_found(path, str(e))
+        return _Unpacked(path, files)
+    except OSError as e:
         raise ImportFailed(path.name, 0, str(e)) from e
 
 
-def _open_archives(game_path: Path, exclude: frozenset[str], log: EventLog) -> tuple[list[Archive], int, str]:
-    """`scene.int` and the game's own updates in number order, the archive key and the exe holding it.
+def _is_our_patch(path: Path, excluded: set[str]) -> bool:
+    if path.name.lower() in excluded:
+        return True
+    try:
+        return key_seed_of(path) == OUR_KEY_SEED
+    except (KifError, OSError):
+        return False
+
+
+def _open_archives(
+    game_path: Path, exclude: frozenset[str], log: EventLog, unpack: Unpack = no_tools
+) -> tuple[list[Archive | _Unpacked], int | None, str | None]:
+    """`scene.int` and the game's own updates in number order, the archive key and the exe holding it (None when no exe
+    does: then `unpack` opens every archive, and no patch can be built).
 
     An update this project installed, or one carrying our key seed (a deleted or second project's), is our English.
     """
@@ -76,24 +114,41 @@ def _open_archives(game_path: Path, exclude: frozenset[str], log: EventLog) -> t
         scene = _scene(game_path)
         if scene is None:
             raise KifError(f"the game folder has no {SCENE}")
-        seed, exe = find_seed(game_path, scene)
         updates = sorted((p for p in game_path.iterdir() if UPDATE_NAME.fullmatch(p.name) and p.is_file()),
                          key=lambda p: p.name.lower())
     except (KifError, OSError) as e:
         raise ImportFailed("", 0, str(e)) from e
-    log.add("info", f"found game executable {exe}", data={"exe": exe})
+    seed, exe, no_seed = _find_seed(game_path, scene)
+    if exe is not None:
+        log.add("info", f"found game executable {exe}", data={"exe": exe})
     excluded = {name.lower() for name in exclude}
-    archives = [_open(scene, seed)]
-    for path in updates:
-        archive = None if path.name.lower() in excluded else _open(path, seed)
-        if archive is None or archive.key_seed == OUR_KEY_SEED:
+    archives, failures = [], []
+    for path in [scene, *updates]:
+        if path is not scene and _is_our_patch(path, excluded):
             log.add("info", f"skipped {path.name}: it is our own patch", data={"archive": path.name})
-        else:
-            archives.append(archive)
+            continue
+        try:
+            archives.append(_open(path, seed, no_seed, unpack))
+        except ImportFailed as failed:
+            failures.append(failed)
+    if failures:
+        raise all_failed(failures)
+    if seed is None:
+        log.add("guard", build_refuses([archive.path.name for archive in archives]))
     return archives, seed, exe
 
 
-def _winners(archives: list[Archive]) -> Winners:
+def _find_seed(game_path: Path, scene: Path) -> tuple[int | None, str | None, str]:
+    """The key and its exe, or None twice and why."""
+    try:
+        return *find_seed(game_path, scene), ""
+    except KifError as e:
+        return None, None, str(e)
+    except OSError as e:
+        raise ImportFailed("", 0, str(e)) from e
+
+
+def _winners(archives: list[Archive | _Unpacked]) -> Winners:
     winners: Winners = {}
     for archive in archives:
         for entry in archive.entries:
@@ -157,7 +212,7 @@ def _report(log: EventLog, unreadable: dict[str, str], shown: set[str]) -> None:
                         "Add them to the glossary to translate them in the name box.", data={"names": sorted(shown)})
 
 
-def _write_record(stage: Path, seed: int, exe: str, archives: list[Archive]) -> None:
+def _write_record(stage: Path, seed: int | None, exe: str | None, archives: list[Archive | _Unpacked]) -> None:
     try:
         record = {"seed": seed, "exe": exe,
                   "archives": [{"name": a.path.name, "size": a.path.stat().st_size} for a in archives]}
@@ -167,10 +222,11 @@ def _write_record(stage: Path, seed: int, exe: str, archives: list[Archive]) -> 
 
 
 def _import(
-    game_path: Path, workdir: Path, exclude: frozenset[str], log: EventLog, cancelled: Callable[[], bool] | None
+    game_path: Path, workdir: Path, exclude: frozenset[str], log: EventLog, cancelled: Callable[[], bool] | None,
+    unpack: Unpack,
 ) -> ImportResult:
     _check_cancelled(cancelled)
-    archives, seed, exe = _open_archives(game_path, exclude, log)
+    archives, seed, exe = _open_archives(game_path, exclude, log, unpack)
     stage = workdir / "source.new"
     shutil.rmtree(stage, ignore_errors=True)
     try:
@@ -216,9 +272,12 @@ def _read_import_record(workdir: Path) -> tuple[bytes, int]:
     """`META_FILE` as it is, and the archive key in it."""
     try:
         record = (workdir / "source" / META_FILE).read_bytes()
-        return record, int(json.loads(record)["seed"])
+        seed = json.loads(record)["seed"]
+        if seed is not None:
+            return record, int(seed)
     except (OSError, ValueError, KeyError, TypeError):
         raise RuntimeError("the import record is missing; import the game again") from None
+    raise RuntimeError("no exe in the game folder holds this game's archive key, and a patch cannot be built without it")
 
 
 def _reads_back(patch: Path, seed: int, files: list[tuple[str, bytes]]) -> bool:
@@ -299,7 +358,8 @@ class CatSystem2Adapter(EngineAdapter):
         """
         log = EventLog(on_event)
         try:
-            return _import(Path(game_path), workdir, exclude_archives, log, cancelled)
+            tools = for_import(self.settings, workdir, log, cancelled)
+            return _import(Path(game_path), workdir, exclude_archives, log, cancelled, tools)
         except ImportFailed as e:
             if not e.events:
                 where = e.relative_path

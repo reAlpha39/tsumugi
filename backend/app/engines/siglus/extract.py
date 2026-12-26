@@ -42,19 +42,19 @@ def _tail(lines: list[str]) -> str:
     return "; ".join([line.strip() for line in tool.scrub(lines) if line.strip()][-3:])
 
 
-def _failed(step: str, returncode: int, lines: list[str]) -> ImportFailed:
-    return ImportFailed("", 0, f"siglus-ssu {step} failed (exit {returncode}): {_tail(lines)}")
+def _failed(pck: Path, step: str, returncode: int, lines: list[str]) -> ImportFailed:
+    return ImportFailed(pck.name, 0, f"siglus-ssu {step} failed (exit {returncode}): {_tail(lines)}")
 
 
-def _read_report(path: Path, lines: list[str]) -> dict:
+def _read_report(path: Path, pck: Path, lines: list[str]) -> dict:
     """The report of the round-trip test, read whether or not that call exited 0: a non-zero exit that still wrote a
     report is judged by the report. A missing or unreadable one is reported with the tool's own output."""
     try:
         report = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        raise ImportFailed("", 0, f"siglus-ssu wrote no report that can be read: {_tail(lines)}") from None
+        raise ImportFailed(pck.name, 0, f"siglus-ssu wrote no report that can be read: {_tail(lines)}") from None
     if not isinstance(report, dict):
-        raise ImportFailed("", 0, f"siglus-ssu wrote no report that can be read: {_tail(lines)}")
+        raise ImportFailed(pck.name, 0, f"siglus-ssu wrote no report that can be read: {_tail(lines)}")
     return report
 
 
@@ -78,25 +78,25 @@ def extract_scenes(pck: Path, work: Path, log: Log, run: Run = subprocess_run) -
     work.mkdir(parents=True, exist_ok=True)
     report_path = work / "report.json"
     returncode, lines = run(tool.command("test", "--report-json", str(report_path), str(pck)), work)
-    profile = _verified(_read_report(report_path, lines), pck)
+    profile = _verified(_read_report(report_path, pck, lines), pck)
     log(f"Const profile {profile}")
 
     base = work / "unpacked"
     base.mkdir()
     returncode, lines = run(tool.command("--const-profile", str(profile), "-x", str(pck), str(base)), work)
     if returncode != 0:
-        raise _failed("-x", returncode, lines)
+        raise _failed(pck, "-x", returncode, lines)
     folders = [path for path in base.iterdir() if path.is_dir()]
     if len(folders) != 1:
-        raise ImportFailed("", 0, f"siglus-ssu -x left {len(folders)} output folders, expected exactly one")
+        raise ImportFailed(pck.name, 0, f"siglus-ssu -x left {len(folders)} output folders, expected exactly one")
     folder = folders[0]
     scenes = sorted(folder.rglob(f"*{SCENE_SUFFIX}"))
     if not scenes:
-        raise ImportFailed("", 0, "siglus-ssu -x wrote no .ss source")
+        raise ImportFailed(pck.name, 0, "siglus-ssu -x wrote no .ss source")
 
     returncode, lines = run(tool.command("--const-profile", str(profile), "-m", str(folder), "--angou", str(pck)),
                             work)
     if returncode != 0:
-        raise _failed("-m", returncode, lines)
+        raise _failed(pck, "-m", returncode, lines)
     log(f"Extracted {len(scenes)} scenes")
     return Unpacked(folder, profile, len(scenes))
