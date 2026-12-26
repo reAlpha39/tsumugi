@@ -26,7 +26,7 @@ AI agents translate, review and fix the lines. Lines that come through clean are
 2. Double-click `Tsumugi.exe`. If Windows shows "Windows protected your PC", choose More info, then Run anyway: the exe is not code-signed.
 3. Tsumugi opens in your browser.
 
-Closing the browser tab does not stop Tsumugi. Use its icon near the clock to open it again or quit.
+Closing the browser tab does not stop Tsumugi. Use its tray icon to open it again or quit.
 
 If your antivirus removes `Tsumugi.exe`, use `start.bat` instead. If it removes `python\TsumugiServer.exe` too, install Python 3.12 or newer first.
 
@@ -37,7 +37,7 @@ If your antivirus removes `Tsumugi.exe`, use `start.bat` instead. If it removes 
 
 ## Use it from a phone or another computer
 
-Click the icon near the clock, choose Copy link for another device, and open the link on a device in the same network. If Windows Firewall asks, allow private networks only.
+Click the tray icon, choose Copy link for another device, and open the link on a device in the same network. If Windows Firewall asks, allow private networks only.
 
 The link holds your access token, so share it only with people you trust. The connection is not encrypted: never expose Tsumugi to the internet.
 
