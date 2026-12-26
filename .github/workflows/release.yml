@@ -1,0 +1,70 @@
+# Builds the release zip when a version tag is pushed, and puts it in a draft release. Publishing stays a click by hand.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# CHANGELOG.md needs a "## v0.2.0" section first: it becomes the notes. With "(pre-release)" in the heading, the release
+# is marked as one. Pushing the tag again replaces the files and the notes of a draft. A published release is never
+# touched: publishing a draft that had no tag yet creates the tag, which starts this too.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # the build runs npm packages, which must not get the token
+
+      - name: Look at the changelog and the release
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v tag="$TAG" '/^## /{on = $2 == tag} on' CHANGELOG.md > "$RUNNER_TEMP/section.md"
+          [ -s "$RUNNER_TEMP/section.md" ] || { echo "::error::CHANGELOG.md has no section for $TAG"; exit 1; }
+          echo "draft=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Build
+        if: steps.look.outputs.draft != 'false'
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --target x86_64-pc-windows-msvc
+          RUSTUP_TOOLCHAIN=1.97.1 ./release.sh "$TAG" "$GITHUB_SHA"
+          cd release
+          curl -fsSL --retry 3 --remote-name-all \
+            https://github.com/reAlpha39/xp3-brute/releases/download/v0.3.7-tsumugi.1/xp3brute-v0.3.7-tsumugi.1-source.tar.xz \
+            https://github.com/reAlpha39/msg-tool/releases/download/v0.4.0-alpha.3-tsumugi.1/msg-tool-v0.4.0-alpha.3-tsumugi.1-source.tar.gz
+          cd ..
+          sha256sum -c packaging/sources.sha256
+
+      - name: Put it in the draft
+        if: steps.look.outputs.draft != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ steps.look.outputs.draft }}
+        run: |
+          section="$RUNNER_TEMP/section.md" notes="$RUNNER_TEMP/notes.md"
+          {
+            tail -n +3 "$section"
+            cat <<NOTES
+
+          ### Checksum
+
+          \`tsumugi-$TAG.zip\` SHA-256: \`$(cut -d ' ' -f 1 "release/tsumugi-$TAG.zip.sha256")\`
+
+          You only need the zip. The two \`source\` files are the source code of the bundled \`xp3brute.exe\` and \`msg_tool.exe\`, which their licenses (GPL) ask for.
+          NOTES
+          } > "$notes"
+          pre=$(head -n 1 "$section" | grep -qF '(pre-release)' && echo true || echo false)
+          [ "$DRAFT" = true ] && action=edit || action=create
+          gh release "$action" "$TAG" --verify-tag --draft --prerelease="$pre" --title "Tsumugi $TAG" --notes-file "$notes"
+          gh release upload "$TAG" --clobber "release/tsumugi-$TAG.zip" "release/tsumugi-$TAG.zip.sha256" release/*-source.tar.*

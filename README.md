@@ -91,13 +91,19 @@ cd frontend && npm run lint                        # oxlint
 cd frontend && npm run e2e                         # Playwright smoke (builds first)
 ```
 
+Release: give the version a section in `CHANGELOG.md`, then push its tag. GitHub builds the zip and puts it in a draft release, which you publish by hand.
+
+```
+git tag v0.2.0 && git push origin v0.2.0
+```
+
 Folders:
 
 ```
 backend/    FastAPI, SQLAlchemy, SQLite: engines, import, pipeline, runners, patching
 frontend/   React, Vite, Tailwind, Lucide
 tools/      bundled Windows tools
-packaging/  what release.sh needs to build the release zip
+packaging/  what release.sh and the release workflow need to build the release zip
 docs/       design specs and plans, test results, known limits
 AGENTS.md   hand-off notes and the owner's working rules
 ```

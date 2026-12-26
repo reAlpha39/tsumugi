@@ -55,7 +55,9 @@ How we built each tool, why we changed it and what to test before an update:
 
 ## Files to attach to every release
 
-The GPL asks for the source of the programs we changed, so put these two files beside the zip:
+The GPL asks for the source of the programs we changed, so the release workflow (`.github/workflows/release.yml`) puts
+these two files beside the zip. After an update of one of the programs, change its link there and both checksums in
+`packaging/sources.sha256`; the workflow stops when they do not match.
 
 - `msg-tool-v0.4.0-alpha.3-tsumugi.1-source.tar.gz`, from [the msg-tool fork's release](https://github.com/reAlpha39/msg-tool/releases/tag/v0.4.0-alpha.3-tsumugi.1)
 - `xp3brute-v0.3.7-tsumugi.1-source.tar.xz`, from [the xp3-brute fork's release](https://github.com/reAlpha39/xp3-brute/releases/tag/v0.3.7-tsumugi.1)
