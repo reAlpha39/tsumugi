@@ -62,6 +62,43 @@ def artemis_game(
     return folder
 
 
+_TAG = re.compile(r"(\[(?:exfont|txruby)(?: [^\]]*)?\])")
+
+
+def ast_bytes(entries: list[dict], *, newline: str = "\r\n", end_break: bool = True) -> bytes:
+    """Sidecar entries as the real `.ast` layout writes them, one `block_%05d` per entry; `ast_bytes([])` is a stub."""
+    lines = ["astver = 2.0", 'astname = "ast"', "ast = {"]
+    for number, entry in enumerate(entries):
+        lines += [f"block_{number:05d}={{", '{"text"},', "text={", "ja={", "{"]
+        names = entry["names"] if "names" in entry else ([entry["name"]] if "name" in entry else [])
+        if names:
+            lines.append("name={" + ",".join(map(_lua, names)) + "},")
+        lines += _ast_pieces(entry["message"], end_break)
+        lines += ["},", "},", "},", "},"]
+    if not entries:
+        lines += ["block_00000={", '{"text"},', "},"]
+    lines += ["label = {", 'top={block="block_00000",label=1},', "},", "}", ""]
+    return newline.join(lines).encode("utf-8")
+
+
+def _ast_pieces(message: str, end_break: bool) -> list[str]:
+    """The message's strings and commands, one a line, with `{"rt2"}` between its rows and after the last."""
+    lines: list[str] = []
+    for row in message.split("\r\n"):
+        for at, part in enumerate(_TAG.split(row)):
+            if at % 2:  # `[cmd key="v"]` becomes `{"cmd",key="v"}`
+                command, _, rest = part[1:-1].partition(" ")
+                lines.append("{" + _lua(command) + "".join(f",{a}" for a in re.findall(r'\w+="[^"]*"', rest)) + "},")
+            elif part:
+                lines.append(_lua(part) + ",")
+        lines.append('{"rt2"},')
+    return lines if end_break else lines[:-1]
+
+
+def _lua(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def render(entries: list[dict]) -> bytes:
     """The invented `.ast` for these entries, UTF-8; `render([])` is a stub, which VNTextPatch reads as no text."""
     lines = [f"{ASTVER}\r\n"]
