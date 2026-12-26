@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import re
 from pathlib import Path
@@ -53,6 +54,21 @@ def test_garbro_names_the_license_of_every_library():
     dlls = [p.name for p in folder.rglob("*.dll")]
     ours = ("ArcFormats.dll", "ArcExtra.dll", "ArcLegacy.dll", "GameRes.dll", "Net20.dll")  # GARbro's own, MIT
     assert not [name for name in dlls if name not in ours and name not in listed]
+
+
+def test_the_names_list_is_bundled_and_names_a_hashed_file(tmp_path):
+    from app import msg_tool
+    from app.core.config import Settings
+    tool_dir = Path(__file__).resolve().parents[2] / "tools"
+    packed = (tool_dir / msg_tool.NAMES).read_bytes()
+    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
+    assert _listed(readme, "msg-tool")["names.txt.gz"] == hashlib.sha256(packed).hexdigest()
+    names = gzip.decompress(packed).decode("utf-8").split("\n")
+    assert names == sorted(set(names)) and len(names) == 194_913
+    assert not [name for name in names if re.search(r'[\\/:*?"<>|\0]', name) or name[-1] in " ."]  # each is a file name
+    name = next(n for n in names if n.endswith(".ks.scn"))
+    (tmp_path / msg_tool.hashed_name(name)).write_bytes(b"x")
+    assert msg_tool.name_hashed_files(Settings(tool_dir=tool_dir), tmp_path) == 1 and (tmp_path / name).is_file()
 
 
 def test_xp3_brute_is_the_shareable_build_with_its_licenses():

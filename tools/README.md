@@ -196,6 +196,20 @@ e862283d9714bc4247cf28d08af245f19dbedd9ae99a0f6cb422b92fbbd7b58b  tools/GARbro/x
 811939a5f29c407a41bda02b732c476b1aa7fa31f55121f994981a43fc376493  tools/GARbro/ZstdSharp.dll
 ```
 
+## msg-tool
+
+`msg-tool/names.txt.gz` holds 194,913 file names, one per line, sorted. An `Hxv4` archive stores a hash in place of each
+name; `app/msg_tool.py` hashes this list and gives the files msg-tool left under a hash their names back. The names come from
+`GameData/motto_haramase_honoo_no_oppai_isekai_chou_ero_succubus_gakuen.lst` of GARbro-Mod 1.0.2.3 (MIT, see
+`GARbro/LICENSE-GARbro.txt`), without its hashes (each was checked against its name first) and without 16 names that hold `|`,
+which Windows does not allow in a file name.
+
+SHA-256 (`shasum -a 256`):
+
+```
+8f05f0ef46ebd82c00f3f36509094ec40228cc94e2309bd7ea95ac57f1262b5d  tools/msg-tool/names.txt.gz
+```
+
 ## xp3-brute
 
 [xp3-brute](https://github.com/xmoezzz/xp3-brute) is the last step of Extract with bundled tools on a Kirikiri game: it
