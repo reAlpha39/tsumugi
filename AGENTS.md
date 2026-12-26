@@ -176,7 +176,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Play or patch a game**
 
-- **AdvHD: the symbols a game's own script uses**: import `eromanga` again (every line kept), a test line with a `❤`, Build, Install, read it, Uninstall, discard the line. `tengoku-no-vinea` is done.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
@@ -194,7 +193,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **Tray icon instead of a terminal window**: no exe has been built from `main` yet; build one, then Quit during a run and with a job page open; a launched game keeps running after Quit.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
 - **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
 - **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
