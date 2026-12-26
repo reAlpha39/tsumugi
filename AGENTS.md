@@ -176,7 +176,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Play or patch a game**
 
-- **AdvHD: the symbols a game's own script uses**: import `eromanga` again (every line kept), a test line with a `❤`, Build, Install, read it, Uninstall, discard the line. `tengoku-no-vinea` is done.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
