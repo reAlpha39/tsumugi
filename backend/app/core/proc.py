@@ -21,6 +21,12 @@ NEW_GROUP = (
     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
 )
 Owner = tuple[str, int]
+
+
+class ToolStillRunning(OSError):
+    """A process could not be killed: cleanup must not remove the files it holds."""
+
+
 current_owner: ContextVar[Owner | None] = ContextVar("current_owner", default=None)
 _cancelled: ContextVar[Event | None] = ContextVar("owner_cancelled", default=None)
 _live_lock = Lock()
@@ -75,8 +81,13 @@ def kill_tree(proc: subprocess.Popen) -> None:
         if done.returncode and proc.poll() is None:  # a failure other than "it already exited"
             raise OSError(f"taskkill failed: {(done.stderr or done.stdout).strip()}")
     else:
-        with suppress(ProcessLookupError):  # the whole group already ended
+        try:
             os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made the process its group's leader
+        except ProcessLookupError:  # the whole group already ended
+            pass
+        except PermissionError:  # macOS says this of a group whose last process ended but was not waited for yet
+            if proc.poll() is None:
+                raise
 
 
 @contextmanager

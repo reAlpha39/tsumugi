@@ -1,4 +1,6 @@
+import os
 import signal
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -383,3 +385,27 @@ def test_calls_are_counted_per_owner_until_they_end():
 def test_a_call_without_an_owner_is_not_counted():
     with proc.calling():
         assert not proc.in_flight(None)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups")
+def test_kill_tree_accepts_a_process_that_just_ended():
+    """macOS answers "Operation not permitted" for a group whose only process ended and was not waited for yet."""
+    ended = subprocess.Popen([sys.executable, "-c", ""], **proc.NEW_GROUP)
+    os.waitid(os.P_PID, ended.pid, os.WEXITED | os.WNOWAIT)  # it ended, and nobody has collected it
+    proc.kill_tree(ended)
+    assert ended.wait(5) == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups")
+def test_kill_tree_still_reports_a_live_process_it_may_not_kill(monkeypatch):
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], **proc.NEW_GROUP)
+    try:
+        def refuse(*args):
+            raise PermissionError(1, "Operation not permitted")
+        with monkeypatch.context() as patched:
+            patched.setattr(proc.os, "killpg", refuse)
+            with pytest.raises(PermissionError):
+                proc.kill_tree(live)
+    finally:
+        live.kill()
+        live.wait(5)

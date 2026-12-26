@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import update
 
+from app.msg_tool import MSG_TOOL
 from app.xp3brute import XP3BRUTE
 from app.agy_stream import describe
 from app.assistant.scrub import scrub
@@ -57,6 +58,7 @@ KNOWN_TOOLS = """\
 | :--- | :--- | :--- |
 | Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here for archives marked "names hidden". |
 | GARbro console (bundled) | Static unpack for the many schemes GARbro knows by game, picked from the exe in the game folder; reads the archive in place | MIT. Tested on JK Trouble (old CxEncryption). Cannot recover `Hxv4` names. |
+| msg-tool (bundled) | Static unpack of a whole archive; knows other games than GARbro, some only by their title | [Our build](https://github.com/reAlpha39/msg-tool), GPL-3.0. Exits 0 even when it fails: read its last line. For archives with visible names; for hidden names Cxdec_Tools recovers more. |
 | xp3-brute (optional) | Unpack using the game's own decryption module | The owner may have installed it. Run on a copy of the game files. |
 | `version.dll` dump mode (KirikiriTools, bundled) | Runtime dump with real names | Only files the game opens (2.2). Proven on D.C.5. |
 | [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. Needs the game running and clicks in its dialogs, so it is out of scope here. |
@@ -98,13 +100,16 @@ archive in the list above.
 
 ## Start here
 
-The owner may have tried Extract with bundled tools already; if GARbro and Cxdec_Tools fail here too, try \
+The owner may have tried Extract with bundled tools already; if GARbro, msg-tool and Cxdec_Tools fail here too, try \
 xp3-brute, then the known-tools table and the web.
 
 1. For an archive whose names are visible, try GARbro first. Make a folder under the working folder, and run \
 `"{garbro}" "<archive>"` to list it. Then, from that folder, run `"{garbro}" "<archive>" <entry> ...` with the script \
 entries. GARbro writes into the current folder, so never run it from the game folder. `<archive>: unknown format` \
-means GARbro does not know this game.
+means GARbro does not know this game. Then run `"{msg_tool}" unpack --xp3-no-mdf-decompress --xp3-no-simple-crypt \
+"<archive>" "{msgtool_out}\\<archive name>.x"` (skip it if that file does not exist): it unpacks the whole archive into \
+`{msgtool_out}\\<archive name>`, without the `.x`. It failed if `Error:` is not 0 in its last line. If the game is in \
+the list `"{msg_tool}" unpack --help` prints for `--xp3-game-title`, add that option and its value.
 2. For an archive marked "names hidden", run Cxdec_Tools (the steps below).
 3. Whichever tool extracted the files, check them before copying to {dump}: a `.scn` starts with `PSB` or `mdf`; \
 a `.ks` reads as text, after KirikiriDescrambler on a copy if it starts with `FE FE`. \
@@ -127,7 +132,7 @@ tested), the story scripts are `.ks.scn` files under `scn/`; `main/*.ks` and oth
 C5. Check for scenes left unnamed: a file with no extension whose first four bytes are `PSB\\0` or `mdf\\0` is \
 possibly a scene. Say how many in {notes}; if any, say that running the game (not offered yet) or Dump by playing \
 can name them.
-C6. Leave `cxdec-in` and `cxdec-out` in place: the app counts what they hold and then removes them.
+C6. Leave `cxdec-in`, `cxdec-out` and `msgtool-out` in place: the app counts what they hold and then removes them.
 
 If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <input_dir> <output_dir>` on the same \
 input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
@@ -140,6 +145,7 @@ then try xp3-brute.
 Stop and finish once all of these hold:
 
 - GARbro prints `<archive>: unknown format` for the archives that hold the scripts;
+- msg-tool, on those of them with visible names, ends with an `Error:` that is not 0;
 - Cxdec_Tools fails with `salt pointer pattern not found` (it does not know this game's encryption: not Hxv4), or \
 restores no scripts;
 - xp3-brute fails to get scripts out;
@@ -166,6 +172,8 @@ rules forbid. This app's Dump by playing does that, so do not use those two tool
 <name>`); `"{garbro}" "<archive>" <entry> ...` extracts those entries; `-x` extracts everything, so avoid it (it \
 writes every image). Output goes into the current folder, so run it with the working directory in a folder under \
 your working folder. An archive it cannot open prints `<archive>: unknown format` and still exits 0.
+- `msg_tool.exe`: use `unpack` as in step 1. It writes every file of the archive, images too, so give it one archive \
+at a time. Always name the output folder last: without one it writes beside the archive, into the game folder.
 - `xp3brute.exe` (optional, may be missing): use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
 - `KirikiriDescrambler.exe <file>`: descrambles a scrambled `.ks` or `.tjs` text file in place.
@@ -198,6 +206,8 @@ API_TOOLS = """
 
 Use copy_files to copy files, write_file to write the notes, and run(program={cxdec}, args=[...]) to run Cxdec_Tools.
 Use run(program={xp3brute}, args=[...]) to run xp3-brute.
+Use run(program={msg_tool}, args=["unpack", "--xp3-no-mdf-decompress", "--xp3-no-simple-crypt", archive, folder]) to run \
+msg-tool.
 Use run(program={garbro}, args=[archive, entry, ...], cwd=<a folder under the working folder>) to run GARbro.
 run starts only programs under {tool_dirs}, and programs you downloaded into {downloads} (in Approval mode each new download asks the \
 owner first). Nothing else on this computer runs: python, node, cmd.exe, powershell and other system programs are \
@@ -237,11 +247,14 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         xp3brute_out=agent_dir / "xp3brute-out",
         cxdec_in=agent_dir / "cxdec-in",
         cxdec_out=agent_dir / "cxdec-out",
+        msg_tool=settings.tool_dir / MSG_TOOL,
+        msgtool_out=agent_dir / "msgtool-out",
     )
     if api:
         text += API_TOOLS.format(
             cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe",
             garbro=garbro,
+            msg_tool=settings.tool_dir / MSG_TOOL,
             xp3brute=settings.tool_dir / XP3BRUTE,
             tool_dirs=" or ".join(tool_dirs),
             downloads=agent_dir / DOWNLOADS,

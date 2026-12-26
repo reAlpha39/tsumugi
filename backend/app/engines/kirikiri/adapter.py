@@ -457,9 +457,13 @@ def _refuse_loose_scripts(folder: Path) -> None:
         )
 
 
-def _hides_names(entries: list[Xp3Entry]) -> bool:
+def names_hidden(names: list[str]) -> bool:
     """Protected games may rename entries to counters (D.C.5: 倀, 倁, ... from U+5000), dropping the extensions."""
-    return sum("." not in e.name.rsplit("/", 1)[-1] for e in entries) * 2 > len(entries)
+    return sum("." not in name.replace("\\", "/").rsplit("/", 1)[-1] for name in names) * 2 > len(names)
+
+
+def _hides_names(entries: list[Xp3Entry]) -> bool:
+    return names_hidden([e.name for e in entries])
 
 
 def is_scn(rel: str) -> bool:

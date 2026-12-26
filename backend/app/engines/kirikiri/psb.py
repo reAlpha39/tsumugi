@@ -16,6 +16,7 @@ Path = tuple[str | int, ...]  # ("scenes", 0, "texts", 3, 1)
 HEADER_LENGTHS = {2: 40, 3: 44}  # per version; version 3 adds a checksum
 NULL, LIST, DICT = 0x01, 0x20, 0x21
 DAMAGED = "its data is damaged"
+MAX_UNPACKED = 256 * 1024**2  # the largest of 1,322 real scenes is 3.6 MB; 1 MB of mdf can claim to hold 1 GB
 UNHOLDABLE = "a text holds a character a .scn cannot hold"  # the new text's fault, not the file's
 
 
@@ -223,6 +224,8 @@ def _unpacked(data: bytes) -> bytes:
         return data
     try:
         size = struct.unpack_from("<I", data, 4)[0]
+        if size > MAX_UNPACKED:
+            raise PsbError("it is too large for a scene")
         stream = zlib.decompressobj()
         raw = stream.decompress(data[8:], size + 1)  # never more than one byte past the claim
     except (struct.error, zlib.error) as error:

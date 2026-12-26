@@ -58,6 +58,7 @@ _QUOTES = (  # in this order: a `'` after a `"` opens, so it is decided while th
     (re.compile('"'), "”"),
 )
 UNEXPECTED = "its scenes are not laid out as expected"
+MAX_LINES = 100_000  # the largest of 1,322 real scenes has 944; a crafted one can point at one line a million times
 
 
 def _keep_tag(code: str) -> str:
@@ -159,14 +160,19 @@ def _entries(psb: Psb) -> list[Entry]:
     if root is None:
         raise PsbError(UNEXPECTED)
     entries: list[Entry] = []
+    seen = 0
     for s, scene_node in enumerate(_list(psb, root.get("scenes"))):
         scene = _fields(psb, scene_node)
-        for t, line in enumerate(_list(psb, scene.get("texts"))):
+        texts, selects = _list(psb, scene.get("texts")), _list(psb, scene.get("selects"))
+        seen += len(texts) + len(selects)
+        if seen > MAX_LINES:
+            raise PsbError("it has too many lines for a scene")
+        for t, line in enumerate(texts):
             if entry := _line(psb, line, ("scenes", s, "texts", t)):
                 entries.append(entry)
         info = _fields(psb, scene.get("selectInfo")).get("select")
         copies = (psb.items(info) if info else None) or []
-        for c, choice in enumerate(_list(psb, scene.get("selects"))):
+        for c, choice in enumerate(selects):
             copy = _fields(psb, copies[c]).get("text") if c < len(copies) else None
             if entry := _choice(psb, choice, copy, s, c):
                 entries.append(entry)

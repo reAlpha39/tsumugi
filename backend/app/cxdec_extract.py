@@ -122,8 +122,7 @@ def _copy_inputs(ctx: ProjectContext, job_id: int, game_exe: Path, archives: lis
     return _status(ctx, job_id) != "cancelled"
 
 
-class _ToolStillRunning(OSError):
-    """Cleanup must not remove files held by a process that could not be killed."""
+_ToolStillRunning = procs.ToolStillRunning
 
 
 @dataclass(frozen=True)
@@ -199,7 +198,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
                 return
             if len(lines) < OUTPUT_LINES_KEPT:
                 lines.append(value)
-            elif value.startswith("summary total="):
+            elif value.startswith(("summary total=", "OK: ")):  # the result line of xp3-brute and of msg-tool
                 del lines[OUTPUT_LINES_KEPT:]
                 lines.append(value)
             if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):

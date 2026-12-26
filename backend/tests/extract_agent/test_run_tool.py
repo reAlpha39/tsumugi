@@ -100,3 +100,39 @@ def test_execute_run_checks_stop_before_launch(monkeypatch, tmp_path):
     prepared = Prepared(['tool'], tmp_path, 10, tmp_path / 'tool', None, False, None, 'reason')
     monkeypatch.setattr('app.extract_agent.run_tool.cxdec_process.launched', lambda *a, **k: pytest.fail('launched after Stop'))
     assert execute_run(prepared, lambda: True, time.monotonic() + 10)['stopped']
+
+
+@pytest.fixture
+def msg_tool(ctx):
+    exe = ctx.roots.tools / 'msg-tool' / 'msg_tool.exe'
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b'')
+    (ctx.roots.game / 'data.xp3').write_bytes(b'x')
+    return lambda *arguments: prepare_run(ctx, args(ctx, program=str(exe), args=list(arguments)))
+
+
+@pytest.mark.parametrize('arguments', [['pack', 'in', 'out'], ['export', 'a.xp3'], ['--xp3-no-mdf-decompress', 'unpack', 'a'], []])
+def test_msg_tool_may_only_unpack(msg_tool, arguments):
+    """`pack` and `create` write one file, which can be an existing one of the game."""
+    with pytest.raises(ToolError, match='msg_tool.exe may only unpack'):
+        msg_tool(*arguments)
+
+
+def test_msg_tool_must_be_told_to_unpack_into_the_working_folder(ctx, msg_tool):
+    """It drops the last extension of its output, so an existing `data.xp3` means the folder `data` beside it, and
+    without an output it unpacks beside the archive."""
+    game, archive = ctx.roots.game, str(ctx.roots.game / 'data.xp3')
+    out = str(ctx.roots.work / 'msgtool-out' / 'data.xp3.x')
+    bundled = str(ctx.roots.tools / 'msg-tool' / 'msg_tool.exe')
+    for arguments in ([archive, archive], [archive, bundled], [archive, str(game / 'new.x')], [archive],
+                      [archive, '--xp3-no-simple-crypt'], [archive, '--xp3-game-title', out],
+                      ['--xp3-no-simple-crypt', archive], []):
+        with pytest.raises(ToolError, match='needs an output folder under the working folder'):
+            msg_tool('unpack', *arguments)
+
+
+def test_msg_tool_runs_as_the_agent_is_told_to(ctx, msg_tool):
+    archive, out = str(ctx.roots.game / 'data.xp3'), str(ctx.roots.work / 'msgtool-out' / 'data.xp3.x')
+    msg_tool('unpack', '--help')
+    msg_tool('unpack', '--xp3-no-mdf-decompress', '--xp3-no-simple-crypt', archive, out)
+    msg_tool('unpack', '--xp3-no-mdf-decompress', '--xp3-no-simple-crypt', '--xp3-game-title', 'A title', archive, out)

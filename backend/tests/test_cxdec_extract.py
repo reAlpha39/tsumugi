@@ -149,6 +149,7 @@ def test_stub_preserves_stop(ready, client, project_slug, db_for):
 
 FAKE_CXDEC = Path(__file__).parent / 'fake_cxdec.py'
 FAKE_GARBRO = Path(__file__).parent / 'fake_garbro.py'
+FAKE_MSG_TOOL = Path(__file__).parent / 'fake_msg_tool.py'
 
 
 def cxdec_output(events):
@@ -167,12 +168,18 @@ def fake_cxdec_command(settings, work, mode='recover'):
 
 @pytest.fixture
 def fake_tools(tmp_path, monkeypatch):
-    """GARbro, Cxdec_Tools and xp3-brute replaced by fakes; returns a setter for GARbro's plan (default: unknown format)."""
+    """GARbro, msg-tool, Cxdec_Tools and xp3-brute replaced by fakes; returns a setter for GARbro's plan (default: unknown
+    format). msg-tool's plan is `tmp_path / 'msg-plan.json'` (default: an error for every archive)."""
     garbro_plan = tmp_path / 'garbro-plan.json'
     garbro_plan.write_text('{}')
     monkeypatch.setenv('FAKE_GARBRO_PLAN', str(garbro_plan))
     monkeypatch.setattr('app.garbro.list_command', lambda settings, archive: [sys.executable, str(FAKE_GARBRO), str(archive)])
     monkeypatch.setattr('app.cxdec_extract.tool_command', fake_cxdec_command)
+    msg_plan = tmp_path / 'msg-plan.json'
+    msg_plan.write_text('{}')
+    monkeypatch.setenv('FAKE_MSG_TOOL_PLAN', str(msg_plan))
+    monkeypatch.setattr('app.msg_tool.unpack_command', lambda settings, archive, folder, *flags: [
+        sys.executable, str(FAKE_MSG_TOOL), 'unpack', *flags, str(archive), f'{folder}.x'])
     brute_plan = tmp_path / 'brute-plan.json'
     brute_plan.write_text('{}')
     monkeypatch.setenv('FAKE_XP3BRUTE_PLAN', str(brute_plan))
@@ -238,7 +245,7 @@ def test_stop_during_the_copy(worker, monkeypatch):
                     db.commit()
         return original_status(ctx, job_id)
     def tool(*args, **kw):
-        assert kw['label'] == 'GARbro', 'Cxdec_Tools started'
+        assert kw['label'] in ('GARbro', 'msg-tool'), 'Cxdec_Tools started'
         return original_run(*args, **kw)
     monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
     monkeypatch.setattr(cx, '_status', stop)
@@ -900,7 +907,8 @@ def test_other_hidden_archives_tried_smallest_first_and_skips_media(worker, samp
     assert job.status == 'done_with_errors'
     assert messages(events, 'Trying') == [
         'Trying GARbro on data.xp3',
-        *(f'Trying Cxdec_Tools {mode} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3') for mode in ('recover', 'dump')),
+        *(f'Trying {tool} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3')
+          for tool in ('msg-tool', 'Cxdec_Tools recover', 'Cxdec_Tools dump')),
         'Trying xp3-brute on data.xp3']
 
 
@@ -1302,3 +1310,15 @@ def test_a_decode_hook_reads_cp932_output(worker):
     code = "import sys; sys.stdout.buffer.write('シーン\\n'.encode('cp932'))"
     run = cx._run_tool(ctx, job_id, _python(code), label='GARbro', deadline=time.monotonic() + 60, decode=_decode)
     assert run.lines == ['シーン']
+
+
+def test_the_last_line_of_msg_tool_is_kept_past_the_line_cap(worker, monkeypatch, tmp_path):
+    """It reports each entry it cannot read (2,688 lines on one game), and only its last line says how it went."""
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    monkeypatch.setattr(cx, 'OUTPUT_LINES_KEPT', 3)
+    last = 'OK: 1, Ignored: 0, Error: 5, Warning: 0'
+    code = f"[print('line', n) for n in range(9)]; print({last!r})"
+    done = cx._run_tool(ctx, job_id, [sys.executable, '-c', code], label='msg-tool', cwd=tmp_path, deadline=time.monotonic() + 30)
+    assert done.lines == ['line 0', 'line 1', 'line 2', last]

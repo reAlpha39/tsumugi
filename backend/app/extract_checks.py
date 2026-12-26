@@ -6,19 +6,20 @@ from pathlib import Path
 
 from app.dumping import count_scripts
 from app.engines.base import ImportFailed
+from app.engines.kirikiri import psb, scn
 from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.kirikiri.psb import Psb, PsbError
 
-LEFTOVERS = ("cxdec-in", "cxdec-out", "xp3brute-in", "xp3brute-out")
+LEFTOVERS = ("cxdec-in", "cxdec-out", "xp3brute-in", "xp3brute-out", "msgtool-out")
 SCAN_LIMIT = 50_000
 
 
 def psb_scene_name(data: bytes) -> str | None:
     """Scene filename stored inside a PSB or mdf root dictionary (for example `s01_オープニング.txt.scn`)."""
     try:
-        psb = Psb(data)
-        for node in (psb.fields(psb.root) or {}).values():
-            value = (psb.text(node) or "").rsplit("/", 1)[-1]
+        scene = Psb(data)
+        for node in (scene.fields(scene.root) or {}).values():
+            value = (scene.text(node) or "").replace("\\", "/").rsplit("/", 1)[-1]
             if value.lower().endswith((".ks", ".txt", ".scn")):
                 return _safe_relative(value if value.lower().endswith(".scn") else f"{value}.scn")
     except (PsbError, ImportFailed):
@@ -34,17 +35,39 @@ def name_unnamed_scenes(output: Path) -> int:
     for path in list(_files(output)):
         if not path.suffix:
             try:
-                with path.open("rb") as f:
-                    if f.read(4) not in (b"PSB\0", b"mdf\0"):
-                        continue
+                if not _is_psb(path) or path.stat().st_size > psb.MAX_UNPACKED:
+                    continue
                 if name := psb_scene_name(path.read_bytes()):
                     target = path.with_name(name)
                     if not target.exists() and not _is_link(target):
                         path.replace(target)
                         named += 1
-            except OSError:
+            except (OSError, ValueError):  # ValueError: Windows allows no such file name
                 pass
     return named
+
+
+def _is_psb(path: Path) -> bool:
+    with path.open("rb") as f:
+        return f.read(4) in (b"PSB\0", b"mdf\0")
+
+
+def unnamed_scenes_with_text(output: Path) -> tuple[int, int]:
+    """Files still without a name: how many are scenes with text, and how many are PSB files we cannot open."""
+    with_text = unreadable = 0
+    for path in _files(output):
+        if path.suffix:
+            continue
+        try:
+            if not _is_psb(path):
+                continue
+            if path.stat().st_size > psb.MAX_UNPACKED:
+                unreadable += 1
+                continue
+            with_text += bool(scn.read(path.read_bytes()))
+        except (PsbError, OSError):
+            unreadable += 1
+    return with_text, unreadable
 
 
 def _is_link(path: Path) -> bool:

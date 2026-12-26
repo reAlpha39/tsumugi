@@ -1,4 +1,6 @@
+tools/GARbro/** -text
 tools/KrkrPatch/LICENSE-KrkrPatch.txt -text
+tools/msg-tool/** -text
 tools/xp3-brute/COPYING -text
 tools/xp3-brute/LICENSES.txt -text
 tools/xp3-brute/THIRD_PARTY_NOTICES.md -text

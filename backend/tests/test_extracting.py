@@ -193,7 +193,7 @@ def test_instructions_content(ctx, settings, sample_game):
     assert "## Start here" in text and text.index("## Start here") < text.index("## Known tools")
     assert f'"{cxdec}" recover xp3hnp "{agent_dir / "cxdec-in"}" "{agent_dir / "cxdec-out"}"' in text
     assert "restored_files=" in text and "PSB" in text and "mdf" in text
-    assert "Leave `cxdec-in` and `cxdec-out` in place" in text
+    assert "Leave `cxdec-in`, `cxdec-out` and `msgtool-out` in place" in text
     assert "dump <input_dir> <output_dir>" in text
     assert "## Bundled tools: how to use" in text
     assert "KirikiriDescrambler.exe" in text and "Xp3Pack.exe" in text
@@ -885,3 +885,34 @@ def test_codex_runner_is_409(ctx, settings):
     with pytest.raises(HTTPException) as error:
         start_extract(ctx, settings)
     assert (error.value.status_code, error.value.detail) == (409, 'a Codex runner cannot extract')
+
+
+@pytest.mark.parametrize("api", [False, True])
+def test_instructions_name_msg_tool_for_visible_archives(ctx, settings, api):
+    """Its last line is the only sign of a failure, and without the two flags a script differs from its original."""
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=api).read_text(encoding="utf-8")
+    exe, out = settings.tool_dir / "msg-tool" / "msg_tool.exe", ctx.dir / "agent-extract" / "msgtool-out"
+    step = text[text.index("1. For an archive whose names are visible"):text.index("2. For an archive marked")]
+    assert f'"{exe}" unpack --xp3-no-mdf-decompress --xp3-no-simple-crypt "<archive>" "{out}\\<archive name>.x"' in step
+    assert "`Error:` is not 0" in step and "--xp3-game-title" in step and "does not exist" in step
+    assert text.index("try GARbro first") < text.index(str(exe)) < text.index("recover xp3hnp")
+    stop = text[text.index("## When to stop early"):text.index("## Known tools")]
+    assert "msg-tool" in stop
+    assert "| msg-tool (bundled)" in KNOWN_TOOLS and "`msg_tool.exe`" in text[text.index("## Bundled tools"):]
+
+
+def test_api_instructions_name_msg_tool(ctx, settings):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=True).read_text(encoding="utf-8")
+    assert f"run(program={settings.tool_dir / 'msg-tool' / 'msg_tool.exe'}, args=[" in text[text.index("## API tools"):]
+
+
+def test_what_the_agent_unpacked_with_msg_tool_is_removed():
+    from app.extract_checks import LEFTOVERS
+    assert "msgtool-out" in LEFTOVERS
+
+
+def test_the_instructions_say_that_msg_tool_needs_an_output_folder():
+    from app import extracting
+    assert "without one it writes beside the archive, into the game folder" in " ".join(extracting._INSTRUCTIONS.split())

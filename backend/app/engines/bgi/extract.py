@@ -2,21 +2,24 @@
 
 Every entry in a `BURIKO ARC20` archive is compressed, so the script magic is invisible until an entry is
 decompressed. Decompressing an archive's **first** entry is the cheap way to tell a script archive from a media
-one; size does not separate them.
+one; size does not separate them. An archive GARbro cannot read in full is unpacked once by msg-tool (`take`).
 
 Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with fakes:
 the extraction job passes a stop-aware runner (Stop and the job deadline kill the tool), and `subprocess_run` is the
 plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
 """
 
+import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from app import garbro
+from app import garbro, msg_tool
 from app.core.config import Settings
+from app.core.proc import ToolStillRunning
 from app.core.tools import TOOL_TIMEOUT_S
 from app.engines.bgi.adapter import bgi_archives
 from app.engines.bgi.script import ScriptError, as_json, read_script
@@ -34,6 +37,59 @@ class Script:
     """A readable story script: its bytes and the entries read from it (`[]` when it has no strings)."""
     data: bytes
     entries: list[dict]
+
+
+@dataclass(frozen=True)
+class Taken:
+    """What one tool got out of one archive: its scripts, and the names it could not give (the archive's own name when
+    it could not even be listed). `incomplete`: another tool may get more."""
+    scripts: dict[str, bytes]
+    failed: list[str]
+    incomplete: bool = False
+
+
+@contextmanager
+def scratch(work: Path) -> Iterator[Path]:
+    """A temporary folder under `work`. It stays when a program that works in it could not be stopped."""
+    folder, keep = Path(tempfile.mkdtemp(dir=work)), False
+    try:
+        yield folder
+    except ToolStillRunning:
+        keep = True
+        raise
+    finally:
+        if not keep:
+            shutil.rmtree(folder, ignore_errors=True)  # the job removes the whole work folder at its end
+
+
+def take(settings: Settings, archive: Path, work: Path, log: Log, run: Run,
+         by_garbro: Callable[..., Taken], by_msg_tool: Callable[..., Taken]) -> Taken:
+    """GARbro's result. When that is incomplete, msg-tool unpacks the whole archive once, and GARbro's result fills in
+    only what msg-tool did not write; when msg-tool fails too, GARbro's result stands."""
+    said: list[str] = []  # held back: msg-tool may still get what GARbro reports as unread
+    with scratch(work) as tmp:
+        got = by_garbro(settings, archive, tmp, said.append, run)
+    if got.incomplete:
+        log(f"GARbro could not read all of {archive.name}")
+        with scratch(work) as tmp:
+            names = msg_tool.unpack(settings, archive, tmp / "out", run, log)
+            try:
+                other = by_msg_tool(archive, tmp / "out", names, log) if names is not None else None
+            except OSError as e:
+                log(f"What msg-tool unpacked from {archive.name} could not be read: {e}")
+                other = None
+        if other is not None:
+            written = set(names)
+            left = [name for name in got.failed if name != archive.name and name.replace("\\", "/") not in written]
+            return Taken({**got.scripts, **other.scripts}, [*other.failed, *left])
+    for line in said:
+        log(line)
+    return got
+
+
+def _head(path: Path) -> bytes:
+    with path.open("rb") as f:  # a media entry in a script archive must not be read whole
+        return f.read(len(SCRIPT_MAGIC))
 
 
 def _local(name: str) -> Path:
@@ -71,21 +127,31 @@ def _list(settings: Settings, archive: Path, cwd: Path, run: Run) -> list[str] |
         return None  # GARbro exits 0 for a format it does not know; only the output says so
     return garbro.parse_listing(lines)
 
-def _extract(settings: Settings, archive: Path, names: list[str], cwd: Path, run: Run) -> bool:
-    """GARbro writes each named entry under `cwd`; False when it failed."""
-    return all(run(command, cwd)[0] == 0 for command in garbro.extract_commands(settings, archive, names))
+
+def _extract(settings: Settings, archive: Path, names: list[str], cwd: Path, run: Run) -> bool | None:
+    """GARbro writes each named entry under `cwd`. False when it failed, None when an error ended a call early: it exits
+    0 then, and the last entry it wrote may be cut off."""
+    clean = True
+    for command in garbro.extract_commands(settings, archive, names):
+        returncode, lines = run(command, cwd)
+        if returncode != 0:
+            return False
+        if garbro.extract_failed(returncode, lines):
+            clean = None
+    return clean
 
 
 def _is_script(settings: Settings, archive: Path, name: str, cwd: Path, run: Run) -> bool | None:
     """True/False from the entry's magic, None when it could not be extracted."""
-    if not _extract(settings, archive, [name], cwd, run):
+    extracted = _extract(settings, archive, [name], cwd, run)
+    if extracted is False:
         return None
-    path = cwd / _local(name)
     try:
-        with path.open("rb") as f:
-            return f.read(len(SCRIPT_MAGIC)) == SCRIPT_MAGIC
+        if _head(cwd / _local(name)) == SCRIPT_MAGIC:
+            return True
     except OSError:
         return None
+    return None if extracted is None else False  # after an error, a file without the magic may be a damaged script
 
 
 def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = subprocess_run) -> bool | None:
@@ -95,8 +161,7 @@ def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = 
     script archive nor evidence of a media one, and `extract_scripts` reports it instead of skipping it silently.
     """
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        folder = Path(tmp)
+    with scratch(work) as folder:
         names = _list(settings, archive, folder, run)
         if names is None:
             return None
@@ -115,6 +180,56 @@ def read_one(data: bytes) -> tuple[list[dict] | None, str]:
         return None, str(error)
 
 
+def _by_garbro(settings: Settings, archive: Path, folder: Path, log: Log, run: Run) -> Taken:
+    probe = is_script_archive(settings, archive, folder, run)
+    if probe is None:
+        log(f"Could not read {archive.name}; its entries are reported unread")
+        return Taken({}, [archive.name], incomplete=True)
+    if not probe:
+        log(f"Skipped {archive.name}: not a script archive")
+        return Taken({}, [])
+    names = _list(settings, archive, folder, run)
+    if names is None:
+        log(f"Could not list {archive.name}; its entries are reported unread")
+        return Taken({}, [archive.name], incomplete=True)
+    if unsafe := garbro.unsafe_names(names):
+        log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
+        return Taken({}, unsafe)
+    extracted = _extract(settings, archive, names, folder, run)
+    if extracted is False:
+        # a story archive that will not come out must not look like an archive with nothing in it
+        log(f"Could not extract {archive.name}; its {len(names)} entries are reported unread")
+        return Taken({}, names, incomplete=True)
+    scripts, failed, incomplete = {}, [], extracted is None
+    for name in names:
+        path = folder / _local(name)
+        if path.is_symlink():
+            log(f"Skipped {archive.name}/{name}: it is a link")
+            failed.append(name)
+        elif not path.is_file():  # listed, exit 0, nothing written: it may be a scene, so report it
+            log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
+            failed.append(name)
+            incomplete = True
+        elif _head(path) == SCRIPT_MAGIC:
+            scripts[name] = path.read_bytes()
+    log(f"Extracted {len(scripts)} scripts from {archive.name}")
+    return Taken(scripts, failed, incomplete)
+
+
+def _by_msg_tool(archive: Path, folder: Path, names: list[str], log: Log) -> Taken:
+    """msg-tool wrote every file already, so each one is tested, not only the first."""
+    heads = {name: _head(folder / name) for name in names}
+    scripts = {name: (folder / name).read_bytes() for name, head in heads.items() if head == SCRIPT_MAGIC}
+    if not scripts:
+        log(f"Skipped {archive.name}: not a script archive")
+        return Taken({}, [])
+    empty = [name for name, head in heads.items() if not head]
+    for name in empty:
+        log(f"Skipped {archive.name}/{name}: msg-tool wrote an empty file for it")
+    log(f"Extracted {len(scripts)} scripts from {archive.name}")
+    return Taken(scripts, empty)
+
+
 def extract_scripts(
     settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run
 ) -> tuple[dict[str, Script], list[str]]:
@@ -126,54 +241,16 @@ def extract_scripts(
     """
     work.mkdir(parents=True, exist_ok=True)
     taken: dict[str, bytes] = {}
-    failed: list[str] = []  # entries of archives GARbro could not read or extract
+    failed: list[str] = []  # entries of archives no tool could read or extract
     for archive in bgi_archives(game_path):
         if archive.name.lower() in SYSTEM_ARCHIVES:
             log(f"Skipped {archive.name}: engine and system scripts, not story")
             continue
-        probe = is_script_archive(settings, archive, work, run)
-        if probe is None:
-            log(f"Could not read {archive.name}; its entries are reported unread")
-            failed.append(archive.name)
-            continue
-        if not probe:
-            log(f"Skipped {archive.name}: not a script archive")
-            continue
-        with tempfile.TemporaryDirectory(dir=work) as tmp:
-            folder = Path(tmp)
-            names = _list(settings, archive, folder, run)
-            if names is None:
-                log(f"Could not list {archive.name}; its entries are reported unread")
-                failed.append(archive.name)
-                continue
-            if unsafe := garbro.unsafe_names(names):
-                log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
-                failed.extend(unsafe)
-                continue
-            if names and not _extract(settings, archive, names, folder, run):
-                # a story archive that will not come out must not look like an archive with nothing in it
-                log(f"Could not extract {archive.name}; its {len(names)} entries are reported unread")
-                failed.extend(names)
-                continue
-            scripts = 0
-            for name in names:
-                path = folder / _local(name)
-                if path.is_symlink():
-                    log(f"Skipped {archive.name}/{name}: it is a link")
-                    failed.append(name)
-                    continue
-                if not path.is_file():  # listed, exit 0, nothing written: it may be a scene, so report it
-                    log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
-                    failed.append(name)
-                    continue
-                with path.open("rb") as f:  # a media entry in a script archive must not be read whole
-                    if f.read(len(SCRIPT_MAGIC)) != SCRIPT_MAGIC:
-                        continue
-                if name in taken:
-                    log(f"{name} in {archive.name} replaces the copy from an earlier archive")
-                taken[name] = path.read_bytes()  # the later archive wins
-                scripts += 1
-            log(f"Extracted {scripts} scripts from {archive.name}")
+        got = take(settings, archive, work, log, run, _by_garbro, _by_msg_tool)
+        failed.extend(got.failed)
+        for name in got.scripts.keys() & taken.keys():
+            log(f"{name} in {archive.name} replaces the copy from an earlier archive")
+        taken.update(got.scripts)  # the later archive wins
 
     readable: dict[str, Script] = {}
     unreadable: list[str] = []

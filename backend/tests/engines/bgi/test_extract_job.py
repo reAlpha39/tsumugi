@@ -20,6 +20,7 @@ from app.db.models import Job, JobEvent, Line, Project
 from app.dumping import dump_dir
 from app.engines.bgi import extract as bgi_read
 from app.projects import create_project
+from tests.fake_msg_tool import script_for
 from tests.engines.bgi.helpers import (
     BROKEN_SCRIPT,
     EMPTY_SCRIPT,
@@ -44,7 +45,7 @@ def faked_tools(tools, monkeypatch):
         spy.kwargs.append(kw)
         if spy.before:
             spy.before(command)
-        return real(ctx, job_id, [sys.executable, str(FAKE_GARBRO), *command[1:]], **kw)
+        return real(ctx, job_id, [sys.executable, str(script_for(command, FAKE_GARBRO)), *command[1:]], **kw)
 
     monkeypatch.setattr(cx, "_run_tool", wrapper)
     return spy
@@ -205,6 +206,33 @@ def test_stop_kills_the_tool_and_leaves_dump_and_extracted_dir(make, queue_job, 
     assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
     assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
     assert not (ctx.dir / bgi_extract.WORK).exists()
+
+
+def test_stop_during_msg_tool(make, queue_job, tools, faked_tools):
+    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "scene_b": {"missing": True}}})
+    tools.msg_tool({ARCHIVE: {"entries": {"scene_b": SCENE_B}, "sleep": 30}})
+    started = threading.Event()
+    faked_tools.before = lambda command: "msg_tool" in command[0] and started.set()
+    job_id = queue_job(ctx)
+    thread = threading.Thread(target=run_bgi_extract, args=(ctx, tools.settings, job_id))
+    thread.start()
+    assert started.wait(10)
+    set_status(ctx, job_id, "cancelled")
+    thread.join(10)
+    assert not thread.is_alive()
+    job, events = job_of(ctx, job_id)
+    assert job.status == "cancelled" and not [e for e in events if "Internal error" in e.message]
+    assert not dump_dir(ctx).exists() and not (ctx.dir / bgi_extract.WORK).exists()
+
+
+def test_a_timeout_in_msg_tool_keeps_the_other_archives(make, run_job, tools, monkeypatch):
+    monkeypatch.setattr(bgi_extract, "TOOL_TIMEOUT_S", 3)
+    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "gone": {"missing": True}}, "data02000.arc": {"scene_b": SCENE_B}})
+    tools.msg_tool({ARCHIVE: {"entries": {"gone": SCENE_B}, "sleep": 60}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert [e for e in events if e.message.startswith("msg_tool timed out")]
+    assert sorted(p.name for p in dump_dir(ctx).glob("*.bgi")) == ["scene_a.bgi", "scene_b.bgi"]
+    assert "1 could not be read: gone" in [e.message for e in events]
 
 
 def test_a_cancelled_job_spawns_no_further_tool(make, queue_job, faked_tools, tmp_path):
