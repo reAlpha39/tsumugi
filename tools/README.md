@@ -103,51 +103,97 @@ SHA-256 (`shasum -a 256`):
 ea13857b70b74175dc6cbc6ac03c2c70fc49ef26f0ac58fc5d9d977d014acf86  tools/Cxdec_Tools/cxdec-tools.exe
 ```
 
-## GARbro
+## GARbro (GARbro-Mod)
 
-`GARbro/` is the console of [GARbro](https://github.com/morkt/GARbro), commit
-`b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0` (2023-10-27), MIT license: see `GARbro/LICENSE-GARbro.txt`. This is our
-build, not a release asset: the release (v1.5.44) ships only the GUI. It unpacks archives statically for the many games
-GARbro knows by name, choosing the scheme from the game exe beside the archive; tested on JK Trouble (old `CxEncryption`).
-It cannot recover Hxv4 names: on D.C.5 FL's `data.xp3` it prints `unknown format` and exits 0.
+`GARbro/` is the console of [GARbro-Mod](https://github.com/crskycode/GARbro), a living fork of
+[GARbro](https://github.com/morkt/GARbro), release `GARbro-Mod-1.0.2.3` (commit `009c09de1ba67754d9aa8a580a7b2e21a1831cd6`), MIT
+license: see `GARbro/LICENSE-GARbro.txt`. The files are the release's own, not our build. It unpacks archives statically
+for the many games it knows by name, choosing the scheme from the game exe beside the archive; tested on Kirikiri, BGI and
+Artemis games. An archive it does not know prints `unknown format`, and it exits 0 whatever happens. It replaced our build
+of the original GARbro (`b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0`) on 2026-12-26; every format type of that build is still
+there except `ARC/ZENOS`.
 
-Built on Windows with Visual Studio 2022 MSBuild (`MSBuild\Current\Bin\MSBuild.exe`), .NET Framework 4.8:
+Taken from `GARbro-Mod-1.0.2.3.zip` (SHA-256 `1c84d4b9485372729fc0b8825c87e63064033fbfdfbb07c9b536ff74041411d1`), 59 of its
+files:
 
-1. `MSBuild GARbro.sln -t:restore -p:RestorePackagesConfig=true`
-2. Create `.nuget\NuGet.targets` holding `<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"></Project>`
-   (the old projects refuse to build without it).
-3. `MSBuild Console\GARbro.Console.csproj` and `MSBuild ArcFormats\ArcFormats.csproj`, each with
-   `-p:Configuration=Release -p:TargetFrameworkVersion=v4.8 -p:SolutionDir=<clone>\` (retargeted from 4.6, whose
-   targeting pack the build box lacks).
-4. Ship `bin\Release` without `*.pdb`, `*.xml` and the localisation folders (`ja-JP`, `ko-KR`, `ru-RU`, `zh-Hans`);
-   the console runs without them.
+- **Kept:** the console and everything that opens archives. `GARbro.Console.exe -l` lists 686 lines, as the full release does.
+- **Left out, not needed by the console:** `GARbro.GUI.exe` with its WPF libraries, `Image.Convert.exe`, `*.pdb`, `*.xml`
+  and the translations.
+- **Left out, three name lists:** `motto_haramase...lst` (its names are in `msg-tool/names.txt.gz`), `NCFileMap.dat` and
+  `NCFileMap.idx` (NonColor games, an engine Tsumugi does not support).
+- **Left out, no license:** the two `Microsoft.Deployment.Compression*.dll` of the package `MSFTCompressionCab`. GARbro then
+  cannot open a Windows `.cab` file; nothing else changes.
 
 `GARbro.Console.exe.config` has one addition of ours, `<loadFromRemoteSources enabled="true"/>`. Windows marks the files of a
 zip downloaded with a browser, and without that line .NET refuses to load GARbro's format DLLs from a marked file: every
 archive is then `unknown format` (seen on Windows on 2026-12-23).
 
-The other DLLs are NuGet packages restored by step 1, shipped unmodified: SharpZipLib 1.3.3 (MIT), NVorbis 0.10.4
-(MIT), NAudio 1.10.0 (Ms-PL, <https://github.com/naudio/NAudio/blob/v1.10.0/license.txt>), and System.Buffers 4.5.1,
-System.Memory 4.5.4, System.Runtime.CompilerServices.Unsafe 4.6.0 and System.ValueTuple 4.5.0 (MIT, .NET).
+The other DLLs are unmodified packages; `GARbro/LICENSES-libraries.txt` lists them with their licenses.
 
 SHA-256 (`shasum -a 256`):
 
 ```
-06e5a2ed86530cd299bd8680c8d35e149f08dbd0ff55853011bbfe05dce421c6  tools/GARbro/ArcFormats.dll
-c14e135576679e6471b5441edeb2a1f580800e9b925e2269c6162b97d80d9798  tools/GARbro/ArcFormats.dll.config
-54039fde222592c911536b0bd3f4d931bd580c66afd96eaefece34ea872f2982  tools/GARbro/GameData/Formats.dat
-f2deef0ac329b7e53b1cd5cbdcad140a37e875046b401fb0d3bcbe9297e4ce64  tools/GARbro/GameRes.dll
-5ac8ef58fd332253733e98c06ebe74b2f7aadc6e7a2ae00d47f3c41ba5fce115  tools/GARbro/GameRes.dll.config
-d54565448ed2c2039a7393e6d6f4d0f14c954ad8553651fbd243c488338f8317  tools/GARbro/GARbro.Console.exe
-bf205e1dc3afeb3d6ccbe02294efe095214e1a6c006adca32995ad37f03ae391  tools/GARbro/GARbro.Console.exe.config
-c287e9b07a8251828f35914364c89a37db606b0c1d64457f9eb8fa2258f0dee3  tools/GARbro/ICSharpCode.SharpZipLib.dll
-bc4bacc3b8b28d898f1671b79f216cca439f95eb60cd32d3e3ecafbecac42780  tools/GARbro/NAudio.dll
-5ea5734bc1b921b8753aa94a21a521658f439c47ab272b794a6fd0207531c673  tools/GARbro/Net20.dll
-cf47c2fa6f44866b6001f006bdef491176163e8e14faf09b65964222483ebde1  tools/GARbro/NVorbis.dll
-423200010a7684763451473a4fb206dfa074fc8249676621ef9d9a13417d364d  tools/GARbro/System.Buffers.dll
-3cb4f4f803c41b22c97ec61f752f93efc7be9328f8ceaa9ab0f36d3c5b563ef7  tools/GARbro/System.Memory.dll
-c4c3842dddfef79afa8a3ead085429f343d52165f8c4054b0cf4b1003d51343f  tools/GARbro/System.Runtime.CompilerServices.Unsafe.dll
-d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/System.ValueTuple.dll
+f53daf85fad18baa20939c8b20854ec8c6f8f0fda5ae576c9f62991aecd728fe  tools/GARbro/ArcExtra.dll
+22135948781a9f1352b32233eb9aa7aed64ce592a7eb5de460d2c0097db07de4  tools/GARbro/ArcExtra.dll.config
+ed5f2708927a0ee40b0efa8c4e7a4e4b698c12c51ddc77190cd402510d513c97  tools/GARbro/ArcFormats.dll
+270dd53192815add06995361022dfae2cfc794a230a720827f5ed86184b0c6f7  tools/GARbro/ArcFormats.dll.config
+eb1ca836525c42fc014ae8a2dc2faef8ebfd7abfb3a95a676703edf01c49db84  tools/GARbro/ArcLegacy.dll
+e0df2129cf716c78f9dffa12f595428ab0fc323b1b01f4cb1ec921b9d93cdf81  tools/GARbro/ArcLegacy.dll.config
+0cf54e941f45b1694152ac8aeeab5be9a5201d7eedc2f735e9046f062f139b53  tools/GARbro/BCnEncoder.dll
+b9be225063940c935bec68f65835c053915a41d21758bdf0dfccf9457b96a6c8  tools/GARbro/CommunityToolkit.HighPerformance.dll
+7f07e8d6850d862159b4bf339627d07dd7732f8454bb9da974715c55bb27824b  tools/GARbro/Concentus.dll
+34dd2ad9500a937de43ea062fff0b1bd41831ba5ca077e69ae357e31a873c340  tools/GARbro/Concentus.Oggfile.dll
+95e7511d2a22e29f25dd61f40803cc28da340c5bd33ceb3caa9ff0b74ad91e0d  tools/GARbro/GameData/bonk_ntr_1.lst
+3f54faeb70139558a6d20e7e5b7dd98baaa3adc87cac6dce1cdb89f0c608225b  tools/GARbro/GameData/Formats.dat
+7f8d7ae6b9978968244dc4be1edfb9f2acdf46e1dd757eee4918cb0da96bc0b2  tools/GARbro/GameData/gx4_bsz_visual.lst
+ffa2fb2876568fb0950e22d06849a452095b0dc9cca960dedad5131b52319075  tools/GARbro/GameData/hibiki_works.dat
+e470c447edca843270aa29105b004dec6600f75fbf1234e7903dc728b0d82aa3  tools/GARbro/GameData/kirikiri_bracon.lst
+ced5a2b57487be4713e792346d01070b9079e82fc5863df4bb88850415c2132b  tools/GARbro/GameData/kirikiri_keikan.lst
+3c608f393b71fd0a687a1dda21d4a5527c466088f4dd22c0f7864d8e9dc9fa40  tools/GARbro/GameData/kirikiri_rhapsody.lst
+34ba49a1326685d7bf2457cf16e43150dadb1214b8505a6b034b7d6937f2f304  tools/GARbro/GameData/littlewitch.lst
+bb3b874e3c2133aacbe0b3d0e7cc43a4bc52b098ce0ccc51d2e1fefba381a267  tools/GARbro/GameData/logg_ak.lst
+32c5d66d4d39b4faf1412df4666936b7ab1a8a49f6b99ed887bb4f740c6c49ea  tools/GARbro/GameData/logg_pl.lst
+4b75762b151b711af6f504aa832c6b126b3007fb508e0acfcf748318b326e316  tools/GARbro/GameData/logg_th.lst
+b8b7a109779419dd34f48d71a8f21afc3c2cd42c6a7f109b9cde630026952ce9  tools/GARbro/GameData/nekopack.lst
+1f10e77760df2eeee9bb95aad5e00a27662baa7ddc7246e7ad768ea7262bb0d2  tools/GARbro/GameData/tanuki.lst
+e98b3d4e859688a192ae46d258d9e55ccdd36328fe330438bee17e89e5b1de99  tools/GARbro/GameData/yuyuyu_A.lst
+1e82b92b020fdd9fc4a4a263d9a46dbc83056870ae91c2ec69667d53bb3e75ca  tools/GARbro/GameRes.dll
+805ee725a66691aa63e794605b32f19364fcfa7e0eb4d54e92237b7367515045  tools/GARbro/GameRes.dll.config
+8f8f6c2eb0c34b6c47f5c4687ee36d52de6bdea1b473ec0db7225495ad495e8d  tools/GARbro/GARbro.Console.exe
+676d9acf870281dee5482b84239a18e44437c095b63a92926c35b4ef87dd0961  tools/GARbro/GARbro.Console.exe.config
+cb9c05b5a1e1db26ff43490ee26f2e02abae3f321d2dd5ddd43a68da48eab83d  tools/GARbro/ICSharpCode.SharpZipLib.dll
+6dade79664f48a163d6864c84a0a6c5c55b856bdfaf34ba187c87f18f9167238  tools/GARbro/K4os.Compression.LZ4.dll
+3af2d4f4ad5b50c8e78da20c3716781978beff0b684069d5c9fc2957490b26c3  tools/GARbro/LICENSE-GARbro.txt
+6aaff11cf37a514826cd11731c40bd70d66a5fa91a99fda4d3dfb29d38da8589  tools/GARbro/LICENSES-libraries.txt
+3a4e851ee5fc0f6182aa5a3d65dc56fcd6979b65334b5c3b92fbdc791457c0ab  tools/GARbro/Microsoft.Bcl.HashCode.dll
+32ce9e02933c5f917fda4717a024fb5bf2803d72e2efdf0945430bbbac6ff4c3  tools/GARbro/Microsoft.Bcl.Numerics.dll
+e9a9d281c1a708aaae366f82fd6a1742f65da2918cc4fa5eaaaada0be24277d9  tools/GARbro/Microsoft.Win32.Registry.dll
+ca03780217139b37f7f5b6921d59defb8d24988315b16b167a77fa88caa7d00f  tools/GARbro/NAudio.Asio.dll
+fcf493fc47a2f478a65303886b975fbdbf714cbb1f2d79f7fce97e4bb16b01a8  tools/GARbro/NAudio.Core.dll
+8bf0f2e8dadf3967757191c2212c269333ccd9d7e59839eea968212c64787be9  tools/GARbro/NAudio.dll
+f246e29921797b173b54229685e997a11f9cc388fa1e589c212328abd7a94ebe  tools/GARbro/NAudio.Midi.dll
+618ef0e49d64e7a66dfe64bbf6ae81705b9d9683d8a9f321e5c3024d666bdf82  tools/GARbro/NAudio.Wasapi.dll
+cf92f2f143c22806b88c82f7ec1556f0d814bbd81aca998814709b0da7437f12  tools/GARbro/NAudio.WinForms.dll
+749a01ebbb5edd8b1a03c5263b04de6acadecf52e4cc84d7412bc6e93f180958  tools/GARbro/NAudio.WinMM.dll
+ec653f90599281451cdb4957a0dcf156114772fab2a422891a747d6215da2fe1  tools/GARbro/Net20.dll
+f0c07af0e84d4dd4da4bd7823ba4535bc0481b3bf623ed40b659b68147a6bb75  tools/GARbro/Newtonsoft.Json.dll
+2c6c2281c29344679c97df33a283897ab60c6a676c858d7c675209195315e982  tools/GARbro/NVorbis.dll
+4c4e10e4ec27de7bff5b3f4da3cb95f616db6d6eb6570267e004cd0650ee1c8e  tools/GARbro/SixLabors.ImageSharp.dll
+41ab3e898db8f34a1172ac96b825c28cf1fb2f96c01192a6ed19fba4121cc120  tools/GARbro/Snappier.dll
+2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3  tools/GARbro/System.Buffers.dll
+77dac4e1aa63161d6aff363030a801945d6b8d5b823a6b460b2c2be9ec38d3b7  tools/GARbro/System.Data.SQLite.dll
+d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d  tools/GARbro/System.Memory.dll
+20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9  tools/GARbro/System.Numerics.Vectors.dll
+08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf  tools/GARbro/System.Runtime.CompilerServices.Unsafe.dll
+8e71e09c1a2706704333d3ad20e286ace441c8b512dd2dbb6dc69540daec54c8  tools/GARbro/System.Security.AccessControl.dll
+b4d8e15adc235d0e858e39b5133e5d00a4baa8c94f4f39e3b5e791b0f9c0c806  tools/GARbro/System.Security.Principal.Windows.dll
+df181619be95bbef44bfdb9a07dc702c2b4e1bae005b53d9d5e686bb2584ce12  tools/GARbro/System.Text.Encoding.CodePages.dll
+af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca  tools/GARbro/System.Threading.Tasks.Extensions.dll
+abba216bb69d09f5b9dfb9542cc83e6c2fa953604fd097c1da499de08b4a47aa  tools/GARbro/x64/libwebp.dll
+1111916dc329a13bd627b2cd90c9b2263de9923fd0bb6059c69c52332f360c37  tools/GARbro/x64/SQLite.Interop.dll
+e862283d9714bc4247cf28d08af245f19dbedd9ae99a0f6cb422b92fbbd7b58b  tools/GARbro/x86/libwebp.dll
+553693b15bda4bbf7788bee09b8bd325ffe4db151686f432194c58e15b9b4f1e  tools/GARbro/x86/SQLite.Interop.dll
+811939a5f29c407a41bda02b732c476b1aa7fa31f55121f994981a43fc376493  tools/GARbro/ZstdSharp.dll
 ```
 
 ## xp3-brute

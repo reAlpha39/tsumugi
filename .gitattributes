@@ -1,3 +1,4 @@
+tools/GARbro/** -text
 tools/KrkrPatch/LICENSE-KrkrPatch.txt -text
 tools/xp3-brute/COPYING -text
 tools/xp3-brute/LICENSES.txt -text

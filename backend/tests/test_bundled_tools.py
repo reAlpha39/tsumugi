@@ -1,4 +1,5 @@
 import hashlib
+import re
 from pathlib import Path
 
 SHA = "ea13857b70b74175dc6cbc6ac03c2c70fc49ef26f0ac58fc5d9d977d014acf86"
@@ -12,25 +13,46 @@ def test_cxdec_tools_is_bundled_with_its_license_and_provenance():
     assert SHA in readme.lower() and "c25804340610" in readme and "rustc 1.97.1" in readme
 
 
-GARBRO_FILES = (
-    "GARbro.Console.exe", "GARbro.Console.exe.config", "GameRes.dll", "GameRes.dll.config", "ArcFormats.dll",
-    "ArcFormats.dll.config", "Net20.dll", "ICSharpCode.SharpZipLib.dll", "NAudio.dll", "NVorbis.dll",
-    "System.Buffers.dll", "System.Memory.dll", "System.Runtime.CompilerServices.Unsafe.dll", "System.ValueTuple.dll",
-    "GameData/Formats.dat",
+def _listed(readme: str, folder: str) -> dict[str, str]:
+    """The `<sha256>  tools/<folder>/<file>` lines of tools/README.md, by file."""
+    return {m[2]: m[1] for m in re.finditer(rf"^([0-9a-f]{{64}})  tools/{folder}/(.+)$", readme, re.MULTILINE)}
+
+
+def _on_disk(folder: Path) -> dict[str, str]:
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in folder.rglob("*") if p.is_file()}
+
+
+GARBRO_LIBRARIES = (
+    "BCnEncoder", "CommunityToolkit.HighPerformance", "Concentus", "Concentus.Oggfile", "SharpZipLib",
+    "K4os.Compression.LZ4", "NAudio", "Newtonsoft.Json", "NVorbis", "SixLabors.ImageSharp", "Snappier", "SQLite", "libwebp",
+    "ZstdSharp", "Microsoft.Bcl.HashCode", "System.Memory",
 )
 
 
 def test_garbro_console_is_bundled_with_its_license_and_provenance():
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
-    for name in GARBRO_FILES:
-        path = tool_dir / "GARbro" / name
-        assert path.is_file(), name
-        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/GARbro/{name}" in readme, name
+    files = _on_disk(tool_dir / "GARbro")
+    assert _listed(readme, "GARbro") == files
+    assert {"GARbro.Console.exe", "ArcFormats.dll", "GameData/Formats.dat"} <= files.keys()
+    # Microsoft's cabinet package names no license, so its two DLLs stay out
+    assert not [name for name in files if "cab" in name.lower()]
     # without it .NET refuses the format DLLs of a browser-downloaded zip, and every archive is "unknown format"
     assert '<loadFromRemoteSources enabled="true"/>' in (tool_dir / "GARbro" / "GARbro.Console.exe.config").read_text(encoding="utf-8")
     assert "MIT License" in (tool_dir / "GARbro" / "LICENSE-GARbro.txt").read_text(encoding="utf-8")
-    assert "b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0" in readme and "TargetFrameworkVersion=v4.8" in readme
+    assert "009c09de1ba67754d9aa8a580a7b2e21a1831cd6" in readme and "1.0.2.3" in readme
+
+
+def test_garbro_names_the_license_of_every_library():
+    folder = Path(__file__).resolve().parents[2] / "tools" / "GARbro"
+    text = (folder / "LICENSES-libraries.txt").read_text(encoding="utf-8")
+    listed = text.split("=" * 100)[0]
+    for name in GARBRO_LIBRARIES:
+        assert name in listed, name
+    dlls = [p.name for p in folder.rglob("*.dll")]
+    ours = ("ArcFormats.dll", "ArcExtra.dll", "ArcLegacy.dll", "GameRes.dll", "Net20.dll")  # GARbro's own, MIT
+    assert not [name for name in dlls if name not in ours and name not in listed]
 
 
 def test_xp3_brute_is_the_shareable_build_with_its_licenses():
