@@ -44,7 +44,7 @@ Each line has its test in the task named at its end.
 **Interfaces produced:**
 
 ```python
-class AstError(ValueError): ...            # str(e) == f"line {n}: {reason}", n counted from 1
+class AstError(ValueError): ...            # takes the finished text; the reader raises f"line {n}: {reason}", n from 1
 
 @dataclass(frozen=True)
 class Node:
@@ -83,9 +83,9 @@ def pieces(message: Node) -> tuple[Node, ...]: ...   # the items without a key
 
 - The file is a list of assignments `name = value`. It must be UTF-8 without a byte-order mark. `astver` must be the number `2.0` when it is there. `ast` must be a table. A block is every item of `ast` that has a key and holds a table; one without `select` or `text`, such as `label`, simply gives no place.
 - Values: `"…"` (no raw line break inside, `\"` and `\\` the only escapes), `'…'` is refused, `[[…]]` and `[=[…]=]` taken literally with one line break right after the opening dropped as Lua does, a number `-?\d+(\.\d+)?`, the words `true` `false` `nil`, a table. Items are separated by `,` or `;`, and a last separator is allowed. White space is space, tab, `\r`, `\n`.
-- Refused with `AstError` and the line: a comment (`--`), any other escape, an unclosed string or table, the same key twice in one table (an item without a key counts as its position), any other word or character, text after the last assignment that is not an assignment, a byte-order mark, bytes that are not UTF-8 (say line 1).
+- Refused with `AstError` and the line: a comment (`--`), any other escape, an unclosed string or table, the same key written twice in one table (`{"x",[1]="y"}` is allowed outside a message: real scripts of the older layout hold it), any other word or character, text after the last assignment that is not an assignment, a byte-order mark, bytes that are not UTF-8 (say line 1).
 - Places, in file order over the blocks that are tables: first each string of `select.ja` without a key (`choice`), then the message when `text.ja` holds exactly one item, a table without a key (`message`). Anything else in `select` or `text` gives no place. `names` is the message's `name` item.
-- Refused inside a message: an item with a key after the first item without one ("a key after the text"), an item without a key that is neither a string nor a command, a command whose first item is not a string or whose other items are not `name=string` or `name=number`, a `name` that is not a table of strings, an empty name string.
+- Refused in a message, its `name`, `text.ja` and `select.ja`: a number as key. Refused inside a message: an item with a key after the first item without one ("a key after the text"), an item without a key that is neither a string nor a command, a command whose first item is not a string or whose other items are not `name=string` or `name=number`, a `name` that is not a table of strings, an empty name string.
 - `entries()`: a choice is `{"message": text}`, not trimmed. A message is `{"name": a}` for one name, `{"names": [a, b, …]}` for more, neither for none, plus `"message"`: strings as they are, `{"rt2"}` as `\r\n`, any other command as `[cmd key="value" key=5]` with `"` in a value written `\"`, all joined and then `.strip()`. Key order inside the dict: name first, then message.
 - `older_layout` is True when there is no `astver`. Such a script still has to parse, and it has no places.
 
@@ -171,8 +171,9 @@ def check(source: Script, data: bytes, wanted: Mapping[int, Wanted]) -> None: ..
 **Rules**
 
 - `final`, in this order: drop characters of Unicode category `Cf`; tab becomes a space; any other character of category `Cc` raises `TextError`; a string that starts with `$` gets one space in front.
-- `message_rows`: drop every `《…》` (the pattern of `from_plain`), split rows at `\r\n`, `\r` or `\n`, split each row at `[Tn]`. `n` inside `tags` gives `Tag(tags[n])`; any other `[…]` stays text. Join neighbouring strings, drop empty ones, pass each string through `final`. A row with no tag and nothing but white space is left out. If no string holds anything but white space, the result is `()`.
-- `choice_row`: drop `《…》`, join the rows with one space, `final`, one row with one string.
+- `message_rows`: drop every `《…》` (the pattern of `from_plain`), split rows at `\r\n`, `\r` or `\n`, split each row at `[Tn]`. `n` inside `tags` gives `Tag(tags[n])`; any other `[…]` stays text. Join neighbouring strings, pass each string through `final`, and only then drop the empty ones, because `final` can empty a string. A row with no tag and nothing but white space is left out. If no string holds anything but white space, the result is `()`.
+- `choice_row`: drop `《…》`, join the rows with one space, `final`, one row with one string, or `()` when that is blank.
+- `font_tags` gives `()` for a choice.
 - `write`: for a message, the text from its first piece to the closing `}` is replaced by the new pieces, each followed by `,` and the script's own line ending (`\r\n` if the text holds one, else `\n`), with `{"rt2"}` between rows and after the last row only if the source's last piece is `{"rt2"}`. A choice replaces its string. `second_name` replaces the second string of the name table, or is put as `,"…"` right after the first. Strings are written `"…"` with `\"` and `\\`. Nothing else changes. Encode as UTF-8.
 - `check` parses `data` and compares the two scripts as nested values (kind, key, value; not offsets). For an entry in `wanted` the expected message is the source's items with a key, with the second name put in, then the expected pieces, built from `wanted` and the source. `ast_check` does not import `ast_write`. Raise `AstError` with `entry {i + 1}: …` for the first entry that differs, and a general text for a difference outside all entries. Also raise when the first name differs from the source, and when any string in `wanted` starts with `$`.
 
@@ -194,7 +195,8 @@ def test_font_tags_in_two_rows():                     # "[T0]a\r\nb[T1]" -> ((Ta
 def test_a_bracket_that_is_no_tag_stays_text():       # "[world] [T5]" with one tag -> (("[world] [T5]",),)
 def test_a_dollar_after_a_tag():                      # "[T0]$5" -> (Tag, " $5")
 def test_readings_are_dropped_and_empty_rows_left_out():   # "a《x》\r\n《y》\r\nb" -> (("a",), ("b",))
-def test_nothing_left_is_no_rows():                   # "《x》" and "《x》\r\n " -> ()
+def test_nothing_left_is_no_rows():                   # "《x》", "《x》\r\n " and "\u200b" -> (); also choice_row("\u200b")
+def test_a_row_of_invisible_characters_is_left_out(): # "a\r\n\u200b\r\nb" -> (("a",), ("b",))
 def test_choice_row():                                # "one\r\ntwo" -> (("one two",),) ; "$5" -> ((" $5",),) ; "《x》" -> ()
 ```
 
@@ -226,7 +228,7 @@ def test_two_tables_in_ja_stay_as_they_are():
 
 **Files:**
 - Modify: `backend/app/engines/artemis/adapter.py`, `extract.py`, `names.py`, `backend/app/artemis_extract.py`
-- Modify tests: `tests/engines/artemis/{conftest,helpers,test_export,test_extract,test_extract_job,test_names,test_import,test_lua_adapter}.py`, `tests/test_artemis_extract_lua.py`, `tests/api/test_artemis_extract_job_api.py`
+- Modify tests: `tests/engines/artemis/{conftest,helpers,test_export,test_extract,test_extract_job,test_names,test_import,test_lua_adapter,test_plumbing}.py`, `tests/test_artemis_extract_lua.py`, `tests/api/test_artemis_extract_job_api.py`
 - Delete: `backend/tests/fake_artemis_vntextpatch.py`
 
 **Interfaces**
@@ -239,7 +241,7 @@ def test_two_tables_in_ja_stay_as_they_are():
 - Read the sidecar as today. Parse `source/<rel>`; an `AstError` is `RuntimeError(f"{rel}: {e}")`. When `script.entries() != sidecar`, raise `StaleExport(rel)`. The ordinal and hash check per message stays as today, also `StaleExport`.
 - `to_plain` numbers the font tags, so when `len(font_tags(script, i))` differs from its number of tokens for that entry, raise `RuntimeError(f"{rel} line {i}: a font tag in the text itself")`: `[T0]` could not be put back.
 - Rows come from `message_rows(body, font_tags(script, i))` or, for a choice, `choice_row(body)`. No rows: the line is not written, neither text nor name, and `logger.warning("%s line %d: nothing left of the translation; kept in Japanese", rel, i)`.
-- The name comes from `shown_names` with its warning as today. `second_name` is `final(...)` of the second slot when the slots differ from the source's, else None.
+- The name comes from `shown_names` with its warning as today. `second_name` is `final(...)` of the second slot when the slots differ from the source's, else None. A name that is blank after `final` counts as no English: None, with the same warning.
 - A `TextError` is `RuntimeError(f"{rel} line {i}: {e}")`. An `AstError` from `check` is `RuntimeError(f"{rel}: {e}")`. The file is written only after the check passed.
 - `_entries_for` stays for `_write_lua` only; correct its docstring.
 
@@ -259,6 +261,7 @@ def test_two_tables_in_ja_stay_as_they_are():
 def test_a_changed_source_refuses(...):               # source/<rel> edited after the import -> StaleExport
 def test_a_name_with_a_quote_and_a_backslash_is_written(...):   # 'Su"zu\\me' reads back the same
 def test_a_reading_only_translation_keeps_the_japanese_and_its_name(..., caplog):
+def test_an_invisible_second_name_keeps_the_japanese(..., caplog):   # speaker "\u200b"
 def test_a_second_name_that_is_already_there_is_not_touched(...):   # the name line's bytes equal the source's
 def test_a_font_tag_written_as_text_refuses(...):     # a source string that holds "[exfont]" literally
 def test_a_control_character_names_the_line(...):     # "script/scene_a.ast line 1: " in the message, no file written
@@ -281,11 +284,11 @@ def test_every_other_byte_stays(...):                 # the written bytes with t
 ### Task 4: Take out what nothing calls, and correct the docs
 
 **Files:**
-- Modify: `backend/app/engines/kirikiri/scn.py` (delete `insert`, `VNTEXTPATCH` and the import of `run_tool`)
+- Modify: `backend/app/engines/kirikiri/scn.py` (delete `insert`, `VNTEXTPATCH` and the import of `run_tool`), `backend/app/patching.py` (docstring of `validate_encoding`: no engine writes through VNTextPatch any more; keep the rule itself)
 - Modify tests: `tests/engines/test_scn.py` (its two `insert` tests go), `tests/engines/test_kirikiri_patch.py:19`, `tests/engines/test_kirikiri_import.py:20` (the watch on `scn.run_tool` goes), `tests/engines/catsystem2/test_real_game.py` (its own `VNTEXTPATCH = "VNTextPatch/VNTextPatch.exe"` and `from app.core.tools import run_tool`)
 - Modify docs: `docs/known-limits.md`, `docs/architecture.md`, `tools/README.md`, `AGENTS.md`
 
-- [ ] **Step 1: Find every user:** `grep -rn "VNTEXTPATCH\|scn\.insert\|scn\.run_tool\|insertlocal\|extractlocal" backend --include='*.py'`. After this task only `app/extracting.py`, `tests/test_extracting.py`, `tests/test_cxdec_extract.py` and `tests/engines/catsystem2/test_real_game.py` may show up.
+- [ ] **Step 1: Find every user:** `grep -rn "VNTEXTPATCH\|scn\.insert\|scn\.run_tool\|insertlocal\|extractlocal" backend --include='*.py'`. After this task, code that calls or watches the tool is left only in `tests/engines/catsystem2/test_real_game.py`, and its commands are named in `app/extracting.py`, `tests/test_extracting.py` and `tests/test_cxdec_extract.py`. BGI, AdvHD and Yu-ris files name the tool in comments and in texts about their own history: leave those engines alone.
 - [ ] **Step 2: Make the code changes. Run `… -m pytest tests/engines -q -n 4`.** Expected: the known Siglus failures only.
 - [ ] **Step 3: Correct `docs/known-limits.md`,** Artemis section: remove the limits that ended (a name with `"` or `\`, the build with no Stop because of the hung tool); reword Real Eroge Situation 2; add the ones under "Not in this part" of the spec, one line each: second names outside the name box, phone chat rows, `$` in `scenario/*.lua`, joined rows in the save lists, `{ }` outside the message box, row width with brackets and with `$`.
 - [ ] **Step 4: Correct the others.** `docs/architecture.md`: Artemis reads and writes `.ast` with `ast_script`, `ast_text`, `ast_write`, `ast_check`. `tools/README.md`: say that the app itself no longer runs VNTextPatch and who still does. `AGENTS.md`: the line "VNTextPatch handles Artemis only", and the Artemis part of "Known limits". Do not add a status-log entry.
@@ -296,6 +299,6 @@ def test_every_other_byte_stays(...):                 # the written bytes with t
 
 ### After the tasks (done by the controller, not by a subagent)
 
-1. Compare the new reader and writer with the copies of both games: same JSON for every script VNTextPatch reads, 125 lines for `toshi_19`, and a build with test text that decodes in real Lua exactly as meant.
+1. With the copies of the games on the Mac, right after Task 1: same JSON for every script VNTextPatch reads, 125 lines for `toshi_19`, no entry and no error for the 67 scripts of the older layout. Right after Task 2: each line's own Japanese and test text written, and decoded in real Lua exactly as meant.
 2. The gate on Windows, on copies, as in the spec: temporary projects with their own config folder, stored `[T0]` lines, and `rearohx3-2` with old and new code.
 3. Whole-branch review. Then the field check on Aibeya 3, with the owner's OK. Removing the tool is its own commit after that.

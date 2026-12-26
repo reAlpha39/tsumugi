@@ -78,8 +78,8 @@ Done on 2026-12-26 in a copy of Toshiue Kanojo 2 with an empty save folder, with
   at both ends, full-width spaces included; a choice is not.
 - It accepts quoted and `[[…]]` strings, numbers, `true`, `false`, `nil`, and keys written as `name=`, `[1]=` or
   `["name"]=`. In a quoted string only `\"` and `\\` are accepted. That covers all 160 scripts on the box.
-- Anything else makes that script unreadable, named with its line: a comment, another escape, the same key twice in a
-  table, names that stand after their text, a file that is not UTF-8 or starts with a byte-order mark, or an `astver`
+- Anything else makes that script unreadable, named with its line: a comment, another escape, the same key written
+  twice in a table, names that stand after their text, a file that is not UTF-8 or starts with a byte-order mark, or an `astver`
   other than 2.0.
 - `lua_scenario.py` is not touched or merged with it.
 
