@@ -78,6 +78,7 @@ def test_a_row_of_invisible_characters_is_left_out():
         ("one\r\ntwo", (("one two",),)),
         ("$5", ((" $5",),)),
         ("《x》", ()),
+        ("《x》\r\n ", ()),
         ("\u200b", ()),
         ("[T0]", (("[T0]",),)),
         ("a《x》\r\n《y》\r\nb", (("a b",),)),  # a row with only a reading is not a space of its own

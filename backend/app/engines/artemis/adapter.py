@@ -122,7 +122,7 @@ def _valid(entry: object) -> bool:
 def read_entries(path: Path) -> list[dict] | None:
     """A sidecar's entries, or None when it is missing, is not UTF-8 JSON, or holds an entry this engine cannot hold.
 
-    A malformed sidecar must not end a whole extraction, and the speaker shape decides how a message exports, so it
+    A malformed sidecar must not end a whole import, and the speaker shape decides how a message exports, so it
     is checked here rather than at the first write.
     """
     try:
@@ -276,7 +276,7 @@ def _messages(entries: list[dict]) -> list[ExtractedMessage]:
     """One message per sidecar entry, `ordinal` being its index.
 
     `source_raw` is the masked view (`app.engines.artemis.markup`): ruby becomes a `base《reading》` hint and a font tag
-    a `[Tn]` placeholder, since a write would destroy either. `source_hash` stays over the raw message, so the export's
+    a `[Tn]` placeholder, so that no game markup is translated as text. `source_hash` stays over the raw message, so the export's
     stale check compares like with like. A message holding markup this engine does not know raises `UnknownMarkup`: it
     would otherwise be translated around and written back over the game's own markup.
 
