@@ -56,6 +56,23 @@ def test_garbro_names_the_license_of_every_library():
     assert not [name for name in dlls if name not in ours and name not in listed]
 
 
+def test_msg_tool_is_our_build_with_its_licenses_and_source():
+    tool_dir = Path(__file__).resolve().parents[2] / "tools"
+    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
+    files = _on_disk(tool_dir / "msg-tool")
+    assert _listed(readme, "msg-tool") == files
+    assert {"msg_tool.exe", "COPYING", "LICENSES.txt", "CHANGES-TSUMUGI.md", "names.txt.gz"} == files.keys()
+    exe = (tool_dir / "msg-tool" / "msg_tool.exe").read_bytes()
+    assert exe[:2] == b"MZ" and b"steamless" not in exe.lower()  # its license does not go with the GPL
+    assert "GNU GENERAL PUBLIC LICENSE\n                       Version 3" in (tool_dir / "msg-tool" / "COPYING").read_text(encoding="utf-8")
+    # GPL-3.0 asks for the source of the build we ship
+    assert "https://github.com/reAlpha39/msg-tool/releases/tag/v0.4.0-alpha.3-tsumugi.1" in readme
+    assert "msg-tool-v0.4.0-alpha.3-tsumugi.1-source.tar.gz" in readme
+    # one part comes from a repository without a license: said, not hidden
+    for name in ("LICENSES.txt", "CHANGES-TSUMUGI.md"):
+        assert "cxdec-hxv4-static-analysis" in (tool_dir / "msg-tool" / name).read_text(encoding="utf-8"), name
+
+
 def test_the_names_list_is_bundled_and_names_a_hashed_file(tmp_path):
     from app import msg_tool
     from app.core.config import Settings

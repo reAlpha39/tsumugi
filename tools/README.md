@@ -198,6 +198,26 @@ e862283d9714bc4247cf28d08af245f19dbedd9ae99a0f6cb422b92fbbd7b58b  tools/GARbro/x
 
 ## msg-tool
 
+[msg-tool](https://github.com/lifegpc/msg-tool) is the second tool of Extract with bundled tools: for Kirikiri games it runs
+between GARbro and Cxdec_Tools, and for BGI and Artemis it unpacks an archive GARbro could not read whole. If the file is
+missing, the job logs that the step was skipped and goes on.
+
+The executable is `v0.4.0-alpha.3-tsumugi.1` of [our fork](https://github.com/reAlpha39/msg-tool), because the original writes
+a file outside the output folder when an archive names it so, and links `libsteamless`, whose license (CC BY-NC-ND 4.0) does
+not go with the GPL. `msg-tool/CHANGES-TSUMUGI.md` lists every change. It is GPL-3.0-or-later (`msg-tool/COPYING`);
+`LICENSES.txt` covers the parts inside it. Its complete source, with every package, is
+`msg-tool-v0.4.0-alpha.3-tsumugi.1-source.tar.gz` (SHA-256 `96b05b4f35b4bec6b16e18dcd7423aac632b6d050df114138ea0bf0af27beac9`)
+on [the fork's release page](https://github.com/reAlpha39/msg-tool/releases/tag/v0.4.0-alpha.3-tsumugi.1) and beside each
+Tsumugi release zip. Attach that file to every release that holds the executable: GPL-3.0 asks for it.
+
+**One part has no license.** The code that reads the key of an `Hxv4` archive from the game exe is ported from
+[cxdec-hxv4-static-analysis](https://github.com/hktkqj/cxdec-hxv4-static-analysis), which stated none on 2026-12-26. It
+is here as the original msg-tool has it. If its author objects, remove `msg_tool.exe` and its source from the releases:
+every step works without it, and Cxdec_Tools reads those archives too.
+
+Built on Windows from that source file, without a network, with `rustc 1.97.1 (8bab26f4f 2026-07-14)`, stable MSVC x86_64:
+`cargo build --profile tsumugi --locked --offline --no-default-features --features all-arc,all-script`.
+
 `msg-tool/names.txt.gz` holds 194,913 file names, one per line, sorted. An `Hxv4` archive stores a hash in place of each
 name; `app/msg_tool.py` hashes this list and gives the files msg-tool left under a hash their names back. The names come from
 `GameData/motto_haramase_honoo_no_oppai_isekai_chou_ero_succubus_gakuen.lst` of GARbro-Mod 1.0.2.3 (MIT, see
@@ -207,6 +227,10 @@ which Windows does not allow in a file name.
 SHA-256 (`shasum -a 256`):
 
 ```
+d98d3dd930a7f6926b375ac259143aca03224bcd55b37072a208da2eef865634  tools/msg-tool/CHANGES-TSUMUGI.md
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  tools/msg-tool/COPYING
+8e00ddff5f2e79910e97e156354301bd4dc7ce5d4f305ffadbc080b333cf6243  tools/msg-tool/LICENSES.txt
+8942157accef8ac6ed6a5b7ac04ae4d4cf5fe1cb5ddc0c2b92976a7592150771  tools/msg-tool/msg_tool.exe
 8f05f0ef46ebd82c00f3f36509094ec40228cc94e2309bd7ea95ac57f1262b5d  tools/msg-tool/names.txt.gz
 ```
 
