@@ -1,4 +1,4 @@
-"""Tsumugi.exe's own script: release.sh puts it in the exe as __main__.py, and the bundled pythonw.exe runs it.
+"""Tsumugi.exe's own script: release.sh puts it in python\\, and Tsumugi.exe (host.rs) runs it.
 
 It starts the server with a console nobody sees. The tools the server starts share that console, so none of them opens
 a window. Then it waits for the server, to show why one failed.
@@ -41,9 +41,14 @@ def show_error(text: str) -> None:
 def start() -> int:
     from app.core.config import config_dir  # backend/app, on sys.path through python313._pth
 
-    python = Path(sys.executable).with_name("python.exe")
-    server = python.parents[1] / "backend" / "main.py"
-    return run([str(python), str(server), "--tray", *sys.argv[1:]], config_dir() / "tsumugi.log", show_error)
+    folder = Path(sys.executable).parent
+    # a program of its own: Windows gives a hidden console only to one that is not windowless like Tsumugi.exe
+    python = folder / "python" / "TsumugiServer.exe"
+    if not python.exists():
+        show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then unpack the zip again.")
+        return 1
+    command = [str(python), str(folder / "backend" / "main.py"), "--tray", *sys.argv[1:]]
+    return run(command, config_dir() / "tsumugi.log", show_error)
 
 
 if __name__ == "__main__":

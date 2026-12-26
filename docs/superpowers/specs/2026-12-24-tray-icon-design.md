@@ -19,6 +19,10 @@ Owner, 2026-12-24: `Tsumugi.exe` should not open a terminal. Chosen: an icon nea
 3. `main.py --tray` runs uvicorn on the main thread and the icon (`app/tray.py`, `ctypes`, no new package) on another.
 4. The module and the icon file live under `backend/app/`, because `release.sh` copies only that folder and three files.
 
+Changed 2026-12-27: the zip has no `python.exe` or `pythonw.exe`. `packaging/host.rs` (Rust) builds `Tsumugi.exe`, which
+runs the launcher script, and `python\TsumugiServer.exe`, which takes `python.exe`'s place in point 2. Windows then shows
+the name Tsumugi. `packaging/exe_resources.py` writes their icon, name and manifest.
+
 ## Rules
 
 - **Log:** `tsumugi.log` in the config folder, appended, moved to `tsumugi.old.log` past 1 MB. It never holds the access

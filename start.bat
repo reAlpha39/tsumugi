@@ -3,8 +3,8 @@ setlocal
 cd /d "%~dp0"
 
 rem A release zip has Python and its packages in python\; a source checkout uses backend\.venv.
-if not exist "python\python.exe" goto from_source
-"python\python.exe" "backend\main.py"
+if not exist "python\TsumugiServer.exe" goto from_source
+"python\TsumugiServer.exe" "backend\main.py"
 if errorlevel 1 pause
 exit /b
 :from_source

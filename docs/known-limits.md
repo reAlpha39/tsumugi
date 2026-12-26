@@ -653,4 +653,5 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - Starting an updated copy while the old one runs opens the old one.
 - Copy link gives one address, the one this computer reaches its network by. For another one, such as a VPN's, change the
   address in the link by hand, or read all of them in the terminal of `start.bat`.
-- Task Manager and the Windows Firewall question show the program as Python.
+- `Tsumugi.exe` and `python\TsumugiServer.exe` are not code-signed. When an antivirus removes the second one,
+  `start.bat` needs Python 3.12 or newer installed, and downloads the packages on its first start.
