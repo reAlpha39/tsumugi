@@ -1,0 +1,80 @@
+"""The check of a written `.ast` against its source: every kind of damage is refused. All text here is invented."""
+
+import pytest
+
+from app.engines.artemis.ast_check import check
+from app.engines.artemis.ast_script import AstError, parse
+from app.engines.artemis.ast_text import Tag, Wanted
+from app.engines.artemis.ast_write import font_tags, write
+
+# entry 1 is the first block's message; entries 2 and 3 are the choices and entry 4 the message of the second.
+SOURCE = "\r\n".join(
+    [
+        "astver = 2.0",
+        "ast = {",
+        'b0={text={ja={{vo={{file="v1"}},name={"鈴芽"},{"exfont", size="f4"},"大",{"exfont"},{"rt2"},"二",{"rt2"}}}}},',
+        'b1={select={ja={"行く","帰る"}},text={ja={{name={"玲那"},"三"}}}},',
+        'label={top={block="b0"}},',
+        "}",
+        "",
+    ]
+).encode("utf-8")
+
+
+def wanted() -> dict:
+    big, plain = font_tags(parse(SOURCE), 0)
+    return {
+        0: Wanted(((Tag(big), "BIG", Tag(plain)), ("two",)), "Suzume"),
+        2: Wanted((("Leave",),)),
+    }
+
+
+def good() -> bytes:
+    return write(parse(SOURCE), wanted())
+
+
+def test_what_write_gives_passes():
+    check(parse(SOURCE), good(), wanted())
+
+
+def test_nothing_wanted_passes():
+    check(parse(SOURCE), SOURCE, {})
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ('"三"', '"四"', "entry 4"),
+        ('"行く"', '"残る"', "entry 2"),
+        ('"two"', '{"two"}', "entry 1"),
+        ('"BIG"', '"big"', "entry 1"),
+        ('size="f4"', 'size="f5"', "entry 1"),
+        ('{"鈴芽","Suzume"}', '{"雀","Suzume"}', "entry 1"),
+        ('{"鈴芽","Suzume"}', '{"Suzume","鈴芽"}', "entry 1"),
+        ('{"玲那"}', '{"玲奈"}', "entry 4"),
+        ('"Leave"', '"Stay"', "entry 3"),
+        ('"two",\r\n{"rt2"},\r\n', '"two",\r\n', "entry 1"),
+        ('file="v1"', 'file="v2"', "entry 1"),
+        ('vo={{file="v1"}},name={"鈴芽","Suzume"}', 'name={"鈴芽","Suzume"},vo={{file="v1"}}', "entry 1"),
+        ('label={top={block="b0"}},', "", "outside the translated lines"),
+        ('block="b0"', 'block="b1"', "outside the translated lines"),
+        ("astver = 2.0", "astver = 2", "outside the translated lines"),
+        ('b1={select={ja={"行く","Leave"}},text={ja={{name={"玲那"},"三"}}}},\r\n', "", "outside the translated"),
+        ('"two"', '"two', "line "),
+    ],
+)
+def test_damage_is_refused(old, new, reason):
+    bad = good().replace(old.encode(), new.encode(), 1)
+    assert bad != good()
+    with pytest.raises(AstError, match=reason):
+        check(parse(SOURCE), bad, wanted())
+
+
+@pytest.mark.parametrize(
+    "want",
+    [Wanted((("$5",),)), Wanted(((Tag('{"exfont"}'), "$5"),)), Wanted((("a",),), "$5")],
+)
+def test_a_string_that_starts_with_a_dollar_is_refused_even_when_the_bytes_match(want):
+    data = write(parse(SOURCE), {0: want})
+    with pytest.raises(AstError, match=r"entry 1: .*\$"):
+        check(parse(SOURCE), data, {0: want})
