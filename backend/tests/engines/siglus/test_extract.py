@@ -109,13 +109,18 @@ def test_report_problems_fail(siglus_fake, tmp_path):
         ({"decompile": False, "results": []}, None),
         ({"results": [same]}, None),  # no profile
         ({"results": [{**same, "profile": True}]}, None),  # a bool is not a profile
-        ({"results": [{**same, "profile": 11}]}, None),  # out of range
+        ({"results": [{**same, "profile": 19}]}, None),  # out of range
     ]
     for i, (report, needle) in enumerate(cases):
         with pytest.raises(ImportFailed) as e:
             extract_scenes(pck, tmp_path / f"work{i}", lambda _: None, report_run(report))
         if needle:
             assert needle in e.value.reason
+
+
+def test_the_highest_profile_is_accepted(siglus_fake, tmp_path):
+    siglus_fake.plan(profile=18, scenes=SCENES)
+    assert extract_scenes(a_pck(tmp_path), tmp_path / "work", lambda _: None, siglus_fake.run).profile == 18
 
 
 def test_wrong_output_folders_fail(siglus_fake, tmp_path):

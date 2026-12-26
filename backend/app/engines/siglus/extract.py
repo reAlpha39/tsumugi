@@ -20,7 +20,7 @@ from app.engines.bgi.extract import subprocess_run
 from app.engines.siglus import tool
 
 STATUS_VERIFIED = frozenset({"EXACT", "PAYLOAD_SAME"})  # the rebuilt archive is byte-identical, or its payload is
-MAX_PROFILE = 10  # `--const-profile` takes 0 to 10
+MAX_PROFILE = 18  # `--const-profile` takes 0 to 18; a release may renumber them, so check that before an upgrade
 SCENE_SUFFIX = ".ss"
 NO_RESULT = "no result"
 

@@ -121,9 +121,10 @@ def test_scrub_drops_the_angou_key_lines_and_their_continuation():
 def test_parser_config_profile():
     assert ParserConfig.from_dict({"siglus_const_profile": 2}).siglus_const_profile == 2
     assert ParserConfig.from_dict({"siglus_const_profile": 0}).siglus_const_profile == 0
+    assert ParserConfig.from_dict({"siglus_const_profile": 18}).siglus_const_profile == 18  # the highest of 0.6.1
     assert "siglus_const_profile" not in ParserConfig().to_dict()  # the default is omitted, not written as null
     assert ParserConfig.from_dict({"siglus_const_profile": 2}).to_dict()["siglus_const_profile"] == 2
-    for bad in (True, "2", -1, 11):
+    for bad in (True, "2", -1, 19):
         with pytest.raises(ValueError, match="invalid value for parser_config key: siglus_const_profile"):
             ParserConfig.from_dict({"siglus_const_profile": bad})
     with pytest.raises(ValueError, match="unknown parser_config key"):
