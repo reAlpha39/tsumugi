@@ -10,7 +10,7 @@ from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.kirikiri.psb import Psb, PsbError
 
-LEFTOVERS = ("cxdec-in", "cxdec-out", "xp3brute-in", "xp3brute-out")
+LEFTOVERS = ("cxdec-in", "cxdec-out", "xp3brute-in", "xp3brute-out", "msgtool-out")
 SCAN_LIMIT = 50_000
 
 
