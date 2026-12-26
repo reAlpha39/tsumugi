@@ -176,7 +176,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Play or patch a game**
 
-- **AdvHD `.ws2` in our own Python**: play `tengoku-no-vinea` (new patch installed) past lines #10434 and #13680; then `eromanga`: a test line, an untranslated heart, Build, Install, Uninstall. An old save can land on the wrong line after a new patch.
 - **Repeated scenes are translated once**: job 6 of `tengoku-no-vinea` was cut off by a server restart and the owner decides on Resume; once it has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
