@@ -1,4 +1,4 @@
-"""The Artemis extraction job: GARbro and VNTextPatch (fakes, run through the real `_run_tool`) feed a staged tree that
+"""The Artemis extraction job: GARbro (a fake, run through the real `_run_tool`) feeds a staged tree that
 moves into dump/ after the last call, and the shared import follows. Nothing is written to the game folder."""
 
 import hashlib
@@ -19,16 +19,16 @@ from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.engines.artemis.extract import Extracted
 from app.projects import create_project
-from tests.engines.artemis.helpers import FAKE_GARBRO, FAKE_VNTEXTPATCH, SCENE_A, SCENE_B, artemis_game, render
+from tests.engines.artemis.helpers import FAKE_GARBRO, SCENE_A, SCENE_B, artemis_game, ast_bytes
 
 ARCHIVE = "game.pfs"
 BROKEN = b"garbage"
-STORY = {r"script\scene_a.ast": render(SCENE_A), r"script\stub.ast": render([])}
+STORY = {r"script\scene_a.ast": ast_bytes(SCENE_A), r"script\stub.ast": ast_bytes([])}
 
 
 @pytest.fixture
 def faked_tools(tools, monkeypatch):
-    """`cx._run_tool` wrapped so the fake GARbro and fake VNTextPatch run through the real function. `before(command)`
+    """`cx._run_tool` wrapped so the fake GARbro runs through the real function. `before(command)`
     runs at the start of each call with the command the job built."""
     monkeypatch.setattr(cx, "POLL_S", 0.02)
     spy = SimpleNamespace(kwargs=[], before=None)
@@ -38,8 +38,7 @@ def faked_tools(tools, monkeypatch):
         spy.kwargs.append(kw)
         if spy.before:
             spy.before(command)
-        fake = FAKE_GARBRO if command[0].endswith("GARbro.Console.exe") else FAKE_VNTEXTPATCH
-        return real(ctx, job_id, [sys.executable, str(fake), *command[1:]], **kw)
+        return real(ctx, job_id, [sys.executable, str(FAKE_GARBRO), *command[1:]], **kw)
 
     monkeypatch.setattr(cx, "_run_tool", wrapper)
     return spy
@@ -139,7 +138,7 @@ def test_a_run_keeps_the_translation_of_a_script_it_does_not_produce(make, run_j
     ctx, _ = make(STORY)
     old = tmp_path / "garbro"  # a previous extraction the owner had set as the extracted folder
     (old / "script").mkdir(parents=True)
-    (old / "script/old.ast").write_bytes(render(SCENE_B))
+    (old / "script/old.ast").write_bytes(ast_bytes(SCENE_B))
     (old / "script/old.ast.json").write_text(json.dumps(SCENE_B, ensure_ascii=False), encoding="utf-8")
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).extracted_dir = str(old)
@@ -199,31 +198,6 @@ def test_stop_during_garbro(make, queue_job, tools, faked_tools, monkeypatch, cl
     assert not (ctx.dir / artemis_extract.WORK).exists()
 
 
-def test_stop_during_vntextpatch(make, queue_job, tools, faked_tools, monkeypatch, client):
-    ctx, _ = make(STORY)
-    monkeypatch.setenv("FAKE_VNTEXTPATCH_SLEEP", "30")
-    killed, original = [], cxdec_process.kill
-
-    def kill(proc, job):
-        killed.append(proc)
-        original(proc, job)
-
-    monkeypatch.setattr(cxdec_process, "kill", kill)
-    started = threading.Event()
-    faked_tools.before = lambda command: started.set() if "extractlocal" in command else None
-    job_id = queue_job(ctx)
-    thread = threading.Thread(target=run_artemis_extract, args=(ctx, tools.settings, job_id))
-    thread.start()
-    assert started.wait(10)
-    assert client.post(f"/api/projects/{ctx.slug}/jobs/{job_id}/stop").status_code == 200
-    thread.join(10)
-    job, events = job_of(ctx, job_id)
-    stop_checks(thread, killed, events)
-    assert job.status == "cancelled"
-    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
-    assert not (ctx.dir / artemis_extract.WORK).exists()
-
-
 def test_a_stop_after_the_tools_copies_nothing(make, queue_job, tools, monkeypatch):
     ctx, _ = make(STORY)
     job_id = queue_job(ctx)
@@ -232,7 +206,7 @@ def test_a_stop_after_the_tools_copies_nothing(make, queue_job, tools, monkeypat
         with ctx.Session() as db:
             db.get_one(Job, job_id).status = "cancelled"
             db.commit()
-        return Extracted({"script/scene_a.ast": render(SCENE_A)}, {"script/scene_a.ast": SCENE_A}, [])
+        return Extracted({"script/scene_a.ast": ast_bytes(SCENE_A)}, {"script/scene_a.ast": SCENE_A}, [])
 
     monkeypatch.setattr(artemis_extract, "extract_scripts", extract_scripts)
     run_artemis_extract(ctx, tools.settings, job_id)
@@ -272,10 +246,9 @@ def test_refuses_while_a_run_is_active(make, queue_job):
     assert (refused.value.status_code, refused.value.detail) == (409, "a run is already active")
 
 
-@pytest.mark.parametrize("name", ["GARbro/GARbro.Console.exe", "VNTextPatch/VNTextPatch.exe"])
-def test_missing_tool_is_reported_before_a_job_exists(make, queue_job, tools, name):
+def test_missing_tool_is_reported_before_a_job_exists(make, queue_job, tools):
     ctx, _ = make(STORY)
-    (tools.settings.tool_dir / name).unlink()
+    (tools.settings.tool_dir / "GARbro/GARbro.Console.exe").unlink()
     with pytest.raises(ToolMissing):
         queue_job(ctx)
     with ctx.Session() as db:

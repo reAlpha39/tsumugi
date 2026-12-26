@@ -12,7 +12,7 @@ from app.artemis_extract import _write_stage
 from app.engines.artemis.extract import Extracted, extract_scripts
 from app.engines.base import ImportFailed
 from tests.engines.artemis.conftest import tools  # noqa: F401  the fakes live with the Artemis tests
-from tests.engines.artemis.helpers import SCENE_A, artemis_game, render
+from tests.engines.artemis.helpers import SCENE_A, artemis_game, ast_bytes
 from tests.engines.artemis.test_lua_scenario import ANN, _block, _file, _tags
 
 LUMP = "root.pfs.002"
@@ -39,7 +39,6 @@ def test_a_scenario_lua_is_extracted_and_parsed_without_a_tool(tmp_path, tools):
     assert found.scripts["scenario/01/a.lua"] == ONE  # the raw bytes, for the export to write back into
     assert found.entries == {"scenario/01/a.lua": ONE_ENTRIES}
     assert found.unreadable == []
-    assert tools.calls == []  # no VNTextPatch call: the Lua pass parses in-process
     assert "Extracted 1 scripts from root.pfs.002" in log
 
 
@@ -101,12 +100,11 @@ def test_a_game_with_both_kinds_stages_both(tmp_path, tools):
     folder = game(
         tmp_path,
         tools,
-        {LUMP: {r"script\scene_a.ast": render(SCENE_A), r"scenario\01\a.lua": ONE}},
+        {LUMP: {r"script\scene_a.ast": ast_bytes(SCENE_A), r"scenario\01\a.lua": ONE}},
     )
     found, _ = extract(tmp_path, tools, folder)
     assert list(found.scripts) == ["scenario/01/a.lua", "script/scene_a.ast"]
     assert found.entries == {"scenario/01/a.lua": ONE_ENTRIES, "script/scene_a.ast": SCENE_A}
-    assert [len(call) for call in tools.calls] == [1]  # only the `.ast` goes through VNTextPatch
     assert tools.garbro == [[r"script\scene_a.ast", r"scenario\01\a.lua"]]
 
 

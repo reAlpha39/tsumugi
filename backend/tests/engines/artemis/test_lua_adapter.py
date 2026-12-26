@@ -1,7 +1,7 @@
 """`ArtemisAdapter` over `scenario/*.lua`: import from the job's `<rel>` + `<rel>.json` pairs, export, build and install.
 
-A `.lua` script is not read by VNTextPatch: the extraction job parses it in-process (`lua_scenario`) and writes the
-same sidecar shape an `.ast` gets, so the import, the build and the install are the same paths with one more suffix.
+The extraction job parses a `.lua` script in-process (`lua_scenario`) and writes the same sidecar shape an `.ast`
+gets, so the import, the build and the install are the same paths with one more suffix.
 Two things differ, and both are measured rather than assumed:
 
 - **A name tag is never written.** The game draws a speaker name from an image plate (`name_<speaker>.png`), so English
@@ -174,13 +174,6 @@ def test_the_read_back_catches_a_script_written_different(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match=r"scenario/01/a\.lua: the written script"):
         export(work, out, {LUA: [msg]})
     assert not (out / LUA).exists()
-
-
-def test_a_lua_export_runs_no_tool(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda *a, **k: pytest.fail("a tool ran on a .lua"))
-    work, out = staged(tmp_path, SCENE, SCENE_ENTRIES), tmp_path / "patch"
-    export(work, out, {LUA: [ExportMessage(1, hash_of(SCENE_ENTRIES, 1), None, "translated two")]})
-    assert (out / LUA).is_file()
 
 
 @pytest.mark.parametrize("ordinal, source_hash", [(1, "0" * 40), (len(SCENE_ENTRIES), hash_of(SCENE_ENTRIES, 1))])
