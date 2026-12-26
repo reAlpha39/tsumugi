@@ -88,7 +88,7 @@ def _ast_pieces(message: str, end_break: bool) -> list[str]:
         for at, part in enumerate(_TAG.split(row)):
             if at % 2:  # `[cmd key="v"]` becomes `{"cmd",key="v"}`
                 command, _, rest = part[1:-1].partition(" ")
-                lines.append("{" + _lua(command) + "".join(f",{a}" for a in re.findall(r'\w+="[^"]*"', rest)) + "},")
+                lines.append("{" + _lua(command) + "".join(f",{a}" for a in re.findall(r'\w+=(?:"[^"]*"|-?\d+(?:\.\d+)?)', rest)) + "},")
             elif part:
                 lines.append(_lua(part) + ",")
         lines.append('{"rt2"},')

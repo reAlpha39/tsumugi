@@ -78,6 +78,27 @@ def test_two_names_and_their_table():
     assert [i.value.value for i in parsed.places[0].names.value] == ["A", "B"]
 
 
+def test_a_key_before_the_text():
+    assert parse(message('vo={{file="a"}},name={"A"},"x"')).entries() == [{"name": "A", "message": "x"}]
+
+
+def test_a_message_of_only_a_line_break_is_empty():
+    assert parse(message('{"rt2"}')).entries() == [{"message": ""}]
+
+
+@pytest.mark.parametrize("read", [parse, parse_table])
+def test_too_deep_is_refused(read):
+    deep = "{" * 100_000 + "}" * 100_000
+    source = f"ast = {deep}".encode() if read is parse else deep
+    with pytest.raises(AstError, match="line 1: nested too deeply"):
+        read(source)
+
+
+def test_ast_bytes_writes_number_arguments():
+    entries = [{"message": '[exfont size="f4" n=5]x'}]
+    assert parse(ast_bytes(entries)).entries() == entries
+
+
 def test_a_command_is_written_as_a_tag():
     data = message('{"exfont",size="f\\"4",n=5},"x"')
     assert parse(data).entries() == [{"message": '[exfont size="f\\"4" n=5]x'}]
@@ -158,6 +179,7 @@ def test_parse_table_takes_one_table_and_nothing_else(text):
         (script("ast = {", "a=1, a=2,", "}"), "written twice"),
         (script("ast = {", '[2]=1, [2]=2,', "}"), "written twice"),
         (script("ast = {}", "ast = {}"), "written twice"),
+        (script("ast = {", 'a=1,["a"]=2,', "}"), "written twice"),
         (script("ast = {", "'a',", "}"), "unexpected"),
         (script("ast = {", "a=yes,", "}"), "unexpected"),
         (script("ast = {", "1 2,", "}"), "unexpected"),

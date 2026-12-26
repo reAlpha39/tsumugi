@@ -17,6 +17,7 @@ _NUMBER = re.compile(r"-?\d+(?:\.\d+)?", re.ASCII)
 _INTEGER = re.compile(r"-?\d+", re.ASCII)
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _WORDS = ("true", "false", "nil")
+_TOO_DEEP = "line 1: nested too deeply"
 
 
 class AstError(ValueError):
@@ -63,7 +64,10 @@ def parse(data: bytes) -> Script:
         raise AstError("line 1: not UTF-8") from None
     if text.startswith("\ufeff"):
         raise AstError("line 1: a byte-order mark")
-    items = _assignments(text)
+    try:
+        items = _assignments(text)
+    except RecursionError:
+        raise AstError(_TOO_DEEP) from None
     version, ast = _find(items, "astver"), _find(items, "ast")
     if version is not None and (version.kind != "number" or float(version.value) != 2.0):
         raise _error(text, version.start, "astver is not 2.0")
@@ -78,7 +82,10 @@ def parse_table(text: str) -> Node:
     start = _skip(text, 0)
     if not text.startswith("{", start):
         raise _error(text, start, "expected a table")
-    node = _table(text, start)
+    try:
+        node = _table(text, start)
+    except RecursionError:
+        raise AstError(_TOO_DEEP) from None
     end = _skip(text, node.end)
     if end < len(text):
         raise _error(text, end, "unexpected text after the table")
