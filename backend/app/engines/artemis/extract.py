@@ -4,15 +4,14 @@ GARbro lists and extracts an archive's entries; only `.ast` and `scenario/*.lua`
 media entries and `system\\*.lua` are never written. There is no decompress-and-sniff probe as BGI needs: a `.pfs` is
 a script archive when its listing holds `.ast` or `scenario/*.lua` entries, and the archive name alone says nothing.
 
-An `.ast` (`ast_script`) and a `.lua` (`lua_scenario`) are both read in-process, so GARbro is the only tool a Stop has
-to kill.
+An `.ast` (`ast_script`) and a `.lua` (`lua_scenario`) are both read in-process, so GARbro and msg-tool (which unpacks an
+archive GARbro cannot read in full) are the only tools a Stop has to kill.
 
 Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with
 fakes: the extraction job passes a stop-aware runner (Stop and the job deadline kill the tool), and `subprocess_run`
 is the plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
 """
 
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +23,7 @@ from app.engines.artemis.adapter import is_ast, pfs_archives
 from app.engines.artemis.ast_script import AstError, parse
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
-from app.engines.bgi.extract import Run, _extract, _list, _local, subprocess_run
+from app.engines.bgi.extract import Run, Taken, _extract, _list, _local, subprocess_run, take
 
 ENGINE_SCRIPTS = ".asb"  # `system\\ui.asb` and friends: engine and menu bytecode, never story text
 
@@ -57,6 +56,52 @@ def _read_script(rel: str, data: bytes, log: Log) -> tuple[list[dict] | None, bo
     return script.entries(), script.older_layout, script.unread
 
 
+def _wanted(names: list[str]) -> list[str]:
+    """By name only: `scenario/label.lua` passes here and is refused later, once its bytes are at hand."""
+    return [*(n for n in names if is_ast(n)), *(n for n in names if lua_scenario.is_scenario(n))]
+
+
+def _by_garbro(settings: Settings, archive: Path, folder: Path, log: Log, run: Run) -> Taken:
+    names = _list(settings, archive, folder, run)
+    if names is None:
+        log(f"Could not list {archive.name}; its scripts are reported unread")
+        return Taken({}, [archive.name], incomplete=True)
+    wanted = _wanted(names)
+    if not wanted:
+        log(f"Skipped {archive.name}: no story scripts")
+        return Taken({}, [])
+    engine = sum(1 for name in names if name.lower().endswith(ENGINE_SCRIPTS))
+    if engine:
+        log(f"Skipped {engine} engine scripts (.asb) in {archive.name}")
+    if unsafe := garbro.unsafe_names(wanted):
+        log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
+        return Taken({}, unsafe)
+    extracted = _extract(settings, archive, wanted, folder, run)
+    if extracted is False:
+        log(f"Could not extract {archive.name}; its {len(wanted)} scripts are reported unread")
+        return Taken({}, [name.replace("\\", "/") for name in wanted], incomplete=True)
+    scripts, failed, incomplete = {}, [], extracted is None
+    for name in wanted:
+        rel, path = name.replace("\\", "/"), folder / _local(name)
+        if path.is_symlink():
+            log(f"Skipped {archive.name}/{name}: it is a link")
+            failed.append(rel)
+        elif not path.is_file():  # listed, exit 0, nothing written: report it rather than lose it
+            log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
+            failed.append(rel)
+            incomplete = True
+        else:
+            scripts[rel] = path.read_bytes()
+    log(f"Extracted {len(scripts)} scripts from {archive.name}")
+    return Taken(scripts, failed, incomplete)
+
+
+def _by_msg_tool(archive: Path, folder: Path, names: list[str], log: Log) -> Taken:
+    scripts = {name: (folder / name).read_bytes() for name in _wanted(names)}
+    log(f"Extracted {len(scripts)} scripts from {archive.name}" if scripts else f"Skipped {archive.name}: no story scripts")
+    return Taken(scripts, [])
+
+
 def extract_scripts(
     settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run
 ) -> Extracted:
@@ -73,50 +118,14 @@ def extract_scripts(
     unreadable: list[str] = []  # a rel its reader refused (nothing supersedes it: the loop is done)
     not_scripts: list[str] = []  # a `.lua` that is not a scenario table; named only when nothing at all was read
     for archive in pfs_archives(game_path):
-        with tempfile.TemporaryDirectory(dir=work) as tmp:
-            folder = Path(tmp)
-            names = _list(settings, archive, folder, run)
-            if names is None:
-                log(f"Could not list {archive.name}; its scripts are reported unread")
-                failed.append(archive.name)
-                continue
-            ast = [name for name in names if is_ast(name)]
-            # by name only: `scenario/label.lua` passes here and is refused below, once its bytes are at hand
-            lua = [name for name in names if lua_scenario.is_scenario(name)]
-            wanted = [*ast, *lua]
-            if not wanted:
-                log(f"Skipped {archive.name}: no story scripts")
-                continue
-            engine = sum(1 for name in names if name.lower().endswith(ENGINE_SCRIPTS))
-            if engine:
-                log(f"Skipped {engine} engine scripts (.asb) in {archive.name}")
-            if unsafe := garbro.unsafe_names(wanted):
-                log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
-                failed.extend(unsafe)
-                continue
-            if not _extract(settings, archive, wanted, folder, run):
-                log(f"Could not extract {archive.name}; its {len(wanted)} scripts are reported unread")
-                failed.extend(name.replace("\\", "/") for name in wanted)
-                continue
-            count = 0
-            for name in wanted:
-                rel = name.replace("\\", "/")
-                path = folder / _local(name)
-                if path.is_symlink():
-                    log(f"Skipped {archive.name}/{name}: it is a link")
-                    failed.append(rel)
-                    continue
-                if not path.is_file():  # listed, exit 0, nothing written: report it rather than lose it
-                    log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
-                    failed.append(rel)
-                    continue
-                key = rel.lower()
-                if key in taken:  # names differing only in case are the same file on Windows
-                    log(f"{rel} in {archive.name} replaces {rels[key]} from an earlier archive")
-                taken[key] = path.read_bytes()  # the later archive wins
-                rels[key] = rel
-                count += 1
-            log(f"Extracted {count} scripts from {archive.name}")
+        got = take(settings, archive, work, log, run, _by_garbro, _by_msg_tool)
+        failed.extend(got.failed)
+        for rel, data in got.scripts.items():
+            key = rel.lower()
+            if key in taken:  # names differing only in case are the same file on Windows
+                log(f"{rel} in {archive.name} replaces {rels[key]} from an earlier archive")
+            taken[key] = data  # the later archive wins
+            rels[key] = rel
 
     # A name that failed is reported only when no later archive supplied the rel: the owner must not be told a scene
     # failed while it is in the project. BGI guards this the same way (`bgi/extract.py`, `name not in taken`).

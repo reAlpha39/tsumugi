@@ -13,6 +13,27 @@ import time
 from pathlib import Path
 
 
+def script_for(command: list[str], other: Path) -> Path:
+    """The fake that stands in for the exe of `command`: this one for msg-tool, else `other`."""
+    return Path(__file__) if "msg_tool" in Path(command[0]).name else other
+
+
+def install(tmp_path: Path, monkeypatch):
+    """A setter that puts msg-tool under `tmp_path / "tools"` with a plan, and returns the file its calls are written to.
+    Bytes in the plan become lists. A test that never calls it has no msg-tool."""
+    calls, plan_file = tmp_path / "msg-calls.txt", tmp_path / "msg-plan.json"
+    monkeypatch.setenv("FAKE_MSG_TOOL_PLAN", str(plan_file))
+
+    def setter(plan: dict) -> Path:
+        exe = tmp_path / "tools" / "msg-tool" / "msg_tool.exe"
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(b"")
+        calls.write_text("")
+        plan_file.write_text(json.dumps({**plan, "argv_file": str(calls)}, default=list))
+        return calls
+    return setter
+
+
 def main() -> int:
     plan = json.loads(Path(os.environ['FAKE_MSG_TOOL_PLAN']).read_text(encoding='utf-8'))
     if 'argv_file' in plan:
