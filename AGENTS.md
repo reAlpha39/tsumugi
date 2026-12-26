@@ -166,18 +166,17 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `866717b5` (2026-12-25). No experiment is scheduled; next are the checks below.
+- The Windows server runs `21e34c7d` (2026-12-26). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
 ### Open field checks
 
-Each bold name starts an entry in `docs/status-log.md` that has the steps. All of it is deployed except the entries marked "not deployed". When one is checked, delete it here and add the result at the end of its entry.
+Each bold name starts an entry in `docs/status-log.md` that has the steps. All of it is deployed. When one is checked, delete it here and add the result at the end of its entry.
 
 **Play or patch a game**
 
-- **AdvHD: the symbols a game's own script uses** (not deployed): import `tengoku-no-vinea` and `eromanga` again (every line kept), Build, Install, read two heart lines of the first and a `❤` test line of the second. Job 6 of `tengoku-no-vinea` ended before this was built and Auto-fix took the hearts out of all 701 lines; after the import, ask the owner about putting them back (the older texts are in each line's History).
-- **Repeated scenes are translated once**: job 6 of `tengoku-no-vinea` was cut off by a server restart and the owner decides on Resume; once it has ended, compare `ain_00` with `main_36` and read one copied scene in both places.
+- **AdvHD: the symbols a game's own script uses**: import `eromanga` again (every line kept), a test line with a `❤`, Build, Install, read it, Uninstall, discard the line. `tengoku-no-vinea` is done.
 - **BGI scripts in our own Python**, **BGI font size**: a heart in a real scene (`ran_a_01`, `nana_a_05`), a choice, message 73 of `prologue_01`, an old save, any scene of `3pairfd`, Uninstall.
 - **Accented letters on cp932 engines**: Re-check QC on each cp932 project; line 56 of `prologue_01` in the game.
 - **Yu-ris `.ybn` in our own Python**: an English name in the name box; any scene of `galpapa`.
@@ -195,7 +194,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **Tray icon instead of a terminal window** (not deployed): build the exe from `main`; Quit during a run and with a job page open; a launched game keeps running after Quit.
+- **Tray icon instead of a terminal window**: no exe has been built from `main` yet; build one, then Quit during a run and with a job page open; a launched game keeps running after Quit.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
 - **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
 - **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
