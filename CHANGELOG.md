@@ -15,7 +15,7 @@ The first release of Tsumugi: a local tool that translates Japanese visual novel
 
 ### Engines
 
-Kirikiri / Kirikiri Z, BGI / Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD and Hibiki. Each was tested on a few games only, so another game on the same engine may need work.
+Kirikiri / Kirikiri Z, BGI / Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD, Hibiki, CatSystem2, NScripter2 and TyranoScript. Each was tested on one or a few games only, so another game on the same engine may need work.
 
 ### Install
 
