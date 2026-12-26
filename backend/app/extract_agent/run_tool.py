@@ -31,6 +31,21 @@ class Prepared:
     reason: str
 
 
+def _check_msg_tool(ctx: ToolContext, arguments: list[str]) -> None:
+    """`pack` could write over a game file. `unpack` writes beside the archive when it is given no output, and drops the
+    last extension of the one it is given, so an output that is an existing file is a folder beside that file."""
+    if arguments[:1] != ['unpack']:
+        raise ToolError('msg_tool.exe may only unpack')
+    if arguments == ['unpack', '--help']:
+        return
+    try:
+        if len(arguments) < 3 or any(a.startswith('-') for a in arguments[-2:]):
+            raise PathRefused('The archive and the output folder must come last')
+        resolve(ctx.roots, arguments[-1], write=True)
+    except PathRefused as exc:
+        raise ToolError(f'msg_tool.exe unpack needs an output folder under the working folder as its last argument: {exc}') from exc
+
+
 def prepare_run(ctx: ToolContext, args: dict) -> Prepared:
     try:
         program = args['program']
@@ -46,8 +61,8 @@ def prepare_run(ctx: ToolContext, args: dict) -> Prepared:
         path, asks = runnable(ctx.roots, program)
         if path.suffix.lower() in {'.bat', '.cmd'}:
             raise ToolError('Windows batch files cannot be run without a shell')
-        if path.name.lower() == 'msg_tool.exe' and arguments[:1] != ['unpack']:  # `pack` could write over a game file
-            raise ToolError('msg_tool.exe may only unpack')
+        if path.name.lower() == 'msg_tool.exe':
+            _check_msg_tool(ctx, arguments)
         check_args(ctx.roots, arguments)
         raw_cwd = args.get('cwd', str(ctx.roots.work))
         if not isinstance(raw_cwd, str):

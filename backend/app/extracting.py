@@ -173,7 +173,7 @@ rules forbid. This app's Dump by playing does that, so do not use those two tool
 writes every image). Output goes into the current folder, so run it with the working directory in a folder under \
 your working folder. An archive it cannot open prints `<archive>: unknown format` and still exits 0.
 - `msg_tool.exe`: use `unpack` as in step 1. It writes every file of the archive, images too, so give it one archive \
-at a time. It adds nothing to the game folder.
+at a time. Always name the output folder last: without one it writes beside the archive, into the game folder.
 - `xp3brute.exe` (optional, may be missing): use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
 - `KirikiriDescrambler.exe <file>`: descrambles a scrambled `.ks` or `.tjs` text file in place.

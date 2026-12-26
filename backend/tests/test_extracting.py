@@ -911,3 +911,8 @@ def test_api_instructions_name_msg_tool(ctx, settings):
 def test_what_the_agent_unpacked_with_msg_tool_is_removed():
     from app.extract_checks import LEFTOVERS
     assert "msgtool-out" in LEFTOVERS
+
+
+def test_the_instructions_say_that_msg_tool_needs_an_output_folder():
+    from app import extracting
+    assert "without one it writes beside the archive, into the game folder" in " ".join(extracting._INSTRUCTIONS.split())
