@@ -63,6 +63,7 @@ def artemis_game(
 
 
 _TAG = re.compile(r"(\[(?:exfont|txruby)(?: [^\]]*)?\])")
+_ARGUMENT = re.compile(r'\w+=(?:"[^"]*"|-?\d+(?:\.\d+)?)')
 
 
 def ast_bytes(entries: list[dict], *, newline: str = "\r\n", end_break: bool = True) -> bytes:
@@ -88,7 +89,7 @@ def _ast_pieces(message: str, end_break: bool) -> list[str]:
         for at, part in enumerate(_TAG.split(row)):
             if at % 2:  # `[cmd key="v"]` becomes `{"cmd",key="v"}`
                 command, _, rest = part[1:-1].partition(" ")
-                lines.append("{" + _lua(command) + "".join(f",{a}" for a in re.findall(r'\w+=(?:"[^"]*"|-?\d+(?:\.\d+)?)', rest)) + "},")
+                lines.append("{" + _lua(command) + "".join(f",{a}" for a in _ARGUMENT.findall(rest)) + "},")
             elif part:
                 lines.append(_lua(part) + ",")
         lines.append('{"rt2"},')

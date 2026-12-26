@@ -14,9 +14,17 @@ _Shape = tuple[str, object]
 def check(source: Script, data: bytes, wanted: Mapping[int, Wanted]) -> None:
     """Raise `AstError` unless `data` is `source` with exactly `wanted` written into it."""
     written = parse(data)
+    for index, want in wanted.items():
+        _refuse_wanted(index, source.places[index], want)
+    try:
+        _compare(source, written, wanted)
+    except RecursionError:
+        raise AstError("nested too deeply to compare") from None
+
+
+def _compare(source: Script, written: Script, wanted: Mapping[int, Wanted]) -> None:
     expected: dict[int, _Shape] = {}
     for index, want in wanted.items():
-        _refuse_dollar(index, want)
         _expect(expected, source.places[index], want)
     for index, (old, new) in enumerate(zip(source.places, written.places)):
         if _shape(old.node, expected) != _shape(new.node, {}):
@@ -25,8 +33,13 @@ def check(source: Script, data: bytes, wanted: Mapping[int, Wanted]) -> None:
         raise AstError("the written script differs from its source outside the translated lines")
 
 
-def _refuse_dollar(index: int, want: Wanted) -> None:
+def _refuse_wanted(index: int, place: Place, want: Wanted) -> None:
+    """What would compare equal and still be wrong on screen."""
     strings = [part for row in want.rows for part in row if isinstance(part, str)]
+    if not any(text.strip() for text in strings):
+        raise AstError(f"entry {index + 1}: no text to write")
+    if want.second_name is not None and (place.names is None or not place.names.value):
+        raise AstError(f"entry {index + 1}: a second name without a first one")
     if any(text.startswith("$") for text in [*strings, want.second_name or ""]):
         raise AstError(f"entry {index + 1}: a string starts with $, which the game does not show")
 

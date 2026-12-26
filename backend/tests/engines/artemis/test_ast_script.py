@@ -185,6 +185,7 @@ def test_parse_table_takes_one_table_and_nothing_else(text):
         (script("ast = {", "1 2,", "}"), "unexpected"),
         (script("ast = {", "[x]=1,", "}"), "unexpected"),
         (script("ast = {}", "return"), "expected an assignment"),
+        (script("ast = {}", "x = 2.0y = 1"), "unexpected"),  # not Lua: a number runs into a name
         (script("", "ast = 1"), "`ast` must be a table"),
         (b'ast = {}\r\n\r\nastver = 3.0', "astver"),
         (b'ast = {}\r\n\r\nastver = "2.0"', "astver"),

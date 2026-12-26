@@ -47,8 +47,9 @@ def message_rows(body: str, tags: Sequence[str]) -> tuple[Row, ...]:
 
 def choice_row(body: str) -> tuple[Row, ...]:
     """A choice is one string: its rows joined. () when no text is left."""
-    text = final(" ".join(_LINE_BREAK.split(_READING.sub("", body))))
-    return ((text,),) if text.strip() else ()
+    rows = (row for row in _LINE_BREAK.split(_READING.sub("", body)) if final(row).strip())
+    text = final(" ".join(rows))
+    return ((text,),) if text else ()
 
 
 def _row(line: str, tags: Sequence[str]) -> Row:

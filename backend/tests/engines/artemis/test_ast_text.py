@@ -74,7 +74,14 @@ def test_a_row_of_invisible_characters_is_left_out():
 
 @pytest.mark.parametrize(
     ("body", "want"),
-    [("one\r\ntwo", (("one two",),)), ("$5", ((" $5",),)), ("《x》", ()), ("\u200b", ()), ("[T0]", (("[T0]",),))],
+    [
+        ("one\r\ntwo", (("one two",),)),
+        ("$5", ((" $5",),)),
+        ("《x》", ()),
+        ("\u200b", ()),
+        ("[T0]", (("[T0]",),)),
+        ("a《x》\r\n《y》\r\nb", (("a b",),)),  # a row with only a reading is not a space of its own
+    ],
 )
 def test_choice_row(body, want):
     assert choice_row(body) == want

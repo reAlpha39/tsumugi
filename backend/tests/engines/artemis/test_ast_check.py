@@ -6,6 +6,7 @@ from app.engines.artemis.ast_check import check
 from app.engines.artemis.ast_script import AstError, parse
 from app.engines.artemis.ast_text import Tag, Wanted
 from app.engines.artemis.ast_write import font_tags, write
+from tests.engines.artemis.helpers import ast_bytes
 
 # entry 1 is the first block's message; entries 2 and 3 are the choices and entry 4 the message of the second.
 SOURCE = "\r\n".join(
@@ -68,6 +69,53 @@ def test_damage_is_refused(old, new, reason):
     assert bad != good()
     with pytest.raises(AstError, match=reason):
         check(parse(SOURCE), bad, wanted())
+
+
+@pytest.mark.parametrize("want", [Wanted(()), Wanted(((),)), Wanted((("", " "),)), Wanted(((Tag('{"exfont"}'),),))])
+def test_a_translation_without_text_is_refused(want):
+    with pytest.raises(AstError, match="entry 1: no text to write"):
+        check(parse(SOURCE), SOURCE, {0: want})
+
+
+@pytest.mark.parametrize(
+    ("source", "index"),
+    [
+        (SOURCE, 1),  # a choice
+        (b'astver = 2.0\r\nast = {b0={text={ja={{"x"}}}}}', 0),  # no name table
+        (b'astver = 2.0\r\nast = {b0={text={ja={{name={},"x"}}}}}', 0),
+    ],
+)
+def test_a_second_name_without_a_first_one_is_refused(source, index):
+    with pytest.raises(AstError, match=f"entry {index + 1}: a second name without a first one"):
+        check(parse(source), source, {index: Wanted((("y",),), "Suzume")})
+
+
+def test_a_script_nested_too_deeply_to_compare_is_refused():
+    data = b"astver = 2.0\r\nast = {}\r\nx = " + b"{" * 400 + b"}" * 400
+    parse(data)  # the reader accepts it
+    with pytest.raises(AstError, match="nested too deeply"):
+        check(parse(data), data, {})
+
+
+@pytest.mark.parametrize("end_break", [True, False])
+def test_a_message_without_its_last_break_gets_none(end_break):
+    data = ast_bytes([{"message": "一"}], end_break=end_break)
+    want = {0: Wanted((("One",),))}
+    out = write(parse(data), want)
+    assert out.count(b'{"rt2"}') == int(end_break)
+    check(parse(data), out, want)
+    if not end_break:
+        added = out.replace(b'"One",\r\n', b'"One",\r\n{"rt2"},\r\n')
+        with pytest.raises(AstError, match="entry 1"):
+            check(parse(data), added, want)
+
+
+def test_a_third_name_stays():
+    data = ast_bytes([{"names": ["A", "B", "C"], "message": "一"}])
+    want = {0: Wanted((("One",),), "Bee")}
+    out = write(parse(data), want)
+    assert parse(out).entries() == [{"names": ["A", "Bee", "C"], "message": "One"}]
+    check(parse(data), out, want)
 
 
 @pytest.mark.parametrize(
