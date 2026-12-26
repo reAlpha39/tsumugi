@@ -98,7 +98,8 @@ The owner does not have to press Re-check QC. If that step were forgotten, Auto-
 
 ## Not in this part
 
-- Other engines. BGI and Yu-ris have our own writers now, so the same key could serve them. Their games are not measured.
+- Other engines. The same key could serve them, but no game needs it: a scan of all projects on 2026-12-26 found one refused
+  character outside AdvHD and NScripter2 (a rare kanji in one line of `anemoi`), and NScripter2 has its own way for hearts.
 - 194 lines of `tengoku-no-vinea` whose Japanese has a `❤` and whose English has none. They ship as they are.
 - Row width: a heart counts as one character, as `○` does today. The game may draw it wider.
 
@@ -121,9 +122,10 @@ The owner does not have to press Re-check QC. If that step were forgotten, Auto-
 
 ## Field check
 
-1. The owner deploys. Job 6 of `tengoku-no-vinea` stays stopped until step 2 is done. After step 2 an older checkout cannot
+1. The owner deploys. (Job 6 of `tengoku-no-vinea` was meant to stay stopped until step 2, but it had already ended, and its
+   Auto-fix took the hearts out of all 701 lines. They have to be put back after step 2.) After step 2 an older checkout cannot
    read these two projects, because it does not know the key. To go back, remove `game_symbols` from their config first.
-2. Import `tengoku-no-vinea` and `eromanga` again. Expect every line kept, and 0 Encoding errors in the first.
+2. Import `tengoku-no-vinea` and `eromanga` again. Expect every line kept.
 3. `tengoku-no-vinea`: Build, Install, and read two heart lines in the game, one of them in a nearly full row. Saves made
    with the old patch can load in the wrong place.
 4. `eromanga`: a test line with a `❤`, Build, Install, read it, Uninstall, discard the line.
