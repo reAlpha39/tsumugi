@@ -37,12 +37,13 @@ pip=(python3 -m pip install --quiet --disable-pip-version-check --no-deps --no-c
 rm -rf "$stage/python/Lib/site-packages/bin"  # macOS launchers of the packages' commands
 
 # Tsumugi.exe, and python\TsumugiServer.exe in place of python.exe. /STACK is python.exe's: Python counts on it.
+# /Brepro leaves the build time out, so the same source gives the same file on any computer.
 rm "$stage/python/python.exe" "$stage/python/pythonw.exe"
 cp "$src/packaging/launcher.py" "$stage/python/"
 python3 "$src/packaging/exe_resources.py" "$src/backend/app/tray.ico" "$version" "$work/app.res"
 linker="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-lld"
 build=(rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C panic=abort -C strip=symbols
-  -C "linker=$linker" -C link-arg=/NODEFAULTLIB -C link-arg=/DEBUG:NONE
+  -C "linker=$linker" -C link-arg=/NODEFAULTLIB -C link-arg=/DEBUG:NONE -C link-arg=/Brepro
   -C link-arg=/ENTRY:start -C link-arg=/STACK:3000000 -C link-arg="$work/app.res" "$src/packaging/host.rs")
 "${build[@]}" --cfg windowed -C link-arg=/SUBSYSTEM:WINDOWS -o "$stage/Tsumugi.exe"
 "${build[@]}" -C link-arg=/SUBSYSTEM:CONSOLE -o "$stage/python/TsumugiServer.exe"
