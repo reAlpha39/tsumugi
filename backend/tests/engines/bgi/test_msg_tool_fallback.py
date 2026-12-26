@@ -4,6 +4,8 @@ import json
 import shutil
 from types import SimpleNamespace
 
+import pytest
+
 from app.engines.bgi import extract as bgi
 from tests.engines.bgi.helpers import SCENE_A, SCENE_B, bgi_game
 
@@ -153,3 +155,48 @@ def test_a_media_archive_garbro_cannot_list_is_skipped(tmp_path, tools):
     found, unreadable, log = run(tmp_path, tools, {NAME: "unknown", LATER: {ENTRY_A: DATA_A}})
     assert (sorted(found), unreadable, calls(called)) == ([ENTRY_A], [], [NAME])
     assert f"Skipped {NAME}: not a script archive" in log
+
+
+def test_a_damaged_first_entry_does_not_hide_the_archive(tmp_path, tools):
+    """GARbro stops with an error and leaves an empty first file: that says nothing about the archive."""
+    called = tools.msg_tool({NAME: {"entries": {ENTRY_A: DATA_A, ENTRY_B: DATA_B}}})
+    folder = make(tmp_path, tools, {NAME: {ENTRY_A: b"", ENTRY_B: DATA_B}})
+    change_plan(tools, lambda plan: plan[NAME].update(extract_error="Unexpected end of stream"))
+    found, unreadable, _ = extract(tmp_path, tools, folder)
+    assert (sorted(found), unreadable, calls(called)) == ([ENTRY_A, ENTRY_B], [], [NAME])
+
+
+def test_a_file_that_cannot_be_read_keeps_what_garbro_got(tmp_path, tools, monkeypatch):
+    """An antivirus may hold back one file msg-tool wrote."""
+    tools.msg_tool({NAME: {"entries": {ENTRY_A: DATA_A, ENTRY_B: DATA_B}}})
+
+    def blocked(*args):
+        raise PermissionError(13, "held back")
+    monkeypatch.setattr(bgi, "_by_msg_tool", blocked)
+    found, unreadable, log = run(tmp_path, tools, {NAME: {ENTRY_A: DATA_A, ENTRY_B: {"missing": True}}})
+    assert (sorted(found), unreadable) == ([ENTRY_A], [ENTRY_B])
+    assert f"What msg-tool unpacked from {NAME} could not be read: [Errno 13] held back" in log
+
+
+@pytest.mark.parametrize("program", ["GARbro", "msg_tool"])
+def test_the_files_of_a_program_that_would_not_stop_stay(tmp_path, tools, program):
+    from app.core.proc import ToolStillRunning
+    tools.msg_tool({NAME: {"entries": {ENTRY_A: DATA_A}}})
+    allowed, held = tools.run, []
+
+    def stuck(command, cwd):
+        if program not in command[0]:
+            return allowed(command, cwd)
+        held.append(cwd / "being_written")
+        held[0].write_bytes(b"x")
+        raise ToolStillRunning("it would not stop")
+    tools.run = stuck
+    with pytest.raises(ToolStillRunning):
+        run(tmp_path, tools, {NAME: "unknown"})
+    assert held[0].is_file()
+
+
+def test_the_work_folder_is_empty_afterwards(tmp_path, tools):
+    tools.msg_tool({NAME: {"entries": {ENTRY_A: DATA_A}}})
+    run(tmp_path, tools, {NAME: "unknown", LATER: {ENTRY_B: DATA_B}})
+    assert list((tmp_path / "work").iterdir()) == []

@@ -218,3 +218,48 @@ def test_name_unnamed_scenes_reads_psb_and_mdf_root_dict(tmp_path):
 
 def test_an_unsafe_scene_name_in_a_psb_gives_no_name():
     assert extract_checks.psb_scene_name(build_psb({"name": "..:x.ks"})) is None
+
+
+def test_a_scene_name_with_a_backslash_keeps_its_last_part(tmp_path):
+    from tests.helpers.psb import build_psb
+    (tmp_path / "f0").write_bytes(build_psb({"name": "scenario\\s01.txt"}))
+    assert extract_checks.name_unnamed_scenes(tmp_path) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["s01.txt.scn"]
+
+
+def test_a_name_the_system_refuses_leaves_the_file_as_it_is(tmp_path, monkeypatch):
+    from tests.helpers.psb import build_psb
+    (tmp_path / "f0").write_bytes(build_psb({"name": "s01.txt"}))
+    monkeypatch.setattr(extract_checks.Path, "with_name", lambda self, name: (_ for _ in ()).throw(ValueError("Invalid name")))
+    assert extract_checks.name_unnamed_scenes(tmp_path) == 0
+
+
+def test_a_small_scene_that_points_at_one_line_a_million_times_is_unreadable(tmp_path):
+    """2.4 KB took 437 MB and 7 seconds, and Stop does not end a read."""
+    from tests.helpers.psb import build_psb
+    line = ["n", [[None, "text", 4, "text", "text"]], None, 0, {}]
+    (tmp_path / "f0").write_bytes(build_psb({"scenes": [{"texts": [line] * 1000}] * 1000}))
+    assert extract_checks.unnamed_scenes_with_text(tmp_path) == (0, 1)
+
+
+def test_an_mdf_that_claims_too_much_is_refused_before_it_is_unpacked(monkeypatch):
+    import struct
+    import zlib
+    from app.engines.kirikiri import psb
+    from tests.helpers.psb import build_psb
+    raw = build_psb({"name": "a"})
+    data = b"mdf\0" + struct.pack("<I", len(raw)) + zlib.compress(raw)
+    assert psb.Psb(data).version
+    monkeypatch.setattr(psb, "MAX_UNPACKED", len(raw) - 1)
+    with pytest.raises(psb.PsbError, match="too large"):
+        psb.Psb(data)
+
+
+def test_a_file_too_large_for_a_scene_is_not_read(tmp_path, monkeypatch):
+    from app.engines.kirikiri import psb
+    from tests.helpers.psb import build_psb
+    (tmp_path / "f0").write_bytes(build_psb({"name": "s01.txt"}))
+    monkeypatch.setattr(psb, "MAX_UNPACKED", 8)
+    monkeypatch.setattr(extract_checks.Path, "read_bytes", lambda self: pytest.fail("read whole"))
+    assert extract_checks.name_unnamed_scenes(tmp_path) == 0
+    assert extract_checks.unnamed_scenes_with_text(tmp_path) == (0, 1)

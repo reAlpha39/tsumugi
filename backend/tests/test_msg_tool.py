@@ -162,3 +162,16 @@ def test_unpack_lets_a_live_process_error_through(tool):
         raise ToolStillRunning("still running")
     with pytest.raises(ToolStillRunning):
         unpack(tool, alive)
+
+
+def test_files_that_are_counted_but_not_there_are_reported(tool):
+    """Two names that differ only in case end in one file on Windows, and msg-tool counts both."""
+    tool.plan({"a.arc": {"entries": {"A.scn": "x"}, "no_summary": True, "lines": ["OK: 3, Ignored: 0, Error: 0, Warning: 0"]}})
+    assert unpack(tool) == ["A.scn"]
+    assert "msg-tool counted 2 files in a.arc and 1 are there; two names may differ only in case" in tool.logged
+
+
+def test_an_archive_it_finds_empty_is_a_failure(tool):
+    tool.plan({"a.arc": {"entries": {}}})
+    assert unpack(tool) is None
+    assert tool.logged == ["msg-tool found no files in a.arc"]

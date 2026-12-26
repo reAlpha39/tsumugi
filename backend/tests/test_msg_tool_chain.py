@@ -202,3 +202,12 @@ def test_every_tool_failing_still_ends_with_the_final_message(worker, msg):
     run(restored_files=0)
     assert result()[0].status == 'done_with_errors'
     assert last_failed(result()[1]).message.endswith('Try Let an agent extract or Dump by playing.')
+
+
+def test_a_missing_file_is_reported(worker, msg):
+    _, _, run, result = worker
+    msg(plan={'data.xp3': {'entries': {'scn/a.ks.scn': SCN}, 'no_summary': True,
+                           'lines': ['OK: 5, Ignored: 0, Error: 0, Warning: 0']}})
+    run(**CXDEC)
+    guard = next(e for e in result()[1] if e.kind == 'guard')
+    assert guard.message == 'msg-tool counted 4 files in data.xp3 and 1 are there; two names may differ only in case'

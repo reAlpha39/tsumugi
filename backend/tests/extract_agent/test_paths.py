@@ -108,3 +108,18 @@ def test_check_args_refuses_ambiguous_root_path(roots, arg):
 
 def test_check_args_allows_out_switch_with_writable_path(roots):
     check_args(roots, ['/out:' + str(roots.work / 'output')])
+
+
+def test_check_args_refuses_an_existing_folder_it_may_not_write(roots):
+    """An unpacker writes into the folder it is given: from an archive, that would replace a bundled program."""
+    (roots.tools / 'GARbro').mkdir(parents=True, exist_ok=True)
+    (roots.game / 'data.xp3').touch()
+    for folder in (roots.tools / 'GARbro', roots.tools, roots.game):
+        for arg in (str(folder), f'-o={folder}'):
+            with pytest.raises(PathRefused, match='Argument refused'):
+                check_args(roots, ['unpack', str(roots.game / 'data.xp3'), arg])
+
+
+def test_check_args_allows_an_existing_folder_in_the_working_folder(roots):
+    (roots.work / 'msgtool-out').mkdir(parents=True, exist_ok=True)
+    check_args(roots, ['unpack', str(roots.work / 'msgtool-out')])

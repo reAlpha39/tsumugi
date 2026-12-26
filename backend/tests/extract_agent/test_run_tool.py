@@ -100,3 +100,14 @@ def test_execute_run_checks_stop_before_launch(monkeypatch, tmp_path):
     prepared = Prepared(['tool'], tmp_path, 10, tmp_path / 'tool', None, False, None, 'reason')
     monkeypatch.setattr('app.extract_agent.run_tool.cxdec_process.launched', lambda *a, **k: pytest.fail('launched after Stop'))
     assert execute_run(prepared, lambda: True, time.monotonic() + 10)['stopped']
+
+
+@pytest.mark.parametrize('arguments', [['pack', 'in', 'out'], ['export', 'a.xp3'], ['--xp3-no-mdf-decompress', 'unpack', 'a'], []])
+def test_msg_tool_may_only_unpack(ctx, arguments):
+    """`pack` and `create` write one file, which can be an existing one of the game."""
+    exe = ctx.roots.tools / 'msg-tool' / 'msg_tool.exe'
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b'')
+    with pytest.raises(ToolError, match='msg_tool.exe may only unpack'):
+        prepare_run(ctx, args(ctx, program=str(exe), args=arguments))
+    prepare_run(ctx, args(ctx, program=str(exe), args=['unpack', '--help']))

@@ -158,6 +158,9 @@ def attempt_msg_tool(r: Run, archives: list[Path]) -> Attempt:
         if done.outcome:
             return Attempt(label, [], done.outcome)
         r.log("info", f"msg-tool on {archive.name}: {done.lines[-1]}")
+        files = sum(1 for p in (out / archive.name).rglob("*") if p.is_file())
+        if missing := msg_tool.not_there(done.lines, archive, files):
+            r.log("guard", missing)
     return _msg_tool_scenes(r, label, out, archives)
 
 

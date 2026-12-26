@@ -9,14 +9,17 @@ the extraction job passes a stop-aware runner (Stop and the job deadline kill th
 plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
 """
 
+import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from app import garbro, msg_tool
 from app.core.config import Settings
+from app.core.proc import ToolStillRunning
 from app.core.tools import TOOL_TIMEOUT_S
 from app.engines.bgi.adapter import bgi_archives
 from app.engines.bgi.script import ScriptError, as_json, read_script
@@ -45,22 +48,40 @@ class Taken:
     incomplete: bool = False
 
 
+@contextmanager
+def scratch(work: Path) -> Iterator[Path]:
+    """A temporary folder under `work`. It stays when a program that works in it could not be stopped."""
+    folder, keep = Path(tempfile.mkdtemp(dir=work)), False
+    try:
+        yield folder
+    except ToolStillRunning:
+        keep = True
+        raise
+    finally:
+        if not keep:
+            shutil.rmtree(folder, ignore_errors=True)  # the job removes the whole work folder at its end
+
+
 def take(settings: Settings, archive: Path, work: Path, log: Log, run: Run,
          by_garbro: Callable[..., Taken], by_msg_tool: Callable[..., Taken]) -> Taken:
     """GARbro's result. When that is incomplete, msg-tool unpacks the whole archive once, and GARbro's result fills in
     only what msg-tool did not write; when msg-tool fails too, GARbro's result stands."""
     said: list[str] = []  # held back: msg-tool may still get what GARbro reports as unread
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        got = by_garbro(settings, archive, Path(tmp), said.append, run)
+    with scratch(work) as tmp:
+        got = by_garbro(settings, archive, tmp, said.append, run)
     if got.incomplete:
         log(f"GARbro could not read all of {archive.name}")
-        with tempfile.TemporaryDirectory(dir=work) as tmp:
-            folder = Path(tmp) / "out"
-            names = msg_tool.unpack(settings, archive, folder, run, log)
-            if names is not None:
-                other = by_msg_tool(archive, folder, names, log)
-                left = [name for name in got.failed if name != archive.name and name.replace("\\", "/") not in names]
-                return Taken({**got.scripts, **other.scripts}, [*other.failed, *left])
+        with scratch(work) as tmp:
+            names = msg_tool.unpack(settings, archive, tmp / "out", run, log)
+            try:
+                other = by_msg_tool(archive, tmp / "out", names, log) if names is not None else None
+            except OSError as e:
+                log(f"What msg-tool unpacked from {archive.name} could not be read: {e}")
+                other = None
+        if other is not None:
+            written = set(names)
+            left = [name for name in got.failed if name != archive.name and name.replace("\\", "/") not in written]
+            return Taken({**got.scripts, **other.scripts}, [*other.failed, *left])
     for line in said:
         log(line)
     return got
@@ -122,12 +143,15 @@ def _extract(settings: Settings, archive: Path, names: list[str], cwd: Path, run
 
 def _is_script(settings: Settings, archive: Path, name: str, cwd: Path, run: Run) -> bool | None:
     """True/False from the entry's magic, None when it could not be extracted."""
-    if _extract(settings, archive, [name], cwd, run) is False:
+    extracted = _extract(settings, archive, [name], cwd, run)
+    if extracted is False:
         return None
     try:
-        return _head(cwd / _local(name)) == SCRIPT_MAGIC
+        if _head(cwd / _local(name)) == SCRIPT_MAGIC:
+            return True
     except OSError:
         return None
+    return None if extracted is None else False  # after an error, a file without the magic may be a damaged script
 
 
 def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = subprocess_run) -> bool | None:
@@ -137,8 +161,7 @@ def is_script_archive(settings: Settings, archive: Path, work: Path, run: Run = 
     script archive nor evidence of a media one, and `extract_scripts` reports it instead of skipping it silently.
     """
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        folder = Path(tmp)
+    with scratch(work) as folder:
         names = _list(settings, archive, folder, run)
         if names is None:
             return None

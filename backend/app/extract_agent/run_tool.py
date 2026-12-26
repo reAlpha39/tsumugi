@@ -46,6 +46,8 @@ def prepare_run(ctx: ToolContext, args: dict) -> Prepared:
         path, asks = runnable(ctx.roots, program)
         if path.suffix.lower() in {'.bat', '.cmd'}:
             raise ToolError('Windows batch files cannot be run without a shell')
+        if path.name.lower() == 'msg_tool.exe' and arguments[:1] != ['unpack']:  # `pack` could write over a game file
+            raise ToolError('msg_tool.exe may only unpack')
         check_args(ctx.roots, arguments)
         raw_cwd = args.get('cwd', str(ctx.roots.work))
         if not isinstance(raw_cwd, str):

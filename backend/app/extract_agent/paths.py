@@ -88,7 +88,7 @@ def check_args(roots: Roots, args: list[str]) -> None:
             continue
         try:
             path = resolve(roots, candidate)
-            if not path.exists():
+            if not path.is_file():  # an unpacker writes into a folder it is given, so an existing one counts as an output
                 resolve(roots, candidate, write=True)
         except (PathRefused, OSError, ValueError) as exc:
             raise PathRefused(f'Argument refused: {arg}') from exc

@@ -23,7 +23,7 @@ SPACE_FACTOR = 2.2
 SPACE_SPARE = 1024**3  # a small BGI archive grew 10.7 times
 MISSING = "msg-tool is not installed"
 
-_SUMMARY = re.compile(r"OK: \d+, Ignored: \d+, Error: (\d+), Warning: \d+")
+_SUMMARY = re.compile(r"OK: (\d+), Ignored: \d+, Error: (\d+), Warning: \d+")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
@@ -37,7 +37,15 @@ def unpack_command(settings: Settings, archive: Path, folder: Path, *flags: str)
 
 def failed(returncode: int, lines: list[str], summary: dict | None = None) -> bool:
     last = _SUMMARY.fullmatch(lines[-1].strip()) if lines else None
-    return returncode != 0 or last is None or last[1] != "0"
+    return returncode != 0 or last is None or last[2] != "0"
+
+
+def not_there(lines: list[str], archive: Path, files: int) -> str | None:
+    """What to say when msg-tool counted more files than are on disk. `OK` counts the archive too."""
+    counted = int(_SUMMARY.fullmatch(lines[-1].strip())[1]) - 1
+    if counted <= files:
+        return None
+    return f"msg-tool counted {counted} files in {archive.name} and {files} are there; two names may differ only in case"
 
 
 def hashed_name(name: str) -> str:
@@ -91,5 +99,10 @@ def unpack(settings: Settings, archive: Path, folder: Path, run: Callable[[list[
         log(f"msg-tool could not unpack {archive.name}: {lines[-1] if lines else 'no output'}")
         return None
     names = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+    if not names:
+        log(f"msg-tool found no files in {archive.name}")
+        return None
     log(f"msg-tool unpacked {len(names)} files from {archive.name}")
+    if missing := not_there(lines, archive, len(names)):
+        log(missing)
     return names
