@@ -32,7 +32,7 @@ For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAG
 ## Requirements
 
 - Windows 10 or 11 (the bundled tools and the game launcher are Windows only)
-- .NET Framework 4.8 (for GARbro)
+- .NET Framework 4.7.2 or newer (for GARbro; current Windows 10 and 11 include it)
 - At least one runner: `agy` or the Codex CLI, signed in, or an OpenAI-compatible API key
 - Only for a source checkout: Python 3.12 or newer, Node.js and npm (a release zip has everything built in)
 
@@ -83,7 +83,8 @@ Tsumugi ships third-party binaries, each under its own license:
 |---|---|
 | [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`) | MIT |
 | Cxdec_Tools by bfloat16 | MIT |
-| [GARbro](https://github.com/morkt/GARbro) console | MIT; it includes NAudio, Ms-PL |
+| [GARbro-Mod](https://github.com/crskycode/GARbro) console, a fork of [GARbro](https://github.com/morkt/GARbro) | MIT; its libraries are listed in `tools/GARbro/LICENSES-libraries.txt` |
+| [msg-tool](https://github.com/lifegpc/msg-tool), from [our fork](https://github.com/reAlpha39/msg-tool) | GPL-3.0 (source on the release page) |
 | [KrkrPatch](https://github.com/crskycode/KrkrPatch) | GPL-3.0 (source included) |
 | [xp3-brute](https://github.com/xmoezzz/xp3-brute), from [our fork](https://github.com/reAlpha39/xp3-brute) | GPL-2.0 (source on the release page); it includes [Unicorn](https://github.com/unicorn-engine/unicorn) |
 
@@ -91,7 +92,7 @@ A release zip also holds Python (PSF license) and the Python packages the backen
 
 Tsumugi's readers for BGI, AdvHD, Yu-ris, Artemis and Kirikiri `.scn` scripts follow `VNTextPatch` from [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (MIT, `tools/LICENSE-VNTranslationTools.txt`); the program itself is not included.
 
-Versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
+Which tool runs when, versions, checksums, license files and our changes are in [tools/README.md](tools/README.md).
 
 ## License
 

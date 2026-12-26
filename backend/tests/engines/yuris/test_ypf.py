@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.engines.yuris.ypf import YpfEntry, YpfFormatError, read_ypf, write_ypf
+from app.engines.yuris.ypf import NotYpfError, YpfEntry, YpfFormatError, read_names, read_ypf, write_ypf
 from tests.helpers.ypf import _swap, build_ypf
 
 SCENARIO = "ysbin/yst00001.ybn"
@@ -410,3 +410,33 @@ def test_inflation_stops_at_the_declared_size(tmp_path):
     path.write_bytes(bytes(data))
     with pytest.raises(YpfFormatError, match="past its declared size"):
         read_ypf(path)
+
+
+# A name's length, and the byte that stands for it before the XOR, as real archives of each version store it.
+@pytest.mark.parametrize("version, length, swapped", [
+    (500, 10, 0x03), (500, 17, 0x18), (500, 20, 0x2E), (500, 24, 0x11), (500, 25, 0x19), (500, 46, 0x14), (500, 72, 0x48),
+    (499, 10, 0x0A), (499, 17, 0x19), (499, 20, 0x14), (499, 25, 0x11), (499, 46, 0x32), (499, 72, 0x03),
+])
+def test_version_500_swaps_name_lengths_through_its_own_table(tmp_path, version, length, swapped):
+    name = "a" * (length - 4) + ".png"
+    path = tmp_path / "cg.ypf"
+    write_ypf(path, [_entry(name), _entry("cg/next.png")], version=version, key=0xFF)
+    assert path.read_bytes()[0x20 + 4] == swapped ^ 0xFF
+    assert read_names(path) == [name, "cg/next.png"]
+    assert [e.name for e in read_ypf(path).entries] == [name, "cg/next.png"]
+
+
+@pytest.mark.parametrize("data", [b"\x00\x00\x01\xba" + b"\x21" * 60, b"\x00\x05\x16\x07" + b"\x00" * 60, b"junk", b""])
+def test_a_file_that_is_no_archive_is_told_apart_from_a_damaged_one(tmp_path, data):
+    path = tmp_path / "op.ypf"
+    path.write_bytes(data)
+    with pytest.raises(NotYpfError):
+        read_names(path)
+
+
+def test_a_damaged_archive_is_not_taken_for_another_kind_of_file(tmp_path):
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB"})
+    path.write_bytes(path.read_bytes()[:20])
+    with pytest.raises(YpfFormatError) as failure:
+        read_names(path)
+    assert not isinstance(failure.value, NotYpfError)

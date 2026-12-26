@@ -1,5 +1,22 @@
 # Bundled tools
 
+**Extract with bundled tools** runs these, in this order. It stops at the first one whose scripts pass the check, and a tool
+only reads the game folder:
+
+| Engine | Order |
+|---|---|
+| Kirikiri | GARbro, msg-tool, Cxdec_Tools, xp3-brute |
+| BGI, Artemis | GARbro; msg-tool for an archive GARbro could not read whole |
+
+The other engines need no program from this folder. The rest here: `KirikiriDescrambler` opens scrambled `.ks` files,
+`Xp3Pack` builds a Kirikiri patch, `version.dll` or KrkrPatch loads it in the game, and `version.dll` also does Dump by
+playing.
+
+**A Tsumugi release needs two source files beside its zip,** because the GPL asks for the source of the programs we changed:
+
+- `msg-tool-v0.4.0-alpha.3-tsumugi.1-source.tar.gz`, from [the msg-tool fork's release](https://github.com/reAlpha39/msg-tool/releases/tag/v0.4.0-alpha.3-tsumugi.1)
+- `xp3brute-v0.3.7-tsumugi.1-source.tar.xz`, from [the xp3-brute fork's release](https://github.com/reAlpha39/xp3-brute/releases/tag/v0.3.7-tsumugi.1)
+
 ## KirikiriTools
 
 Binaries from [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools), release tag `1.7`
@@ -95,7 +112,8 @@ Run the tool on every AdvHD game's program you have, and add a shape only when t
 [Cxdec_Tools](https://github.com/1F1E33-float32/Cxdec_Tools), commit `c25804340610`, MIT license: see
 `Cxdec_Tools/LICENSE-Cxdec_Tools.txt`. The repository was gone from GitHub on 2026-12-23. This is our build, not a release asset (the project publishes none), built with
 `cargo build --release` using `rustc 1.97.1 (8bab26f4f 2026-07-14)`, stable MSVC x86_64.
-It unpacks Wamsoft Hxv4 archives statically, taking the key from the game exe; tested on D.C.5 FL.
+It unpacks Wamsoft Hxv4 archives statically, taking the key from the game exe; tested on seven games, D.C.5 FL first. It
+runs after msg-tool, which reads the same archives faster, and is what reads them when `msg_tool.exe` is missing.
 
 SHA-256 (`shasum -a 256`):
 
@@ -111,7 +129,8 @@ license: see `GARbro/LICENSE-GARbro.txt`. The files are the release's own, not o
 for the many games it knows by name, choosing the scheme from the game exe beside the archive; tested on Kirikiri, BGI and
 Artemis games. An archive it does not know prints `unknown format`, and it exits 0 whatever happens. It replaced our build
 of the original GARbro (`b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0`) on 2026-12-26; every format type of that build is still
-there except `ARC/ZENOS`.
+there except `ARC/ZENOS`. [`reAlpha39/GARbro`](https://github.com/reAlpha39/GARbro) is an untouched fork that holds this
+commit, in case the original goes away.
 
 Taken from `GARbro-Mod-1.0.2.3.zip` (SHA-256 `1c84d4b9485372729fc0b8825c87e63064033fbfdfbb07c9b536ff74041411d1`), 59 of its
 files:
@@ -200,9 +219,16 @@ e862283d9714bc4247cf28d08af245f19dbedd9ae99a0f6cb422b92fbbd7b58b  tools/GARbro/x
 
 [msg-tool](https://github.com/lifegpc/msg-tool) is the second tool of Extract with bundled tools: for Kirikiri games it runs
 between GARbro and Cxdec_Tools, and for BGI and Artemis it unpacks an archive GARbro could not read whole. If the file is
-missing, the job logs that the step was skipped and goes on.
+missing, the job logs that the step was skipped and goes on. On a Kirikiri game one archive gets 3 minutes.
 
-The executable is `v0.4.0-alpha.3-tsumugi.1` of [our fork](https://github.com/reAlpha39/msg-tool), because the original writes
+When you run it by hand (`msg_tool.exe unpack <archive> <folder>.x`):
+
+- It exits 0 even when files fail. Read its last line, `OK: N, Ignored: N, Error: N, Warning: N`; `OK` counts the archive too.
+- It drops the last extension of the output folder's name, so add one, such as `.x`.
+- Always name the output folder. Without it, the files land beside the archive, in the game folder.
+- For a Kirikiri archive add `--xp3-no-mdf-decompress --xp3-no-simple-crypt`, or the scripts differ from the originals.
+
+The executable is `v0.4.0-alpha.3-tsumugi.1` (branch `tsumugi`) of [our fork](https://github.com/reAlpha39/msg-tool), because the original writes
 a file outside the output folder when an archive names it so, and links `libsteamless`, whose license (CC BY-NC-ND 4.0) does
 not go with the GPL. `msg-tool/CHANGES-TSUMUGI.md` lists every change. It is GPL-3.0-or-later (`msg-tool/COPYING`);
 `LICENSES.txt` covers the parts inside it. Its complete source, with every package, is
@@ -237,8 +263,8 @@ d98d3dd930a7f6926b375ac259143aca03224bcd55b37072a208da2eef865634  tools/msg-tool
 ## xp3-brute
 
 [xp3-brute](https://github.com/xmoezzz/xp3-brute) is the last step of Extract with bundled tools on a Kirikiri game: it
-runs the game's own decryption module in an emulator. Most games do not need it: GARbro, Cxdec_Tools or the plain and
-single-byte XOR reader in `extract_attempts.py` come first. If the file is missing, the job logs that the step was
+runs the game's own decryption module in an emulator. Most games do not need it: GARbro, msg-tool, Cxdec_Tools or
+the plain and single-byte XOR reader in `extract_attempts.py` come first. If the file is missing, the job logs that the step was
 skipped and goes on.
 
 The executable is `v0.3.7-tsumugi.1` of [our fork](https://github.com/reAlpha39/xp3-brute), because one built from upstream may not be

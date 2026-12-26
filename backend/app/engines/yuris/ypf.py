@@ -30,10 +30,16 @@ _TAIL_SIZE = 0x12
 # list of pairs, so the same call swaps and unswaps.
 _SWAP_TABLE = bytes([0x03, 0x48, 0x06, 0x35, 0x0C, 0x10, 0x11, 0x19, 0x1C, 0x1E, 0x09, 0x0B, 0x0D, 0x13, 0x15,
                      0x1B, 0x20, 0x23, 0x26, 0x29, 0x2C, 0x2F, 0x2E, 0x32])
+_SWAP_TABLE_500 = bytes([0x03, 0x0A, 0x06, 0x35, 0x09, 0x0B, 0x0C, 0x10, 0x0D, 0x13, 0x11, 0x18, 0x14, 0x2E, 0x15,
+                         0x1B, 0x1C, 0x1E, 0x20, 0x23, 0x26, 0x29, 0x2C, 0x2F])  # version 500, the last one known
 
 
 class YpfFormatError(Exception):
     """The file is not a readable YPF archive."""
+
+
+class NotYpfError(YpfFormatError):
+    """The file does not start as a YPF archive: a game may name a video `op.ypf`."""
 
 
 @dataclass(frozen=True)
@@ -109,11 +115,11 @@ def read_ypf(path: Path) -> YpfArchive:
 def _parse_header(data: bytes, size: int | None = None) -> tuple[int, int, int]:
     """`size` is the file's length, given when `data` holds only its first 32 bytes."""
     size = len(data) if size is None else size
+    if data[:len(MAGIC)] != MAGIC:
+        raise NotYpfError(f"not a YPF archive (bad magic {data[:len(MAGIC)]!r})")
     if size < _HEADER_SIZE or len(data) < _HEADER.size:
         raise YpfFormatError(f"truncated archive: {size} bytes is shorter than a YPF header")
-    magic, version, count, directory_size = _HEADER.unpack_from(data)
-    if magic != MAGIC:
-        raise YpfFormatError(f"not a YPF archive (bad magic {magic!r})")
+    _, version, count, directory_size = _HEADER.unpack_from(data)
     if count < 0:
         raise YpfFormatError(f"negative entry count {count}")
     if not _HEADER_SIZE <= directory_size <= size:
@@ -140,7 +146,7 @@ def write_ypf(path: Path, entries: list[YpfEntry], *, version: int, key: int) ->
         # The checksum is the tail's last field; anything between it and _TAIL is version padding,
         # which the reader also drops, so it is written as zeroes.
         tail += bytes(tail_size - _TAIL.size - 4) + struct.pack("<I", entry.checksum)
-        directory += (struct.pack("<I", entry.name_hash) + bytes([_swap(len(raw)) ^ 0xFF])
+        directory += (struct.pack("<I", entry.name_hash) + bytes([_swap(len(raw), version) ^ 0xFF])
                       + bytes(b ^ key for b in raw) + tail)
         body += stored + trailer
         offset += len(stored) + len(trailer)
@@ -198,7 +204,7 @@ def _parse_directory(data: bytes, version: int, count: int, directory_size: int)
         if pos + _ENTRY_HEAD.size > directory_size:
             raise YpfFormatError(f"directory entry at {pos} runs past the stated directory size")
         name_hash, stored_len = _ENTRY_HEAD.unpack_from(data, pos)
-        name_len = _swap(stored_len ^ 0xFF)
+        name_len = _swap(stored_len ^ 0xFF, version)
         pos += _ENTRY_HEAD.size
         if name_len == 0 or pos + name_len + tail_size > directory_size:
             raise YpfFormatError(f"directory entry at {pos} has an impossible name length {name_len}")
@@ -215,11 +221,12 @@ def _parse_directory(data: bytes, version: int, count: int, directory_size: int)
     return entries
 
 
-def _swap(byte: int) -> int:
-    index = _SWAP_TABLE.find(bytes([byte]))
+def _swap(byte: int, version: int) -> int:
+    table = _SWAP_TABLE_500 if version >= 500 else _SWAP_TABLE
+    index = table.find(bytes([byte]))
     if index < 0:
         return byte
-    return _SWAP_TABLE[index - 1] if index % 2 else _SWAP_TABLE[index + 1]
+    return table[index - 1] if index % 2 else table[index + 1]
 
 
 def _guess_key(entries: list[_RawEntry]) -> int:
