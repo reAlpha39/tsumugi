@@ -193,7 +193,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **Tray icon instead of a terminal window**: no exe has been built from `main` yet; build one, then Quit during a run and with a job page open; a launched game keeps running after Quit.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
 - **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
 - **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
