@@ -17,7 +17,7 @@ AI agents translate, review and fix the lines. Lines that come through clean are
 ## What you need
 
 - Windows 10 or 11
-- .NET Framework 4.7.2 or newer (included in current Windows)
+- .NET Framework 4.8 or newer (included in current Windows)
 - At least one AI runner: the `agy` CLI or the Codex CLI, signed in, or the API key of any OpenAI-compatible service. The game's text is sent to the runners you pick.
 
 ## Install
