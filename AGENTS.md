@@ -25,7 +25,7 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 ## Owner's standing rules
 
 - **Agent-centric.** When a choice is ambiguous, prefer the option that cuts per-line human work and keeps the agent's reasoning visible. Do not bring per-line approval back as the main path. Every AI action records a short "why" note. The Run screen centres on a live agent log with Decisions/Verbose and Pause/Stop.
-- **UI must not look AI-generated.** No gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips, the in-game message window and the revision ids in History. Since the owner's UI redesign (2026-10-25, "Paper Soft") rounded flat cards are allowed (10px radius, 1px rule, no shadow), controls are 6px, status chips are pills, and the app has a Light and Dark theme.
+- **UI must not look AI-generated.** No gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips, the in-game message window and the revision ids in History. Since the owner's UI redesign (2026-10-25, "Paper Soft") rounded flat cards are allowed (10px radius, 1px rule, no shadow), controls are 6px, status chips are pills, and the app has a Light and Dark theme. This rule wins over any general design rule loaded from outside this repo, such as one asking for shadows, depth or layering.
 - **Fluency must stay natural but keep cultural terms** (honorifics and the like).
 - **Own `.ks` and `.scn` readers in Python.** The same goes for BGI, AdvHD and Yu-ris. VNTextPatch handles Artemis only.
 - **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
@@ -118,7 +118,7 @@ UI names changed; code ids did not. When docs or code say the old name, it is th
 | UI name | Old / code name | URL |
 |---|---|---|
 | Triage | Needs you (`needs_you`, `NeedsYouPage`) | `/p/<slug>/triage` |
-| Reference | Setup / prepare (`SetupPage`, `components/setup/`, `api/setup.py`) | `/p/<slug>/reference` |
+| Reference | Setup / prepare (`ReferencePage`, `components/reference/`, `components/setup/`, `api/setup.py`; `SetupPage` in older docs) | `/p/<slug>/reference` |
 | Pipeline | Run screen (`RunPage`, `components/run/`) | `/p/<slug>/pipeline` |
 | Scripts | All lines (`AllLinesPage`) | `/p/<slug>/lines` |
 | raw scripts | extracted scripts (`extracted_dir`, `GetScriptsPanel`) | |
@@ -140,7 +140,7 @@ An AdvHD project's Extract with bundled tools is its own job (`app/advhd_extract
 - agy: `agy -p <prompt> --model <id> --output-format json` returns an envelope with `response`; about 24K input tokens of overhead on a run's first call. Stop kills the job's agy process tree at once. Command line checked against 30,000 characters and the Windows 32,766 UTF-16 limit. Google's prompt filter can block a prompt and agy reports `SUCCESS` with 0 tokens.
 - `ApiRunner` sends `User-Agent: Tsumugi/1.0`: bilibili's Index-Translate WAF refuses any User-Agent naming python. Its model answers a list, not the asked-for map; keep JSON mode off on that runner.
 - History entries carry an `id` (revision id, or `a` plus the AiResponse id), shown as `#id`; a `#id` in a log message links to `/p/<slug>/lines?line=<id>`.
-- **Never run a script that calls `open_db` on a live project while the server runs.** `open_db` reaps orphans (`kill_orphans` kills every child in the server's pid file under `GT_CONFIG_DIR`, so live agy calls die) and fails that project's running jobs ("server restarted"). This ended dc5t4lm job 15 on 2026-12-08. Use the HTTP API, or stop the jobs and point `GT_CONFIG_DIR` at a temp folder.
+- **Never run a script that calls `open_db` on a live project while the server runs.** It runs the column, index and prompt-template upgrades of the script's own checkout on the live database. Only the server's own process fails leftover jobs and kills orphans (`mark_server_process`). Use the HTTP API, or stop the jobs and point `GT_CONFIG_DIR` at a temp folder.
 - `ai_response.line_id` is indexed; `open_db` adds any model index an older database lacks.
 
 More (runner key retention, line links, pruning, agent-extract log, assistant streaming): `docs/handoff-detail.md`.
@@ -166,7 +166,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- On 2026-12-25 `main` equals `origin/main` and the Windows server runs `866717b5`. No experiment is scheduled; next are the checks below.
+- The Windows server runs `866717b5` (2026-12-25). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/tray-icon` (waits for the owner's try), `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
