@@ -13,7 +13,7 @@ from app.engines.yuris import script
 from app.engines.yuris.adapter import (
     COMMAND_LIST, _basename, _command_names, _is_engine_file, _is_script, _scripts, archive_order,
 )
-from app.engines.yuris.ypf import YpfFormatError, read_names, read_ypf
+from app.engines.yuris.ypf import NotYpfError, YpfFormatError, read_names, read_ypf
 
 Log = Callable[[str], None]
 
@@ -37,17 +37,26 @@ def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
     """Every .ybn entry of every archive that holds one, later archives overriding earlier ones by basename.
     Archives are probed by their entry names, so the 1.6 GB `cg.ypf` is never read whole and the script
     archive is found whatever it is called. The archives read come back with the scripts: the build takes its
-    version, key and entry metadata from them."""
+    version, key and entry metadata from them. A file that is no archive (a video named `op.ypf`) is skipped; a damaged
+    archive is not, because it may hold scripts."""
     excluded = {_basename(name) for name in exclude_archives}  # a recorded slot is `pac/update1.ypf`
     archives = sorted((p for p in game_path.rglob("*.ypf") if p.name.lower() not in excluded), key=archive_order)
     chosen: dict[str, tuple[Path, str]] = {}
     read: list[Path] = []
     for archive in archives:
         try:
-            # read_names already turns the archive's `\` into `/`; normalise again so the check never depends on it
-            rels = [_safe_relative(rel.replace("\\", "/")) for rel in read_names(archive) if _is_script(rel)]
+            names = read_names(archive)
+        except NotYpfError:
+            log(f"Skipped {archive.name}: it is not a YPF archive")
+            continue
         except YpfFormatError as e:
             raise ImportFailed(archive.name, 0, f"cannot read archive: {e}") from e
+        if story := [n for n in names if n.lower().startswith("scenario/") and n.lower().endswith(".txt")]:
+            # such a game's `.ybn` files hold only menu text: an import of them would look finished without the story
+            raise ImportFailed(archive.name, 0,
+                               f"the story is in {len(story)} .txt files (scenario/), which Tsumugi cannot read")
+        # read_names already turns the archive's `\` into `/`; normalise again so the check never depends on it
+        rels = [_safe_relative(rel.replace("\\", "/")) for rel in names if _is_script(rel)]
         if rels:
             read.append(archive)
             log(f"Read {len(_scripts(rels))} scripts from {archive.name}")

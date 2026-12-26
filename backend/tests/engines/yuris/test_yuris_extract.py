@@ -176,9 +176,40 @@ def test_a_game_without_scripts_fails(tmp_path):
 
 def test_an_unreadable_archive_is_a_named_failure(tmp_path):
     g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)})
-    (g / "pac" / "update2.ypf").write_bytes(b"junk" * 32)
+    broken = build_ypf(g / "pac" / "update2.ypf", {"ysbin/yst00001.ybn": story(ENTRIES)})
+    broken.write_bytes(broken.read_bytes()[:40])
     with pytest.raises(ImportFailed, match="cannot read archive"):
         extract(g)
+
+
+@pytest.mark.parametrize("name, data", [
+    ("op.ypf", b"\x00\x00\x01\xba" + b"\x21" * 60),  # a video, as euphoria names its films
+    ("._data.ypf", b"\x00\x05\x16\x07" + b"\x00" * 60),  # what macOS leaves beside a copied file
+])
+def test_a_ypf_that_is_no_archive_is_skipped_and_logged(tmp_path, name, data):
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)})
+    (g / "pac" / name).write_bytes(data)
+    lines = []
+    got = extract(g, log=lines.append)
+    assert got.entries == {"ysbin/yst00001.ybn": ENTRIES}
+    assert [a.name for a in got.archives] == ["data.ypf"]
+    assert f"Skipped {name}: it is not a YPF archive" in lines
+
+
+def test_a_story_kept_in_txt_files_fails_and_says_so(tmp_path):
+    """Its `.ybn` files hold only menu text, so an import of them would look finished without the story."""
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)}, name="bn.ypf")
+    build_ypf(g / "pac" / "sc.ypf", {"scenario/1_01.txt": b"text", "scenario/1_02.txt": b"text"}, version=500)
+    with pytest.raises(ImportFailed) as failure:
+        extract(g)
+    assert failure.value.relative_path == "sc.ypf"
+    assert failure.value.reason == "the story is in 2 .txt files (scenario/), which Tsumugi cannot read"
+
+
+def test_a_txt_file_outside_the_scenario_folder_does_not_stop_the_import(tmp_path):
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": story(ENTRIES)})
+    build_ypf(g / "pac" / "vo.ypf", {"voice/ori/list.txt": b"text"})
+    assert extract(g).entries == {"ysbin/yst00001.ybn": ENTRIES}
 
 
 def test_each_archive_holding_a_script_is_read_once(tmp_path, monkeypatch):
