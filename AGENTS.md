@@ -167,7 +167,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 ## Where things stand
 
 - The Windows server runs `866717b5` (2026-12-25). No experiment is scheduled; next are the checks below.
-- **Local branches not on `main`:** `feat/tray-icon` (waits for the owner's try), `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
+- **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
 ### Open field checks
@@ -194,6 +194,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
+- **Tray icon instead of a terminal window**: build the exe from `main`; Quit during a run and with a job page open; a launched game keeps running after Quit.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
 - **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
 - **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
