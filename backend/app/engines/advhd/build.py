@@ -18,7 +18,7 @@ import shutil
 from dataclasses import replace
 from pathlib import Path
 
-from app.engines.advhd.arc import ArcEntry, read_arc, write_arc
+from app.engines.advhd.arc import ArcEntry, ArcFormatError, read_arc, write_arc
 from app.engines.yuris.adapter import _inside
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,10 @@ def build_archives(scripts_dir: Path, workdir: Path) -> Path:
         if not exported:
             continue  # nothing translated here: the game keeps its own archive
         original = _original(workdir / "source", entry)
-        entries = read_arc(original)
+        try:
+            entries = read_arc(original)
+        except ArcFormatError as e:  # an extraction that GARbro or msg-tool had to help with
+            raise RuntimeError(f"cannot read {entry['rel']} to build the patch from it: {e}") from e
         packed = _repack(entries, exported, entry["rel"])
         target = _target(scripts_dir, entry["rel"])
         target.parent.mkdir(parents=True, exist_ok=True)

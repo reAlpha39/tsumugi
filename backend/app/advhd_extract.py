@@ -1,6 +1,6 @@
 """Extract with bundled tools for an AdvHD game: our own reader unpacks each script archive into dump/ for the shared
 import, at `<archive stem>/<name>.ws2`, with `archives.json` naming the archives the build will repack and the folder
-each one's scripts sit in. No outside tool runs.
+each one's scripts sit in. GARbro and msg-tool run only for an archive our reader cannot open.
 
 Same shape as the BGI and Yu-ris jobs: the tree is staged first and copied into dump/ only after the last archive, so a
 Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the game folder.
@@ -17,12 +17,13 @@ from sqlalchemy import update
 
 from app import cxdec_extract as cx
 from app.api.projects import _project_lock
-from app.bgi_extract import Stopped
+from app.bgi_extract import Stopped, job_runner
 from app.core.config import Settings
+from app.core.proc import ToolStillRunning
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
-from app.engines import archive_swap
+from app.engines import archive_swap, unpack
 from app.engines.advhd import extract
 from app.engines.advhd.adapter import script_archives
 from app.engines.base import ImportFailed
@@ -55,7 +56,7 @@ def start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int:
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         try:  # reads each archive's index only, so it is cheap inside the request
-            found = script_archives(game_path, _known_archives(ctx.dir))
+            found = script_archives(game_path, _known_archives(ctx.dir), keep_broken=True)
         except ImportFailed as e:
             raise HTTPException(status_code=409, detail=f"{e.relative_path}: {e.reason}") from e
         if not found:
@@ -105,7 +106,7 @@ def _write_stage(stage: Path, got: extract.Extracted, game_path: Path) -> None:
     (stage / MANIFEST).write_text(json.dumps({"archives": record}), encoding="utf-8")
 
 
-def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path, installed_files: dict) -> str:
+def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path, installed_files: dict) -> str:
     """Unpacks the archives and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status. Each
     archive is read from the game's own copy: while our patch is installed the archive itself holds our English, and
     extracting that would orphan every Japanese line."""
@@ -116,13 +117,18 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path, inst
         rel = archive.relative_to(game_path).as_posix()
         return archive_swap.original_for_read(archive, installed_files.get(rel), rel)
 
+    def log(message: str) -> None:
+        _log(ctx, job_id, "info", message)
+
     try:
-        got = extract.extract_scripts(game_path, lambda message: _log(ctx, job_id, "info", message), read_from,
-                                      _known_archives(ctx.dir))
+        got = extract.extract_scripts(game_path, log, read_from, _known_archives(ctx.dir),
+                                      unpack.with_tools(settings, work / "tools", job_runner(ctx, job_id), log))
         _check_stage_keys(got)  # before anything is written: the stage tree would lose a file
     except ImportFailed as e:
         _log(ctx, job_id, "failed", f"{e.relative_path}: {e.reason}" if e.relative_path else e.reason)
         return "done_with_errors"
+    if got.by_tool:
+        _log(ctx, job_id, "guard", unpack.build_refuses(got.by_tool))
     stage = work / "stage"
     _write_stage(stage, got, game_path)
     # `_publish` swaps the whole tree in, so a re-extraction leaves no stale archive folder or script behind.
@@ -131,7 +137,7 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path, inst
 
 def run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
     with _fails_job_on_error(ctx, job_id):
-        outcome = "cancelled"
+        cleanup, outcome = True, "cancelled"
         try:
             with ctx.Session() as db:
                 db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running", started_at=datetime.now(UTC)))
@@ -144,14 +150,18 @@ def run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> N
                     outcome = "failed"
                 else:
                     try:
-                        outcome = _extract(ctx, job_id, game_path, ctx.dir / WORK, installed_files)
+                        outcome = _extract(ctx, settings, job_id, game_path, ctx.dir / WORK, installed_files)
                     except Stopped:
                         outcome = "cancelled"
+                    except ToolStillRunning:
+                        cleanup = False
+                        raise
                     except OSError as e:
                         _log(ctx, job_id, "failed", f"The scripts could not be extracted: {e}")
                         outcome = "done_with_errors"
         finally:
-            cx._cleanup(ctx, job_id, WORK)
+            if cleanup:
+                cx._cleanup(ctx, job_id, WORK)
         if outcome == "import":
             outcome = "cancelled" if cx._status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id)
         with ctx.Session() as db:

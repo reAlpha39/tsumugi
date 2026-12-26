@@ -138,6 +138,7 @@ def test_a_failing_step_names_the_step_and_the_tool_output(siglus_fake, tmp_path
     with pytest.raises(ImportFailed) as e:
         extract_scenes(a_pck(tmp_path), tmp_path / "wx", lambda _: None, siglus_fake.run)
     assert "siglus-ssu -x failed (exit 2): " in e.value.reason
+    assert e.value.relative_path == "Scene.pck"  # the error names what could not be extracted
     assert "cannot unpack" in e.value.reason
     siglus_fake.plan(profile=2, scenes=SCENES, fail="m")
     with pytest.raises(ImportFailed) as e:

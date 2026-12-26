@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import struct
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -436,12 +436,14 @@ def read_archive_scripts(
     *,
     skip_paths: set[Path] | frozenset[Path] = frozenset(),
     archive_override: Mapping[Path, Path] | None = None,
+    unread: Callable[[Path, str], dict[str, bytes]] = lambda archive, reason: {},
 ) -> tuple[list[tuple[str, bytes, Path]], list[Path]]:
     """Every `.ks` across the game's archives, later archives overriding earlier ones case-insensitively.
 
     Returns `(winning [(name, decrypted_bytes, source_archive)], ks_archives)`. `skip_paths` ignores archives
     entirely (for example a patch slot we installed); `archive_override` reads a path in their place (for
-    example a `.tsumugi-orig` backup).
+    example a `.tsumugi-orig` backup). `unread` is told of an archive that cannot be read, or not whole, and why; the
+    scripts it returns are used, else those that could be read.
     """
     game_path = Path(game_path)
     skip = set(skip_paths)
@@ -455,22 +457,25 @@ def read_archive_scripts(
         if not read_path.is_file():
             continue
         data = read_path.read_bytes()
-        entries = bundle.lsts.get(archive.stem.lower())
-        if entries is None:
-            try:
-                entries = parse_toc(data)
-            except HibikiFormatError:
-                continue
-        had_ks = False
-        for entry in entries:
-            if not entry.name.lower().endswith(".ks") or entry.offset + entry.size > len(data):
-                continue
-            payload = xor_payload(data[entry.offset:entry.offset + entry.size], bundle.key)
-            winning[entry.name.lower()] = (entry.name, payload, archive)
-            had_ks = True
-        if had_ks:
+        scripts, problem = _scripts(data, bundle.lsts.get(archive.stem.lower()), bundle.key)
+        if problem:
+            scripts = unread(read_path, problem) or scripts
+        for name, payload in scripts.items():
+            winning[name.lower()] = (name, payload, archive)
+        if scripts:
             ks_archives.append(archive)
     return list(winning.values()), ks_archives
+
+
+def _scripts(data: bytes, entries: list[DatEntry] | None, key: bytes) -> tuple[dict[str, bytes], str]:
+    """The archive's readable `.ks` files, and why it is not all of them ("" when it is)."""
+    try:
+        wanted = [e for e in (parse_toc(data) if entries is None else entries) if e.name.lower().endswith(".ks")]
+    except HibikiFormatError as e:
+        return {}, str(e)
+    whole = [e for e in wanted if e.offset + e.size <= len(data)]
+    problem = f"{len(wanted) - len(whole)} of its scripts run past the end of the file" if len(whole) < len(wanted) else ""
+    return {e.name: xor_payload(data[e.offset:e.offset + e.size], key) for e in whole}, problem
 
 
 def choose_patch_slot(

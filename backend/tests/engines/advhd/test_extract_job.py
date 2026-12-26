@@ -1,5 +1,5 @@
 """The AdvHD extraction job: our reader unpacks the script archives into a staged tree that moves into dump/, and
-the shared import follows. The tool folder is empty throughout: no outside tool runs."""
+the shared import follows. The tool folder is empty throughout: GARbro and msg-tool are missing here."""
 
 import hashlib
 import json
@@ -250,11 +250,11 @@ def test_an_archive_that_is_gone_does_not_fail(make, run_job):
     assert files_under(dump_dir(ctx)) == ["Rio1.arc", "Rio1/01_00.ws2", "archives.json"]
 
 
-@pytest.mark.parametrize("content", [BROKEN_INDEX, NOT_AN_ARC], ids=["index", "header"])
-def test_start_answers_409_naming_a_broken_archive(make, queue_job, run_job, content):
+def test_start_answers_409_naming_an_archive_that_lost_its_header(make, queue_job, run_job):
+    """One with a broken index is the job's to report, after GARbro and msg-tool (`test_unpack_engines.py`)."""
     ctx, game = make(STORY)
     assert job_of(ctx, run_job(ctx))[0].status == "done"  # the import records Rio1.arc as known
-    (game / "Rio1.arc").write_bytes(content)
+    (game / "Rio1.arc").write_bytes(NOT_AN_ARC)
     with pytest.raises(HTTPException) as refused:
         queue_job(ctx)
     assert refused.value.status_code == 409 and refused.value.detail.startswith("Rio1.arc: ")

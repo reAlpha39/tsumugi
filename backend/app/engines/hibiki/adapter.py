@@ -48,6 +48,7 @@ from app.engines.hibiki.ks import parse_ks, rewrite_ks
 from app.engines.hibiki.row_cap import RowCapError, patch_row_cap
 from app.engines.import_log import EventLog as _EventLog, ImportCancelled
 from app.engines.kirikiri.ks_parser import ParseError
+from app.engines.unpack import for_import
 from app.engines.yuris.adapter import _copy_in_place, _inside, _is_ours, _sha256
 
 # Dump by playing and Let an agent extract are Kirikiri's; a hibiki game's scripts are read directly from its archives.
@@ -368,9 +369,21 @@ class HibikiAdapter(EngineAdapter):
                 skip, override = _excluded_state(workdir, game_path, exclude_archives)
             else:
                 skip, override = _patch_state(workdir, game_path)
+            unreadable: list[str] = []
+            tools = for_import(self.settings, workdir, log, cancelled)
+
+            def unread(archive: Path, reason: str) -> dict[str, bytes]:
+                try:
+                    return tools(archive, lambda name: name.lower().endswith(".ks"), reason)
+                except ImportFailed as e:  # a game without an `init.txt` may hold a `.dat` that is no archive
+                    unreadable.append(archive.name)
+                    log.add("guard", f"could not read {archive.name}: {e.reason}. Scripts in it are missing from this "
+                                     "import", data={"unreadable": {archive.name: e.reason}})
+                    return {}
+
             try:
                 winning, ks_archives = read_archive_scripts(game_path, bundle, skip_paths=skip,
-                                                            archive_override=override)
+                                                            archive_override=override, unread=unread)
             except (HibikiFormatError, OSError) as e:
                 raise ImportFailed("", 0, f"cannot read the game's archives: {e}") from e
             log.add("info", f"read {len(ks_archives)} archive(s) with {len(winning)} .ks script(s)",
@@ -441,7 +454,7 @@ class HibikiAdapter(EngineAdapter):
             except BaseException:
                 shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
                 raise
-            return ImportResult(files, False, events=log.events)
+            return ImportResult(files, False, unreadable=unreadable, events=log.events)
         except ImportFailed as e:
             if not e.events:
                 where = f"{e.relative_path}:{e.line_no}" if e.line_no else e.relative_path

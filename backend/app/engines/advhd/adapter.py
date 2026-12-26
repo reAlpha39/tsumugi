@@ -63,11 +63,12 @@ def broken_archive(archive: Path, error: ArcFormatError) -> ImportFailed:
     return ImportFailed(archive.name, 0, str(error).removeprefix(f"{archive.name}: "))
 
 
-def script_archives(game_path: Path, known: frozenset[str] = frozenset()) -> list[Path]:
+def script_archives(game_path: Path, known: frozenset[str] = frozenset(), *, keep_broken: bool = False) -> list[Path]:
     """The archives holding at least one `.ws2`. Only each archive's index is read (`list_names`), never a payload, so
     this is cheap enough to run inside a request.
 
     An archive that cannot be read is an `ImportFailed`, not left out: an extraction without it would orphan its lines.
+    With `keep_broken` it is in the list, for a caller that has another way to open it.
     `known` names the archives the last extraction read (from the game folder, `/`), so one of them that lost its header
     counts too; any other `.arc` without one is not ours."""
     wanted = {rel.lower() for rel in known}
@@ -81,7 +82,9 @@ def script_archives(game_path: Path, known: frozenset[str] = frozenset()) -> lis
             if any(is_script_entry(name) for name in list_names(path)):
                 found.append(path)
         except ArcFormatError as e:
-            raise broken_archive(path, e) from e
+            if not keep_broken:
+                raise broken_archive(path, e) from e
+            found.append(path)
     return found
 
 

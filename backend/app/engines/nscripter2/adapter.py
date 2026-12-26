@@ -27,6 +27,7 @@ from app.engines.nscripter2 import build, install
 from app.engines.nscripter2.game_files import META_FILE, GameFiles, game_state, is_game_folder, read_game_files
 from app.engines.nscripter2.markup import UnknownMarkup, to_plain
 from app.engines.nscripter2.script import Scene, ScriptError, Text, read_box, read_scenes
+from app.engines.unpack import Unpack, for_import
 
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an NScripter2 game's scripts are read directly from its "
@@ -107,7 +108,8 @@ class NScripter2Adapter(EngineAdapter):
         """
         log = EventLog(on_event)
         try:
-            return _import(Path(game_path), workdir, installed_files or {}, log, cancelled)
+            tools = for_import(self.settings, workdir, log, cancelled)
+            return _import(Path(game_path), workdir, installed_files or {}, log, cancelled, tools)
         except ImportFailed as e:
             if not e.events:
                 where = e.relative_path
@@ -170,12 +172,12 @@ def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
 
 def _import(
     game_path: Path, workdir: Path, installed: Mapping[str, str], log: EventLog,
-    cancelled: Callable[[], bool] | None,
+    cancelled: Callable[[], bool] | None, unpack: Unpack,
 ) -> ImportResult:
     stage = workdir / "source.new"
     shutil.rmtree(stage, ignore_errors=True)
     _check_cancelled(cancelled)
-    game = read_game_files(game_path, installed)
+    game = read_game_files(game_path, installed, unpack)
     _log_sources(game, log)
     hearts = _check_root(game)
     try:
