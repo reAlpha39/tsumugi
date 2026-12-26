@@ -1,14 +1,11 @@
 import pytest
 
-from app.core.config import load_settings
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.psb import Psb, PsbError
 from app.engines.kirikiri.scn import (
-    VNTEXTPATCH,
     entry_hash,
     fancy_quotes,
     from_kag,
-    insert,
     read,
     to_kag,
     to_psb,
@@ -70,20 +67,6 @@ def test_scn_text_survives_the_mask_unmask_round_trip(s):  # a leading `*;@` or 
 
 def test_entry_hash_covers_speaker():
     assert entry_hash("少女", "x") != entry_hash(None, "x")
-
-
-def test_insert_passes_paths_as_single_arguments(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args: calls.append((name, args)))
-    scn, js, out = tmp_path / "ゲーム フォルダ", tmp_path / "j", tmp_path / "o ut"
-    insert(load_settings(), scn, js, out)
-    assert calls == [(VNTEXTPATCH, ["insertlocal", str(scn), str(js), str(out)])]
-
-
-def test_insert_creates_the_folder_vntextpatch_writes_to(tmp_path, monkeypatch):  # it fails without it
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args: None)
-    insert(load_settings(), tmp_path / "s", tmp_path / "j", tmp_path / "o")
-    assert (tmp_path / "o").is_dir()
 
 
 def scn_file(texts=(), selects=(), info=()):  # one scene; `info` becomes selectInfo.select

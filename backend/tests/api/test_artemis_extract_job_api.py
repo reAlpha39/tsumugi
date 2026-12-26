@@ -12,9 +12,8 @@ from app.db.models import Job
 @pytest.fixture
 def artemis_url(app, client, tmp_path, monkeypatch):
     tools = tmp_path / "tools"
-    for name in ("GARbro/GARbro.Console.exe", "VNTextPatch/VNTextPatch.exe"):
-        (tools / name).parent.mkdir(parents=True, exist_ok=True)
-        (tools / name).write_bytes(b"fake")
+    (tools / "GARbro").mkdir(parents=True)
+    (tools / "GARbro/GARbro.Console.exe").write_bytes(b"fake")
     app.state.settings = app.state.settings.model_copy(update={"tool_dir": tools})
     game = tmp_path / "artemis-game"
     game.mkdir()

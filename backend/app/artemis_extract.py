@@ -1,5 +1,5 @@
-"""Extract with bundled tools for an Artemis game: GARbro lists and unpacks each `.pfs` archive, VNTextPatch reads each
-`.ast` and the Lua reader parses each `scenario/*.lua` in-process, and the tree lands in dump/ for the shared import:
+"""Extract with bundled tools for an Artemis game: GARbro lists and unpacks each `.pfs` archive, each `.ast` and
+`scenario/*.lua` is read in-process, and the tree lands in dump/ for the shared import:
 `<rel>` and `<rel>.json` at the entry's own path (`script/scene_a.ast`, `scenario/01/a.lua`).
 
 Same shape as the Yu-ris job (`yuris_extract`): stop-aware tool calls, the tree staged first and copied into dump/ only
@@ -28,7 +28,6 @@ from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.artemis.extract import Extracted, extract_scripts
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
-from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.extracting import _import_dump, _log
 from app.garbro import GARBRO
 from app.projects import ProjectContext, check_inputs
@@ -48,8 +47,7 @@ def start_artemis_extract(ctx: ProjectContext, settings: Settings) -> int:
         check_inputs(game_path, None, None)
         if not ArtemisAdapter(settings).identify(game_path):
             raise HTTPException(status_code=409, detail="no .pfs archive in the game folder")
-        for tool in (GARBRO, VNTEXTPATCH):  # a missing tool must not surface mid-run
-            tool_path(settings, tool)
+        tool_path(settings, GARBRO)  # a missing tool must not surface mid-run
         job = Job(stage="extract", runner={"name": "cxdec"}, scope={}, options={"extract": True, "method": "cxdec"}, log=[])
         db.add(job)
         db.commit()

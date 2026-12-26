@@ -4,11 +4,8 @@ GARbro lists and extracts an archive's entries; only `.ast` and `scenario/*.lua`
 media entries and `system\\*.lua` are never written. There is no decompress-and-sniff probe as BGI needs: a `.pfs` is
 a script archive when its listing holds `.ast` or `scenario/*.lua` entries, and the archive name alone says nothing.
 
-An `.ast` is read one script per VNTextPatch call. A `.lua` is parsed in-process (`lua_scenario`), so the Lua path runs
-no subprocess for text and a Stop has nothing to kill there.
-
-`extractlocal` is all-or-nothing: one script it cannot read aborts the call and writes no JSON for any file in it
-(measured: `toshi_19.ast` on Toshiue Kanojo 2). So it is always called on exactly one file.
+An `.ast` (`ast_script`) and a `.lua` (`lua_scenario`) are both read in-process, so GARbro is the only tool a Stop has
+to kill.
 
 Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with
 fakes: the extraction job passes a stop-aware runner (Stop and the job deadline kill the tool), and `subprocess_run`
@@ -22,17 +19,13 @@ from pathlib import Path
 
 from app import garbro
 from app.core.config import Settings
-from app.core.tools import tool_path
 from app.engines.artemis import lua_scenario
-from app.engines.artemis.adapter import is_ast, pfs_archives, read_entries
+from app.engines.artemis.adapter import is_ast, pfs_archives
+from app.engines.artemis.ast_script import AstError, parse
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
 from app.engines.bgi.extract import Run, _extract, _list, _local, subprocess_run
-from app.engines.kirikiri.scn import VNTEXTPATCH
 
-# `subprocess_run` is re-exported on purpose: the export's read-back looks it up on this module at call time, so a
-# test can replace it here.
-TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
 ENGINE_SCRIPTS = ".asb"  # `system\\ui.asb` and friends: engine and menu bytecode, never story text
 
 Log = Callable[[str], None]
@@ -48,35 +41,20 @@ class Extracted:
     unreadable: list[str]
 
 
-def read_one(settings: Settings, rel: str, data: bytes, work: Path, run: Run) -> tuple[list[dict] | None, str]:
-    """`extractlocal` on exactly one script, in its own folder.
-
-    The entries (`[]` when it read the script and found no strings), or None with the reason. The tool exits 0 even
-    when it cannot read a script, writing no JSON, so its output is the only sign it parsed one: `Total lines` with
-    no JSON is a stub, and anything else is a failure.
-    """
-    work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        folder = Path(tmp)
-        script_dir, json_dir = folder / "script", folder / "json"
-        script_dir.mkdir()
-        json_dir.mkdir()  # VNTextPatch fails if its output folder is missing
-        (script_dir / Path(rel).name).write_bytes(data)  # extractlocal only reads the extensions it knows
-        command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(script_dir), str(json_dir)]
-        returncode, lines = run(command, folder)
-        path = json_dir / f"{Path(rel).stem}.json"
-        if path.is_file():
-            entries = read_entries(path)
-            return (entries, "") if entries is not None else (None, "VNTextPatch wrote a JSON that cannot be read")
-        if returncode != 0 or not any(TOTAL_LINES in line for line in lines):
-            return None, _message(lines)
-        return [], ""
-
-
-def _message(lines: list[str]) -> str:
-    """The tool's own last word: its output lists the files it looked at before saying what went wrong."""
-    said = [line.strip() for line in lines if line.strip()]
-    return said[-1] if said else "VNTextPatch could not read it"
+def _read_script(rel: str, data: bytes, log: Log) -> tuple[list[dict] | None, bool, int]:
+    """One script's entries (None when its reader refused it), whether it is in the older `.ast` layout, and how
+    many of its `text` and `select` parts gave no entry."""
+    if rel.lower().endswith(".lua"):
+        found = lua_scenario.read_entries(data)
+        if found is None:
+            log(f"The Lua reader could not read {rel}: not a scenario this reader understands")
+        return found, False, 0
+    try:
+        script = parse(data)
+    except AstError as e:
+        log(f"Could not read {rel}: {e}")
+        return None, False, 0
+    return script.entries(), script.older_layout, script.unread
 
 
 def extract_scripts(
@@ -84,7 +62,7 @@ def extract_scripts(
 ) -> Extracted:
     """Every readable `.ast` and `scenario/*.lua` script of the game's `.pfs` archives, and what could not be read.
 
-    A script neither the tool nor the Lua reader could read is skipped and named in `unreadable`, because one bad
+    A script its reader could not read is skipped and named in `unreadable`, because one bad
     scene must not cost the whole run. Nothing readable at all is an `ImportFailed`: a game whose scripts are all
     unreadable must say so rather than import an empty project.
     """
@@ -92,7 +70,7 @@ def extract_scripts(
     taken: dict[str, bytes] = {}  # lower-cased rel -> the bytes that won it
     rels: dict[str, str] = {}  # lower-cased rel -> the rel as the winning entry spells it
     failed: list[str] = []  # an archive that would not list or come out, or a name GARbro would not write
-    unreadable: list[str] = []  # a rel VNTextPatch or the Lua reader refused (nothing supersedes it: the loop is done)
+    unreadable: list[str] = []  # a rel its reader refused (nothing supersedes it: the loop is done)
     not_scripts: list[str] = []  # a `.lua` that is not a scenario table; named only when nothing at all was read
     for archive in pfs_archives(game_path):
         with tempfile.TemporaryDirectory(dir=work) as tmp:
@@ -149,24 +127,29 @@ def extract_scripts(
         raise ImportFailed("", 0, "no story scripts (.ast or scenario/*.lua) in the game's .pfs archives")
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
+    older: list[str] = []  # read, but in a layout without entries we can take
+    unread: dict[str, int] = {}  # rel -> its parts that gave no entry
     for key in sorted(taken):
         rel = rels[key]
-        if rel.lower().endswith(".lua"):
-            reader = "The Lua reader"
-            if not lua_scenario.is_scenario(rel, taken[key]):  # `scenario/label.lua` is a label index, not a script
-                log(f"Skipped {rel}: not a scenario table")
-                not_scripts.append(rel)
-                continue
-            entries_or_none, message = lua_scenario.read_entries(taken[key]), "not a scenario this reader understands"
-        else:
-            reader = "VNTextPatch"
-            entries_or_none, message = read_one(settings, rel, taken[key], work, run)
-        if entries_or_none is None:
+        if rel.lower().endswith(".lua") and not lua_scenario.is_scenario(rel, taken[key]):
+            log(f"Skipped {rel}: not a scenario table")  # `scenario/label.lua` is a label index, not a script
+            not_scripts.append(rel)
+            continue
+        found, older_layout, skipped = _read_script(rel, taken[key], log)
+        if skipped:
+            unread[rel] = skipped
+        if older_layout:
+            older.append(rel)
+        if found is None:
             unreadable.append(rel)
-            log(f"{reader} could not read {rel}: {message}")
             continue
         scripts[rel] = taken[key]
-        entries[rel] = entries_or_none
+        entries[rel] = found
+    if older:
+        log(f"{len(older)} scripts are in an older layout without astver, which Tsumugi does not read: {named(older)}")
+    if unread:
+        count, where = sum(unread.values()), named(list(unread))
+        log(f"{count} blocks in {len(unread)} scripts hold text or choices in a form Tsumugi does not read: {where}")
     unreadable.extend(reported)
     if not scripts:  # nothing readable at all: say so rather than import an empty project
         raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable) or not_scripts))}")

@@ -18,7 +18,7 @@ from app.engines.base import ImportFailed, NeedsExtraction, promote_source
 from app.engines.bgi.adapter import _nothing_read
 from app.importer import apply_import
 from app.projects import create_project
-from tests.engines.artemis.helpers import SCENE_A, SCENE_B, render
+from tests.engines.artemis.helpers import SCENE_A, SCENE_B, ast_bytes
 
 
 def adapter() -> ArtemisAdapter:
@@ -34,7 +34,7 @@ def extracted(tmp_path, scripts: dict[str, list | str | None]):
     for rel, entries in scripts.items():
         target = folder / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(render(entries if isinstance(entries, list) else []))
+        target.write_bytes(ast_bytes(entries if isinstance(entries, list) else []))
         if isinstance(entries, str):
             target.with_name(target.name + ".json").write_text(entries, encoding="utf-8")
         elif entries is not None:
@@ -52,7 +52,7 @@ def test_imports_messages_with_slot_one_as_speaker(tmp_path):
     folder = extracted(tmp_path, {"script/scene_a.ast": SCENE_A})
     (file,) = import_folder(folder, tmp_path).files
     assert file.relative_path == "script/scene_a.ast"
-    assert file.source_sha256 == hashlib.sha256(render(SCENE_A)).hexdigest()
+    assert file.source_sha256 == hashlib.sha256(ast_bytes(SCENE_A)).hexdigest()
     assert len(file.messages) == 4
     assert [(m.ordinal, m.line_type, m.speaker_raw) for m in file.messages] == [
         (0, "narration", None),
@@ -63,7 +63,7 @@ def test_imports_messages_with_slot_one_as_speaker(tmp_path):
     assert "《すずめ》" in file.messages[3].source_raw  # ruby is a reading hint for the pipeline
     assert [m.source_hash for m in file.messages] == [entry_hash(entry) for entry in SCENE_A]
     stage = tmp_path / "w/source.new"
-    assert (stage / "script/scene_a.ast").read_bytes() == render(SCENE_A)
+    assert (stage / "script/scene_a.ast").read_bytes() == ast_bytes(SCENE_A)
     assert json.loads((stage / "script/scene_a.ast.json").read_text("utf-8")) == SCENE_A
 
 
@@ -103,14 +103,15 @@ def test_unknown_markup_is_unreadable(tmp_path, caplog):
 
 
 def test_every_script_empty_says_no_text(tmp_path):
-    """Real Eroge Situation 2: the text is in the scripts but in a per-language table VNTextPatch cannot read."""
+    """Real Eroge Situation 2: the text is in the scripts but in a per-language table of an older layout."""
     folder = extracted(tmp_path, {"script/a.ast": [], "script/b.ast": [], "script/c.ast": []})
     with pytest.raises(ImportFailed) as failed:
         import_folder(folder, tmp_path)
     assert failed.value.reason == artemis_adapter.NO_TEXT
     assert failed.value.reason != _nothing_read([])
     assert "story text outside its scripts" not in failed.value.reason  # the false claim
-    assert "text[N].ja" in failed.value.reason
+    assert "the extraction log names it" in failed.value.reason
+    assert "a layout Tsumugi reads" in failed.value.reason and "another layout" in failed.value.reason
     assert not (tmp_path / "w/source.new").exists()
 
 

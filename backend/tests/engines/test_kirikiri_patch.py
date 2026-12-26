@@ -14,11 +14,6 @@ from tests.fakes import fake_scn
 from tests.fixtures import SAMPLE_CONFIG, ks_bytes
 
 
-@pytest.fixture(autouse=True)
-def no_vntextpatch(monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda *args, **kwargs: pytest.fail("VNTextPatch ran"))
-
-
 def test_export_writes_only_changed_files_flat(tmp_path, imported_workdir):
     workdir, regions = imported_workdir  # sample at source/scenario/first.ks, SAMPLE_CONFIG
     out = tmp_path / "patch"
