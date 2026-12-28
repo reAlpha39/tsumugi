@@ -299,6 +299,35 @@ def scenes(world):
     return SimpleNamespace(common=common, first=first, between=between, last=last)
 
 
+def test_a_route_the_guard_keeps_out_whole_is_named_in_the_log_once(world, codex):
+    ids = world.script("nana_h01.ks")
+    world.route("Nana", ids)
+    for _ in range(2):  # Continue does not say it again
+        assert world.run() == "done"
+        [event] = world.events()
+        assert (event.message, event.line_ids) == (
+            "100 lines of the routes stay out of the session because of the content guard: Review and Escalate take "
+            "them as usual", ids)
+    assert codex.calls == [] and world.job.summary["route_review"] == {"selected": 0}
+    assert world.accounted(ids) == ids
+
+
+def test_one_line_the_guard_keeps_out(world, nana):
+    world.edit(nana[40], source_raw="nakedの話")
+    world.run()
+    assert world.log().count("1 line of the routes stays out of the session because of the content guard: Review and "
+                             "Escalate take it as usual") == 1
+    assert world.accounted(nana) == [nana[40]]
+
+
+def test_with_the_guard_off_an_h_scene_is_read_and_nothing_is_said(world):
+    ids = world.script("nana_h01.ks")
+    world.route("Nana", ids)
+    world.run(route_guard=False)
+    assert world.asked() == [ids]
+    assert not any("content guard" in message for message in world.log())
+
+
 def test_no_line_kept_from_codex_is_in_any_text_that_goes_out(world, codex, scenes):
     doubted, kept_out = scenes.last[1], scenes.last[2]
     change(world.db, doubted, flags=[{"stage": "review", "author": "t", "note": f"Proposed: {SECRET}"}])
@@ -310,7 +339,7 @@ def test_no_line_kept_from_codex_is_in_any_text_that_goes_out(world, codex, scen
     assert world.asked("closing") == [[doubted]]
     assert "an earlier step was not sure of this line" in codex.calls[-1].text
     assert world.accounted(scenes.first + scenes.last) == [scenes.first[2], kept_out]
-    assert "Nana: 2 lines not read with the route: kept from Codex by the content guard" in world.log()
+    assert "Nana: 2 lines not read with the route: kept out of the session by the content guard" in world.log()
 
 
 def test_a_word_that_only_the_row_as_sent_holds_keeps_the_line_out(world, codex, nana):
@@ -318,7 +347,7 @@ def test_a_word_that_only_the_row_as_sent_holds_keeps_the_line_out(world, codex,
     world.edit(nana[40], source_raw="タイ　クイズ")
     assert world.run() == "done"
     assert sum(world.asked(), []) == [*nana[:25], *nana[56:]]
-    assert "Nana: 31 lines not read with the route: kept from Codex by the content guard" in world.log()
+    assert "Nana: 31 lines not read with the route: kept out of the session by the content guard" in world.log()
     assert world.accounted(nana) == nana[25:56]
 
 

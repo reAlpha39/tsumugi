@@ -14,13 +14,14 @@ from app.translation.explicit import GuardRow, kept_out
 from app.translation.review import review_candidates, select_review_lines
 
 
-def route_line_ids(db: Session, job: Job) -> frozenset[int]:
-    """The live lines of the run's routes that are not kept from Codex, whatever their status or the run's scope.
-    Judged without their English, so a line stays in its group from the start of the run to the end."""
+def _split(db: Session, job: Job) -> tuple[frozenset[int], frozenset[int]]:
+    """The live lines of the run's routes, whatever their status or the run's scope: those a session may read, and those
+    the content guard keeps out of it. Judged without their English, so a line stays in its group from the start of the
+    run to the end."""
     options = job.options or {}
     scripts = {script for route in options.get("routes") or [] for script in route["scripts"]}
     if not scripts:
-        return frozenset()
+        return frozenset(), frozenset()
     rows = (
         db.query(ScriptFile.relative_path, Line.id, Line.speaker_raw, Line.source_raw)
         .join(Line, Line.file_id == ScriptFile.id)
@@ -30,11 +31,17 @@ def route_line_ids(db: Session, job: Job) -> frozenset[int]:
     )
     ids = frozenset(row.id for row in rows)
     if not options.get("route_guard", True):  # a run that does not say counts as guarded
-        return ids
-    return ids.difference(*(
+        return ids, frozenset()
+    out = frozenset().union(*(
         kept_out(path, [GuardRow(row.id, row.speaker_raw, row.source_raw, None) for row in script])
         for path, script in groupby(rows, key=lambda row: row.relative_path)
     ))
+    return ids - out, out
+
+
+def route_line_ids(db: Session, job: Job) -> frozenset[int]:
+    """The lines of the run's routes that a session may read: see `_split`."""
+    return _split(db, job)[0]
 
 
 def answered_in_run(db: Session, job: Job, ids: frozenset[int], stage: str) -> frozenset[int]:
@@ -66,6 +73,19 @@ def select_route_lines(db: Session, job: Job) -> tuple[list[Line], int]:
     told = {line.id for line in reviewable} if was_told else set()
     skipped = len(taken.keys() - lines.keys() - told)
     return sorted(lines.values(), key=lambda line: (line.file_id, line.ordinal)), skipped
+
+
+def guarded_route_lines(db: Session, job: Job) -> frozenset[int]:
+    """The lines Route review would read if the content guard did not keep them out: Review or Escalate would take them
+    now, or first Review of this run has already read them."""
+    _, out = _split(db, job)
+    if not out:
+        return out
+    scope, options = job.scope or {}, job.options or {}
+    config = parser_config(db.query(Project).one())
+    taken = (*review_candidates(db, scope, options), *escalate_candidates(db, scope, options))
+    left = {line.id for line in taken if line.id in out and _parses(line, config)}
+    return answered_in_run(db, job, out, "review") | left
 
 
 def unread_route_lines(db: Session, job: Job) -> list[Line]:

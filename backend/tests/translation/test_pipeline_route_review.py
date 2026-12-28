@@ -324,6 +324,41 @@ def test_a_rereview_of_repairs_alone_sends_them_as_it_always_did(run, codex):  #
     assert [ids for slot, ids in play.calls if slot == "review"][-1] == [around[1], around[-2]]
 
 
+@pytest.fixture
+def guarded(play):
+    """The lines the content guard keeps out of a route of 300: an explicit one with 15 on either side, and an h-scene
+    script."""
+    assert play.run.client.put("/api/settings/cli-content-guard", json={"cli": "codex", "enabled": True}).is_success
+    with play.ctx.Session() as db:
+        db.get(Line, play.nana[100]).source_raw = "ナナの♥"
+        scene = add_script(db, "nana_h01.ks", [f"夜の{n}行目" for n in range(30)])
+        scripts = [play.script, db.get(Line, scene[0]).file_id]
+    play.set(routes=[{"name": "Nana", "before": [], "scripts": scripts}])
+    return [*play.nana[85:116], *scene]
+
+
+STAY_OUT = ("61 lines of the routes stay out of the session because of the content guard: Review and Escalate take them "
+            "as usual")
+
+
+def test_the_log_names_the_route_lines_the_content_guard_keeps_out(play, codex, guarded):  # noqa: F811
+    """First Review has read them by the time Route review starts, so no stage would take them any more."""
+    jid = play.run.start()
+    assert play.asked("review") == [*play.plain, *guarded]
+    assert play.read() == [i for i in play.nana if i not in guarded] and len(play.read()) == 239
+    assert [event for event in play.log(jid, "route_review") if "content guard" in event[0]] == [(STAY_OUT, guarded)]
+    assert play.strip(jid)["route_review"] == (239, 239)
+    play.assert_all_done(jid)
+
+
+def test_continue_does_not_name_them_again(play, codex, guarded):  # noqa: F811
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    play.go_on(jid)
+    assert [event for event in play.log(jid, "route_review") if "content guard" in event[0]] == [(STAY_OUT, guarded)]
+    play.assert_all_done(jid)
+
+
 # --- Stop and Continue ---
 
 

@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import event
 
-from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.db.models import AiResponse, Job, Line, Project, Revision, ScriptFile
 from app.importer import ORPHANED
 from app.translation.pipeline import run_job
 from app.translation.route_select import (
     answered_in_run,
+    guarded_route_lines,
     route_line_ids,
     select_route_lines,
     settled_in_run,
@@ -190,6 +191,27 @@ def test_route_review_takes_what_review_and_escalate_would(db, standing, options
     names = {line_id: name for name, line_id in standing.items()}
     taken = [names[i] for i in ids_of(select_route_lines(db, job)[0])]
     assert taken == ["clean", "both", "failing", "flagged", "back", *more]
+
+
+@pytest.mark.parametrize("options, more", [({}, []), ({"review_accepted": True}, ["accepted"])])
+def test_the_lines_the_guard_keeps_out_are_those_route_review_would_have_read(db, standing, options, more):
+    """All of these stand in an h-scene script. First Review of this run comes before, and has read `clean` by now."""
+    db.query(ScriptFile).filter_by(relative_path="nana_a_01.ks").one().relative_path = "nana_a_h01.ks"
+    drafted(db, "menu_h01.ks")  # in no route
+    job = start(db, [standing["clean"]], **options)
+    answer(db, standing["clean"], "review", job=job)
+    taken = {name for name, line_id in standing.items() if line_id in guarded_route_lines(db, job)}
+    assert taken == {"clean", "both", "failing", "flagged", "back", *more}
+    assert select_route_lines(db, job) == ([], 0)
+
+
+def test_only_the_guard_keeps_lines_out_and_only_lines_of_the_run_that_parse(db):
+    scene, later = drafted(db, "nana_a_h01.ks", 3), drafted(db, "nana_a_h02.ks")
+    nana = drafted(db, "nana_a_01.ks")
+    change(db, scene[0], source_raw=BROKEN)
+    scope = {"file_ids": [db.get(Line, ids[0]).file_id for ids in (scene, nana)]}
+    assert guarded_route_lines(db, start(db, scene, later, nana, scope=scope)) == set(scene[1:])
+    assert guarded_route_lines(db, start(db, scene, later, nana, scope=scope, route_guard=False)) == frozenset()
 
 
 def test_route_review_stays_inside_the_run(db):

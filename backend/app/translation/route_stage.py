@@ -47,7 +47,7 @@ from app.translation.route_prompt import (
     worth_it,
 )
 from app.translation.route_rows import START_TOKENS, Loaded, Place, load_rows, part, start_of, why_stopped
-from app.translation.route_select import answered_in_run, route_line_ids, select_route_lines
+from app.translation.route_select import answered_in_run, guarded_route_lines, route_line_ids, select_route_lines
 from app.translation.route_session import RouteBases, RouteSession, SessionStale, StartFailed
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
@@ -154,7 +154,7 @@ class _Reader:
         loaded = load_rows(self.db, self.project, files, ask=self.left, guard=self.stage.guard)
         self._unread(loaded.broken, "the source no longer parses with the parser settings")
         self._unread((row.id for _, rows in loaded.scripts for row in rows if row.out),
-                     "kept from Codex by the content guard")
+                     "kept out of the session by the content guard")
         self.db.commit()
         return loaded
 
@@ -465,6 +465,12 @@ def _begin(
         lines = [line for line in lines if line.id not in read]
         continued = pipeline._continued(db, job, STAGE)
         skipped = 0 if continued else skipped  # told when the stage first started
+        # not `continued`: a stage without a line to read leaves only its key in the summary
+        guarded = frozenset() if STAGE in job.summary else guarded_route_lines(db, job)
+        if guarded:
+            stay, them = ("stays", "it") if len(guarded) == 1 else ("stay", "them")
+            record(db, job_id, STAGE, "info", f"{_lines(len(guarded))} of the routes {stay} out of the session because "
+                   f"of the content guard: Review and Escalate take {them} as usual", line_ids=sorted(guarded))
         if lines or skipped:
             files = {line.file_id for line in lines}
             count = sum(not files.isdisjoint(route["scripts"]) for route in routes)
