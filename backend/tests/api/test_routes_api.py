@@ -26,6 +26,14 @@ def test_routes_and_the_switch_round_trip(client, project_slug):
     assert after["routes"] == routes and after["route_review"] is True
 
 
+def test_spaces_around_a_route_name_are_not_stored(client, project_slug):
+    url = f"/api/projects/{project_slug}"
+    routes = [{"name": "Prologue "}, {"name": " Nana", "before": [" Prologue"]}]
+    assert client.patch(url, json={"routes": routes}).status_code == 200
+    assert client.get(url).json()["routes"] == [{"name": "Prologue", "before": [], "scripts": []},
+                                               {"name": "Nana", "before": ["Prologue"], "scripts": []}]
+
+
 def test_an_empty_list_clears_the_routes_and_a_patch_without_them_leaves_them(client, project_slug):
     url = f"/api/projects/{project_slug}"
     client.patch(url, json={"routes": [NANA]})

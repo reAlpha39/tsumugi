@@ -4,8 +4,9 @@ import re
 from collections import Counter
 from graphlib import CycleError, TopologicalSorter
 from os.path import commonprefix
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from app.importer import _file_key
 from app.translation.explicit import H_FILE
@@ -13,19 +14,22 @@ from app.translation.explicit import H_FILE
 MIN_LINES = 20  # a smaller group is a menu or a test script, not a route
 # Parts of a script name that say what kind of scene it is, not whose route.
 NOT_A_ROUTE = frozenset({"h", "sub", "ev", "ep", "after"})
-READ_FIRST = ("pro", "prologue", "op", "com", "common", "共通", "プロローグ", "start")
+# How the groups every route reads first begin, in story order.
+READ_FIRST = (("pro", "prologue", "プロローグ"), ("op", "start"), ("com", "common", "共通"))
+
+RouteName = Annotated[str, StringConstraints(strip_whitespace=True)]  # "Nana" and "Nana " would look like one route
 
 
 class StoryRoute(BaseModel):
-    name: str
-    before: list[str] = []  # the routes a reader has read when this one starts
+    name: RouteName
+    before: list[RouteName] = []  # the routes a reader has read when this one starts
     scripts: list[int] = []  # ScriptFile ids, in story order
 
 
 def check_routes(routes: list[StoryRoute], script_ids: set[int]) -> None:
     """Raises ValueError, with the text the owner sees, for routes that no run could read in order."""
     names = [route.name for route in routes]
-    if not all(name.strip() for name in names):
+    if not all(names):
         raise ValueError("Give every route a name.")
     for name, count in Counter(names).items():
         if count > 1:
@@ -57,19 +61,26 @@ def _group(name: str) -> str:
     return " ".join([word for word in words if word and word not in NOT_A_ROUTE][:2])
 
 
+def _rank(group: str) -> int:
+    """Where a group stands in the story: the opening it is named like, or after all of them."""
+    return next((rank for rank, starts in enumerate(READ_FIRST) if group.startswith(starts)), len(READ_FIRST))
+
+
 def suggest_routes(scripts: list[tuple[int, str, int]]) -> list[StoryRoute]:
     """Routes read from the script names, as (id, relative path, live lines). h-scenes and small groups stay out."""
-    files = sorted(((_file_key(path), script, lines) for script, path, lines in scripts), key=lambda f: _natural(f[0]))
+    files = sorted(((_file_key(path), script, lines) for script, path, lines in scripts if lines),
+                   key=lambda f: _natural(f[0]))
     stems = [name.split(".")[0] for name, _, _ in files]
     # The shared start never ends inside a word, or `ran` and `rena` would become `an` and `ena`.
     start = re.sub(r"[^\W\d_]+$", "", commonprefix(stems))
     groups: dict[str, list[tuple[int, int]]] = {}
     for stem, (name, script, lines) in zip(stems, files):
-        if (group := _group(stem[len(start):])) and not H_FILE.search(name):
+        group = _group(stem[len(start):]) or _group(stem)  # the shared start can be all the name a script has
+        if group and not H_FILE.search(name):
             groups.setdefault(group, []).append((script, lines))
     kept = {group: [script for script, _ in rows] for group, rows in groups.items()
             if sum(lines for _, lines in rows) >= MIN_LINES}
-    first = [group for group in kept if group.startswith(READ_FIRST)]
-    before = [group.title() for group in first]
-    return [StoryRoute(name=group.title(), scripts=kept[group]) for group in first] + [
-        StoryRoute(name=group.title(), before=before, scripts=ids) for group, ids in kept.items() if group not in first]
+    ordered = sorted(kept, key=_rank)
+    return [StoryRoute(name=group.title(), scripts=kept[group],
+                       before=[other.title() for other in ordered if _rank(other) < _rank(group)])
+            for group in ordered]

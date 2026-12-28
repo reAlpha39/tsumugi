@@ -17,6 +17,7 @@ def _route(name, before=(), scripts=()):
     ([_route("")], "Give every route a name."),
     ([_route("  ")], "Give every route a name."),
     ([_route("Nana"), _route("Nana")], 'Two routes are named "Nana".'),
+    ([_route("Nana"), _route("Nana ")], 'Two routes are named "Nana".'),
     ([_route("Nana", scripts=[1]), _route("Ran", scripts=[1])], "A script can be in one route only."),
     ([_route("Nana", scripts=[1, 1])], "A script can be in one route only."),
     ([_route("Nana", scripts=[9])], "A script in a route is not in this project."),
@@ -38,7 +39,7 @@ def test_check_routes_refuses_a_circle_of_three():
 def test_check_routes_accepts_no_routes_and_a_sound_list():
     check_routes([], {1})
     check_routes([_route("Prologue", scripts=[1]), _route("Nana", ["Prologue"], [2]),
-                  _route("Ran", ["Prologue", "Nana"])], {1, 2, 3})
+                  _route("Ran", [" Prologue", "Nana "])], {1, 2, 3})
 
 
 def _suggest(*names, lines=20):
@@ -76,6 +77,25 @@ def test_suggest_reads_names_in_either_case_as_one_group():
 def test_suggest_puts_an_opening_group_first(name):
     assert _suggest("anna_01.ks", f"{name}_01.ks") == [
         (name.capitalize(), [], [f"{name}_01.ks"]), ("Anna", [name.capitalize()], ["anna_01.ks"])]
+
+
+def test_suggest_lists_opening_groups_in_story_order_and_each_reads_the_earlier_ones():
+    names = ["common_01", "nana_01", "op_01", "pro_01", "prologue_01", "start_01"]
+    openings = ["Pro", "Prologue", "Op", "Start"]
+    assert [(name, before) for name, before, _ in _suggest(*names)] == [
+        ("Pro", []), ("Prologue", []), ("Op", ["Pro", "Prologue"]), ("Start", ["Pro", "Prologue"]),
+        ("Common", openings), ("Nana", [*openings, "Common"])]
+
+
+def test_suggest_uses_the_whole_name_when_the_shared_start_is_all_it_has():
+    assert _suggest("scene_01.ks", "scene_02.ks") == [("Scene", [], ["scene_01.ks", "scene_02.ks"])]
+    assert _suggest("nana_01.ks", "nana_02.ks", "nana_b_01.ks") == [
+        ("Nana", [], ["nana_01.ks", "nana_02.ks"]), ("B", [], ["nana_b_01.ks"])]
+
+
+def test_suggest_leaves_out_scripts_without_live_lines_before_it_reads_the_names():
+    scripts = [(1, "dc5_nana_01.ks", 20), (2, "dc5_nana_02.ks", 0), (3, "dc5_ran_01.ks", 20), (4, "title.ks", 0)]
+    assert suggest_routes(scripts) == [StoryRoute(name="Nana", scripts=[1]), StoryRoute(name="Ran", scripts=[3])]
 
 
 def test_suggest_leaves_out_a_group_under_20_lines():
