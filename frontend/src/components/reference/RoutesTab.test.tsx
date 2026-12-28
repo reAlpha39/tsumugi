@@ -71,7 +71,7 @@ test('a project without routes shows its scripts under Not in a route', async ()
 test('a script no route holds, such as a new one, shows under Not in a route', async () => {
   await renderPage(ROUTES, [...FILES, { ...FILES[4], id: 6, relative_path: 'after_story.ks.scn' }])
   await pick('Not in a route')
-  expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(expect.arrayContaining(['after_story40 lines', 'extra40 lines']))
+  expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(expect.arrayContaining(['1after_story40 lines', '2extra40 lines']))
 })
 
 test('a script that left the project is no unsaved edit', async () => {

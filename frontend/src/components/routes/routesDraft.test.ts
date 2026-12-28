@@ -122,14 +122,15 @@ describe('storyOrder', () => {
 })
 
 describe('scripts', () => {
-  test('a script moves up and down one place in its route', () => {
-    expect(scriptsOf(moveScript(draft, nana, 3, -1), nana)).toEqual([3, 2, 4])
-    expect(scriptsOf(moveScript(draft, nana, 3, 1), nana)).toEqual([2, 4, 3])
+  test('a script moves to another place in its route', () => {
+    expect(scriptsOf(moveScript(draft, nana, 3, 0), nana)).toEqual([3, 2, 4])
+    expect(scriptsOf(moveScript(draft, nana, 2, 2), nana)).toEqual([3, 4, 2])
+    expect(scriptsOf(moveScript(draft, nana, 4, 0), nana)).toEqual([4, 2, 3])
   })
 
-  test('the first script does not move up, nor the last one down', () => {
+  test('a place outside the route changes nothing', () => {
     expect(moveScript(draft, nana, 2, -1)).toEqual(draft)
-    expect(moveScript(draft, nana, 4, 1)).toEqual(draft)
+    expect(moveScript(draft, nana, 4, 3)).toEqual(draft)
   })
 
   test('scripts move to the end of another route in the order given', () => {
@@ -163,7 +164,7 @@ test('no change touches the draft it was given', () => {
   setReadFirst(draft, ran, prologue, true)
   storyOrder(draft)
   nearest(draft, ran)
-  moveScript(draft, nana, 3, 1)
+  moveScript(draft, nana, 3, 2)
   moveScripts(draft, [2], ran)
   unrouted(draft, files)
   expect(draft).toEqual(before)

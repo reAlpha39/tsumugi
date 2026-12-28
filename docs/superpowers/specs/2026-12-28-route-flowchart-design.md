@@ -14,6 +14,10 @@ Date: 2026-12-28. Status: approved by the owner on a mockup. Changes the page of
 - **Deleting a route** joins those after it to what it read first.
 - **The panel of the selected route** (name, Read first, scripts, Delete) stands right of the chart. Where the tab is narrower than 1,000 px (a window under about 1,250 px with the menu open) it stands below. Under 640 px the chart is a tree with one route a row.
 
+## Added the same day (owner)
+
+The scripts of a route are numbered, are dragged to another place in it, and Up and Down are arrow icons. In the narrow panel the line count stands under the name.
+
 ## Not in it
 
-Drag and drop, zoom, a library for charts, an own order for branches side by side.
+Dragging routes, or a script onto another route, zoom, a library for charts, an own order for branches side by side.
