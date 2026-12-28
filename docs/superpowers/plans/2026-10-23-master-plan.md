@@ -619,6 +619,10 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 **Status: built and field-checked on a second Windows server, on `feat/garbro-mod-msg-tool`.** Spec `specs/2026-12-26-garbro-mod-and-msg-tool-design.md`; plan `plans/2026-12-26-garbro-mod-and-msg-tool.md`. GARbro-Mod replaces GARbro, and msg-tool from our own fork runs before Cxdec_Tools and as the fallback for BGI and Artemis archives.
 
+## Route review (2026-12-28)
+
+**Status: built on `feat/route-review`, with one real run on a copy of `dc5t4lm`; Windows check open (see AGENTS.md).** Spec `specs/2026-12-28-route-review-design.md`; plans `plans/2026-12-28-route-review-a-backend.md` and `plans/2026-12-28-route-review-b-screens.md`. A switch per project: one Codex session reads each route in story order as the last check, in place of Review, Re-review and Escalate. Off by default; the owner's blind read comes before any other default. Not in it: routes proposed by a model, its prompts in Prompt Studio, assistant tools for routes.
+
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 
