@@ -2853,7 +2853,7 @@ def run_pipeline(
 
             if not options.get("route_review"):
                 tell_switched_off(ctx, job_id)
-            elif isinstance(review_runner, CodexRunner):  # else no route is in scope: the start was not refused
+            elif review_runner is not None:  # else no route is in scope: the start was not refused
                 stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
                 stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
                 if stopped:

@@ -10,6 +10,7 @@ from app.core import proc as procs
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.qc.rules import apply_qc
+from app.translation.agy_runner import AgyRunner
 from app.translation.codex_runner import CodexRunner
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import FakeRunner
@@ -997,7 +998,7 @@ def test_unknown_review_runner_is_409_before_job(client, project_slug):
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
 
 
-NEEDS_CODEX = "Route review needs a Codex runner for Review."
+NEEDS_REVIEW = "Route review needs a Review runner."
 
 
 @pytest.fixture
@@ -1008,9 +1009,10 @@ def routed(client, project_slug, db_for, monkeypatch):
         files = {"route": db.query(Line.file_id).order_by(Line.id).first()[0], "other": db.get(Line, other[0]).file_id}
     monkeypatch.setattr("app.api.jobs._launch", lambda *a: None)
     codex = CodexRunner(RunnerConfig(name="cx", type="codex", model="m"), None)
+    agy = AgyRunner(RunnerConfig(name="hy", type="agy", model="m"), None)
 
     def start(*, review="codex", switch=True, routes=("route",), scope=None, kind="pipeline"):
-        runners = {"review": {"codex": codex, "api": FakeRunner(), None: None}[review]}
+        runners = {"review": {"codex": codex, "agy": agy, "api": FakeRunner(), None: None}[review]}
         monkeypatch.setattr("app.api.jobs.runner_for", lambda _s, _p, stage: runners.get(stage, FakeRunner()))
         slots = {"draft": "d", **({"review": "r"} if review else {})}
         stories = [] if routes is None else [{"name": "Nana", "before": [], "scripts": [files[f] for f in routes]}]
@@ -1023,20 +1025,17 @@ def routed(client, project_slug, db_for, monkeypatch):
     return start
 
 
-@pytest.mark.parametrize("how", [
-    {"review": "api"}, {"review": None}, {"review": "api", "scope": ["route"]},
-    {"review": "api", "scope": ["other", "route"]},
-])
-def test_a_run_that_would_read_a_route_without_codex_is_a_409_before_any_job(client, project_slug, routed, how):
-    reply = routed(**how)
-    assert (reply.status_code, reply.json()["detail"]) == (409, NEEDS_CODEX)
+@pytest.mark.parametrize("how", [{}, {"scope": ["route"]}, {"scope": ["other", "route"]}])
+def test_a_run_that_would_read_a_route_with_review_off_is_a_409_before_any_job(client, project_slug, routed, how):
+    reply = routed(review=None, **how)
+    assert (reply.status_code, reply.json()["detail"]) == (409, NEEDS_REVIEW)
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
 
 
 @pytest.mark.parametrize("how", [
-    {}, {"scope": ["route"]}, {"review": "api", "switch": False}, {"review": "api", "routes": None},
-    {"review": "api", "routes": ()}, {"review": "api", "scope": ["other"]}, {"review": None, "scope": ["other"]},
-    {"review": "api", "kind": "jobs"},
+    {}, {"scope": ["route"]}, {"review": "api"}, {"review": "agy"}, {"review": None, "switch": False},
+    {"review": None, "routes": None}, {"review": None, "routes": ()}, {"review": None, "scope": ["other"]},
+    {"review": None, "kind": "jobs"},
 ])
 def test_any_other_run_starts_whatever_its_review_runner(routed, how):
     assert routed(**how).status_code == 201
@@ -1051,6 +1050,18 @@ def test_a_run_keeps_the_routes_and_the_content_guard_of_its_start(client, route
         options = db.get(Job, jid).options
         assert options["routes"] == db.query(Project).one().routes and options["routes"][0]["name"] == "Nana"
         assert (options["route_review"], options["route_guard"]) == (True, guard is True)
+
+
+@pytest.mark.parametrize("review, guarded, is_on", [
+    ("agy", "agy", True), ("agy", "codex", False), ("codex", "agy", False), ("api", "agy", False),
+])
+def test_the_guard_of_a_run_s_routes_is_that_of_the_cli_that_reads_them(
+    client, routed, project_slug, db_for, review, guarded, is_on,
+):
+    assert client.put("/api/settings/cli-content-guard", json={"cli": guarded, "enabled": True}).is_success
+    jid = routed(review=review).json()["id"]
+    with db_for(project_slug) as db:
+        assert db.get(Job, jid).options["route_guard"] is is_on
 
 
 @pytest.mark.parametrize("how, is_on", [({"switch": False}, False), ({"routes": None}, True)])

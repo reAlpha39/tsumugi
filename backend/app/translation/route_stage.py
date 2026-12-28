@@ -1,4 +1,4 @@
-"""Route review: a Codex session reads a route in story order, in place of Review, Re-review and Escalate for its lines.
+"""Route review: one session reads a route in story order, in place of Review, Re-review and Escalate for its lines.
 
 A route's worker plans sessions from the lines still to check, asks about 90 rows a message, saves each answer as it
 comes back, and ends a session with the lines still in doubt. What it cannot read stays as it is, so the later stages
@@ -26,10 +26,13 @@ from app.queries import line_id_in
 from app.routes import read_before
 from app.semantic_macros import with_semantic_rules
 from app.translation import pipeline
+from app.translation.agy_runner import AgyRunner
 from app.translation.codex_runner import CodexRunner
 from app.translation.escalate import select_escalate_lines
 from app.translation.events import record
 from app.translation.quota import QuotaGate
+from app.translation.route_agy_session import AgyRouteSession
+from app.translation.route_api_session import ApiRouteSession
 from app.translation.route_prompt import (
     CODEX_TOKENS,
     MESSAGE_ROWS,
@@ -49,7 +52,7 @@ from app.translation.route_prompt import (
 )
 from app.translation.route_rows import START_TOKENS, Loaded, Place, load_rows, part, start_of, why_stopped
 from app.translation.route_select import answered_in_run, guarded_route_lines, route_line_ids, select_route_lines
-from app.translation.route_session import RouteBases, RouteSession, SessionStale, StartFailed
+from app.translation.route_session import Conversation, RouteBases, RouteSession, SessionStale, StartFailed
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
 
@@ -95,6 +98,12 @@ class _Stage:
     routes: list[dict]
     line_ids: frozenset[int]  # every line of the routes, whatever its status
     left: frozenset[int]  # the lines to check
+
+
+def _open_session(runner: Runner, start: str, bases: RouteBases) -> Conversation:
+    if isinstance(runner, CodexRunner):
+        return RouteSession(runner, start, bases)
+    return AgyRouteSession(runner, start) if isinstance(runner, AgyRunner) else ApiRouteSession(runner, start)
 
 
 def _lines(count: int) -> str:
@@ -227,9 +236,10 @@ class _Reader:
         start = start_of(self.db, self.project, self.stage.line_ids, story, guard=self.stage.guard)
         ids = [line_id for span in spans for line_id in span.ids]
         unasked = [message._replace(rows=[row for row in message.rows if not row.ask]) for message in messages]
-        other = CODEX_TOKENS + sum(map(tokens, (start, self._instructions(), *map(message_text, unasked))))
+        own = CODEX_TOKENS if isinstance(self.run.runner, CodexRunner) else 0
+        other = own + sum(map(tokens, (start, self._instructions(), *map(message_text, unasked))))
         if worth_it(len(ids), other):
-            self._log(f"a session for {_lines(len(ids))} to check, start ~{tokens(start) + CODEX_TOKENS:,} tokens")
+            self._log(f"a session for {_lines(len(ids))} to check, start ~{tokens(start) + own:,} tokens")
             self.db.commit()
             self._session(start, spans)
         else:
@@ -238,7 +248,7 @@ class _Reader:
             self.db.commit()
 
     def _session(self, start: str, spans: list[_Span]) -> None:
-        session = RouteSession(self.run.runner, start, self.stage.bases)
+        session = _open_session(self.run.runner, start, self.stage.bases)
         has_answer = False
         try:
             for number, span in enumerate(spans, 1):
@@ -252,14 +262,14 @@ class _Reader:
                     self.db.commit()
                     if lost.ends_route:
                         break
-                    is_sent = True  # its rows are not told again: Codex refused them
+                    is_sent = True  # its rows are not told again: they were refused
                 if is_sent:
                     self.at = Place(span.script, span.end)
             if has_answer:
                 self._close(session)
-        except SessionStale:
+        except SessionStale as stale:
             if self.left:
-                self._log("the session waited more than 25 minutes, so the rest needs a new one")
+                self._log(f"{stale}, so the rest needs a new one")
                 self.db.commit()
         except Exception:
             self.db.rollback()  # before `close` starts a process: a person's edit would wait for the write lock
@@ -267,7 +277,7 @@ class _Reader:
         finally:
             session.close()
 
-    def _close(self, session: RouteSession) -> None:
+    def _close(self, session: Conversation) -> None:
         for ids in batched([line.id for line in self._doubts()], MESSAGE_ROWS):
             try:
                 self._exchange(session, ids, partial(self._closing, ids), self._save_closing)
@@ -314,7 +324,7 @@ class _Reader:
         return self._asked(request, lines, rows.values(), label, files=len(files))
 
     def _exchange(
-        self, session: RouteSession, ids: tuple[int, ...], build: Callable[[], _Asked],
+        self, session: Conversation, ids: tuple[int, ...], build: Callable[[], _Asked],
         save: Callable[[pipeline._Run, _Asked, RunnerResult], None],
     ) -> bool:
         """One message and its answer; False when nothing was left to ask. It is built again for each try: a wait can
@@ -339,7 +349,7 @@ class _Reader:
                        f"{self.name}: {asked.label}, {run.runner.name} ({run.runner.model}), ~{sent:,} tokens",
                        data={**asked.where, "model": run.runner.model, "chunks_total": job.chunks_total},
                        chunk_index=run.chunk_index)
-            db.commit()  # no lock and no open transaction while Codex works
+            db.commit()  # no lock and no open transaction while the model works
             return pipeline._call_once(db, run, job, asked.request, session, False)
 
         try:
@@ -449,7 +459,7 @@ def _read_routes(stage: _Stage) -> None:
 
 
 def _begin(
-    ctx: ProjectContext, job_id: int, runner: CodexRunner, sleep: Callable[[float], None], bases: RouteBases
+    ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None], bases: RouteBases
 ) -> tuple[_Stage, int]:
     with ctx.Session() as db:
         # Conditional, so a Pause or Stop sent before the worker started is kept.
@@ -486,7 +496,7 @@ def _begin(
             start_ai_id=job.summary.get("stage_starts", {}).get(STAGE, 0),
         )
         # `route_guard` says which lines the stage has. What goes out obeys the runner's guard too: it may be on by now.
-        guard = bool((job.options or {}).get("route_guard", True)) or runner._guard
+        guard = bool((job.options or {}).get("route_guard", True)) or getattr(runner, "_guard", False)
         left = frozenset(line.id for line in lines)
         return _Stage(ctx, run, bases, guard, routes, line_ids, left), len(job.log)
 
@@ -494,7 +504,7 @@ def _begin(
 def run_route_stage(
     ctx: ProjectContext,
     job_id: int,
-    runner: CodexRunner,
+    runner: Runner,
     *,
     sleep: Callable[[float], None] = time.sleep,
     fallback: Runner | None = None,
@@ -502,7 +512,7 @@ def run_route_stage(
     quota: QuotaGate | None = None,
 ) -> pipeline.Outcome:
     """Reads the run's routes. The caller settles the outcome as it does for Review. The fallback is never asked: it
-    only tells the quota gate that a run may go on without Codex."""
+    only tells the quota gate that a run may go on without this runner."""
     bases = RouteBases()
     try:
         stage, logged = _begin(ctx, job_id, runner, sleep, bases)

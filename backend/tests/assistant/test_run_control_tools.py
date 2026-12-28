@@ -72,16 +72,16 @@ def test_started_run_gets_the_mirror_event(setup, monkeypatch):
         assert len(events) == 1 and events[0].data['tool'] == 'start_run' and events[0].data['note'] == 'draft it'
 
 
-def test_start_run_is_refused_like_the_page_when_no_codex_can_read_the_routes(setup, monkeypatch):
+def test_start_run_is_refused_like_the_page_when_review_is_off_and_routes_wait(setup, monkeypatch):
     app, ctx = setup
-    monkeypatch.setattr('app.api.jobs.runner_for', lambda *a: FakeRunner())
+    monkeypatch.setattr('app.api.jobs.runner_for', lambda _s, _p, stage: None if stage == 'review' else FakeRunner())
     with ctx.Session() as db:
         script = db.query(ScriptFile.id).scalar()
         db.query(Project).update({'route_review': True, 'routes': [{'name': 'Nana', 'before': [], 'scripts': [script]}],
-                                  'stage_runners': {'draft': 'd', 'review': 'r'}})
+                                  'stage_runners': {'draft': 'd'}})
         db.commit()
     result, _, ok = invoke(app, ctx, 'start_run', {'reason': 'read the routes'})
-    assert ok is False and result == {'error': '409: Route review needs a Codex runner for Review.'}
+    assert ok is False and result == {'error': '409: Route review needs a Review runner.'}
 
 
 def test_start_run_when_a_run_is_active_is_the_routes_409_as_tool_error(setup, make_job_ctx, monkeypatch):
