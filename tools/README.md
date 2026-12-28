@@ -21,7 +21,7 @@ only read the game folder.
 
 | Engine | Order |
 |---|---|
-| Kirikiri | GARbro-Mod, msg-tool, Cxdec_Tools, xp3-brute |
+| Kirikiri | Tsumugi's own reader for a game whose exe holds the archive key; then GARbro-Mod, msg-tool, Cxdec_Tools, xp3-brute |
 | BGI, Artemis | GARbro-Mod, then msg-tool for an archive it could not read whole |
 | Yu-ris, AdvHD, NScripter2, CatSystem2, Hibiki | Tsumugi's own reader; for an archive it cannot open, GARbro-Mod, then msg-tool |
 | SiglusEngine, TyranoScript | none from this folder |

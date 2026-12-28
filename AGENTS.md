@@ -76,7 +76,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS): backend 9,497 passed, 9 failed, 16 skipped (2026-12-27, `feat/no-python-exe`); frontend 2,746 passed (2026-12-26, `feat/tool-fallback`), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
+**Last test counts** (macOS): backend 9,557 passed, 9 failed, 17 skipped (2026-12-28, `feat/kirikiri-packed-cx`); frontend 2,746 passed (2026-12-26, `feat/tool-fallback`), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. From an earlier part, not rerun there: e2e 280 passed and one failure in a test's own request mock (281 passed the run before).
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -165,7 +165,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `b1f4f81a` (2026-12-26). No experiment is scheduled; next are the checks below.
+- The Windows server runs `79cba525` (2026-12-26). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
@@ -183,12 +183,13 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **CatSystem2 build and install**: アマカノ+, 黒獣外伝, a line from the scene `UPDATE01` replaces.
 - **TyranoScript build, install and uninstall**, **TyranoScript games with file hashes**: a second game, a choice, a game with hashes.
 - **Kirikiri `.scn` in our own Python**: a save from before the new Install; a row that starts with a quote.
+- **Kirikiri: the archive key from the game's own exe**: Extract with bundled tools on `dc4fd`, then a Build, an Install and a scene.
 - **KrkrPatch install**: the plan's list on `dc5t4lm`, Uninstall included.
 - **Kirikiri eval choices**, **Kirikiri `.ks` speaker detection**: display and branch of a choice; Detect speakers on `clayedpain` and `s-tran-c-xe`.
 - **Meaningful first-person macros**: read them in the game after the first Install of `niizumalc`.
 - **Patch page in two cards**: Launch (host only).
 - **Artemis scenario Lua**: first find out whether the engine reads a loose `scenario/*.lua`.
-- **Siglus full-game import**, **SiglusEngine parts 1 and 2**: extract Sana-chan and the trial again, then the full anemoi; the case-renamed scenes.
+- **Siglus full-game import**, **SiglusEngine parts 1 and 2**: the case-renamed scenes. (Sana-chan, the trial and the full anemoi were extracted again on 2026-12-26: see the `siglus-ssu` 0.6.1 entry.)
 - **X3**, **X4**, **X5**, **Project deletion**: extraction by an API agent, the tool chain, xp3-brute on `rearo`; deleting a project.
 - **GARbro-Mod in place of GARbro**: a game no tool could open before; an extract agent run that uses msg-tool.
 - **GARbro and msg-tool when our own reader fails**: a real game our reader cannot open and a tool can.
