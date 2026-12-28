@@ -1,5 +1,6 @@
 import { CircleAlert, TriangleAlert } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
@@ -20,6 +21,10 @@ interface PipelineStagesProps {
   escalateGroupSize?: number
   quotaAction?: 'ask' | 'wait' | 'fallback'
   quotaMaxWaitMin?: number
+  /** The project's saved Route review switch as loaded; the saved answer takes over after a change. */
+  routeReview?: boolean
+  /** How many routes the project has saved. */
+  routeCount?: number
   runners: RunnerView[]
 }
 
@@ -110,7 +115,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, runners }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, routeReview = false, routeCount = 0, runners }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -120,6 +125,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [restoreCheck, setRestoreCheck] = useState(checkRereviewRestores)
   const [groupSize, setGroupSize] = useState(escalateGroupSize)
+  const [readsRoutes, setReadsRoutes] = useState(routeReview)
+  const routeNoteId = useId()
   const [busy, setBusy] = useState(false)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
   const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
@@ -135,6 +142,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const judge = current.judge ?? ''
   const fallback = current.fallback ?? ''
   const needsReview = fluency !== '' && review === ''
+  const reviewsOnCodex = runnerTypeOf(runners, review) === 'codex'
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -163,6 +171,17 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     setBusy(true)
     try {
       setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores)
+    } catch (err) {
+      showError(detailMessage(err, 'Could not save the setting.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chooseRouteReview = async (on: boolean) => {
+    setBusy(true)
+    try {
+      setReadsRoutes((await updateProject(slug, { route_review: on })).route_review)
     } catch (err) {
       showError(detailMessage(err, 'Could not save the setting.'))
     } finally {
@@ -298,6 +317,39 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             defaultOption={{ value: '', label: 'Same as Draft' }}
           />
           <span className="text-meta text-muted">Uses the Draft runner</span>
+        </StageRow>
+        <StageRow
+          name="Route review"
+          description="Reads each route once in story order, in place of Review, Re-review and Escalate."
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-checked={readsRoutes}
+            aria-label="Route review"
+            aria-describedby={routeNoteId}
+            // Turning it off is always possible; a run with it on is refused without a Codex Review runner.
+            disabled={busy || (!readsRoutes && !reviewsOnCodex)}
+            onClick={() => void chooseRouteReview(!readsRoutes)}
+            className="inline-flex h-8 items-center self-start rounded-control disabled:opacity-50"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative h-4 w-7 rounded-full border transition-colors ${readsRoutes ? 'border-indigo-solid bg-indigo-solid' : 'border-rule bg-paper'}`}
+            >
+              <span className={`absolute top-1/2 size-2.5 -translate-y-1/2 rounded-full transition-all ${readsRoutes ? 'left-3.5 bg-surface' : 'left-0.5 bg-muted'}`} />
+            </span>
+          </button>
+          <span
+            id={routeNoteId}
+            className={`flex items-center gap-1 text-meta ${readsRoutes && !reviewsOnCodex ? 'text-crimson' : 'text-muted'}`}
+          >
+            {readsRoutes && !reviewsOnCodex && <CircleAlert size={14} aria-hidden="true" />}
+            {reviewsOnCodex ? 'Uses the Review runner' : 'Needs a Codex runner for Review'}
+          </span>
+          <Link to={`/p/${slug}/settings/routes`} className="self-start text-meta text-indigo hover:underline">
+            {`Routes (${routeCount})`}
+          </Link>
         </StageRow>
         <StageRow
           name="Re-review"

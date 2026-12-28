@@ -19,6 +19,8 @@ export function PipelinePage(): JSX.Element {
           escalateGroupSize={data.project.escalate_group_size}
           quotaAction={data.project.quota_action}
           quotaMaxWaitMin={data.project.quota_max_wait_min}
+          routeReview={data.project.route_review}
+          routeCount={data.project.routes.length}
           runners={data.settings.runners}
         />
       )}

@@ -7,6 +7,10 @@ describe('stageOf', () => {
     expect(stageOf('rereview_check').label).toBe('Verify')
   })
 
+  test('Route review has the label and colours of Re-review', () => {
+    expect(stageOf('route_review')).toEqual({ ...stageOf('rereview'), label: 'Route review' })
+  })
+
   test('a copy of a repeated scene is named for what it is', () => {
     expect(stageOf('tm')).toEqual({ label: 'Repeated scene', text: 'text-indigo', bar: 'border-indigo' })
   })
@@ -141,8 +145,8 @@ describe('batchWait', () => {
     }
   })
 
-  test('batchWait returns null during the re-review', () => {
-    const stages = [{ key: 'rereview' as const, label: 'Re-review', state: 'current' as const, done: 0, total: 5 }]
+  test.each(['rereview', 'route_review'] as const)('batchWait returns null during %s', (key) => {
+    const stages = [{ key, label: key, state: 'current' as const, done: 0, total: 5 }]
     expect(batchWait(waiting([row()], { stages }))).toBeNull()
   })
 

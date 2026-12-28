@@ -30,6 +30,12 @@ describe('EventRow', () => {
     expect(screen.getByText('QC')).toBeInTheDocument()
   })
 
+  test('shows Route review for stage route_review, coloured like the other agent stages', () => {
+    renderRow(ev({ stage: 'route_review', message: '180 lines in 2 routes' }))
+
+    expect(screen.getByText('Route review')).toHaveClass('text-indigo')
+  })
+
   test("a fallback event's message has class text-indigo", () => {
     renderRow(ev({ kind: 'fallback', message: 'Fallback answered #7' }))
 
