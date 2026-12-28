@@ -7,6 +7,7 @@ import { GamePage } from './GamePage'
 import { MovedToReference } from './MovedToReference'
 import { PromptsPage } from './PromptsPage'
 import { PipelinePage } from './PipelinePage'
+import { RoutesPage } from './RoutesPage'
 import { RunnersPage } from './RunnersPage'
 import { SettingsIndex } from './SettingsIndex'
 import { TextBoxPage } from './TextBoxPage'
@@ -17,6 +18,7 @@ export const settingsRoute = (
     <Route path="game" element={<GamePage />} />
     <Route path="text-box" element={<TextBoxPage />} />
     <Route path="pipeline" element={<PipelinePage />} />
+    <Route path="routes" element={<RoutesPage />} />
     <Route path="style-guide" element={<MovedToReference search="?tab=style-guide" />} />
     <Route path="prompts" element={<PromptsPage />} />
     <Route path="characters" element={<MovedToReference search="?tab=characters" />} />

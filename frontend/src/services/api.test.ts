@@ -33,6 +33,7 @@ import {
   runPipeline,
   startPrepare,
   startSpotSample,
+  suggestRoutes,
 } from './api'
 
 test('answerQuota posts the selected choice to the job quota route', async () => {
@@ -84,6 +85,13 @@ test('getOverview reads the overview route', async () => {
   await getOverview('s')
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/overview')
   expect(fetchMock.mock.calls[0][1].method).toBe('GET')
+})
+
+test('suggestRoutes only reads the suggestion', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ routes: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await expect(suggestRoutes('s')).resolves.toEqual({ routes: [] })
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/projects/s/routes/suggest', expect.objectContaining({ method: 'GET' }))
 })
 
 test('getLines leaves out empty and undefined params', async () => {
