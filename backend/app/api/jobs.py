@@ -248,7 +248,8 @@ def _refuse_routes_without_codex(options: dict, scope: dict, review: Runner | No
         return
     scripts = {script for route in options.get("routes") or [] for script in route["scripts"]}
     file_ids = scope.get("file_ids")
-    if scripts if file_ids is None else scripts.intersection(file_ids):  # a run without a scope takes every script
+    in_scope = scripts if file_ids is None else scripts.intersection(file_ids)  # no scope takes every script
+    if in_scope:
         raise HTTPException(status_code=409, detail="Route review needs a Codex runner for Review.")
 
 
