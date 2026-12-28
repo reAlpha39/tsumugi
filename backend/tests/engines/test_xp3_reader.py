@@ -1,4 +1,5 @@
 import struct
+import zlib
 
 import pytest
 
@@ -31,6 +32,21 @@ def test_raw_index(tmp_path):
     p = tmp_path / "d.xp3"
     write_xp3(p, {"a.ks": b"x"}, compress_index=False)
     assert [e.name for e in read_index(p)] == ["a.ks"]
+
+
+def test_an_entry_keeps_the_checksum_its_archive_stores(tmp_path):
+    p = tmp_path / "d.xp3"
+    write_xp3(p, {"a.ks": b"hello"})
+    assert read_index(p)[0].checksum == zlib.adler32(b"hello")
+
+
+def test_an_entry_without_a_usable_checksum_still_reads(tmp_path):
+    p = tmp_path / "d.xp3"
+    write_xp3(p, {"a.ks": b"hello"}, compress_index=False)
+    whole = struct.pack("<4sQI", b"adlr", 4, zlib.adler32(b"hello"))
+    p.write_bytes(p.read_bytes().replace(whole, whole.replace(b"adlr", b"xxxx")))
+    (e,) = read_index(p)
+    assert e.checksum is None and read_entry(p, e) == b"hello"
 
 
 def test_bad_magic(tmp_path):

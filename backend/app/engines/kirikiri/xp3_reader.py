@@ -18,6 +18,7 @@ _V2_CUSHION_FLAG = 0x80
 _CHUNK_HEADER = struct.Struct("<4sQ")  # name, body size
 _INFO = struct.Struct("<IQQH")  # flags, orig size, packed size, name length in UTF-16 code units
 _SEGM = struct.Struct("<IQQQ")  # flags (bit 0 = zlib), offset, orig size, packed size
+_ADLR = struct.Struct("<I")
 # Deflate cannot expand data by more than ~1032x, so a larger declared size is corrupt.
 _ZLIB_MAX_RATIO = 1032
 
@@ -38,6 +39,7 @@ class Xp3Segment:
 class Xp3Entry:
     name: str  # "/" separators
     segments: tuple[Xp3Segment, ...]
+    checksum: int | None = None  # adler32 of the file's plain contents, as the archive stores it
 
 
 def read_index(path: Path) -> list[Xp3Entry]:
@@ -116,15 +118,17 @@ def _chunks(data: bytes) -> Iterator[tuple[bytes, bytes]]:
 
 
 def _parse_file(body: bytes, file_size: int) -> Xp3Entry:
-    name, segments = None, None
-    for sub, data in _chunks(body):  # adlr and unknown sub-chunks are skipped
+    name, segments, checksum = None, None, None
+    for sub, data in _chunks(body):  # unknown sub-chunks are skipped
         if sub == b"info":
             name = _parse_info(data)
         elif sub == b"segm":
             segments = _parse_segm(data, file_size)
+        elif sub == b"adlr" and len(data) == _ADLR.size:
+            (checksum,) = _ADLR.unpack(data)
     if name is None or segments is None:
         raise Xp3FormatError("File chunk lacks an info or segm sub-chunk")
-    return Xp3Entry(name, segments)
+    return Xp3Entry(name, segments, checksum)
 
 
 def _parse_info(data: bytes) -> str:
