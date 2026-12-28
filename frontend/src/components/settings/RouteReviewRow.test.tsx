@@ -35,7 +35,7 @@ beforeEach(mountToaster)
 test('the row says what the stage does and links to the routes with their count', () => {
   renderStages({ routeCount: 3 })
   expect(row().getByText('Reads each route once in story order, in place of Review, Re-review and Escalate.')).toBeInTheDocument()
-  expect(row().getByRole('link', { name: 'Routes (3)' })).toHaveAttribute('href', '/p/s/settings/routes')
+  expect(row().getByRole('link', { name: 'Routes (3)' })).toHaveAttribute('href', '/p/s/reference?tab=routes')
 })
 
 test('with no routes the link still counts them', () => {

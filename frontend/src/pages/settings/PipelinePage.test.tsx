@@ -31,5 +31,5 @@ test("the Route review row shows the project's switch and the number of its rout
   const route = (name: string) => ({ name, before: [], scripts: [] })
   renderPipelinePage({ stage_runners: { review: 'sol' }, route_review: true, routes: [route('Prologue'), route('Nana A'), route('Ran A')] })
   expect(await screen.findByRole('switch', { name: 'Route review' })).toBeChecked()
-  expect(screen.getByRole('link', { name: 'Routes (3)' })).toHaveAttribute('href', '/p/s/settings/routes')
+  expect(screen.getByRole('link', { name: 'Routes (3)' })).toHaveAttribute('href', '/p/s/reference?tab=routes')
 })

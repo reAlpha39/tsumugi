@@ -44,6 +44,7 @@ vi.mock('../components/reference/StyleGuideTab', async () => {
 vi.mock('../components/reference/GlossaryTab', () => ({ GlossaryTab: () => <div /> }))
 vi.mock('../components/reference/CharactersTab', () => ({ CharactersTab: () => <div data-testid="characters-tab" /> }))
 vi.mock('../components/reference/AuditTab', () => ({ AuditTab: () => <div data-testid="audit-tab" /> }))
+vi.mock('../components/reference/RoutesTab', () => ({ RoutesTab: () => <div /> }))
 
 const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
 
@@ -83,7 +84,7 @@ describe('ReferencePage', () => {
     vi.useRealTimers()
   })
 
-  test('renders the four tabs with their counts; a count above 0 is ochre', async () => {
+  test('renders the five tabs with their counts; a count above 0 is ochre, and Routes has none', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
     renderPage()
     const glossary = await screen.findByRole('tab', { name: /Glossary/ })
@@ -91,7 +92,8 @@ describe('ReferencePage', () => {
     expect(within(screen.getByRole('tab', { name: /Characters/ })).getByText('0')).not.toHaveClass('bg-ochre-tint')
     expect(within(screen.getByRole('tab', { name: /Style guide/ })).getByText('1')).toHaveClass('bg-ochre-tint')
     expect(within(screen.getByRole('tab', { name: /Audit/ })).getByText('3')).toHaveClass('bg-ochre-tint')
-    expect(screen.getAllByRole('tab')).toHaveLength(4)
+    expect(screen.getByRole('tab', { name: 'Routes' })).toHaveTextContent(/^Routes$/)
+    expect(screen.getAllByRole('tab')).toHaveLength(5)
   })
 
   test('?tab=audit opens the Audit tab; clicking Characters writes tab=characters to the URL', async () => {
@@ -138,7 +140,7 @@ describe('ReferencePage', () => {
     await userEvent.keyboard('{ArrowRight}')
     expect(router.state.location.search).toBe('?tab=characters')
     await userEvent.keyboard('{End}')
-    expect(router.state.location.search).toBe('?tab=audit')
+    expect(router.state.location.search).toBe('?tab=routes')
     await userEvent.keyboard('{Home}')
     expect(router.state.location.search).toBe('')
   })

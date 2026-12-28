@@ -7,6 +7,7 @@ import { AuditTab } from '../components/reference/AuditTab'
 import { GlossaryTab } from '../components/reference/GlossaryTab'
 import { CharactersTab } from '../components/reference/CharactersTab'
 import { ReferenceHeader } from '../components/reference/ReferenceHeader'
+import { RoutesTab } from '../components/reference/RoutesTab'
 import { StyleGuideTab } from '../components/reference/StyleGuideTab'
 import { isActive } from '../components/reference/runLine'
 import { useLatestReply } from '../components/reference/useLatestReply'
@@ -27,6 +28,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'characters', label: 'Characters' },
   { key: 'style-guide', label: 'Style guide' },
   { key: 'audit', label: 'Audit' },
+  { key: 'routes', label: 'Routes' },
 ]
 
 const errorMessage = (err: unknown, fallback: string) =>
@@ -169,7 +171,8 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
       <div data-layout-scroll role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 overflow-x-auto border-b border-rule">
         {TABS.map(({ key, label }, index) => {
           const active = tab === key
-          const waiting = state?.tabs[TAB_COUNT[key]] ?? 0
+          const count = TAB_COUNT[key]
+          const waiting = count ? state?.tabs[count] ?? 0 : 0
           return (
             <button
               key={key}
@@ -185,9 +188,11 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
               onKeyDown={(e) => handleTabKeyDown(e, index)}
             >
               <span>{label}</span>
-              <span className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${waiting > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'}`}>
-                {waiting}
-              </span>
+              {count && (
+                <span className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${waiting > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'}`}>
+                  {waiting}
+                </span>
+              )}
             </button>
           )
         })}
@@ -198,6 +203,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         {tab === 'characters' && <CharactersTab key={slug} {...tabProps} />}
         {tab === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}
         {tab === 'audit' && <AuditTab key={slug} {...tabProps} />}
+        {tab === 'routes' && <RoutesTab key={slug} slug={slug} onDirtyChange={onDirtyChange} />}
       </div>
 
       {blocker.state === 'blocked' && (

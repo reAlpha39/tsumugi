@@ -9,9 +9,8 @@ import { fieldLabel, input } from '../settings/fieldStyles'
 import { RouteScripts } from './RouteScripts'
 import { NOT_IN_A_ROUTE, routeLabel, scriptBoxId, scriptNames, scriptsText } from './routeText'
 import {
-  moveRoute, moveScript, moveScripts, renameRoute, setReadFirst, unrouted, type DraftRoute,
+  above, moveScript, moveScripts, nearest, renameRoute, setReadFirst, unrouted, type DraftRoute,
 } from './routesDraft'
-import { StepButtons } from './StepButtons'
 
 export interface RouteEditorProps {
   draft: DraftRoute[]
@@ -25,50 +24,47 @@ export interface RouteEditorProps {
   /** The last script was moved away, so nothing here can take the focus. */
   onEmptied: () => void
   nameRef?: Ref<HTMLInputElement>
+  /** A fixed width; without it the editor takes what there is. */
+  width?: number
 }
-
-const ROW = 'grid grid-cols-[72px_minmax(0,1fr)] items-start gap-3'
 
 function RouteFields({ route, draft, onChange, nameRef }: Pick<RouteEditorProps, 'draft' | 'onChange' | 'nameRef'> & { route: DraftRoute }): JSX.Element {
   const id = useId()
-  const others = draft.filter((other) => other.key !== route.key)
+  const ticks = nearest(draft, route.key)
+  const earlier = above(draft, route.key)
+  const others = draft.filter((other) => other !== route && !above(draft, other.key).has(route.key)) // no circle
   return (
-    <div className="flex flex-col gap-3 pb-2">
-      <div className={ROW}>
-        <label htmlFor={`${id}-name`} className={`${fieldLabel} pt-2`}>Name</label>
-        <div className="flex items-center gap-2">
-          <input
-            ref={nameRef}
-            id={`${id}-name`}
-            type="text"
-            className={`${input} min-w-0 max-w-sm`}
-            value={route.name}
-            onChange={(e) => onChange(renameRoute(draft, route.key, e.target.value))}
-          />
-          <StepButtons
-            name={routeLabel(route)}
-            index={draft.indexOf(route)}
-            count={draft.length}
-            onStep={(step) => onChange(moveRoute(draft, route.key, step))}
-            className={secondaryButton}
-          />
-        </div>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-name`} className={fieldLabel}>Name</label>
+        <input
+          ref={nameRef}
+          id={`${id}-name`}
+          type="text"
+          className={input}
+          value={route.name}
+          onChange={(e) => onChange(renameRoute(draft, route.key, e.target.value))}
+        />
       </div>
       {others.length > 0 && (
-        <div role="group" aria-labelledby={`${id}-first`} className={ROW}>
-          <span id={`${id}-first`} className={`${fieldLabel} pt-0.5`}>Read first</span>
+        <div role="group" aria-labelledby={`${id}-first`} className="flex flex-col gap-1">
+          <span id={`${id}-first`} className={fieldLabel}>Read first</span>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {others.map((other) => (
-              <label key={other.key} className="flex min-w-0 items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  className="shrink-0 accent-indigo-solid"
-                  checked={route.before.includes(other.key)}
-                  onChange={(e) => onChange(setReadFirst(draft, route.key, other.key, e.target.checked))}
-                />
-                <span className="wrap-anywhere">{routeLabel(other)}</span>
-              </label>
-            ))}
+            {others.map((other) => {
+              const isBrought = earlier.has(other.key) && !ticks.includes(other.key) // by another tick
+              return (
+                <label key={other.key} className={`flex min-w-0 items-center gap-1.5 ${isBrought ? 'text-muted' : ''}`}>
+                  <input
+                    type="checkbox"
+                    className="shrink-0 accent-indigo-solid"
+                    checked={earlier.has(other.key)}
+                    disabled={isBrought}
+                    onChange={(e) => onChange(setReadFirst(draft, route.key, other.key, e.target.checked))}
+                  />
+                  <span className="wrap-anywhere">{routeLabel(other)}</span>
+                </label>
+              )
+            })}
           </div>
         </div>
       )}
@@ -77,7 +73,7 @@ function RouteFields({ route, draft, onChange, nameRef }: Pick<RouteEditorProps,
 }
 
 /** One route and its scripts, or the scripts in no route. Every change goes to `onChange`; nothing is saved here. */
-export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, onDelete, onEmptied, nameRef }: RouteEditorProps): JSX.Element {
+export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, onDelete, onEmptied, nameRef, width }: RouteEditorProps): JSX.Element {
   const route = draft.find((r) => r.key === selected)
   const names = useMemo(() => scriptNames(files), [files])
   const byId = useMemo(() => new Map(files.map((file) => [file.id, file])), [files])
@@ -105,21 +101,26 @@ export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, 
 
   return (
     // Clipped, not hidden: a hidden overflow would keep the footer from sticking to the bottom of a phone's one long column.
-    <Card className="flex min-h-0 min-w-0 flex-col overflow-clip max-[720px]:shrink-0">
-      <ScrollRegion label={route ? routeLabel(route) : NOT_IN_A_ROUTE} className="flex-1 px-5 py-4 max-[720px]:px-4">
-        {route
-          ? <RouteFields route={route} draft={draft} onChange={onChange} nameRef={nameRef} />
-          : <h3 className="pb-2 text-pane font-semibold">{NOT_IN_A_ROUTE}</h3>}
-        <RouteScripts
-          scripts={scripts}
-          names={names}
-          ticked={ticked}
-          onTick={targets.length > 0 ? onTick : undefined}
-          onStep={route && ((id, step) => onChange(moveScript(draft, route.key, id, step)))}
-        />
+    <Card
+      className={`@container flex min-h-0 min-w-0 flex-col overflow-clip ${width ? 'shrink-0' : 'flex-1 max-[720px]:flex-none'}`}
+      style={{ width }}
+    >
+      <ScrollRegion label={route ? routeLabel(route) : NOT_IN_A_ROUTE} className="flex-1 px-4 py-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-3 @min-[620px]:grid-cols-[280px_minmax(0,1fr)]">
+          {route
+            ? <RouteFields route={route} draft={draft} onChange={onChange} nameRef={nameRef} />
+            : <h3 className="text-pane font-semibold">{NOT_IN_A_ROUTE}</h3>}
+          <RouteScripts
+            scripts={scripts}
+            names={names}
+            ticked={ticked}
+            onTick={targets.length > 0 ? onTick : undefined}
+            onStep={route && ((id, step) => onChange(moveScript(draft, route.key, id, step)))}
+          />
+        </div>
       </ScrollRegion>
       {(route || moving.length > 0) && (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-rule bg-surface px-5 py-3 max-[720px]:sticky max-[720px]:bottom-0 max-[720px]:px-4">
+        <footer className="flex flex-wrap items-center gap-2 border-t border-rule bg-surface px-4 py-3 max-[720px]:sticky max-[720px]:bottom-0">
           {moving.length > 0 && (
             <>
               <label className="flex min-w-0 items-center gap-2">

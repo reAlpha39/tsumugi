@@ -349,7 +349,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             {readsRoutes && !reviewsOnCodex && <CircleAlert size={14} aria-hidden="true" />}
             {reviewsOnCodex ? 'Uses the Review runner' : 'Needs a Codex runner for Review'}
           </span>
-          <Link to={`/p/${slug}/settings/routes`} className="self-start text-meta text-indigo hover:underline">
+          <Link to={`/p/${slug}/reference?tab=routes`} className="self-start text-meta text-indigo hover:underline">
             {`Routes (${routeCount})`}
           </Link>
         </StageRow>

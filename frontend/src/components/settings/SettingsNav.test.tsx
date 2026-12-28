@@ -19,7 +19,6 @@ test('the section select groups the configuration sections and follows the route
     'Game and raw scripts',
     'Text box and parser',
     'Pipeline',
-    'Routes',
     'Prompts',
     'Runners',
     'Assistant',

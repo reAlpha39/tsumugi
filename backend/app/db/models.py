@@ -91,7 +91,7 @@ class Project(Base):
     quota_max_wait_min: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     # How many Escalate lines of one file go in a single call (1 = one line per call).
     escalate_group_size: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
-    # Route review: the switch, and [{"name": str, "before": [names], "scripts": [ScriptFile ids]}] in story order.
+    # Route review: the switch, and [{"name": str, "before": [names], "scripts": [ScriptFile ids]}], ordered by "before".
     route_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     routes: Mapped[list] = mapped_column(JsonList, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)

@@ -83,7 +83,6 @@ test('the sub-navigation lists the groups and sections in order', async () => {
     'Game and raw scripts',
     'Text box and parser',
     'Pipeline',
-    'Routes',
     'Prompts',
     'Runners',
     'Assistant',

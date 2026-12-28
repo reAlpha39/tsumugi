@@ -36,6 +36,9 @@ function renderEditor(selected: number | null, { routes = ROUTES, files = FILES 
 const box = (name: string) => screen.getByRole('checkbox', { name })
 const button = (name: string) => screen.getByRole('button', { name })
 const shown = () => screen.getAllByRole('listitem').map((row) => within(row).getByRole('checkbox').closest('label')?.textContent)
+/** The boxes under "Read first": `[x]` is ticked. */
+const readFirst = () => within(screen.getByRole('group', { name: 'Read first' })).getAllByRole<HTMLInputElement>('checkbox')
+  .map((tick) => `[${tick.checked ? 'x' : ' '}] ${tick.closest('label')?.textContent}`)
 const route = (name: string) => toRoutes(last).find((r) => r.name === name)
 
 describe('a route', () => {
@@ -47,31 +50,30 @@ describe('a route', () => {
     expect(toRoutes(last).map((r) => r.name)).toEqual(['Prologue', 'Nana AB', 'Ran A'])
   })
 
-  test('it moves up and down in the story, and stops at the ends without losing the focus', async () => {
-    renderEditor(NANA)
-    await userEvent.click(button('Move Nana A up'))
-    expect(last.map((r) => r.name)).toEqual(['Nana A', 'Prologue', 'Ran A'])
-    expect(button('Move Nana A up')).toHaveAttribute('aria-disabled', 'true')
-    expect(button('Move Nana A up')).not.toHaveAttribute('disabled')
-    expect(button('Move Nana A up')).toHaveFocus()
-    await userEvent.click(button('Move Nana A up'))
-    expect(last.map((r) => r.name)).toEqual(['Nana A', 'Prologue', 'Ran A'])
-    await userEvent.click(button('Move Nana A down'))
-    await userEvent.click(button('Move Nana A down'))
-    expect(last.map((r) => r.name)).toEqual(['Prologue', 'Ran A', 'Nana A'])
-    expect(button('Move Nana A down')).toHaveAttribute('aria-disabled', 'true')
-    expect(button('Move Nana A up')).not.toHaveAttribute('aria-disabled')
-  })
-
   test('Read first offers every other route and ticks one of them', async () => {
     renderEditor(NANA)
-    const first = within(screen.getByRole('group', { name: 'Read first' }))
-    expect(first.getAllByRole('checkbox').map((b) => b.closest('label')?.textContent)).toEqual(['Prologue', 'Ran A'])
-    expect(first.getByRole('checkbox', { name: 'Prologue' })).toBeChecked()
-    await userEvent.click(first.getByRole('checkbox', { name: 'Ran A' }))
+    expect(readFirst()).toEqual(['[x] Prologue', '[ ] Ran A'])
+    await userEvent.click(box('Ran A'))
     expect(route('Nana A')?.before).toEqual(['Prologue', 'Ran A'])
-    await userEvent.click(first.getByRole('checkbox', { name: 'Prologue' }))
+    await userEvent.click(box('Prologue'))
     expect(route('Nana A')?.before).toEqual(['Ran A'])
+  })
+
+  test('a tick brings along what that route reads first, and gives it back', async () => {
+    renderEditor(RAN)
+    await userEvent.click(box('Nana A'))
+    expect(readFirst()).toEqual(['[x] Prologue', '[x] Nana A'])
+    expect(box('Prologue')).toBeDisabled()
+    expect(box('Nana A')).toBeEnabled()
+    expect(route('Ran A')?.before).toEqual(['Nana A'])
+    await userEvent.click(box('Nana A'))
+    expect(readFirst()).toEqual(['[ ] Prologue', '[ ] Nana A'])
+    expect(box('Prologue')).toBeEnabled()
+  })
+
+  test('a route read after this one is not offered: they would wait for each other', () => {
+    renderEditor(PROLOGUE, { routes: [...ROUTES.slice(0, 2), { ...ROUTES[2], before: ['Nana A'] }, { name: 'Side', before: [], scripts: [] }] })
+    expect(readFirst()).toEqual(['[ ] Side'])
   })
 
   test('the only route has nothing to read first', () => {
@@ -139,25 +141,25 @@ describe('the scripts of a route', () => {
     expect(box('nana_a_02')).toHaveFocus()
   })
 
-  test('Select all ticks and unticks every script, and shows when only some are ticked', async () => {
+  test('the box above them ticks and unticks every script, and shows when only some are ticked', async () => {
     const { onEmptied } = renderEditor(NANA)
     await userEvent.click(box('nana_a_02'))
-    expect(box('Select all')).toBePartiallyChecked()
-    await userEvent.click(box('Select all'))
-    expect(box('Select all')).toBeChecked()
-    expect(box('Select all')).not.toBePartiallyChecked()
-    await userEvent.click(box('Select all'))
+    expect(box('Select all 3 scripts')).toBePartiallyChecked()
+    await userEvent.click(box('Select all 3 scripts'))
+    expect(box('Select all 3 scripts')).toBeChecked()
+    expect(box('Select all 3 scripts')).not.toBePartiallyChecked()
+    await userEvent.click(box('Select all 3 scripts'))
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
-    await userEvent.click(box('Select all'))
+    await userEvent.click(box('Select all 3 scripts'))
     expect(onEmptied).not.toHaveBeenCalled()
     await userEvent.click(button('Move'))
     expect(route('Prologue')?.scripts).toEqual([1, 2, 3, 4])
     expect(onEmptied).toHaveBeenCalledTimes(1) // no script is left to hold the focus
   })
 
-  test('a route without scripts has no Select all', () => {
+  test('a route without scripts has no box above them', () => {
     renderEditor(RAN)
-    expect(screen.queryByRole('checkbox', { name: 'Select all' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Select all/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
   })
 })
