@@ -1,6 +1,6 @@
 # agy runner over ACP
 
-Date: 2026-12-21. Status: reviewed (opus, 2026-12-21); revised after review.
+Date: 2026-12-21. Status: reviewed (opus, 2026-12-21); revised after review. The app-wide switch is not built; Route review has its own ACP session since 2026-12-28 (`2026-12-28-route-review-runners-design.md`).
 
 ## Why
 
