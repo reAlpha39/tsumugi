@@ -142,9 +142,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const judge = current.judge ?? ''
   const fallback = current.fallback ?? ''
   const needsReview = fluency !== '' && review === ''
-  const reviewsOnCodex = runnerTypeOf(runners, review) === 'codex'
-  // Turning Route review off is always possible; a run with it on is refused without a Codex Review runner.
-  const routeReviewBlocked = busy || (!readsRoutes && !reviewsOnCodex)
+  const hasReviewRunner = runnerTypeOf(runners, review) !== null
+  // Turning Route review off is always possible; a run with it on is refused without a Review runner.
+  const routeReviewBlocked = busy || (!readsRoutes && !hasReviewRunner)
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -344,10 +344,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
           </button>
           <span
             id={routeNoteId}
-            className={`flex items-center gap-1 text-meta ${readsRoutes && !reviewsOnCodex ? 'text-crimson' : 'text-muted'}`}
+            className={`flex items-center gap-1 text-meta ${readsRoutes && !hasReviewRunner ? 'text-crimson' : 'text-muted'}`}
           >
-            {readsRoutes && !reviewsOnCodex && <CircleAlert size={14} aria-hidden="true" />}
-            {reviewsOnCodex ? 'Uses the Review runner' : 'Needs a Codex runner for Review'}
+            {readsRoutes && !hasReviewRunner && <CircleAlert size={14} aria-hidden="true" />}
+            {hasReviewRunner ? 'Uses the Review runner' : 'Needs a Review runner'}
           </span>
           <Link to={`/p/${slug}/reference?tab=routes`} className="self-start text-meta text-indigo hover:underline">
             {`Routes (${routeCount})`}

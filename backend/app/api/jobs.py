@@ -26,6 +26,7 @@ from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is
 from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import COMPLETED, strip_stages
+from app.translation.agy_runner import AgyRunner
 from app.translation.codex_runner import CodexRunner
 from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
@@ -234,23 +235,24 @@ def _pipeline_options(project: Project, runners: dict[str, Runner | None]) -> di
             "route_review": project.route_review}
 
 
-def _route_options(settings: Settings, project: Project) -> dict:
+def _route_options(settings: Settings, project: Project, review: Runner | None) -> dict:
     """What decides which lines are the routes' own. Set when a run starts and never again, so no line changes sides in
     the middle of it. Not in `summary`, which goes to the browser twice a second."""
     if not project.route_review or not project.routes:
         return {}
-    return {"routes": project.routes, "route_guard": settings.cli_content_guard.get("codex", False)}
+    cli = "codex" if isinstance(review, CodexRunner) else "agy" if isinstance(review, AgyRunner) else None
+    return {"routes": project.routes, "route_guard": settings.cli_content_guard.get(cli, False)}
 
 
-def _refuse_routes_without_codex(options: dict, scope: dict, review: Runner | None) -> None:
-    """Refuses a run that would read a route with a Review runner that cannot hold a session."""
-    if not options["route_review"] or isinstance(review, CodexRunner):
+def _refuse_routes_without_review(options: dict, scope: dict, review: Runner | None) -> None:
+    """Refuses a run that would read a route with Review off: the session runs on that runner."""
+    if not options["route_review"] or review is not None:
         return
     scripts = {script for route in options.get("routes") or [] for script in route["scripts"]}
     file_ids = scope.get("file_ids")
     in_scope = scripts if file_ids is None else scripts.intersection(file_ids)  # no scope takes every script
     if in_scope:
-        raise HTTPException(status_code=409, detail="Route review needs a Codex runner for Review.")
+        raise HTTPException(status_code=409, detail="Route review needs a Review runner.")
 
 
 def _runner_records(runners: dict[str, Runner | None], *, pipeline: bool) -> dict[str, dict[str, str]]:
@@ -283,8 +285,8 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             runner = runners["draft"]
             options, scope = body.options.model_dump(), body.scope.model_dump(exclude_none=True)
             if pipeline:
-                options |= _pipeline_options(project, runners) | _route_options(settings, project)
-                _refuse_routes_without_codex(options, scope, runners["review"])
+                options |= _pipeline_options(project, runners) | _route_options(settings, project, runners["review"])
+                _refuse_routes_without_review(options, scope, runners["review"])
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},
@@ -412,7 +414,7 @@ def continue_run(job_id: int, request: Request, ctx: ProjectContext = Depends(pr
                 raise HTTPException(status_code=409, detail="only the latest pipeline run can continue")
             runners = _runners(request.app.state.settings, project, pipeline=True)
             options = {**job.options, **_pipeline_options(project, runners)}
-            _refuse_routes_without_codex(options, job.scope or {}, runners["review"])
+            _refuse_routes_without_review(options, job.scope or {}, runners["review"])
             # figures and the leftover counts are taken again at the end; a batch the run was waiting for is gone
             ended = ("figures", "unreviewed", "unpolished", "batch", "continue_from")
             summary = {k: v for k, v in job.summary.items() if k not in ended}

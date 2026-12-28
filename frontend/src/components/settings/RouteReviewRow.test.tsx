@@ -11,13 +11,14 @@ import { PipelineStages } from './PipelineStages'
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
 const codex: RunnerView = { ...local, name: 'sol', type: 'codex', base_url: null }
+const agy: RunnerView = { ...codex, name: 'hydrogen', type: 'agy' }
 
 const USES = 'Uses the Review runner'
-const NEEDS = 'Needs a Codex runner for Review'
+const NEEDS = 'Needs a Review runner'
 
 function renderStages(props: Partial<ComponentProps<typeof PipelineStages>> = {}) {
   return render(
-    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ review: 'sol' }} runners={[local, codex]} {...props} />,
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ review: 'sol' }} runners={[local, codex, agy]} {...props} />,
     { wrapper: MemoryRouter },
   )
 }
@@ -43,12 +44,12 @@ test('with no routes the link still counts them', () => {
   expect(row().getByRole('link', { name: 'Routes (0)' })).toBeInTheDocument()
 })
 
-test('with a Codex Review runner the switch saves each change', async () => {
+test.each(['sol', 'local', 'hydrogen'])('with %s for Review the switch saves each change', async (review) => {
   const upd = vi
     .spyOn(api, 'updateProject')
     .mockResolvedValueOnce(project({}, { route_review: true }))
     .mockResolvedValueOnce(project({}, { route_review: false }))
-  renderStages()
+  renderStages({ stageRunners: { review } })
   expect(toggle()).not.toBeChecked()
   expect(toggle()).toHaveAccessibleDescription(USES)
 
@@ -63,7 +64,6 @@ test('with a Codex Review runner the switch saves each change', async () => {
 
 test.each([
   ['off', ''],
-  ['an API runner', 'local'],
   ['a runner that left the settings', 'gone'],
 ])('with Review %s the switch cannot be turned on and says what it needs', async (_, review) => {
   const upd = vi.spyOn(api, 'updateProject')
@@ -76,9 +76,9 @@ test.each([
   expect(row().queryByText(USES)).not.toBeInTheDocument()
 })
 
-test('a switch left on without a Codex Review runner is flagged, can still be turned off and keeps the focus', async () => {
+test('a switch left on without a Review runner is flagged, can still be turned off and keeps the focus', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}, { route_review: false }))
-  renderStages({ routeReview: true, stageRunners: { review: 'local' } })
+  renderStages({ routeReview: true, stageRunners: { review: '' } })
   expect(toggle()).toBeChecked()
   expectBlocked(false)
   expect(row().getByText(NEEDS)).toHaveClass('text-crimson')
@@ -95,15 +95,15 @@ test('a switch left on without a Codex Review runner is flagged, can still be tu
 test('the switch follows a Review runner chosen on this page', async () => {
   vi.spyOn(api, 'updateProject')
     .mockResolvedValueOnce(project({}, { stage_runners: { review: 'sol' } }))
-    .mockResolvedValueOnce(project({}, { stage_runners: { review: 'local' } }))
-  renderStages({ stageRunners: { review: 'local' } })
+    .mockResolvedValueOnce(project({}, { stage_runners: { review: '' } }))
+  renderStages({ stageRunners: { review: '' } })
   expectBlocked(true)
 
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'sol')
   await waitFor(() => expectBlocked(false))
   expect(row().getByText(USES)).toBeInTheDocument()
 
-  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), '')
   await waitFor(() => expect(row().getByText(NEEDS)).toBeInTheDocument())
   await waitFor(() => expectBlocked(true))
 })

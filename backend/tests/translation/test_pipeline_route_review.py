@@ -1,17 +1,23 @@
 """Route review inside a whole run, started and continued through the API."""
 
+import json
 import re
+import sys
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import _fail_interrupted_jobs
-from app.translation import ladder
+from app.translation import ladder, route_agy_session
+from app.translation.agy_runner import AgyRunner
 from app.translation.codex_runner import CodexRunner
-from app.translation.runners import Reply, RunnerError
+from app.translation.runners import ApiRunner, Reply, RunnerError
 from tests.api.test_continue_run import Draft, Escalate, Fluency, Review, run  # noqa: F401  `run` is a fixture
 from tests.repeat_helpers import SCENE, add_script
 from tests.translation.route_world import NOTE, codex, rewrite  # noqa: F401  `codex` is a fixture
@@ -293,6 +299,49 @@ def test_a_route_is_read_after_autofix_and_every_other_line_keeps_its_order(play
     }
 
 
+class ApiReview(Review, ApiRunner):
+    """As `CodexReview`, with a server that rewrites one line and keeps the others."""
+
+    def __init__(self, fix):
+        def server(request):
+            answer = json.dumps(fix) if f"[{next(iter(fix))}, " in request_text(request) else "{}"
+            return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]})
+
+        def request_text(request):
+            return json.loads(request.content)["messages"][-1]["content"]
+        config = RunnerConfig(name="ds", base_url="http://x/v1", model="deepseek", max_concurrency=1)
+        ApiRunner.__init__(self, config, None, httpx.MockTransport(server), sleep=lambda s: None)
+        Review.__init__(self)
+
+
+class AgyReview(Review, AgyRunner):
+    """As `CodexReview`, on the fake `agy acp`, which rewrites a line in its first answer."""
+
+    def __init__(self, fix, folder, monkeypatch):
+        real = route_agy_session._argv
+        fake = [sys.executable, str(Path(__file__).parents[1] / "fake_agy_acp.py"), str(folder)]
+        monkeypatch.setattr(route_agy_session, "_argv", lambda path: [*fake, *real(path)[1:]])
+        (folder / "steps.json").write_text(json.dumps([{"reply": json.dumps(fix)}]), encoding="utf-8")
+        AgyRunner.__init__(self, RunnerConfig(name="hy", type="agy", model="hydrogen", timeout_s=30), "agy")
+        Review.__init__(self)
+
+
+@pytest.mark.parametrize("kind", ["api", "agy"])
+def test_another_review_runner_reads_the_route_and_its_lines_are_accepted(run, kind, tmp_path, monkeypatch):  # noqa: F811
+    play = Play(run, SimpleNamespace(calls=[], now=0.0))
+    plain, nana = play.plain, play.nana
+    fix = {str(nana[5]): rewrite("Three.")}
+    play.use(review=ApiReview(fix) if kind == "api" else AgyReview(fix, tmp_path, monkeypatch))
+    jid = play.run.start()
+
+    assert play.asked("review") == plain  # no Review and no Re-review of the route
+    assert not set(play.asked("escalate")) & set(nana)
+    with play.ctx.Session() as db:
+        assert db.get(Line, nana[5]).translation == "Three."
+    play.assert_all_done(jid)
+    assert play.strip(jid)["route_review"] == (270, 270)
+
+
 def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, codex):  # noqa: F811
     """Nothing was repaired in this run, so without them there would be no Re-review."""
     play = Play(run, codex, count=40)
@@ -540,14 +589,14 @@ def test_a_run_keeps_the_routes_it_started_with(play, codex, others):  # noqa: F
     play.assert_all_done(jid)
 
 
-def test_continue_refuses_a_review_runner_that_cannot_read_the_run_s_routes(play, codex):  # noqa: F811
+def test_continue_refuses_to_go_on_with_a_run_s_routes_when_review_is_off(play, codex):  # noqa: F811
     codex.steps["message"] = [{"during": play.stop}]
     jid = play.run.start()
     before = play.run.job(jid)
     play.set(routes=[])  # the run has its own copy
-    play.use(review=Review())
+    play.use(review=None)
     reply = play.run.go_on(jid)
-    assert (reply.status_code, reply.json()["detail"]) == (409, "Route review needs a Codex runner for Review.")
+    assert (reply.status_code, reply.json()["detail"]) == (409, "Route review needs a Review runner.")
     assert play.run.job(jid) == before and play.calls == []
     play.go_on(jid)
     play.assert_all_done(jid)

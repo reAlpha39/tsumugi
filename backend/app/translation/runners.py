@@ -514,7 +514,7 @@ class ApiRunner:
             stream=stream,
         )
 
-    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
+    def _complete(self, body: dict, req: ChunkRequest, on_retry: RetryHook | None) -> tuple[dict, RunnerResult]:
         headers = {"User-Agent": USER_AGENT}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
@@ -524,12 +524,12 @@ class ApiRunner:
             timeout=self._config.timeout_s,
             transport=self._transport,
         ) as client, proc.on_cancelled(client.close):
-            response, started, finished = self._post(client, self._direct_payload(req), on_retry)
+            response, started, finished = self._post(client, body, on_retry)
         try:
             data = response.json()
         except ValueError:
             data = {}
-        return result_from_completion(
+        return data, result_from_completion(
             data,
             req,
             model=self.model,
@@ -537,6 +537,24 @@ class ApiRunner:
             openrouter=is_openrouter(self._config.base_url),
             api_key=self._api_key,
         )
+
+    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
+        return self._complete(self._direct_payload(req), req, on_retry)[1]
+
+    def converse(self, messages: list[dict], req: ChunkRequest, conversation: str,
+                 on_retry: RetryHook | None = None) -> tuple[str, RunnerResult]:
+        """The answer to the last of `messages` as it came, and its tokens and cost: the caller reads the answer, so the
+        replies of the result mean nothing. `conversation` names it to OpenRouter, which then stays with one provider
+        and its prompt cache."""
+        body = {**self._payload(req), "messages": messages}
+        if is_openrouter(self._config.base_url):
+            body["session_id"] = conversation
+        data, result = self._complete(body, req, on_retry)
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            content = None
+        return content if isinstance(content, str) else "", result
 
     def chat(self, req: "ChatRequest", on_retry: RetryHook | None = None,
              on_text: Callable[[str], None] | None = None) -> "ChatResult":

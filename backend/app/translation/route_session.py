@@ -1,5 +1,6 @@
-"""Route review's Codex conversations. A base session holds the start routes share (rules, style guide, story so far),
-each route forks it once, and every further message resumes that fork, so the long start is read from Codex's cache."""
+"""Route review's conversations: what all have in common, and those of Codex. There a base session holds the start that
+routes share (rules, style guide, story so far), each route forks it once, and every further message resumes that fork,
+so the long start is read from Codex's cache."""
 
 import atexit
 import tempfile
@@ -24,12 +25,13 @@ from app.translation.codex_runner import (
 )
 from app.translation.codex_sessions import IDLE_S, Base, delete_session
 from app.translation.explicit import guard_error, is_explicit
-from app.translation.runners import DIAGNOSTIC_MAX, ChunkRequest, RetryHook, RunnerError, RunnerResult
+from app.translation.runners import DIAGNOSTIC_MAX, ChunkRequest, RetryHook, Runner, RunnerError, RunnerResult
 
 
 class SessionStale(Exception):
-    """The session sat idle until Codex dropped it from its cache: going on would pay for all of it again. Not a
-    RunnerError, because nothing failed: the caller starts a new session."""
+    """The conversation cannot go on, or not at its price: Codex drops a session from its cache when it sits idle, and
+    agy loses one with its process. Not a RunnerError, because the message did not fail: the caller starts a new
+    session. The text says why, for the log."""
 
 
 class StartFailed(RunnerError):
@@ -41,6 +43,28 @@ class StartFailed(RunnerError):
                          diagnostic_response=cause.diagnostic_response, diagnostic_reason=cause.diagnostic_reason,
                          guarded=cause.guarded)
         self.is_refused = cause.reason == "blocked"
+
+
+def joined(req: ChunkRequest) -> str:
+    return f"{req.system}\n\n{req.user}" if req.system else req.user
+
+
+class Conversation:
+    """One route's conversation. To the pipeline it is a runner, so quota, pause and failures work as for any other."""
+
+    def __init__(self, runner: Runner):
+        self._runner = runner
+        self.author = runner.author
+        self.name = runner.name
+        self.model = runner.model
+        self.max_concurrency = runner.max_concurrency
+        self.chunk_size = runner.chunk_size
+
+    def check_idle(self) -> None:
+        """Raises SessionStale when the next message needs a new session."""
+
+    def close(self) -> None:
+        """Gives back what the conversation holds."""
 
 
 def _check(runner: CodexRunner, text: str) -> None:
@@ -159,33 +183,27 @@ class RouteBases:
         self._folder.cleanup()
 
 
-class RouteSession:
-    """One route's conversation. To the pipeline it is a runner, so quota, pause and failures work as for any other.
-    Used by one thread."""
+class RouteSession(Conversation):
+    """One route's conversation with Codex. Used by one thread."""
 
     def __init__(self, runner: CodexRunner, start: str, bases: RouteBases):
-        self._runner = runner
+        super().__init__(runner)
         self._start = start
         self._bases = bases
         self._session: str | None = None  # the fork every further message resumes
         self._forks: list[str] = []  # that one, and those whose first message failed
         self._total: dict = {}  # the whole session's tokens, as Codex reported them with the last answer
         self._last_end = 0.0
-        self.author = runner.author
-        self.name = runner.name
-        self.model = runner.model
-        self.max_concurrency = runner.max_concurrency
-        self.chunk_size = runner.chunk_size
 
     def check_idle(self) -> None:
         if self._session and self._runner._clock() - self._last_end > IDLE_S:
-            raise SessionStale(f"the Codex session was idle for more than {IDLE_S // 60} minutes")
+            raise SessionStale(f"the session waited more than {IDLE_S // 60} minutes")
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         """Sends the request as the next message. An error leaves the conversation usable: the next message goes on in
         the same session, or forks the base again when no first message was answered yet."""
         runner = self._runner
-        message = f"{req.system}\n\n{req.user}" if req.system else req.user
+        message = joined(req)
         _check(runner, message)
         self.check_idle()
         base = None if self._session else self._bases.open(runner, self._start)
