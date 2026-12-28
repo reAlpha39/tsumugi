@@ -1,6 +1,7 @@
 """Explicit-text checks shared by the Context line's sample picker, the CLI runners' content guard and Route review."""
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from typing import NamedTuple
 
@@ -18,10 +19,12 @@ EXPLICIT = re.compile(
     "|(?<![スユ])イッ"  # not スイッチ (a switch) or ユイット
 )
 # For Route review only: `is_explicit` leaves it out, so it changes nothing in what the runners' guard holds back.
+# `re.A`, because a kana or kanji next to a Latin word would otherwise count as part of it.
 SEXUAL_EN = re.compile(
-    r"(?i)\b(cum\w*|able to come|make (me|you|her|him) come|com(e|ing) inside|came inside|sex\w*|dick|cock|puss\w*"
-    r"|penis\w*|breasts?|boobs?|tits?|nipples?|horny|orgasm\w*|condoms?|naked|erect\w*|thrust\w*|blowjob"
-    r"|masturbat\w*|wet down|virgin\w*)\b"
+    r"(?i)\b(cum\w*|able to come|make (me|you|her|him) come|com(e|ing) inside|came inside|sex\w*|dicks?|cocks?|puss\w*"
+    r"|penis\w*|breasts?|boobs?|tits?|nipples?|horny|orgasm\w*|condoms?|naked|erect\w*|thrust\w*|blowjobs?"
+    r"|masturbat\w*|wet down|virgin\w*)\b",
+    re.A,
 )
 AROUND_EXPLICIT = 15  # rows on either side of an explicit one: about the call of 30 lines the guard blocks for it
 
@@ -42,7 +45,8 @@ def is_explicit(text: str) -> bool:
 
 
 def is_sexual(text: str) -> bool:
-    return is_explicit(text) or bool(SEXUAL_EN.search(text))
+    """`is_explicit` or a sexual English word, also in fullwidth letters or right after a raw `\\n` line break."""
+    return is_explicit(text) or bool(SEXUAL_EN.search(unicodedata.normalize("NFKC", text.replace("\\n", " "))))
 
 
 def kept_out(script: str, rows: Sequence[GuardRow]) -> frozenset[int]:

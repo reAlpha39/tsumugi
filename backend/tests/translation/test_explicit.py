@@ -43,8 +43,30 @@ def test_is_sexual_adds_an_english_list_that_todays_guard_does_not_use():
 
 
 def test_is_sexual_matches_whole_words_only():
-    for text in ("A peacock in the cockpit", "I filed the document.", "Come in, sit down.", "nuipeni", "おはよう"):
+    for text in ("A peacock in the cockpit", "I filed the document.", "Come in, sit down.", "nuipeni", "おはよう",
+                 "A cocktail", "Dickens"):
         assert not is_sexual(text), text
+
+
+@pytest.mark.parametrize("text", ["朝からSEXした", "昨日のSEXは", "彼とSEX", "dickの話", "SEXの話"])
+def test_is_sexual_finds_a_latin_word_that_touches_japanese(text):
+    assert is_sexual(text) and not is_explicit(text)
+
+
+@pytest.mark.parametrize("text", ["ＳＥＸ", "朝からＳＥＸした", "彼とｓｅｘ"])
+def test_is_sexual_finds_a_fullwidth_word(text):
+    assert is_sexual(text) and not is_explicit(text)
+
+
+@pytest.mark.parametrize("text", [r"She was\nnaked.", r"It got wet\ndown there", r"裸で\nSEXした"])
+def test_is_sexual_reads_a_raw_line_break_as_a_space(text):
+    assert is_sexual(text) and not is_explicit(text)
+
+
+@pytest.mark.parametrize("text", ["Dicks", "their cocks", "two blowjobs"])
+def test_is_sexual_takes_plurals_the_tested_list_missed(text):
+    """On purpose wider than the list the experiments ran with, which had these three in the singular only."""
+    assert is_sexual(text) and not is_explicit(text)
 
 
 @pytest.mark.parametrize("script", ["nana_a_h01.ks", "nana_a_h.ks", "scenario/h_01.ks", "Rio1\\h_01.ws2"])
@@ -67,9 +89,19 @@ def test_the_rows_around_an_explicit_one_stop_at_the_ends_of_the_script():
     assert kept_out("nana_a_01.ks", rows) == set(range(18, 24))
 
 
+def test_the_rows_around_two_explicit_ones_join_where_they_overlap():
+    rows = [row._replace(source="精液が出る") if row.id == 30 else row for row in scene(source="精液が出る")]
+    assert kept_out("nana_a_01.ks", rows) == set(range(5, 46))
+
+
+@pytest.mark.parametrize("script", ["nana_a_01.ks", "nana_a_h01.ks"])
+def test_a_script_without_rows_keeps_out_nothing(script):
+    assert kept_out(script, []) == set()
+
+
 def test_a_sexual_english_word_keeps_out_its_own_row_only():
     assert kept_out("nana_a_01.ks", scene(translation="She was naked.")) == {20}
-    assert kept_out("nana_a_01.ks", scene(source="SEXの話", translation=None)) == {20}
+    assert kept_out("nana_a_01.ks", scene(source="朝からSEXした", translation=None)) == {20}
     assert kept_out("nana_a_01.ks", scene(translation=None)) == set()
 
 
