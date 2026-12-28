@@ -33,6 +33,7 @@ test.each([
   ['characters', '/p/dc5/reference?tab=characters'],
   ['speakers', '/p/dc5/reference?tab=characters&filter=unnamed'],
   ['style-guide', '/p/dc5/reference?tab=style-guide'],
+  ['routes', '/p/dc5/reference?tab=routes'],
 ])('/settings/%s lands on %s', async (section, where) => {
   renderAt(`/p/dc5/settings/${section}`)
   expect(await screen.findByTestId('where')).toHaveTextContent(where)

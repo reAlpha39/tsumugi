@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ReferenceState } from '../../types'
 
-const TABS = ['glossary', 'characters', 'style-guide', 'audit'] as const
+const TABS = ['glossary', 'characters', 'style-guide', 'audit', 'routes'] as const
 export type TabKey = (typeof TABS)[number]
 
-export const TAB_COUNT: Record<TabKey, keyof ReferenceState['tabs']> = {
+/** What is waiting in a tab. Routes has no proposals, so no count. */
+export const TAB_COUNT: Partial<Record<TabKey, keyof ReferenceState['tabs']>> = {
   glossary: 'glossary',
   characters: 'characters',
   'style-guide': 'style_guide',

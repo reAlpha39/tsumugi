@@ -1,6 +1,6 @@
 import type { FileOut, StoryRoute } from '../../types'
 
-/** A route being edited. `before` holds the keys of the routes read first, so a rename changes nothing else. */
+/** A route being edited. `before` holds the keys ticked under "Read first", so a rename changes nothing else. */
 export interface DraftRoute {
   key: number
   name: string
@@ -11,7 +11,7 @@ export interface DraftRoute {
 /** One place up or one place down. */
 export type Step = -1 | 1
 
-/** The routes to edit, in story order. Scripts the project no longer has are left out: the server refuses them. */
+/** The routes to edit. Scripts the project no longer has are left out: the server refuses them. */
 export function makeDraft(routes: StoryRoute[], files: FileOut[], keys: number[] = routes.map((_, i) => i)): DraftRoute[] {
   const known = new Set(files.map((file) => file.id))
   const keyOf = new Map(routes.map((route, i) => [route.name, keys[i]]))
@@ -23,14 +23,49 @@ export function makeDraft(routes: StoryRoute[], files: FileOut[], keys: number[]
   }))
 }
 
-/** What Save sends. "Read first" goes in story order, so the order it was ticked in is no change. */
-export function toRoutes(draft: DraftRoute[]): StoryRoute[] {
-  return draft.map(({ name, before, scripts }) => ({
-    name,
-    before: draft.filter((other) => before.includes(other.key)).map((other) => other.name),
-    scripts,
-  }))
+const routeOf = (draft: DraftRoute[], key: number) => draft.find((route) => route.key === key)
+
+/** Every route read before this one: those it reads first, and those they read first. */
+export function above(draft: DraftRoute[], key: number): Set<number> {
+  const found = new Set<number>()
+  const waiting = [key]
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    for (const other of routeOf(draft, next)?.before ?? []) {
+      if (found.has(other)) continue
+      found.add(other)
+      waiting.push(other)
+    }
+  }
+  return found
 }
+
+/** The ticks of a route that no other tick of it brings along. */
+export function nearest(draft: DraftRoute[], key: number): number[] {
+  const before = routeOf(draft, key)?.before ?? []
+  const brought = new Set(before.flatMap((other) => [...above(draft, other)]))
+  return before.filter((other) => !brought.has(other))
+}
+
+/** Each route after all it reads first: down one branch to its end, then the next. As `_story_order` in routes.py. */
+export function storyOrder(draft: DraftRoute[]): DraftRoute[] {
+  const order: DraftRoute[] = []
+  const placed = new Set<number>()
+  const waiting = draft.filter((route) => route.before.length === 0).reverse()
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { key } = next
+    order.push(next)
+    placed.add(key)
+    waiting.push(...draft.filter(({ before }) => before.includes(key) && before.every((other) => placed.has(other))).reverse())
+  }
+  return order
+}
+
+/** What Save sends. "Read first" goes in list order, so the order it was ticked in is no change. */
+export const toRoutes = (draft: DraftRoute[]): StoryRoute[] =>
+  draft.map(({ key, name, scripts }) => {
+    const before = new Set(nearest(draft, key))
+    return { name, before: draft.filter((other) => before.has(other.key)).map((other) => other.name), scripts }
+  })
 
 const change = (draft: DraftRoute[], key: number, edit: (route: DraftRoute) => Partial<DraftRoute>): DraftRoute[] =>
   draft.map((route) => (route.key === key ? { ...route, ...edit(route) } : route))
@@ -43,20 +78,21 @@ function shift<T>(list: T[], from: number, step: Step): T[] {
   return rest.toSpliced(to, 0, list[from])
 }
 
-export const addRoute = (draft: DraftRoute[]): DraftRoute[] => [
+/** Adds an empty route that reads `after` first; null adds one that depends on nothing. */
+export const addRoute = (draft: DraftRoute[], after: number | null): DraftRoute[] => [
   ...draft,
-  { key: Math.max(-1, ...draft.map((route) => route.key)) + 1, name: '', before: [], scripts: [] },
+  { key: Math.max(-1, ...draft.map((route) => route.key)) + 1, name: '', before: after === null ? [] : [after], scripts: [] },
 ]
 
 export const renameRoute = (draft: DraftRoute[], key: number, name: string): DraftRoute[] => change(draft, key, () => ({ name }))
 
-export const deleteRoute = (draft: DraftRoute[], key: number): DraftRoute[] =>
-  draft
+/** Without the route. Those that read it first now read what it read first. */
+export function deleteRoute(draft: DraftRoute[], key: number): DraftRoute[] {
+  const instead = routeOf(draft, key)?.before ?? []
+  return draft
     .filter((route) => route.key !== key)
-    .map((route) => ({ ...route, before: route.before.filter((other) => other !== key) }))
-
-export const moveRoute = (draft: DraftRoute[], key: number, step: Step): DraftRoute[] =>
-  shift(draft, draft.findIndex((route) => route.key === key), step)
+    .map((route) => ({ ...route, before: [...new Set(route.before.flatMap((other) => (other === key ? instead : other)))] }))
+}
 
 /** Ticks or unticks the route `other` under "Read first" of the route `key`. */
 export const setReadFirst = (draft: DraftRoute[], key: number, other: number, on: boolean): DraftRoute[] =>

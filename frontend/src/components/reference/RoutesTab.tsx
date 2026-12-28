@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
-import { useParams } from 'react-router'
-import { ButtonSpinner } from '../../components/common/ButtonSpinner'
-import { ConfirmDialog } from '../../components/common/ConfirmDialog'
-import { primaryButton, secondaryButton } from '../../components/common/buttons'
-import { detailMessage } from '../../components/common/errors'
-import { showError } from '../../components/common/toast'
-import { RouteEditor } from '../../components/routes/RouteEditor'
-import { RouteList } from '../../components/routes/RouteList'
-import { addRoute, deleteRoute, makeDraft, toRoutes } from '../../components/routes/routesDraft'
-import { useProjectSave } from '../../components/settings/projectSave'
-import { SectionPage } from '../../components/settings/SectionPage'
-import { useSettings } from '../../components/settings/settingsContext'
-import { useReportDirty } from '../../components/settings/useDirty'
+import { ButtonSpinner } from '../common/ButtonSpinner'
+import { ConfirmDialog } from '../common/ConfirmDialog'
+import { primaryButton, secondaryButton } from '../common/buttons'
+import { detailMessage } from '../common/errors'
+import { NoticeBox } from '../common/NoticeBox'
+import { showError } from '../common/toast'
+import { RouteChart } from '../routes/RouteChart'
+import { RouteEditor } from '../routes/RouteEditor'
+import { addRoute, deleteRoute, makeDraft, nearest, toRoutes } from '../routes/routesDraft'
+import { useWidth } from '../routes/useWidth'
+import { useProjectSave } from '../settings/projectSave'
+import { useReportDirty } from '../settings/useDirty'
 import { getFiles, getProject, suggestRoutes, updateProject } from '../../services/api'
 import type { FileOut, StoryRoute } from '../../types'
+import type { TabProps } from './referenceUrl'
 
 const NO_TICKS: ReadonlySet<number> = new Set()
+
+const PANEL = 340
+const GAP = 14
+/** The chart card's padding and border, both sides. */
+const CHART_EDGE = 42
+/** From this width of the tab on, the panel stands beside the chart. */
+const SIDE_BY_SIDE = 1000
+/** Below this width the flowchart becomes a tree with one route a row. */
+const FLOWCHART = 640
 
 function RoutesForm({ slug, routes, files, onDirtyChange }: {
   slug: string
@@ -32,7 +41,10 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   const [suggesting, setSuggesting] = useState(false)
   const state = useProjectSave()
   const nameRef = useRef<HTMLInputElement>(null)
-  const rowRef = useRef<HTMLButtonElement>(null)
+  const cardRef = useRef<HTMLButtonElement>(null)
+  const [sizeRef, measured] = useWidth()
+  const width = measured || SIDE_BY_SIDE
+  const isBeside = width >= SIDE_BY_SIDE
 
   const busy = state.busy || suggesting
   const dirty = JSON.stringify(toRoutes(draft)) !== JSON.stringify(toRoutes(saved))
@@ -43,9 +55,9 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
     setTicked(NO_TICKS)
   }
 
-  const add = () => {
+  const add = (after: number | null) => {
     if (busy) return
-    const next = addRoute(draft)
+    const next = addRoute(draft, after)
     flushSync(() => {
       setDraft(next)
       select(next[next.length - 1].key)
@@ -55,13 +67,12 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
 
   const remove = () => {
     if (selected === null) return
-    const at = draft.findIndex((route) => route.key === selected)
     const next = deleteRoute(draft, selected)
     flushSync(() => {
       setDraft(next)
-      select((next[at] ?? next[at - 1])?.key ?? null)
+      select(nearest(draft, selected).at(-1) ?? next[0]?.key ?? null)
     })
-    rowRef.current?.focus()
+    cardRef.current?.focus()
   }
 
   const discard = () => {
@@ -108,27 +119,41 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   const off = (isOff: boolean) => ({ type: 'button' as const, 'aria-disabled': isOff || undefined })
 
   return (
-    <SectionPage
-      title="Routes"
-      scroll={false}
-      actions={
-        <div className="flex flex-wrap gap-2">
-          <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
-            <ButtonSpinner on={suggesting} />
-            Suggest from script names
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
+          <ButtonSpinner on={suggesting} />
+          Suggest from script names
+        </button>
+        <div className="ml-auto flex items-center gap-2">
+          {state.saved && !dirty && <span role="status" className="mr-1 text-muted">Saved</span>}
+          <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
+          <button {...off(!dirty || busy)} aria-busy={state.busy} className={primaryButton} onClick={() => void save()}>
+            <ButtonSpinner on={state.busy} />
+            Save
           </button>
-          <button {...off(busy)} className={secondaryButton} onClick={add}>Add route</button>
         </div>
-      }
-    >
-      {/* Side by side each part scrolls on its own; on a phone they stand in one column that scrolls as a whole,
+      </div>
+      {/* Each part scrolls on its own; on a phone they stand in one column that scrolls as a whole,
           with room at the bottom for the editor's footer, which would cover the focused row.
           Inert while a request is out: its answer replaces the draft, and an edit made meanwhile would be lost. */}
       <div
+        ref={sizeRef}
         inert={busy}
-        className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5 max-[720px]:flex max-[720px]:flex-col max-[720px]:overflow-y-auto max-[720px]:scroll-pb-28"
+        className="flex min-h-0 flex-1 max-[720px]:overflow-y-auto max-[720px]:scroll-pb-28"
+        style={{ flexDirection: isBeside ? 'row' : 'column', gap: GAP }}
       >
-        <RouteList draft={draft} files={files} selected={selected} onSelect={select} selectedRef={rowRef} />
+        <RouteChart
+          draft={draft}
+          files={files}
+          selected={selected}
+          onSelect={select}
+          onAdd={add}
+          selectedRef={cardRef}
+          width={width - CHART_EDGE - (isBeside ? PANEL + GAP : 0)}
+          isTree={width < FLOWCHART}
+          className={isBeside ? 'flex-1' : 'max-h-1/2 shrink-0 max-[720px]:max-h-none'}
+        />
         <RouteEditor
           key={selected}
           draft={draft}
@@ -138,17 +163,10 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onChange={setDraft}
           onTick={setTicked}
           onDelete={remove}
-          onEmptied={() => rowRef.current?.focus()}
+          onEmptied={() => cardRef.current?.focus()}
           nameRef={nameRef}
+          width={isBeside ? PANEL : undefined}
         />
-      </div>
-      <div className="flex items-center justify-end gap-2">
-        {state.saved && !dirty && <span role="status" className="mr-1 text-muted">Saved</span>}
-        <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
-        <button {...off(!dirty || busy)} aria-busy={state.busy} className={primaryButton} onClick={() => void save()}>
-          <ButtonSpinner on={state.busy} />
-          Save
-        </button>
       </div>
       {asking && (
         <ConfirmDialog
@@ -159,14 +177,13 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onConfirm={() => void suggest()}
         />
       )}
-    </SectionPage>
+    </div>
   )
 }
 
-/** Where the scripts are sorted into the routes of the story, which Route review reads in order. */
-export function RoutesPage(): JSX.Element {
-  const { slug = '' } = useParams<{ slug: string }>()
-  const { setDirty } = useSettings()
+/** Where the scripts are sorted into the routes of the story, which Route review reads in order.
+ *  It loads once: a reload on the page's polls would throw away unsaved edits. */
+export function RoutesTab({ slug, onDirtyChange }: Pick<TabProps, 'slug' | 'onDirtyChange'>): JSX.Element | null {
   const [data, setData] = useState<{ routes: StoryRoute[]; files: FileOut[] } | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -185,6 +202,6 @@ export function RoutesPage(): JSX.Element {
     }
   }, [slug])
 
-  if (!data) return <SectionPage title="Routes" failed={failed}>{null}</SectionPage>
-  return <RoutesForm slug={slug} routes={data.routes} files={data.files} onDirtyChange={setDirty} />
+  if (failed) return <NoticeBox tone="error">Could not load the routes.</NoticeBox>
+  return data && <RoutesForm slug={slug} routes={data.routes} files={data.files} onDirtyChange={onDirtyChange} />
 }

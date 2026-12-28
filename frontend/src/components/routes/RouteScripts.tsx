@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import type { FileOut } from '../../types'
 import { quietButton } from '../common/buttons'
-import { linesText, scriptBoxId } from './routeText'
+import { linesText, scriptBoxId, scriptsText } from './routeText'
 import type { Step } from './routesDraft'
 import { StepButtons } from './StepButtons'
 
@@ -32,12 +32,13 @@ export function RouteScripts({ scripts, names, ticked, onTick, onStep }: {
         <label className="flex w-fit items-center gap-2 py-2">
           <input
             type="checkbox"
+            aria-label={`Select all ${scriptsText(scripts.length)}`}
             className="accent-indigo-solid"
             checked={count === scripts.length}
             ref={(box) => { if (box) box.indeterminate = count > 0 && count < scripts.length }}
             onChange={() => onTick(new Set(count === scripts.length ? [] : scripts.map((script) => script.id)))}
           />
-          Select all
+          {scriptsText(scripts.length)}
         </label>
       )}
       <ul>

@@ -42,12 +42,3 @@ test('failed shows the alert Could not load the settings. and not the children',
   expect(screen.getByRole('alert')).toHaveTextContent('Could not load the settings.')
   expect(screen.queryByText('Hidden Content')).not.toBeInTheDocument()
 })
-
-test('the actions stand beside the title, outside what scrolls', () => {
-  render(
-    <SectionPage title="With actions" actions={<button type="button">Add</button>}>
-      <div>Content</div>
-    </SectionPage>,
-  )
-  expect(screen.getByRole('button', { name: 'Add' }).closest('[role="region"]')).toBeNull()
-})

@@ -89,6 +89,7 @@ export const PAGES: { path: string; name: string }[] = [
   { path: '/p/layout/reference?tab=characters', name: 'reference characters' },
   { path: '/p/layout/reference?tab=style-guide', name: 'reference style guide' },
   { path: '/p/layout/reference?tab=audit', name: 'reference audit' },
+  { path: '/p/layout/reference?tab=routes', name: 'reference routes' },
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
 ]
 
@@ -1474,6 +1475,100 @@ test.describe('layout sweep', () => {
       }
     })
   }
+
+  type Story = { name: string; before: string[] }
+  const DC5_STORY: Story[] = [
+    { name: 'Pro', before: [] }, { name: 'Com', before: ['Pro'] },
+    ...['Aft', 'Aik', 'Gep', 'Kak', 'Mna', 'Mzh', 'Ykn'].map(name => ({ name, before: ['Com'] })),
+    { name: 'Side', before: [] },
+  ]
+  const ENDINGS_STORY: Story[] = [
+    { name: 'Prologue', before: [] }, { name: 'Common', before: ['Prologue'] },
+    { name: 'A route with a long name', before: ['Common'] }, { name: 'A good', before: ['A route with a long name'] },
+    { name: 'B', before: ['Common'] }, { name: 'B good', before: ['B'] }, { name: 'True', before: ['A good', 'B good'] },
+    { name: 'Side story', before: [] },
+  ]
+
+  /** The Routes tab with a story of its own: 12 scripts a route, two in none. Answers a save and hands over its body. */
+  async function mockRoutesTab(page: PwPage, story: Story[]) {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const saved: { routes: Story[] }[] = []
+    let routes = story.map((route, at) => ({ ...route, scripts: Array.from({ length: 12 }, (_, i) => at * 12 + i + 1) }))
+    const files = Array.from({ length: story.length * 12 + 2 }, (_, i) => ({
+      id: i + 1, relative_path: `data/dc5_${(story[Math.floor(i / 12)]?.name ?? 'extra').toLowerCase().replaceAll(' ', '_')}196011${String(i % 12 + 10)}a.ks.scn`,
+      lines: 541, by_status: {}, triage: 0,
+    }))
+    await page.route('**/api/projects/layout/files', route => route.fulfill({ json: files }))
+    await page.route('**/api/projects/layout', async route => {
+      if (route.request().method() === 'PATCH') {
+        saved.push(route.request().postDataJSON())
+        routes = saved.at(-1)!.routes as typeof routes
+      }
+      const answer = await page.request.get('/api/projects/layout')
+      await route.fulfill({ json: { ...await answer.json(), routes } })
+    })
+    return saved
+  }
+
+  for (const theme of ['light', 'dark']) {
+    test(`routes: the flowchart fits from 896 to 1440 px in ${theme}, the panel beside it from 1280 px`, async ({ page }) => {
+      await mockRoutesTab(page, DC5_STORY)
+      for (const width of INSPECTOR_WIDTHS) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/reference?tab=routes')
+        await setTheme(page, theme)
+        const chart = page.getByRole('region', { name: 'Flowchart' })
+        await chart.getByRole('button', { name: /^Aik/ }).click()
+        expect(await sweep(page), `at ${width}px`).toEqual([]) // it also finds a chart that scrolls sideways
+        const cut = await chart.locator('li span').evaluateAll(els => els.filter(el => {
+          const text = document.createRange()
+          text.selectNodeContents(el)
+          return text.getBoundingClientRect().width > el.getBoundingClientRect().width // scrollWidth rounds a cut of half a pixel away
+        }).map(el => el.textContent))
+        expect(cut, `cut texts at ${width}px`).toEqual([])
+        const [left, right] = [await page.getByRole('region', { name: 'Route list' }).boundingBox(), await page.getByRole('region', { name: 'Aik', exact: true }).boundingBox()]
+        expect(right!.x > left!.x + left!.width, `panel beside the chart at ${width}px`).toBe(width >= 1280)
+      }
+    })
+  }
+
+  test('routes: joins and a story of its own stay readable, on a 390 px phone as a tree', async ({ page }) => {
+    await mockRoutesTab(page, ENDINGS_STORY)
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/p/layout/reference?tab=routes')
+      const chart = page.getByRole('region', { name: 'Flowchart' })
+      await chart.getByRole('button', { name: /^True/ }).click()
+      await expect(chart.locator('path[marker-end].stroke-indigo')).toHaveCount(7)
+      const boxes = await chart.locator('li').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON() as DOMRect))
+      for (const [i, a] of boxes.entries()) {
+        for (const b of boxes.slice(i + 1)) {
+          expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `cards apart at ${width}px`).toBe(true)
+        }
+      }
+      expect(await pageOverflow(page), `document overflow at ${width}px`).toBeLessThanOrEqual(2)
+      expect(await page.locator('main').evaluate(el => el.scrollWidth - el.clientWidth), `main sideways scroll at ${width}px`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('routes: a route added after another and one that depends on nothing are saved with what they read first', async ({ page }) => {
+    const saved = await mockRoutesTab(page, DC5_STORY.slice(0, 3))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/p/layout/settings/routes') // the old address
+    await expect(page).toHaveURL(/\/reference\?tab=routes$/)
+    await page.getByRole('button', { name: /^Aft/ }).click()
+    await page.getByRole('button', { name: 'Add a route after Aft' }).click()
+    await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.type('Finale')
+    await expect(page.getByRole('checkbox', { name: 'Com' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Add route' }).click()
+    await page.keyboard.type('Side story')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+    expect(saved[0].routes.map(({ name, before }) => [name, before])).toEqual([
+      ['Pro', []], ['Com', ['Pro']], ['Aft', ['Com']], ['Finale', ['Aft']], ['Side story', []],
+    ])
+  })
 
   test('reference: the tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
     await mockAuditTab(page)
