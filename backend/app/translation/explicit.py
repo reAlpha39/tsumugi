@@ -4,7 +4,7 @@ import re
 
 from app.translation.runners import RunnerError
 
-H_FILE = re.compile(r"(?i)(_h[._]|\dh\.|^h_|_h$)")
+H_FILE = re.compile(r"(?i)(_h[._\d]|\dh\.|^h_|_h$)")
 HEARTS = re.compile(r"[♥♡❤]")
 # ponytail: a fixed word list (a dropped line only costs a sample).
 # Upgrade path: a per-game list, or the runner's own block signal.
