@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 
-from app.db.models import Line, ScriptFile
+from app.db.models import Character, Line, Project, ScriptFile
 from app.importer import ORPHANED
+from tests.engines.bgi.helpers import END, bgi_script, leave_if, play
 
 NANA = {"name": "Nana", "before": [], "scripts": [1]}
 
@@ -79,6 +82,65 @@ def test_suggest_counts_live_lines_and_saves_nothing(client, project_slug, db_fo
         {"name": "Nana", "before": ["Prologue"], "scripts": [nana_9, nana_10]},
     ]}
     assert client.get(url).json()["routes"] == []
+
+
+def test_suggest_follows_the_jumps_in_the_source_of_the_project(client, project_slug, db_for):
+    names = {"01_1.ks": "00_1.ks", "00_1.ks": "00_2.ks", "00_2.ks": "01_1.ks 02_1.ks", "02_1.ks": ""}
+    with db_for(project_slug) as db:
+        ids = {name: _script(db, f"scenario/{name}", live=20) for name in names}
+        source = Path(db.get_bind().url.database).parent / "source" / "scenario"
+        db.commit()
+    source.mkdir(parents=True, exist_ok=True)
+    for name, jumps in names.items():
+        (source / name).write_text(jumps, encoding="utf-8")
+    assert client.get(f"/api/projects/{project_slug}/routes/suggest").json() == {"routes": [
+        {"name": "00", "before": [], "scripts": [ids["00_1.ks"], ids["00_2.ks"]]},
+        {"name": "01", "before": ["00"], "scripts": [ids["01_1.ks"]]},
+        {"name": "02", "before": ["00"], "scripts": [ids["02_1.ks"]]},
+    ]}
+
+
+def test_suggest_names_a_number_after_the_character_who_leads_it(client, project_slug, db_for):
+    spoken = {"00_1.ks": ["涼太", "りんか", "渚沙", "陽鞠"], "01_1.ks": ["涼太", "りんか"], "02_1.ks": ["涼太", " 渚沙 "]}
+    with db_for(project_slug) as db:
+        db.add(Character(id=77, name_jp="りんか", name_en="Hoshino Rinka", given_en="Rinka"))
+        source = Path(db.get_bind().url.database).parent / "source" / "scenario"
+        for name, people in spoken.items():
+            script = _script(db, f"scenario/{name}", live=24)
+            for line in db.query(Line).filter_by(file_id=script):
+                line.speaker_raw = people[line.ordinal % len(people)]
+                line.character_id = 77 if line.speaker_raw == "りんか" else None
+        db.commit()
+    source.mkdir(parents=True, exist_ok=True)
+    (source / "00_1.ks").write_text("01_1.ks 02_1.ks", encoding="utf-8")
+    routes = client.get(f"/api/projects/{project_slug}/routes/suggest").json()["routes"]
+    assert [(r["name"], r["before"]) for r in routes] == [("00", []), ("Rinka", ["00"]), ("渚沙", ["00"])]
+
+
+def test_suggest_reads_the_script_names_of_a_yuris_game(client, project_slug, db_for, monkeypatch):
+    names = {"yst00001": "common_01.txt", "yst00002": "koharu_01.txt"}
+    monkeypatch.setattr("app.api.projects.script_names", lambda source: names)
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "yuris"
+        common, koharu = _script(db, "ysbin/yst00001.ybn", live=20), _script(db, "ysbin/yst00002.ybn", live=20)
+        db.commit()
+    assert client.get(f"/api/projects/{project_slug}/routes/suggest").json() == {"routes": [
+        {"name": "Common", "before": [], "scripts": [common]},
+        {"name": "Koharu", "before": ["Common"], "scripts": [koharu]},
+    ]}
+
+
+def test_suggest_reads_the_flow_scripts_a_bgi_extraction_kept(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "bgi"
+        ids = {name: _script(db, f"{name}.bgi", 20) for name in ("com_1", "com_2", "ann_1", "bea_1")}
+        folder = Path(db.get_bind().url.database).parent / "dump/flow"
+        db.commit()
+    folder.mkdir(parents=True)
+    ops = *play("com_1"), *leave_if("ann_1", at=12), *leave_if("bea_1", at=40), *play("com_2"), END
+    (folder / "root_common.bgi").write_bytes(bgi_script(*ops))
+    routes = {r["name"]: r["scripts"] for r in client.get(f"/api/projects/{project_slug}/routes/suggest").json()["routes"]}
+    assert routes["Com"] == [ids["com_1"]] and routes["Com End"] == [ids["com_2"]]
 
 
 def test_suggest_for_an_unknown_project_is_404(client):

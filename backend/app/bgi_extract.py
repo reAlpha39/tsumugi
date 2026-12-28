@@ -26,6 +26,7 @@ from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.bgi import extract
 from app.engines.bgi.adapter import _nothing_read, bgi_archives, named
+from app.engines.bgi.root_flow import FLOW_DIR
 from app.engines.kirikiri.adapter import _check_unique_basenames
 from app.extracting import _import_dump, _log
 from app.garbro import GARBRO
@@ -90,6 +91,14 @@ def _write_pairs(stage: Path, pairs: dict[str, list[dict]], scripts: dict[str, e
     return files
 
 
+def _write_flow(stage: Path, flow: dict[str, bytes]) -> dict[str, Path]:
+    """The scripts without text, which say what is played after what: Suggest routes reads them, the import does not."""
+    stage.mkdir()
+    for name, data in flow.items():
+        (stage / name).write_bytes(data)
+    return {name: stage / name for name in flow}
+
+
 def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path) -> tuple[str, list[str]]:
     """Runs the tools and moves the pairs into dump/. Returns "import" (dump/ is ready) or a final status, and the
     names that could not be read."""
@@ -100,13 +109,15 @@ def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Pa
     _log(ctx, job_id, "info", f"Read {messages} messages from {len(scripts)} scripts")
     if unreadable:
         _log(ctx, job_id, "guard", f"{len(unreadable)} could not be read: {named(unreadable)}", {"unreadable": list(unreadable)})
-    pairs = {}
+    pairs, flow = {}, {}
     for name, script in scripts.items():
         if "/" in name or "\\" in name:  # the pair would land in a folder of dump/, which the import does not read
             _log(ctx, job_id, "guard", f"{name} has a folder in its name and was not written")
             unreadable = [*unreadable, name]
         elif script.entries:  # a script with no strings has nothing to translate or patch
             pairs[name] = script.entries
+        else:
+            flow[f"{name}.bgi"] = script.data
     if not pairs:
         _log(ctx, job_id, "failed", _nothing_read(unreadable))
         return "done_with_errors", unreadable
@@ -119,6 +130,8 @@ def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Pa
     if cx._status(ctx, job_id) == "cancelled":
         return "cancelled", unreadable
     cx._copy_flat(files, dump_dir(ctx))
+    if flow:
+        cx._copy_flat(_write_flow(work / FLOW_DIR, flow), dump_dir(ctx) / FLOW_DIR)
     return "import", unreadable
 
 

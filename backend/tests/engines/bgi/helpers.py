@@ -62,3 +62,18 @@ BROKEN_SCRIPT = bgi_script((0x7FFF,))  # an opcode the table does not have
 def font_call(n: int) -> tuple:
     """The seven ops of a recognised `_Font(n)` call."""
     return ((0x0000, n), (0x0000, 0), (0x0000, 0), (0x0000, 1), (0x0021,), (0x0003, "_Font"), (0x001C,))
+
+
+END = (0xF4,)
+SIZE = 8  # bytes of an op with an operand; one without takes 4
+
+
+def play(name: str) -> tuple:
+    """Runs a script and comes back."""
+    return push(name), (0xF0,)
+
+
+def leave_if(name: str, at: int) -> tuple:
+    """Leaves for a script when a flag is set. `at`: where in the code this begins."""
+    behind = at + 2 * SIZE + SIZE + 4
+    return (0x01, behind), (0x19, 0), push(name), (0xD0,)

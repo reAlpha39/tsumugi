@@ -30,6 +30,23 @@ def test_h_file_matches_a_numbered_h_scene_and_no_other_h():
     assert not H_FILE.search("nana_a_01.ks") and not H_FILE.search("ch_hall.ks")
 
 
+def test_h_file_matches_an_extra_h_scene_and_no_word_that_starts_the_same():
+    assert H_FILE.search("ain_EXh.ws2") and H_FILE.search("vin_EX1h.ws2")
+    assert not H_FILE.search("ain_EX.ws2") and not H_FILE.search("ain_exhibit.ws2")
+
+
+@pytest.mark.parametrize("name", ["a01_03h_a.ks", "03_n_06h1_b.lua", "c01_02ゆりh.ks", "b01_04h_a環奈h9.ks", "k01_13b_h(彩愛2).ks",
+                                  "mdn004H_ev16.ks", "01愛子_06月h.ks", "a6_17ah2.txt", "h01.ks"])
+def test_h_file_matches_an_h_scene_with_more_behind_the_h(name):
+    assert H_FILE.search(name)
+
+
+@pytest.mark.parametrize("name", ["01_k_01h_after.lua", "b01_02h後.ks", "b01_10h後_a.ks", "h01_01.ks", "03_hs01.ks", "hana_01.ks", "01_2ah_after.ks",
+                                  "01_oh.ks"])
+def test_h_file_leaves_the_scene_after_and_names_that_start_with_h(name):
+    assert not H_FILE.search(name)
+
+
 def scene(**changed):
     """Rows 1 to 60 of a clean scene, with row 20 changed."""
     rows = [GuardRow(i, "あいか", f"おはよう、{i}回目。", f"Morning number {i}.") for i in range(1, 61)]

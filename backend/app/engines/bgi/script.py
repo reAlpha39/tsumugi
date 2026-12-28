@@ -51,17 +51,17 @@ class Entry(NamedTuple):
 
 def walk(data: bytes) -> Code:
     """Every op up to the end rule, and the strings the code shows or calls."""
-    start = _code_start(data)
+    start = code_start(data)
     ops: list[Op] = []
     events: list[Event] = []
     stack: list[tuple[int, int]] = []  # (file offset, value) of each pushed address, looked up only when used
-    for offset, op in _ops(data, start):
+    for offset, op in read_ops(data, start):
         at = len(ops)
         ops.append(op)
         if op.code == PUSH_STRING:
             stack.append(op.operands[0])
         elif op.code == CALL and stack:
-            called = _text(data, start, stack.pop())
+            called = text_at(data, start, stack.pop())
             events.append(Event("call", called, at))
             if called.raw == b"_SelectEx":
                 events += _choices(data, start, stack, at)
@@ -76,7 +76,7 @@ def walk(data: bytes) -> Code:
     return Code(tuple(ops), tuple(events))
 
 
-def _code_start(data: bytes) -> int:
+def code_start(data: bytes) -> int:
     if not data.startswith(MAGIC):
         raise ScriptError("not a BurikoCompiledScriptVer1.00 script")
     start = len(MAGIC) + _i32(data, len(MAGIC))
@@ -95,7 +95,7 @@ def _need(data: bytes, pos: int, size: int) -> None:
         raise ScriptError(f"the code is cut off at 0x{pos:X}")  # a file offset: the header can be what is cut
 
 
-def _ops(data: bytes, start: int) -> Iterator[tuple[int, Op]]:
+def read_ops(data: bytes, start: int) -> Iterator[tuple[int, Op]]:
     """`(offset from the code start, op)` up to an end op that no code operand points past."""
     pos, largest = start, 0
     while True:
@@ -124,7 +124,7 @@ def _ops(data: bytes, start: int) -> Iterator[tuple[int, Op]]:
             return
 
 
-def _text(data: bytes, start: int, pushed: tuple[int, int]) -> Text:
+def text_at(data: bytes, start: int, pushed: tuple[int, int]) -> Text:
     operand, address = pushed
     if not 0 <= address < len(data) - start:
         raise ScriptError(f"the string address at 0x{operand - start:X} points outside the script")
@@ -136,15 +136,15 @@ def _text(data: bytes, start: int, pushed: tuple[int, int]) -> Text:
 
 def _message(data: bytes, start: int, stack: list, at: int) -> list[Event]:
     """Pops the message, then a name if one is left; an empty one gives no event."""
-    message = _text(data, start, stack.pop())
-    name = _text(data, start, stack.pop()) if stack else None
+    message = text_at(data, start, stack.pop())
+    name = text_at(data, start, stack.pop()) if stack else None
     found = (("name", name), ("message", message))
     return [Event(kind, text, at) for kind, text in found if text is not None and text.raw]
 
 
 def _choices(data: bytes, start: int, stack: list, at: int) -> list[Event]:
     """Every string still pushed, in push order."""
-    events = [Event("choice", _text(data, start, pushed), at) for pushed in stack]
+    events = [Event("choice", text_at(data, start, pushed), at) for pushed in stack]
     stack.clear()
     return events
 
@@ -167,7 +167,7 @@ def write_script(data: bytes, texts: Mapping[int, bytes], numbers: Mapping[int, 
 
     The new strings are appended and every old byte stays, so marks and shared strings survive.
     """
-    start = _code_start(data)
+    start = code_start(data)
     out = bytearray(data)
     for offset, size in (numbers or {}).items():
         struct.pack_into("<i", out, offset, size)
@@ -193,11 +193,11 @@ def check_script(
     for offset, size in numbers.items():
         if _i32(written, offset) != size:
             raise ScriptError(f"the written script does not hold font size {size} at offset {offset}")
-    start = _code_start(data)
+    start = code_start(data)
     # read from `data`: reading `written` would drop an empty translation and shift the entries after it
     for entry in read_script(data):
         for text in (*entry.names, entry.message):
-            found = _text(written, start, (text.operand, _i32(written, text.operand)))
+            found = text_at(written, start, (text.operand, _i32(written, text.operand)))
             if found.raw != texts.get(text.operand, text.raw):
                 raise ScriptError(f"the written text at offset {text.operand} is not the intended one")
 
