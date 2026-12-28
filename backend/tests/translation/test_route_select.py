@@ -3,11 +3,18 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import event
 
 from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.importer import ORPHANED
 from app.translation.pipeline import run_job
-from app.translation.route_select import route_line_ids, select_route_lines, settled_in_run, unread_route_lines
+from app.translation.route_select import (
+    answered_in_run,
+    route_line_ids,
+    select_route_lines,
+    settled_in_run,
+    unread_route_lines,
+)
 from tests.fakes import FakeReviewRunner
 from tests.fixtures import SAMPLE_CONFIG
 from tests.repeat_helpers import SCENE, add_script
@@ -121,6 +128,19 @@ def test_a_script_whose_lines_are_all_orphaned_gives_no_line(db):
     job = start(db, nana)
     assert not any(f(db, job) for f in (route_line_ids, unread_route_lines, settled_in_run))
     assert select_route_lines(db, job) == ([], 0)
+
+
+def test_only_the_answers_of_the_lines_asked_about_are_looked_up(db):
+    """A run of 40,000 lines asks after each message, under SQLite's write lock."""
+    first, _second, unread = nana = drafted(db, "nana_a_01.ks", 3)
+    job = start(db, nana)
+    for line_id in nana[:2]:
+        answer(db, line_id, "review", job=job)
+    sent = []
+    event.listen(db.connection(), "before_cursor_execute", lambda _c, _cursor, *query: sent.append(query[:2]))
+    assert answered_in_run(db, job, frozenset([first, unread]), "review") == {first}
+    [(sql, params)] = sent
+    assert "job_id=? AND line_id=?" in str(db.connection().exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}", params).all())
 
 
 # --- Review ---

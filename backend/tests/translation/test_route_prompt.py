@@ -372,6 +372,22 @@ def test_the_same_text_for_a_line_with_other_japanese_clashes_with_the_first():
     assert seen.clash(4, "No.", "かきくけこ") is None
 
 
+@pytest.mark.parametrize("saved, reply", [
+    ('"Sure."', "Sure."), ('"Sure."', '"Sure.'), ('[[T0]]"Sure."[[T1]]', "[[T0]]Sure.[[T1]]"),
+    ("\"He said 'no' to me.\"", 'He said "no" to me.'),
+])
+def test_the_quotes_that_saving_a_speech_adds_do_not_hide_a_clash(saved, reply):
+    seen = SameText()
+    assert seen.clash(1, saved, "「正臣と話す」") is None
+    assert seen.clash(2, reply, "「かきくけこ」") == 1
+
+
+def test_an_apostrophe_tells_two_texts_apart():
+    seen = SameText()
+    assert seen.clash(1, "Well.", "正臣と話す") is None
+    assert seen.clash(2, "We'll.", "かきくけこ") is None
+
+
 def test_a_line_asked_twice_does_not_clash_with_itself():
     seen = SameText()
     assert seen.clash(1, "Sure.", "正臣と話す") is None

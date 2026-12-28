@@ -21,6 +21,7 @@ SESSION_ROWS = 1_800
 CODEX_TOKENS = 4_400  # what Codex itself adds to a session's start
 WORTH_LINES = 90
 WORTH_PER_1000 = 3
+QUOTES = re.compile("\"|(?<!\\w)'|'(?!\\w)")  # not an apostrophe inside a word
 ALIKE = 0.5  # Japanese at least this similar may well have the same English
 
 JOB = """\
@@ -295,14 +296,15 @@ def parse_closing(reply: str, ids: tuple[int, ...]) -> dict[int, Reply]:
 
 
 class SameText:
-    """Catches a change whose text belongs to another line of the session."""
+    """Catches a change whose text belongs to another line of the session. Quote marks do not count, because saving a
+    speech adds them: a text read back from the database has some that the session's answer has not."""
 
     def __init__(self) -> None:
         self._first: dict[str, tuple[int, str]] = {}  # text -> the first line that used it and its Japanese
 
     def clash(self, line_id: int, text: str, source: str) -> int | None:
         """The first line changed to the same text, when its Japanese says something else."""
-        first_id, first_source = self._first.setdefault(text, (line_id, source))
+        first_id, first_source = self._first.setdefault(QUOTES.sub("", text), (line_id, source))
         if first_id == line_id or SequenceMatcher(None, first_source, source).ratio() >= ALIKE:
             return None
         return first_id

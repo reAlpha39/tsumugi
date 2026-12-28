@@ -1,6 +1,7 @@
 """Route review when something comes between: a person's edit, a failure, the quota, Pause, Stop and a crash. No line
 may end unread without a log event, and nothing may land in `job.log`."""
 
+from pathlib import Path
 from threading import Barrier, Event, Semaphore
 from types import SimpleNamespace
 
@@ -8,8 +9,9 @@ import pytest
 
 from app.core import proc
 from app.db.models import Line, Project
-from app.translation import route_stage
+from app.translation import route_prompt, route_stage
 from app.translation.route_session import RouteBases
+from app.translation.route_stage import run_route_stage
 from tests.translation.route_world import (  # noqa: F401  codex, nana and world are fixtures
     BOOM,
     MACROS,
@@ -63,7 +65,7 @@ def test_answers_are_not_used_when_the_settings_changed_what_a_placeholder_means
     codex.changes = {nana[0]: rewrite("He left.")}
     world.run()
     assert world.line(nana[0]).translation == "nana_01.ks text 0."
-    assert ("Nana: 90 lines left to Re-review and Escalate: the settings changed while the message was out"
+    assert ("Nana: 90 lines not read with the route: the settings changed while the message was out"
             in world.log())
     assert world.accounted(nana) == nana[:90]
 
@@ -88,7 +90,7 @@ def test_a_refused_start_leaves_the_route_to_the_other_stages(world, codex, nana
     assert world.run() == "done"
     assert world.kinds() == ["base"]
     [told] = [e for e in world.events() if e.line_ids]
-    assert told.message.startswith("Nana: 270 lines left to Re-review and Escalate: the start was refused (")
+    assert told.message.startswith("Nana: 270 lines not read with the route: the start was refused (")
     assert world.accounted(nana) == nana
 
 
@@ -106,7 +108,7 @@ def test_a_start_that_fails_twice_leaves_the_route_to_the_other_stages(world, co
     codex.steps["base"] = [BOOM, BOOM]
     assert world.run() == "done"
     assert world.kinds() == ["base", "base"]
-    assert any(m.startswith("Nana: 270 lines left to Re-review and Escalate: the start failed twice (")
+    assert any(m.startswith("Nana: 270 lines not read with the route: the start failed twice (")
                for m in world.log())
     assert world.accounted(nana) == nana
     assert world.job.chunks_done == world.job.chunks_total
@@ -126,7 +128,7 @@ def test_a_message_that_fails_twice_ends_the_route_but_not_the_closing_message(w
     codex.steps["message"] = [{}, BOOM, BOOM]
     assert world.run() == "done"
     assert world.kinds() == ["base", "message", "message", "message", "closing"]
-    assert any(m.startswith("Nana: 180 lines left to Re-review and Escalate: the message failed twice (")
+    assert any(m.startswith("Nana: 180 lines not read with the route: the message failed twice (")
                for m in world.log())
     assert world.accounted(nana) == nana[90:]
     assert world.line(nana[0]).flags == []
@@ -137,7 +139,7 @@ def test_a_refused_message_is_left_out_and_the_session_goes_on(world, codex, nan
     codex.steps["message"] = [REFUSED]
     assert world.run() == "done"
     assert world.asked() == [nana[:90], nana[90:180], nana[180:]]
-    assert any(m.startswith("Nana: 90 lines left to Re-review and Escalate: the message was refused (")
+    assert any(m.startswith("Nana: 90 lines not read with the route: the message was refused (")
                for m in world.log())
     assert "You are the reviewer" in codex.calls[2].text  # no message had an answer yet
     assert "nana_01.ks text 5." not in codex.calls[2].text  # Codex refused these rows, so it is not told of them again
@@ -151,7 +153,7 @@ def test_a_closing_message_without_an_answer_leaves_its_lines_to_escalate(world,
     assert world.run() == "done"
     assert world.kinds().count("closing") == calls
     assert any(m.startswith("Nana: the closing message for 1 line got no answer: ") for m in world.log())
-    assert "Nana: 1 line read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
     assert world.line(nana[0]).flags == FLAG
     assert world.accounted(nana) == []
 
@@ -175,6 +177,16 @@ def test_eight_routes_that_wait_for_one_failing_start_do_not_stop_the_run(world,
     world.accounted([i for ids in all_ids for i in ids])
 
 
+def test_the_log_of_a_route_that_failed_is_true_also_when_the_run_then_halts(world, codex):
+    """No later stage takes the lines then, so the log does not say that one will."""
+    for n in range(8):
+        world.route(f"R{n}", world.script(f"r{n}_01.ks"))
+    codex.steps["message"] = [BOOM] * 16
+    assert world.run() == "failed"
+    told = [m for m in world.log() if "100 lines" in m and "to check" not in m]
+    assert len(told) == 7 and all(": 100 lines not read with the route: the message failed twice (" in m for m in told)
+
+
 def test_a_codex_that_keeps_failing_stops_the_run_as_in_every_stage(world, codex):
     for n in range(8):  # two failures each: the run stops at fifteen in a row
         world.route(f"R{n}", world.script(f"r{n}_01.ks"))
@@ -191,8 +203,23 @@ def test_after_a_closing_message_that_failed_twice_no_other_goes_out(world, code
     codex.steps["closing"] = [BOOM, BOOM]
     world.run()
     assert world.asked("closing") == [nana[:90], nana[:90]]
-    assert "Nana: 100 lines read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 100 lines read but still in doubt: no closing answer" in world.log()
     assert world.accounted(nana) == []
+
+
+def test_after_a_stop_two_speeches_still_do_not_get_the_same_text(world, codex, nana):
+    """The text saved before the Stop has the quotes of a speech, the session's answer after it has none."""
+    barks, late = nana[5], nana[100]
+    world.edit(barks, source_raw="「犬が庭で吠えている」")
+    world.edit(late, source_raw="「明日のテストは延期」")
+    codex.changes = {barks: rewrite("The dog barks."), late: rewrite("The dog barks.")}
+    codex.closing = {late: None}
+    codex.steps["message"] = [{"during": lambda call: world.set(status="cancelled")}]
+    world.run()
+    assert world.line(barks).translation == '"The dog barks."'
+    world.run()
+    assert world.line(late).translation == "nana_01.ks text 100."
+    assert len(world.line(late).flags) == 1 and f"#{barks}" in world.line(late).flags[0]["note"]
 
 
 # --- quota ---
@@ -215,7 +242,7 @@ def test_use_the_fallback_ends_the_session(world, codex, nana):
     fallback = SimpleNamespace(name="fb", author="api:fb", model="m", max_concurrency=1)
     assert world.run(fallback=fallback) == "done"
     assert world.kinds() == ["base", "message", "message"]
-    assert "Nana: 180 lines left to Re-review and Escalate: cx is out of quota" in world.log()
+    assert "Nana: 180 lines not read with the route: cx is out of quota" in world.log()
     assert "Nana: the closing message for 1 line got no answer: cx is out of quota" in world.log()
     assert world.accounted(nana) == nana[90:]
 
@@ -224,7 +251,7 @@ def test_a_quota_with_no_end_and_no_fallback_leaves_the_rest_unread(world, codex
     codex.steps["message"] = [QUOTA]
     assert world.run() == "done"
     assert world.kinds() == ["base", "message"]
-    assert "Nana: 270 lines left to Re-review and Escalate: cx is out of quota" in world.log()
+    assert "Nana: 270 lines not read with the route: cx is out of quota" in world.log()
     assert world.accounted(nana) == nana
 
 
@@ -238,7 +265,7 @@ def test_a_wait_of_26_minutes_starts_a_new_session_with_what_was_read_as_story(w
     story = world.start(1)
     assert "\nHe left.\n" in story and "nana_01.ks text 89." in story and "nana_01.ks text 90." not in story
     assert "from line 91" in codex.calls[4].text and "You are the reviewer" in codex.calls[4].text
-    assert any(m.startswith("Nana: the session waited more than 25 minutes") for m in world.log())
+    assert "Nana: the session waited more than 25 minutes, so the rest needs a new one" in world.log()
     assert world.accounted(nana) == []
 
 
@@ -249,6 +276,8 @@ def test_after_a_long_wait_the_rest_has_to_be_worth_a_session_too(world, codex):
     codex.steps["message"] = [{}, QUOTA]
     world.run()
     assert world.kinds() == ["base", "message", "message"]
+    waited, left = [m for m in world.log() if "more than 25 minutes" in m or "85 lines" in m]
+    assert waited.endswith("so the rest needs a new one") and "85 lines not read with the route: too few for" in left
     assert world.accounted(ids) == ids[85:]
 
 
@@ -258,7 +287,7 @@ def test_a_closing_message_is_not_worth_a_new_session(world, codex, nana):
     codex.steps["closing"] = [QUOTA]
     world.run()
     assert world.kinds()[-2:] == ["message", "closing"]
-    assert "Nana: 1 line read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
     assert world.accounted(nana) == []
 
 
@@ -305,7 +334,7 @@ def test_a_stop_keeps_the_message_that_came_back_and_sends_no_more(world, codex,
     assert world.run() == "cancelled"
     assert world.kinds() == ["base", "message", "message"]
     assert [len(world.answers(i)) for i in nana] == [1] * 180 + [0] * 90
-    assert not any("left to" in m for m in world.log())  # they are read when the run goes on
+    assert not any("not read" in m for m in world.log())  # they are read when the run goes on
 
 
 def test_a_run_goes_on_in_the_middle_of_a_script(world, codex, nana):
@@ -344,7 +373,80 @@ def test_a_run_stopped_before_the_closing_message_opens_no_session_for_it(world,
     codex.calls.clear()
     assert world.run() == "done"
     assert codex.calls == []
-    assert "Nana: 1 line read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
+
+
+def test_a_run_stopped_between_two_closing_messages_closes_the_rest_with_the_next_part(world, codex, monkeypatch):
+    monkeypatch.setattr(route_prompt, "SESSION_ROWS", 180)
+    first, second = world.script("nana_01.ks", 180), world.script("nana_02.ks", 180)
+    world.route("Nana", first, second)
+    for line_id in first[:100]:
+        world.line(line_id).flags = FLAG
+    world.db.commit()
+    codex.steps["closing"] = [{"during": lambda call: world.set(status="cancelled")}]
+    assert world.run() == "cancelled"
+    assert world.asked("closing") == [first[:90]]
+    codex.calls.clear()
+    assert world.run() == "done"
+    assert world.asked() == [second[:90], second[90:]]
+    assert world.asked("closing") == [first[90:100]]
+    assert [len(world.answers(i)) for i in first + second] == [2] * 100 + [1] * 260
+    assert world.accounted(first + second) == []
+
+
+@pytest.mark.parametrize("wait", ["pause", "quota"])
+def test_a_stop_during_a_wait_ends_it_and_the_run_goes_on_later(world, codex, nana, wait):
+    if wait == "pause":
+        codex.steps["message"] = [{"during": lambda call: world.set(status="paused")}]
+    else:
+        world.reset_s = 10 * MIN
+        codex.steps["message"] = [{}, QUOTA]
+    world.on_sleep = lambda: world.set(status="cancelled")
+    assert world.run() == "cancelled"
+    assert world.asked() == [nana[:90]] + ([nana[90:180]] if wait == "quota" else [])
+    assert codex.now < MIN  # it did not wait the quota out
+    codex.calls.clear()
+    world.on_sleep = None
+    assert world.run() == "done"
+    assert world.asked() == [nana[90:180], nana[180:]]
+    assert {len(world.answers(i)) for i in nana} == {1}
+    assert world.accounted(nana) == []
+
+
+def test_a_save_that_breaks_frees_the_database_before_codex_deletes_the_session(world, codex, nana, monkeypatch):
+    """Deleting starts a process, and a person's edit would wait for it."""
+    def write_and_delete(session):
+        with world.ctx.Session() as db:
+            db.connection().exec_driver_sql("PRAGMA busy_timeout = 0")
+            db.get(Line, nana[-1]).source_hash = "free"
+            db.commit()
+        codex.saved.remove(session.session)
+
+    def save(*args, **kwargs):
+        raise ZeroDivisionError("a bug")
+    monkeypatch.setattr(route_stage, "RouteBases", lambda: RouteBases(delete=write_and_delete))
+    monkeypatch.setattr(route_stage.pipeline, "_save_review", save)
+    with pytest.raises(ZeroDivisionError):
+        world.run()
+    world.db.expire_all()
+    assert world.line(nana[-1]).source_hash == "free" and world.answers(nana[0]) == []
+
+
+def test_a_start_that_breaks_leaves_no_folder(world, codex, nana, monkeypatch):
+    made, real = [], route_stage.RouteBases
+
+    def remembered():
+        made.append(real())
+        return made[-1]
+
+    def broken(ctx):
+        raise ZeroDivisionError("a bug")
+    world.run()
+    monkeypatch.setattr(route_stage, "RouteBases", remembered)
+    monkeypatch.setattr(route_stage.pipeline, "_quota_gate", broken)
+    with pytest.raises(ZeroDivisionError):
+        run_route_stage(world.ctx, world.job.id, world.runner())
+    assert not any(Path(bases.instructions).exists() for bases in made)
 
 
 def test_a_crash_ends_the_other_routes_and_reaches_the_caller(world, codex, monkeypatch):

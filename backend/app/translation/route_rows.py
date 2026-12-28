@@ -51,21 +51,25 @@ def load_rows(
         by_file[line.file_id].append(line)
     broken: set[int] = set()
 
-    def row(line: Line, is_out: bool) -> Row:
+    def row(line: Line) -> Row:
         try:
             shown = context_line(line, config, engine=project.engine)
         except ParseError:
             broken.add(line.id)
             return Row(line.id, line.speaker_raw, None, "", None, ask=False, out=True)
         return Row(line.id, shown.speaker, names.get(line.character_id), shown.source.replace("\u3000", ""),
-                   shown.translation, ask=line.id in ask, out=is_out)
+                   shown.translation, ask=line.id in ask, out=False)
 
     scripts: Scripts = []
     for file_id, path in files:
         lines = by_file[file_id]
-        out = kept_out(path, [GuardRow(line.id, line.speaker_raw, line.source_raw, line.translation) for line in lines]
-                       ) if guard else frozenset()
-        scripts.append((path, [row(line, line.id in out) for line in lines]))
+        rows = [row(line) for line in lines]
+        if guard:  # also as sent: without its wide spaces, a row can hold a word that its script does not
+            texts = [GuardRow(line.id, line.speaker_raw, line.source_raw, line.translation) for line in lines]
+            sent = [GuardRow(shown.id, shown.speaker, shown.source, shown.english) for shown in rows]
+            out = kept_out(path, texts) | kept_out(path, sent)
+            rows = [shown._replace(out=shown.out or shown.id in out) for shown in rows]
+        scripts.append((path, rows))
     return Loaded(scripts, {line.id: line for lines in by_file.values() for line in lines}, frozenset(broken))
 
 

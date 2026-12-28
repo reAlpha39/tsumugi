@@ -53,7 +53,7 @@ from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, Ru
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
 
 STAGE = "route_review"
-ELSEWHERE = "left to Re-review and Escalate"
+UNREAD = "not read with the route"  # not who reads it instead: the run may halt, and Escalate can be off
 
 
 class _Lost(Exception):
@@ -135,7 +135,7 @@ class _Reader:
             self._log(f"{_lines(len(gone))} {text}", gone)
 
     def _unread(self, ids: Iterable[int], why: str) -> None:
-        self._drop(ids, f"{ELSEWHERE}: {why}")
+        self._drop(ids, f"{UNREAD}: {why}")
 
     # --- what the database holds now ---
 
@@ -194,7 +194,7 @@ class _Reader:
                 self._next_session(scripts)
         self._go_on()
         if doubts := self._doubts():
-            self._log(f"{_lines(len(doubts))} read but still in doubt, left to Escalate: no closing answer",
+            self._log(f"{_lines(len(doubts))} read but still in doubt: no closing answer",
                       [line.id for line in doubts])
             self.db.commit()
 
@@ -260,8 +260,11 @@ class _Reader:
                 self._close(session)
         except SessionStale:
             if self.left:
-                self._log("the session waited more than 25 minutes; a new one starts with all read so far as story")
+                self._log("the session waited more than 25 minutes, so the rest needs a new one")
                 self.db.commit()
+        except Exception:
+            self.db.rollback()  # before `close` starts a process: a person's edit would wait for the write lock
+            raise
         finally:
             session.close()
 
@@ -446,7 +449,9 @@ def _read_routes(stage: _Stage) -> None:
                 order.done(going.pop(future))
 
 
-def _begin(ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None]) -> tuple[_Stage, int]:
+def _begin(
+    ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None], bases: RouteBases
+) -> tuple[_Stage, int]:
     with ctx.Session() as db:
         # Conditional, so a Pause or Stop sent before the worker started is kept.
         db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
@@ -463,8 +468,9 @@ def _begin(ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[fl
         if lines or skipped:
             files = {line.file_id for line in lines}
             count = sum(not files.isdisjoint(route["scripts"]) for route in routes)
-            queued = f"Route review: {_lines(len(lines))} in {'1 route' if count == 1 else f'{count} routes'}"
-            pipeline._prepare_pipeline_stage(db, job, STAGE, lines, skipped, MESSAGE_ROWS, paths, queued, STAGE,
+            what = f"{_lines(len(lines))} in {'1 route' if count == 1 else f'{count} routes'}"
+            pipeline._prepare_pipeline_stage(db, job, STAGE, lines, skipped, MESSAGE_ROWS, paths,
+                                             f"Route review: {what if lines else 'no line to read'}", STAGE,
                                              chunks=[], continued=continued)
         else:
             job.summary = {**job.summary, STAGE: {"selected": len(continued.answered) if continued else 0}}
@@ -476,7 +482,7 @@ def _begin(ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[fl
         )
         guard = bool((job.options or {}).get("route_guard", True))
         left = frozenset(line.id for line in lines)
-        return _Stage(ctx, run, RouteBases(), guard, routes, line_ids, left), len(job.log)
+        return _Stage(ctx, run, bases, guard, routes, line_ids, left), len(job.log)
 
 
 def run_route_stage(
@@ -491,11 +497,12 @@ def run_route_stage(
 ) -> pipeline.Outcome:
     """Reads the run's routes. The caller settles the outcome as it does for Review. The fallback is never asked: it
     only tells the quota gate that a run may go on without Codex."""
-    stage, logged = _begin(ctx, job_id, runner, sleep)
-    run = replace(pipeline._carry_fallback(stage.run, runner, fallback, fallback_gate),
-                  quota=quota or pipeline._quota_gate(ctx))
+    bases = RouteBases()
     try:
+        stage, logged = _begin(ctx, job_id, runner, sleep, bases)
+        run = replace(pipeline._carry_fallback(stage.run, runner, fallback, fallback_gate),
+                      quota=quota or pipeline._quota_gate(ctx))
         _read_routes(replace(stage, run=run))
     finally:
-        stage.bases.close()  # after the workers: it does not wait for a call that is still out
+        bases.close()  # after the workers: it does not wait for a call that is still out
     return pipeline._end_stage(ctx, run, STAGE, logged)

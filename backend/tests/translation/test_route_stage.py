@@ -179,7 +179,7 @@ def test_a_line_the_closing_answer_leaves_out_goes_to_escalate(world, codex, nan
     codex.closing = {nana[1]: None}
     world.run()
     assert world.line(nana[0]).flags == [] and world.line(nana[1]).flags == FLAG
-    assert "Nana: 1 line read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
 
 
 def test_a_line_a_person_settles_meanwhile_is_not_in_the_closing_message(world, codex, nana):
@@ -199,7 +199,7 @@ def test_a_route_with_40_lines_to_check_makes_no_call(world, codex):
     assert world.run() == "done"
     assert codex.calls == []
     told, _summary = world.log()
-    assert told.startswith("Nana: 40 lines left to Re-review and Escalate: too few for a session, which would read ~")
+    assert told.startswith("Nana: 40 lines not read with the route: too few for a session, which would read ~")
     assert world.accounted(ids) == ids
 
 
@@ -310,7 +310,16 @@ def test_no_line_kept_from_codex_is_in_any_text_that_goes_out(world, codex, scen
     assert world.asked("closing") == [[doubted]]
     assert "an earlier step was not sure of this line" in codex.calls[-1].text
     assert world.accounted(scenes.first + scenes.last) == [scenes.first[2], kept_out]
-    assert "Nana: 2 lines left to Re-review and Escalate: kept from Codex by the content guard" in world.log()
+    assert "Nana: 2 lines not read with the route: kept from Codex by the content guard" in world.log()
+
+
+def test_a_word_that_only_the_row_as_sent_holds_keeps_the_line_out(world, codex, nana):
+    """The wide space goes before a row is sent, and the runner's guard would refuse all 90 rows for the one word."""
+    world.edit(nana[40], source_raw="タイ　クイズ")
+    assert world.run() == "done"
+    assert sum(world.asked(), []) == [*nana[:25], *nana[56:]]
+    assert "Nana: 31 lines not read with the route: kept from Codex by the content guard" in world.log()
+    assert world.accounted(nana) == nana[25:56]
 
 
 def test_with_the_guard_off_nothing_is_left_out(world, codex, scenes):
@@ -328,7 +337,7 @@ def test_a_line_that_becomes_explicit_during_the_run_is_not_sent(world, codex, n
     assert world.asked()[1] == [i for i in nana[90:180] if i != nana[95]]
     assert world.asked("closing") == []  # its new English keeps it from Codex now
     assert world.accounted(nana) == [nana[95]]
-    assert "Nana: 1 line read but still in doubt, left to Escalate: no closing answer" in world.log()
+    assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
 
 
 def test_a_message_with_nothing_left_to_ask_is_not_sent(world, codex):
@@ -358,10 +367,22 @@ def test_lines_whose_source_no_longer_parses_are_counted_when_the_stage_starts(w
     assert BROKEN not in codex.calls[1].text and "(1 line left out)" in codex.calls[1].text
 
 
+def test_a_run_whose_only_lines_no_longer_parse_says_so(world, codex):
+    ids = world.script("nana_01.ks", 2)
+    for line_id in ids:
+        change(world.db, line_id, source_raw=BROKEN)
+    world.route("Nana", ids)
+    assert world.run() == "done"
+    assert codex.calls == []
+    assert world.log("route_review_queued") == ["Route review: no line to read"]
+    [skipped] = world.log()
+    assert skipped.startswith("Skipped 2 lines whose source no longer parses")
+
+
 def test_a_source_that_stops_parsing_during_the_run_is_left_out(world, codex, nana):
     codex.steps["message"] = [{"during": lambda call: world.edit(nana[95], source_raw=BROKEN)}]
     assert world.run() == "done"
     assert nana[95] not in codex.calls[2].ids
-    assert ("Nana: 1 line left to Re-review and Escalate: the source no longer parses with the parser settings"
+    assert ("Nana: 1 line not read with the route: the source no longer parses with the parser settings"
             in world.log())
     assert world.accounted(nana) == [nana[95]]

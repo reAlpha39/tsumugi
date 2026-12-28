@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.db.models import AiResponse, Job, Line, Proposal, Revision
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -84,10 +84,10 @@ def fluency_failed_line_ids(db: Session) -> set[int]:
     return _stage_failed_line_ids(db, "Fluency failed:")
 
 
-def line_id_in(ids: Iterable[int], name: str) -> ColumnElement[bool]:
-    """Line.id IN ids rendered as literals so a long list never exceeds SQLite's bound-variable limit."""
+def line_id_in(ids: Iterable[int], name: str, column: InstrumentedAttribute[int] = Line.id) -> ColumnElement[bool]:
+    """The column IN ids rendered as literals so a long list never exceeds SQLite's bound-variable limit."""
     param = bindparam(name, sorted(ids), type_=Integer, expanding=True, literal_execute=True)
-    return Line.id.in_(param)
+    return column.in_(param)
 
 
 def needs_you_filter(db: Session) -> ColumnElement[bool]:

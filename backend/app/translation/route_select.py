@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.importer import ORPHANED
 from app.projects import parser_config
+from app.queries import line_id_in
 from app.translation.chunker import _parses
 from app.translation.escalate import escalate_candidates
 from app.translation.explicit import GuardRow, kept_out
@@ -41,9 +42,10 @@ def answered_in_run(db: Session, job: Job, ids: frozenset[int], stage: str) -> f
     if not ids:
         return ids
     rows = db.query(AiResponse.line_id).filter(
-        AiResponse.job_id == job.id, AiResponse.stage == stage, AiResponse.action != "blocked"
+        AiResponse.job_id == job.id, line_id_in(ids, "answered_ids", AiResponse.line_id),
+        AiResponse.stage == stage, AiResponse.action != "blocked",
     )
-    return ids.intersection(line_id for (line_id,) in rows)
+    return frozenset(line_id for (line_id,) in rows)
 
 
 def select_route_lines(db: Session, job: Job) -> tuple[list[Line], int]:
