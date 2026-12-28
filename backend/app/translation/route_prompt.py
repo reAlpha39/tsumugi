@@ -175,8 +175,8 @@ def message_text(message: Message) -> str:
 
 
 def closing_text(rows: list[tuple[Row, str]], chars_per_line: int, lines_per_box: int) -> str:
-    """`rows` pairs each line with what stopped it."""
-    lines = [[row.id, row.speaker, row.source, row.english, why] for row, why in rows]
+    """`rows` pairs each line with what stopped it; a row kept out is left out here too."""
+    lines = [[row.id, row.speaker, row.source, row.english, why] for row, why in rows if not row.out]
     return _boxed(ASK, chars_per_line, lines_per_box) + _json_rows(lines)
 
 
@@ -247,13 +247,21 @@ def _entries(reply: str, ids: tuple[int, ...]) -> dict[int, object]:
         raise InvalidReply("no usable answer") from None
     if not found and "".join(re.sub(r"```\w*", "", reply).split()) == "{}":
         return {}
-    entries = {line_id: value for key, value in found.items() if (line_id := _line_id(key)) is not None}
-    if not entries:
+    entries = {line_id: value for key, value in found.items() if (line_id := _line_id(key)) in ids}
+    if not entries:  # also when all are about other messages: that says nothing about this one
         raise InvalidReply("no usable answer")
-    return {line_id: value for line_id, value in entries.items() if line_id in ids}
+    return entries
+
+
+def _is_keep(value: object) -> bool:
+    """The word "keep" for an entry or as its text: an answer, never the line's new English."""
+    text = value.get("text") if isinstance(value, dict) else value
+    return isinstance(text, str) and text.strip().rstrip(".").lower() == "keep"
 
 
 def _changed(value: object) -> Reply:
+    if _is_keep(value):
+        return _reply("keep", READ_NOTE)
     entry = value if isinstance(value, dict) else {}
     text, note = entry.get("text"), entry.get("note")
     reason = note.strip() if isinstance(note, str) and note.strip() else NO_REASON
@@ -276,10 +284,10 @@ def parse_closing(reply: str, ids: tuple[int, ...]) -> dict[int, Reply]:
     turns an answer without one into a flag."""
     replies: dict[int, Reply] = {}
     for line_id, value in _entries(reply, ids).items():
-        text = value.get("text") if isinstance(value, dict) else value
-        if isinstance(text, str) and text.strip().lower() == "keep":  # also as a "text": never the line's new English
+        text = value.get("text") if isinstance(value, dict) else None
+        if _is_keep(value):
             replies[line_id] = _reply("keep", None)
-        elif isinstance(value, dict) and isinstance(text, str) and text.strip():
+        elif isinstance(text, str) and text.strip():
             replies[line_id] = _reply("rewrite", None, text)
     if not replies:
         raise InvalidReply("no usable answer")

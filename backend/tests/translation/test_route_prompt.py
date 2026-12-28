@@ -127,6 +127,12 @@ def test_a_closing_message_says_what_stopped_each_line():
     ]
 
 
+def test_a_closing_message_leaves_out_rows_kept_from_codex():
+    shown, kept = Row(7, None, None, "雨。", "Rain.", True, False), Row(8, None, None, "胸。", "Her breasts.", True, True)
+    text = closing_text([(kept, "Too long"), (shown, "Who?")], 44, 3)
+    assert json.loads(text[text.index("\n[") + 1:]) == [[7, None, "雨。", "Rain.", "Who?"]]
+
+
 # --- planning ---
 
 
@@ -272,7 +278,7 @@ def test_a_wording_change_is_not_used(text):
     }
 
 
-@pytest.mark.parametrize("entry", [change(text=" "), change(text=None), {"kind": "meaning"}, {}, None, "keep", ["x"]])
+@pytest.mark.parametrize("entry", [change(text=" "), change(text=None), {"kind": "meaning"}, {}, None, "Hm", ["x"]])
 def test_an_entry_without_a_text_is_a_flag_with_a_note(entry):
     reply = parse_answer(json.dumps({"1": entry}), (1,))[1]
     assert reply.extra == {"action": "flag"} and reply.note
@@ -289,8 +295,30 @@ def test_a_change_without_a_reason_says_so(note):
     assert replies[2].note.startswith("Wording change not used: ") and "no reason" in replies[2].note
 
 
-def test_ids_of_other_messages_are_ignored():
-    assert parse_answer(json.dumps({"9": change()}), (1,)) == {1: READ}
+def test_ids_of_other_messages_are_ignored_beside_one_of_this_message():
+    replies = parse_answer(json.dumps({"9": change(), "1": change()}), (1, 2))
+    assert replies == {1: Reply("She left.", "wrong person", {"action": "rewrite"}), 2: READ}
+
+
+@pytest.mark.parametrize("parse", [parse_answer, parse_closing])
+def test_a_reply_about_other_messages_only_is_refused(parse):
+    with pytest.raises(InvalidReply, match="^no usable answer$"):
+        parse(json.dumps({"9": change()}), (1, 2, 3))
+
+
+KEEPS = ["keep", "Keep.", " KEEP "]
+
+
+@pytest.mark.parametrize("word", KEEPS)
+def test_the_word_keep_never_becomes_the_english(word):
+    assert parse_answer(json.dumps({"1": change(text=word), "2": word}), (1, 2)) == {1: READ, 2: READ}
+    keep = Reply("", None, {"action": "keep"})
+    assert parse_closing(json.dumps({"1": {"text": word}, "2": word}), (1, 2)) == {1: keep, 2: keep}
+
+
+def test_a_text_that_only_begins_with_keep_is_a_text():
+    reply = json.dumps({"1": change(text="Keep going.")})
+    assert parse_answer(reply, (1,))[1].text == parse_closing(reply, (1,))[1].text == "Keep going."
 
 
 def test_text_around_the_entries_is_fine():
