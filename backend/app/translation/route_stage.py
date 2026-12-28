@@ -507,3 +507,15 @@ def run_route_stage(
     finally:
         bases.close()  # after the workers: it does not wait for a call that is still out
     return pipeline._end_stage(ctx, run, STAGE, logged)
+
+
+def tell_switched_off(ctx: ProjectContext, job_id: int) -> None:
+    """In place of the stage, in a run continued with the switch turned off: logs the lines it would have read."""
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        lines, _ = select_route_lines(db, job)
+        ids = frozenset(line.id for line in lines)
+        if unread := ids - answered_in_run(db, job, ids, "review"):
+            record(db, job_id, STAGE, "info", f"{_lines(len(unread))} {UNREAD}: Route review was turned off",
+                   line_ids=sorted(unread))
+            db.commit()

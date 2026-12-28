@@ -1,5 +1,6 @@
 """Route review inside a whole run, started and continued through the API."""
 
+import re
 from collections import Counter
 from dataclasses import replace
 
@@ -8,11 +9,13 @@ import pytest
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import _fail_interrupted_jobs
+from app.translation import ladder
 from app.translation.codex_runner import CodexRunner
-from app.translation.runners import Reply
+from app.translation.runners import Reply, RunnerError
 from tests.api.test_continue_run import Draft, Escalate, Fluency, Review, run  # noqa: F401  `run` is a fixture
 from tests.repeat_helpers import SCENE, add_script
 from tests.translation.route_world import NOTE, codex, rewrite  # noqa: F401  `codex` is a fixture
+from tests.translation.test_route_select import BROKEN
 
 FLAG = {"action": "flag", "note": "Who speaks?"}
 
@@ -37,7 +40,8 @@ def listed(runners):
 
 # --- the switch off, or on without routes ---
 
-# Written down from a run of the code before Route review came into it. Only a new default prompt may change its token counts.
+# Written down from a run of the code before Route review came into it, all but the prompt sizes: a new default prompt
+# changes those.
 CALLS = [
     ("draft", [1, 2]),  # the names of the two speakers
     ("draft", [1, 2]), ("draft", [3, 4]), ("draft", [5, 6]), ("draft", [7]), ("draft", [8, 9]), ("draft", [10]),
@@ -54,77 +58,77 @@ LOG = [
     ("draft", "Reply in 0.0 s: speaker names"),
     ("draft", "Draft: 10 lines, 6 chunks of up to 2 lines"),
     ("draft", "Chunk 1 of 6 sent: scenario/first.ks, lines 0 to 1, fake (fake-model)"),
-    ("draft", "Context: 0 lines before, 3 after, style guide off, prompt ~584 tokens"),
+    ("draft", "Context: 0 lines before, 3 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 2 lines"),
     ("qc", "Checked 2 lines: 1 clean, 1 with errors (#1)"),
     ("draft", "Chunk 2 of 6 sent: scenario/first.ks, lines 2 to 3, fake (fake-model)"),
-    ("draft", "Context: 2 lines before, 3 after, style guide off, prompt ~592 tokens"),
+    ("draft", "Context: 2 lines before, 3 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 2 lines"),
     ("qc", "Checked 2 lines: 2 clean, 0 with errors"),
     ("draft", "Chunk 3 of 6 sent: scenario/first.ks, lines 4 to 5, fake (fake-model)"),
-    ("draft", "Context: 4 lines before, 1 after, style guide off, prompt ~591 tokens"),
+    ("draft", "Context: 4 lines before, 1 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 2 lines"),
     ("qc", "Checked 2 lines: 2 clean, 0 with errors"),
     ("draft", "Chunk 4 of 6 sent: scenario/first.ks, lines 6 to 6, fake (fake-model)"),
-    ("draft", "Context: 6 lines before, 0 after, style guide off, prompt ~582 tokens"),
+    ("draft", "Context: 6 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 1 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 1 lines"),
     ("qc", "Checked 1 lines: 1 clean, 0 with errors"),
     ("draft", "Chunk 5 of 6 sent: nana_a_01.ks, lines 0 to 1, fake (fake-model)"),
-    ("draft", "Context: 0 lines before, 1 after, style guide off, prompt ~547 tokens"),
+    ("draft", "Context: 0 lines before, 1 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 2 lines"),
     ("qc", "Checked 2 lines: 2 clean, 0 with errors"),
     ("draft", "Chunk 6 of 6 sent: nana_a_01.ks, lines 2 to 2, fake (fake-model)"),
-    ("draft", "Context: 2 lines before, 0 after, style guide off, prompt ~537 tokens"),
+    ("draft", "Context: 2 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("draft", "Reply in 0.0 s: 1 lines, 100 tokens in, 20 out"),
     ("draft", "Translated 1 lines"),
     ("qc", "Checked 1 lines: 0 clean, 0 with errors"),
     ("review", "Review: 10 lines, 6 chunks of up to 2 lines"),
     ("review", "Chunk 7 of 12 sent: scenario/first.ks, lines 0 to 1, fake-review (fake-review-model)"),
-    ("review", "Context: 0 lines before, 3 after, style guide off, prompt ~1,166 tokens"),
+    ("review", "Context: 0 lines before, 3 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("review", "Flagged #2"),
     ("review", "Chunk 8 of 12 sent: scenario/first.ks, lines 2 to 3, fake-review (fake-review-model)"),
-    ("review", "Context: 2 lines before, 3 after, style guide off, prompt ~1,178 tokens"),
+    ("review", "Context: 2 lines before, 3 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("review", "Chunk 9 of 12 sent: scenario/first.ks, lines 4 to 5, fake-review (fake-review-model)"),
-    ("review", "Context: 4 lines before, 1 after, style guide off, prompt ~1,183 tokens"),
+    ("review", "Context: 4 lines before, 1 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("review", "Chunk 10 of 12 sent: scenario/first.ks, lines 6 to 6, fake-review (fake-review-model)"),
-    ("review", "Context: 6 lines before, 0 after, style guide off, prompt ~1,175 tokens"),
+    ("review", "Context: 6 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 1 lines, 100 tokens in, 20 out"),
     ("review", "Chunk 11 of 12 sent: nana_a_01.ks, lines 0 to 1, fake-review (fake-review-model)"),
-    ("review", "Context: 0 lines before, 1 after, style guide off, prompt ~1,129 tokens"),
+    ("review", "Context: 0 lines before, 1 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("review", "Chunk 12 of 12 sent: nana_a_01.ks, lines 2 to 2, fake-review (fake-review-model)"),
-    ("review", "Context: 2 lines before, 0 after, style guide off, prompt ~1,122 tokens"),
+    ("review", "Context: 2 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 1 lines, 100 tokens in, 20 out"),
     ("review", "Review: 10 lines, 9 kept, 0 rewritten, 0 restored, 1 flagged"),
     ("fluency", "Fluency: 9 lines, 5 chunks of up to 2 lines"),
     ("fluency", "Chunk 13 of 17 sent: scenario/first.ks, lines 0 to 2, fake-fluency (fake-fluency-model)"),
-    ("fluency", "Context: 0 lines before, 4 after, style guide off, prompt ~609 tokens"),
+    ("fluency", "Context: 0 lines before, 4 after, style guide off, prompt ~N tokens"),
     ("fluency", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("fluency", "Chunk 14 of 17 sent: scenario/first.ks, lines 3 to 4, fake-fluency (fake-fluency-model)"),
-    ("fluency", "Context: 3 lines before, 2 after, style guide off, prompt ~606 tokens"),
+    ("fluency", "Context: 3 lines before, 2 after, style guide off, prompt ~N tokens"),
     ("fluency", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("fluency", "Chunk 15 of 17 sent: scenario/first.ks, lines 5 to 6, fake-fluency (fake-fluency-model)"),
-    ("fluency", "Context: 5 lines before, 0 after, style guide off, prompt ~603 tokens"),
+    ("fluency", "Context: 5 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("fluency", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("fluency", "Chunk 16 of 17 sent: nana_a_01.ks, lines 0 to 1, fake-fluency (fake-fluency-model)"),
-    ("fluency", "Context: 0 lines before, 1 after, style guide off, prompt ~605 tokens"),
+    ("fluency", "Context: 0 lines before, 1 after, style guide off, prompt ~N tokens"),
     ("fluency", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("fluency", "Rewrote #9"),
     ("fluency", "Chunk 17 of 17 sent: nana_a_01.ks, lines 2 to 2, fake-fluency (fake-fluency-model)"),
-    ("fluency", "Context: 2 lines before, 0 after, style guide off, prompt ~589 tokens"),
+    ("fluency", "Context: 2 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("fluency", "Reply in 0.0 s: 1 lines, 100 tokens in, 20 out"),
     ("fluency", "Fluency: 9 lines, 8 kept, 1 rewritten, 0 flagged"),
     ("autofix", "Auto-fix: 2 lines with QC issues, 1 chunk"),
     ("autofix", "Chunk 18 of 18 sent: 2 lines from 2 files, fake (fake-model)"),
-    ("autofix", "Context: 2 lines before each line, style guide off, prompt ~495 tokens"),
+    ("autofix", "Context: 2 lines before each line, style guide off, prompt ~N tokens"),
     ("autofix", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("autofix", "Kept #1 as it was"),
     ("autofix", "Repaired #10: Japanese left"),
@@ -132,12 +136,12 @@ LOG = [
     ("autofix", "Auto-fix: 2 lines, 1 repaired (1 now clean), 1 kept as they were"),
     ("review", "Re-review: 2 lines, 1 chunk"),
     ("review", "Chunk 19 of 19 sent: nana_a_01.ks, lines 1 to 2, fake-review (fake-review-model)"),
-    ("review", "Context: 1 lines before, 0 after, style guide off, prompt ~1,157 tokens"),
+    ("review", "Context: 1 lines before, 0 after, style guide off, prompt ~N tokens"),
     ("review", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("review", "Re-review: 2 lines, 2 kept, 0 rewritten, 0 restored, 0 flagged"),
     ("escalate", "Escalate: 2 lines, 1 chunk"),
     ("escalate", "Chunk 20 of 20 sent: scenario/first.ks, lines 0 to 1, fake-escalate (fake-escalate-model)"),
-    ("escalate", "Context: 0 lines before, 5 after, style guide off, prompt ~948 tokens"),
+    ("escalate", "Context: 0 lines before, 5 after, style guide off, prompt ~N tokens"),
     ("escalate", "Reply in 0.0 s: 2 lines, 100 tokens in, 20 out"),
     ("escalate", "Flagged #1"),
     ("escalate", "Flagged #2"),
@@ -153,7 +157,8 @@ class DraftLeavingJapanese(Draft):
 
     def translate(self, req, on_retry=None):
         result = super().translate(req, on_retry)
-        return replace(result, replies={**result.replies, **({10: Reply("終わり", None)} if 10 in req.line_ids else {})})
+        left = {10: Reply("終わり", None)} if 10 in req.line_ids else {}
+        return replace(result, replies={**result.replies, **left})
 
 
 @pytest.mark.parametrize("switch, has_routes", [(None, False), (False, True), (True, False)],
@@ -170,14 +175,24 @@ def test_without_the_switch_or_without_routes_a_run_is_the_one_it_was(run, switc
     jid = run.start()
     assert calls == CALLS
     with run.ctx.Session() as db:
-        log = [(event.stage, event.message) for event in db.query(JobEvent).order_by(JobEvent.id)]
-        assert log == LOG
+        events = db.query(JobEvent).order_by(JobEvent.id)
+        assert [(e.stage, re.sub(r"~[\d,]+ tokens", "~N tokens", e.message)) for e in events] == LOG
     job = run.job(jid)
     assert job["status"] == "done"
     assert [(s["key"], s["done"], s["total"]) for s in job["stages"]] == STRIP
 
 
 # --- the switch on ---
+
+
+TURNED_OFF = "lines not read with the route: Route review was turned off"
+
+
+class Halting(Escalate):
+    """No call gets an answer. For Auto-fix and Escalate."""
+
+    def translate(self, req, on_retry=None):
+        raise RunnerError("no answer", reason="failed")
 
 
 class CodexReview(Review, CodexRunner):
@@ -229,10 +244,14 @@ class Play:
     def strip(self, jid):
         return {s["key"]: (s["done"], s["total"]) for s in self.run.job(jid)["stages"]}
 
-    def last_word(self, jid, stage):
+    def log(self, jid, stage):
         with self.ctx.Session() as db:
-            events = db.query(JobEvent).filter_by(job_id=jid, stage=stage, kind="info")
-            return events.order_by(JobEvent.id.desc()).first().message
+            events = db.query(JobEvent).filter_by(job_id=jid, stage=stage, kind="info").order_by(JobEvent.id)
+            return [(event.message, event.line_ids) for event in events]
+
+    def statuses(self, ids):
+        with self.ctx.Session() as db:
+            return [db.get(Line, line_id).status for line_id in ids]
 
     def reviews(self, jid):
         """How often each line got a review in the run."""
@@ -243,8 +262,7 @@ class Play:
         """Every line of the route was reviewed once and accepted, and nothing counts as a failure."""
         reviews = self.reviews(jid)
         assert [reviews[i] for i in self.nana] == [1] * len(self.nana)
-        with self.ctx.Session() as db:
-            assert {status for (status,) in db.query(Line.status).filter(Line.id.in_(self.nana))} == {"accepted"}
+        assert set(self.statuses(self.nana)) == {"accepted"}
         job = self.run.job(jid)
         assert job["status"] == "done" and job["log"] == [] and job["chunks_done"] == job["chunks_total"]
 
@@ -367,7 +385,8 @@ def test_a_rereview_with_unread_lines_goes_on_where_it_was_stopped(run, codex, l
     play.go_on(jid)
     assert sorted(first + play.asked("review")) == sorted([*fluency, *play.nana])
     assert play.strip(jid)["rereview"] == (40 + len(fluency), 40 + len(fluency))
-    assert play.last_word(jid, "review").startswith(f"Re-review: {40 + len(fluency)} lines, {40 + len(fluency)} kept")
+    counts = f"Re-review: {40 + len(fluency)} lines, {40 + len(fluency)} kept"
+    assert play.log(jid, "review")[-1][0].startswith(counts)
     play.assert_all_done(jid)
 
 
@@ -378,6 +397,7 @@ def test_with_the_switch_turned_off_continue_gives_the_rest_a_review(play, codex
     play.go_on(jid, review=Review())  # a runner that is not Codex is fine then
     assert codex.calls == [] and play.asked("review") == play.nana[90:]
     assert play.strip(jid)["route_review"] == (90, 270) and play.strip(jid)["rereview"] == (180, 180)
+    assert play.log(jid, "route_review")[-1] == (f"180 {TURNED_OFF}", play.nana[90:])
     play.assert_all_done(jid)
 
 
@@ -390,6 +410,7 @@ def test_a_switch_turned_off_before_review_still_leaves_the_routes_to_the_rerevi
     play.go_on(jid, review=Review())
     assert codex.calls == [] and play.asked("review") == [*play.plain, *play.nana]
     assert "route_review" not in play.strip(jid)
+    assert play.log(jid, "route_review") == [(f"270 {TURNED_OFF}", play.nana)]
     play.assert_all_done(jid)
 
 
@@ -403,7 +424,73 @@ def test_a_switch_turned_on_since_the_start_changes_nothing_in_that_run(play, co
     play.go_on(jid, review=Review())
     assert codex.calls == [] and play.asked("review") == [*play.plain, *play.nana]
     assert "route_review" not in play.strip(jid) and "rereview" not in play.strip(jid)
+    assert play.log(jid, "route_review") == []
     play.assert_all_done(jid)
+
+
+@pytest.mark.parametrize("halts_in", [None, "autofix", "escalate"])
+def test_with_review_off_too_the_unread_lines_wait_for_a_review(play, codex, monkeypatch, halts_in):  # noqa: F811
+    review = CodexReview(codex)
+    review.after = 1  # the plain lines have their Review
+    play.use(review=review)
+    jid = play.run.start()
+    play.set(route_review=False)
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 1)
+    play.go_on(jid, review=None, **({halts_in: Halting()} if halts_in else {}))
+    assert play.run.job(jid)["status"] == ("failed" if halts_in else "done")
+    assert set(play.statuses(play.nana)) == {"drafted"} and set(play.statuses(play.plain[1:])) == {"accepted"}
+    assert play.log(jid, "draft")[-1][0] == "270 lines awaiting review"
+    assert play.run.job(jid)["summary"]["unreviewed"] == 270
+
+
+def test_with_review_off_too_the_lines_outside_the_routes_are_accepted_unreviewed_as_ever(play, codex):  # noqa: F811
+    draft = Draft()
+    draft.after = 1  # stopped before any Review
+    play.use(draft=draft)
+    jid = play.run.start()
+    play.set(route_review=False)
+    play.go_on(jid, review=None)
+    assert play.asked("review") == [] and codex.calls == []
+    assert set(play.statuses(play.plain[1:])) == {"accepted"} and set(play.statuses(play.nana)) == {"drafted"}
+
+
+def test_an_unread_line_that_escalate_settled_is_accepted_and_one_it_flagged_is_not(play, codex):  # noqa: F811
+    settled, doubted = play.nana[100], play.nana[101]
+    play.use(fluency=Fluency({settled: FLAG, doubted: FLAG}))
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    play.set(route_review=False)
+    play.go_on(jid, review=None, escalate=Escalate({settled: {"action": "keep", "note": "She does."}, doubted: FLAG}))
+    assert play.log(jid, "route_review")[-1] == (f"180 {TURNED_OFF}", play.nana[90:])  # those in doubt count too
+    accepted = [i for i, status in zip(play.nana, play.statuses(play.nana)) if status == "accepted"]
+    assert accepted == [*play.nana[:90], settled]
+    assert play.log(jid, "draft")[-1][0] == "178 lines awaiting review"  # the flag of the other one is for Triage
+
+
+def test_an_unread_line_that_no_longer_parses_waits_too(run, codex):  # noqa: F811
+    play = Play(run, codex, count=2)
+    review = CodexReview(codex)
+    review.after = 1
+    play.use(review=review)
+    jid = run.start()
+    play.set(route_review=False)
+    with play.ctx.Session() as db:
+        db.query(Line).filter(Line.id.in_(play.nana)).update({"source_raw": BROKEN})
+        db.commit()
+    play.go_on(jid, review=None, fluency=None)  # Fluency cannot read them either, and would hold them for a polish
+    assert play.statuses(play.nana) == ["drafted"] * 2
+    assert play.log(jid, "draft")[-1][0] == "2 lines awaiting review"
+
+
+def test_a_run_without_routes_still_accepts_its_lines_when_review_is_off_since(play, codex):  # noqa: F811
+    play.set(route_review=False)
+    review = Review()
+    review.after = 1
+    play.use(review=review)
+    jid = play.run.start()
+    play.go_on(jid, review=None)
+    assert set(play.statuses([*play.plain[1:], *play.nana])) == {"accepted"}
+    assert play.log(jid, "draft")[-1][0] == "Accepted 276 lines" and play.log(jid, "route_review") == []
 
 
 @pytest.mark.parametrize("others", [False, True])

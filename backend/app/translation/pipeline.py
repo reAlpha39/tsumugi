@@ -19,7 +19,7 @@ from functools import partial
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
@@ -46,7 +46,7 @@ from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, blank_source, reimport_message
-from app.queries import needs_polish_filter, needs_review_filter
+from app.queries import line_id_in, needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.codex_runner import CodexRunner
 from app.translation.autofix import (
@@ -2378,21 +2378,30 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     return runner_named(settings, name)
 
 
+def _waits_for_review(require_reviewed: bool, route_ids: frozenset[int]) -> ColumnElement[bool]:
+    """The lines a run must not accept before a review. With Review off, only those of the run's routes: first Review
+    left them out for a later stage, and the run may have been continued without one."""
+    if require_reviewed:
+        return needs_review_filter()
+    return and_(line_id_in(route_ids, "route_ids"), needs_review_filter())
+
+
 def accept_clean(
     db: Session,
     scope: dict,
     *,
     require_reviewed: bool = False,
     require_polished: bool = False,
+    route_ids: frozenset[int] = frozenset(),
 ) -> int:
     """Accepts drafted lines with clean QC and no flags; never touches any other status. With require_reviewed, a
-    line that still needs review (see needs_review_filter) stays drafted too. With require_polished, a line that
-    still needs polish (see needs_polish_filter) stays drafted too."""
+    line that still needs review (see needs_review_filter) stays drafted too; one of `route_ids` does so either way.
+    With require_polished, a line that still needs polish (see needs_polish_filter) stays drafted too."""
     query = update(Line).where(
         Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
     )
-    if require_reviewed:
-        query = query.where(~needs_review_filter())
+    if require_reviewed or route_ids:
+        query = query.where(~_waits_for_review(require_reviewed, route_ids))
     if require_polished:
         query = query.where(~needs_polish_filter())
     if (file_ids := scope.get("file_ids")) is not None:
@@ -2438,11 +2447,13 @@ def _finish_pipeline(
     require_reviewed: bool = False,
     require_polished: bool = False,
 ) -> None:
+    route_ids = route_line_ids(db, job)
     accepted = accept_clean(
         db,
         job.scope,
         require_reviewed=require_reviewed,
         require_polished=require_polished,
+        route_ids=route_ids,
     )
     copied, copied_files = Copied([], 0, []), {}
     if outcome != "failed":
@@ -2454,12 +2465,12 @@ def _finish_pipeline(
         files.update(copied_files)
         summary_updates["files"] = dict(files)
     unreviewed = 0
-    if require_reviewed:
+    if require_reviewed or route_ids:
         unreviewed_query = db.query(func.count(Line.id)).filter(
             Line.status == "drafted",
             Line.qc_status == "clean",
             func.json_array_length(Line.flags) == 0,
-            needs_review_filter(),
+            _waits_for_review(require_reviewed, route_ids),
         )
         if (file_ids := job.scope.get("file_ids")) is not None:
             unreviewed_query = unreviewed_query.filter(Line.file_id.in_(file_ids))
@@ -2486,7 +2497,7 @@ def _finish_pipeline(
     _report_copies(db, job, copied)
     if copied.missing and outcome == "done":
         outcome = "done_with_errors"
-    if require_reviewed and unreviewed > 0:
+    if unreviewed > 0:
         lines_word = "1 line" if unreviewed == 1 else f"{unreviewed} lines"
         record(db, job.id, job.stage, "info", f"{lines_word} awaiting review")
     if require_polished and unpolished > 0:
@@ -2837,15 +2848,16 @@ def run_pipeline(
 
         with ctx.Session() as db:
             options = db.get(Job, job_id).options
-        # Without Codex a run only gets here when no route is in its scope (see `_refuse_routes_without_codex`).
-        can_read = options.get("route_review") and options.get("routes") and isinstance(review_runner, CodexRunner)
-        if can_read and due("route_review"):
-            from app.translation.route_stage import run_route_stage  # it imports this module
+        if options.get("routes") and due("route_review"):
+            from app.translation.route_stage import run_route_stage, tell_switched_off  # it imports this module
 
-            stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
-            stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
-            if stopped:
-                return
+            if not options.get("route_review"):
+                tell_switched_off(ctx, job_id)
+            elif isinstance(review_runner, CodexRunner):  # else no route is in scope: the start was not refused
+                stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
+                stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
+                if stopped:
+                    return
 
         with ctx.Session() as db:
             needs_rereview = due("rereview") and (
