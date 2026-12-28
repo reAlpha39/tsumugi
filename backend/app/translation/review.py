@@ -1,5 +1,6 @@
 """Review stage selection and request building (M3a)."""
 
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -80,11 +81,13 @@ def build_review_request(
     history_lines: int | None = None,
     characters: bool = True,
     ignore_reviews: bool = False,
+    first_look: Collection[int] = (),
     template: TemplateText | None = None,
     judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the oldest active review template with the chunk lines, history, preview, characters and glossary.
-    history_lines and characters can shorten the prompt as part of the retry ladder."""
+    history_lines and characters can shorten the prompt as part of the retry ladder. The lines in first_look
+    get no earlier text: a first review has nothing to restore."""
     template = template or active_template(db, "review")
 
     context = build_context(db, chunk, config, engine=project.engine)
@@ -104,7 +107,7 @@ def build_review_request(
         for cl in context.lines
     ]
     for line, data in zip(chunk, lines_data, strict=True):
-        earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
+        earlier = None if line.id in first_look else earlier_text(db, line, ignore_reviews=ignore_reviews)
         if earlier is not None:
             data["earlier"] = mask_translation(earlier.text, mask_for_line(line, config, engine=project.engine))
             data["changed_by"] = earlier.changed_by
@@ -152,8 +155,10 @@ def apply_review(
     config: ParserConfig,
     include_accepted: bool,
     ignore_reviews: bool = False,
+    first_look: bool = False,
 ) -> ReviewOutcome | None:
-    """Applies a review result to a line. Returns None if the line changed or cannot receive review."""
+    """Applies a review result to a line. Returns None if the line changed or cannot receive review. A rewrite of a line
+    that Fluency or Auto-fix changed becomes a flag, except on a first look, where it is applied."""
     valid_statuses = ("drafted", "accepted") if include_accepted else ("drafted",)
     if line.status not in valid_statuses or line.status == ORPHANED or line.translation != selected:
         return None
@@ -161,7 +166,7 @@ def apply_review(
     action = reply.extra.get("action")
     if action not in ("keep", "rewrite", "flag", "restore"):  # no action, no result: the line stays unreviewed
         return None
-    earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
+    earlier = None if first_look else earlier_text(db, line, ignore_reviews=ignore_reviews)
     if action == "restore" and earlier is None:
         return None
     if action == "rewrite" and earlier is not None:

@@ -1,0 +1,255 @@
+"""Which stage of a run takes which line, when the run has routes."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.importer import ORPHANED
+from app.translation.pipeline import run_job
+from app.translation.route_select import route_line_ids, select_route_lines, settled_in_run, unread_route_lines
+from tests.fakes import FakeReviewRunner
+from tests.fixtures import SAMPLE_CONFIG
+from tests.repeat_helpers import SCENE, add_script
+from tests.translation.test_review_earlier_request import entries
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+FLAG = [{"stage": "review", "author": "t", "note": "who is he?"}]
+ISSUE = {"rule": "BOX_OVERFLOW", "severity": "warning", "message": "Too long"}
+FAILING = {"qc_status": "warning", "qc_issues": [ISSUE]}
+
+
+@pytest.fixture
+def ctx(project_ctx):
+    with project_ctx.Session() as db:
+        db.query(Project).one().parser_config = SAMPLE_CONFIG.to_dict()
+        db.commit()
+    return project_ctx
+
+
+def drafted(db, path, count=2):
+    return add_script(db, path, [f"{path}の{n}行目" for n in range(count)], status="drafted", translation="Text.")
+
+
+def change(db, line_id, **fields):
+    for name, value in fields.items():
+        setattr(db.get(Line, line_id), name, value)
+    db.commit()
+
+
+def start(db, *scripts, scope=None, **options):
+    """A job whose one route holds the scripts these line ids are in."""
+    route = {"name": "Nana", "before": [], "scripts": [db.get(Line, ids[0]).file_id for ids in scripts]}
+    options = {"pipeline": True, "route_guard": True, "routes": [route], **options}
+    job = Job(stage="draft", scope=scope or {}, options=options)
+    db.add(job)
+    db.commit()
+    return job
+
+
+def answer(db, line_id, stage, action="kept", *, job=None, at=None):
+    db.add(AiResponse(line_id=line_id, job_id=job and job.id, stage=stage, author="t", action=action,
+                      created_at=at or datetime.now(UTC)))
+    db.commit()
+
+
+def polish(db, line_id, job):
+    """What Fluency leaves behind when it rewrites a line in this job."""
+    db.add(Revision(line_id=line_id, stage="draft", author="t", text="Earlier text.", created_at=T0))
+    db.add(Revision(line_id=line_id, stage="fluency", author="t", text="Text.", created_at=T0 + timedelta(seconds=1)))
+    answer(db, line_id, "fluency", "rewrote", job=job, at=T0 + timedelta(seconds=1))
+
+
+def sent(ctx, job, stage, **fields):
+    """The lines the stage asks its runner about."""
+    runner = FakeReviewRunner()
+    run_job(ctx, job.id, runner, stage=stage, **fields)
+    return sorted(i for request in runner.requests for i in request.line_ids)
+
+
+def ids_of(lines):
+    return [line.id for line in lines]
+
+
+# --- the lines of a route ---
+
+
+def test_a_route_has_the_lines_of_its_scripts_without_the_ones_kept_from_codex(db):
+    nana = add_script(db, "nana_a_01.ks", ["朝の話", "nakedの話", "夜の話"])
+    scene, _menu = drafted(db, "nana_a_h01.ks"), drafted(db, "menu.ks")
+    assert route_line_ids(db, start(db, nana, scene)) == {nana[0], nana[2]}
+
+
+def test_with_the_guard_off_nothing_is_kept_out(db):
+    nana, scene = add_script(db, "nana_a_01.ks", ["朝の話", "nakedの話"]), drafted(db, "nana_a_h01.ks")
+    assert route_line_ids(db, start(db, nana, scene, route_guard=False)) == {*nana, *scene}
+
+
+def test_a_run_that_does_not_name_the_guard_counts_as_guarded(db):
+    scene = drafted(db, "nana_a_h01.ks")
+    job = start(db, scene)
+    job.options = {"routes": job.options["routes"]}
+    assert route_line_ids(db, job) == frozenset()
+
+
+def test_the_lines_of_a_route_are_the_same_before_and_after_draft(db):
+    nana = add_script(db, "nana_a_01.ks", ["朝の話", "昼の話", "夜の話"])
+    job = start(db, nana)
+    before = route_line_ids(db, job)
+    change(db, nana[0], status="drafted", translation="She was naked.")
+    change(db, nana[1], status="accepted", translation="At noon.")
+    assert route_line_ids(db, job) == before == set(nana)
+
+
+GONE = {"name": "Nana", "before": [], "scripts": [999]}
+
+
+@pytest.mark.parametrize("options", [{}, {"routes": []}, {"routes": [GONE]}])
+def test_no_route_or_a_script_that_is_gone_gives_no_line(db, options):
+    drafted(db, "menu.ks")
+    job = Job(stage="draft", scope={}, options=options)
+    db.add(job)
+    db.commit()
+    assert not any(f(db, job) for f in (route_line_ids, select_route_lines, unread_route_lines, settled_in_run))
+
+
+def test_a_script_whose_lines_are_all_orphaned_gives_no_line(db):
+    nana = drafted(db, "nana_a_01.ks")
+    for line_id in nana:
+        change(db, line_id, status=ORPHANED)
+    job = start(db, nana)
+    assert not any(f(db, job) for f in (route_line_ids, select_route_lines, unread_route_lines, settled_in_run))
+
+
+# --- Review ---
+
+
+def test_first_review_takes_every_line_but_the_routes(ctx, db):
+    nana, scene, menu = drafted(db, "nana_a_01.ks"), drafted(db, "nana_a_h01.ks"), drafted(db, "menu.ks")
+    assert sent(ctx, start(db, nana, scene), "review") == [*scene, *menu]
+
+
+def test_first_review_takes_every_line_without_routes(ctx, db):
+    nana, menu = drafted(db, "nana_a_01.ks"), drafted(db, "menu.ks")
+    assert sent(ctx, start(db, nana, routes=[]), "review") == [*nana, *menu]
+
+
+# --- Route review ---
+
+
+@pytest.fixture
+def standing(db):
+    """One line of a route for each way a line can stand when Route review starts."""
+    names = "clean both failing flagged back accepted answered read".split()
+    ids = dict(zip(names, drafted(db, "nana_a_01.ks", len(names)), strict=True))
+    for name in ("failing", "flagged", "read"):
+        answer(db, ids[name], "review", at=T0)
+    change(db, ids["both"], **FAILING)
+    change(db, ids["failing"], **FAILING)
+    change(db, ids["flagged"], flags=FLAG)
+    change(db, ids["accepted"], status="accepted")
+    answer(db, ids["back"], "escalate", at=T0)
+    answer(db, ids["back"], "spot-check", "sent_back", at=T0 + timedelta(seconds=1))
+    change(db, ids["back"], flags=[{"stage": "spot-check", "author": "human", "note": "wrong"}])
+    answer(db, ids["answered"], "escalate", "flagged", at=T0)
+    change(db, ids["answered"], flags=[{"stage": "escalate", "author": "t", "note": "unsure"}])
+    return ids
+
+
+@pytest.mark.parametrize("options, more", [
+    ({}, []),
+    ({"review_accepted": True}, ["accepted"]),
+    ({"escalate_again": True}, ["answered"]),
+    ({"review_again": True}, ["read"]),
+])
+def test_route_review_takes_what_review_and_escalate_would(db, standing, options, more):
+    drafted(db, "menu.ks")
+    job = start(db, [standing["clean"]], **options)
+    names = {line_id: name for name, line_id in standing.items()}
+    taken = [names[i] for i in ids_of(select_route_lines(db, job))]
+    assert taken == ["clean", "both", "failing", "flagged", "back", *more]
+
+
+def test_route_review_stays_inside_the_run(db):
+    nana, later = drafted(db, "nana_a_01.ks"), drafted(db, "nana_a_02.ks")
+    job = start(db, nana, later, scope={"file_ids": [db.get(Line, nana[0]).file_id]})
+    assert ids_of(select_route_lines(db, job)) == nana
+
+
+def test_a_copy_of_a_repeated_scene_is_not_read(db):
+    first = add_script(db, "nana_a_01.ks", SCENE, status="drafted", translation="Text.")
+    copy = add_script(db, "nana_a_02.ks", SCENE)
+    assert ids_of(select_route_lines(db, start(db, first, copy))) == first
+
+
+# --- Re-review ---
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_rereview_takes_unread_route_lines_and_repaired_other_lines(ctx, db, again):
+    unread, polished, read, failing, flagged = nana = drafted(db, "nana_a_01.ks", 5)
+    repaired, _untouched = menu = drafted(db, "menu.ks")
+    job = start(db, nana, review_again=again)
+    for line_id in (polished, read, repaired):
+        polish(db, line_id, job)
+    answer(db, read, "review", job=job)
+    change(db, failing, **FAILING)
+    change(db, flagged, flags=FLAG)
+    assert ids_of(unread_route_lines(db, job)) == [unread, polished]
+    assert sent(ctx, job, "review", repairs_only=True) == [unread, polished, menu[0]]
+
+
+def test_an_answer_of_another_run_does_not_make_a_line_read(db):
+    nana = drafted(db, "nana_a_01.ks")
+    job, earlier = start(db, nana, review_again=True), start(db, nana)
+    answer(db, nana[0], "review", job=earlier)
+    assert ids_of(unread_route_lines(db, job)) == nana
+
+
+def test_one_chunk_can_hold_first_looks_and_re_reviews(ctx, db):
+    kept_from_codex, unread = ids = add_script(
+        db, "nana_a_01.ks", ["nakedの話", "朝の話"], status="drafted", translation="Text."
+    )
+    job = start(db, ids)
+    for line_id in ids:
+        polish(db, line_id, job)
+    rewrite = {"action": "rewrite", "text": "New text.", "note": "He, not she."}
+    review = FakeReviewRunner({line_id: rewrite for line_id in ids})
+    verify = FakeReviewRunner({line_id: {"action": "flag", "note": "Meaning lost."} for line_id in ids})
+
+    run_job(ctx, job.id, review, stage="review", repairs_only=True, check=verify)
+
+    [request] = review.requests
+    assert [(entry["id"], entry.get("earlier"), entry.get("changed_by")) for entry in entries(request)] == [
+        (str(kept_from_codex), "Earlier text.", "Fluency"), (str(unread), None, None),
+    ]
+    assert [r.line_ids for r in verify.requests] == [(kept_from_codex,)]
+    db.expire_all()
+    first, other = db.get(Line, unread), db.get(Line, kept_from_codex)
+    assert (first.translation, first.flags) == ("New text.", [])
+    assert other.translation == "Text."
+    assert [flag["note"] for flag in other.flags] == ["He, not she. Verify agreed: Meaning lost. Proposed: New text."]
+
+
+# --- Escalate ---
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_escalate_passes_the_lines_the_closing_message_answered(ctx, db, again):
+    kept, still_failing, left = nana = drafted(db, "nana_a_01.ks", 3)
+    menu = drafted(db, "menu.ks", 1)
+    for line_id in (*nana, *menu):
+        change(db, line_id, **FAILING)
+    job = start(db, nana, escalate_again=again)
+    answer(db, kept, "escalate", "kept", job=job)
+    answer(db, still_failing, "escalate", "flagged", job=job)
+    assert settled_in_run(db, job) == {kept, still_failing}
+    assert sent(ctx, job, "escalate") == [left, *menu]
+
+
+def test_a_refusal_or_an_answer_of_another_run_settles_nothing(db):
+    refused, before = nana = drafted(db, "nana_a_01.ks")
+    job, earlier = start(db, nana), start(db, nana)
+    answer(db, refused, "escalate", "blocked", job=job)
+    answer(db, before, "escalate", "kept", job=earlier)
+    assert settled_in_run(db, job) == frozenset()

@@ -5,6 +5,7 @@ Pure builders; the request that uses them is built elsewhere."""
 import math
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -113,13 +114,15 @@ class CheckCase:
 
 
 def check_cases(
-    db: Session, chunk: list[Line], replies: dict[int, Reply], *, ignore_reviews: bool = False
+    db: Session, chunk: list[Line], replies: dict[int, Reply], *, ignore_reviews: bool = False,
+    first_look: Collection[int] = (),
 ) -> list[CheckCase]:
-    """The lines whose review answer was restore, flag or rewrite and whose only earlier change is Fluency's."""
+    """The lines whose review answer was restore, flag or rewrite and whose only earlier change is Fluency's. None of
+    those in first_look: their first review is not a doubt about Fluency's text."""
     cases = []
     for line in chunk:
         reply = replies.get(line.id)
-        if reply is None or reply.extra.get("action") not in _CHECKED_ACTIONS:
+        if line.id in first_look or reply is None or reply.extra.get("action") not in _CHECKED_ACTIONS:
             continue
         earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
         if earlier is not None and earlier.changed_by == "Fluency":

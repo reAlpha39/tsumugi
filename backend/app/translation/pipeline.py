@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from collections import Counter, deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
@@ -108,6 +108,7 @@ from app.translation.rereview_check import (
 from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
+from app.translation.route_select import route_line_ids, settled_in_run, unread_route_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
     ApiRunner,
@@ -216,10 +217,11 @@ def _build_review_request(
     characters: bool,
     *,
     ignore_reviews: bool = False,
+    first_look: Collection[int] = (),
     judge_on: bool = False,
 ) -> ChunkRequest:
     return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters,
-                                ignore_reviews=ignore_reviews, judge_on=judge_on)
+                                ignore_reviews=ignore_reviews, first_look=first_look, judge_on=judge_on)
 
 
 def _build_fluency_request(
@@ -339,6 +341,7 @@ class _Run:
     streaks: Streaks = field(default_factory=Streaks)
     chunk_index: int | None = None
     repairs_only: bool = False
+    first_look: Collection[int] = ()  # the lines of a Re-review that nobody reviewed yet: the unread route lines
     start_ai_id: int = 0
     standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
@@ -1291,6 +1294,7 @@ def _save_review(
             config=config,
             include_accepted=include_accepted,
             ignore_reviews=bool(job.options.get("review_again")),
+            first_look=line.id in run.first_look,
         )
         if outcome is not None:
             _record_outcome(db, run, line, outcome)
@@ -1510,7 +1514,8 @@ def _check_restores(
     if run.check is None or run.stage != "review":
         return results, {}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
-    cases = check_cases(db, chunk, replies, ignore_reviews=bool((job.options or {}).get("review_again")))
+    cases = check_cases(db, chunk, replies, ignore_reviews=bool((job.options or {}).get("review_again")),
+                        first_look=run.first_look)
     if not cases:
         return results, {}
     asked = {case.line_id for case in cases}
@@ -2004,6 +2009,10 @@ def _start(
             lines, skipped = select_review_lines(
                 db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
             )
+            route_ids = route_line_ids(db, job)
+            unread = unread_route_lines(db, job) if repairs_only else []
+            lines = [line for line in lines if line.id not in route_ids] + unread  # make_chunks puts them in order
+            first_look = {line.id for line in unread}
             continued = _continued(db, job, "rereview" if repairs_only else "review")
             lines = _left_to_do(job, stage, lines, continued)
             run, chunks, start_index = _start_queued_stage(
@@ -2018,8 +2027,10 @@ def _start(
                 label="Re-review" if repairs_only else "Review",
                 lines=lines,
                 skipped=skipped,
-                build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
+                build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again")),
+                                      first_look=first_look),
                 repairs_only=repairs_only,
+                first_look=first_look,
                 chunks=None if repairs_only else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
             )
@@ -2046,6 +2057,8 @@ def _start(
             )
         elif stage == "escalate":
             lines, skipped = select_escalate_lines(db, job.scope or {}, job.options or {})
+            settled = settled_in_run(db, job)
+            lines = [line for line in lines if line.id not in settled]
             continued = _continued(db, job, "escalate")
             lines = _left_to_do(job, stage, lines, continued)
             size = db.get(Project, ctx.slug).escalate_group_size  # read once: a change applies from the next run
