@@ -33,14 +33,17 @@ class FakeCodex:
 
     pid = 4343
 
-    def __init__(self, argv, reply='{"1": "Hello", "2": "Bye"}', stdout=None, stderr="", returncode=0, error=None):
+    def __init__(self, argv, reply='{"1": "Hello", "2": "Bye"}', stdout=None, stderr="", returncode=0, error=None,
+                 during=None):
         self.argv, self.reply, self.stdout, self.stderr = argv, reply, events() if stdout is None else stdout, stderr
-        self.returncode, self.error, self.inputs = returncode, error, []
+        self.returncode, self.error, self.inputs, self.during = returncode, error, [], during
 
     def communicate(self, input=None, timeout=None):
         self.inputs.append(input)
         if self.error:
             raise self.error
+        if self.during:
+            self.during(self.argv)
         if self.reply is not None:
             Path(self.argv[self.argv.index("-o") + 1]).write_text(self.reply, encoding="utf-8")
         return self.stdout, self.stderr
@@ -202,6 +205,23 @@ def test_refusal_is_blocked(codex):
     assert info.value.reason == "blocked" and not info.value.guarded
 
 
+def test_a_refusal_with_usable_entries_is_an_answer_and_with_none_is_blocked(codex):
+    codex.script = {"reply": 'I can\'t translate line 2. {"1": "Hello"}'}
+    assert {i: r.text for i, r in runner().translate(REQ).replies.items()} == {1: "Hello"}
+    codex.script = {"reply": 'I can\'t translate line 2. {"99": "Hello"}'}
+    with pytest.raises(RunnerError, match="codex refused the request") as info:
+        runner().translate(REQ)
+    assert info.value.reason == "blocked"
+
+
+def test_a_failure_past_the_time_limit_is_a_timeout(codex):
+    codex.script = {"reply": None, "returncode": 1, "stderr": "boom"}
+    times = iter([0.0, 600.0])
+    with pytest.raises(RunnerError, match="codex exited with code 1: boom") as info:
+        runner(clock=lambda: next(times)).translate(REQ)
+    assert info.value.reason == "timeout"
+
+
 def test_guard_on_raises_before_starting(codex):
     with pytest.raises(RunnerError) as info:
         runner(guard=True).translate(ChunkRequest(system="s", user="1: 射精した", line_ids=(1,)))
@@ -265,3 +285,23 @@ def test_command_leaves_out_the_context_codex_does_not_need():
     argv = runner().command("r")
     assert "include_environment_context=false" in argv and "include_permissions_instructions=false" in argv
     assert "hooks" in [argv[i + 1] for i, a in enumerate(argv) if a == "--disable"]
+
+
+@pytest.mark.parametrize("custom_agent", [True, False])
+def test_resume_goes_on_in_a_session_with_the_flags_of_a_fork(custom_agent):
+    r = runner(reasoning="medium", custom_agent=custom_agent)
+    argv = r.command("r", resume="S1", keep=True)
+    assert argv[:3] == [CODEX, "exec", "resume"] and argv[-2:] == ["S1", "-"]
+    assert "sandbox_mode=read-only" in argv and "-s" not in argv and "--ephemeral" not in argv
+    assert ["fork" if a == "resume" else a for a in argv] == r.command("r", fork="S1", keep=True)
+
+
+@pytest.mark.parametrize("custom_agent", [True, False])
+def test_a_given_instructions_file_is_named_whatever_the_custom_agent_setting(codex, custom_agent):
+    seen = []
+    r = runner(custom_agent=custom_agent)
+    codex.script = {"during": lambda argv: seen.extend(Path(argv[argv.index("-o") + 1]).parent.iterdir())}
+    r._run("x", instructions="/abs/instructions.md")
+    argv, _ = codex.launched[0]
+    assert [a for a in argv if a.startswith("model_instructions_file")] == ["model_instructions_file=/abs/instructions.md"]
+    assert seen == []  # and none is written of its own

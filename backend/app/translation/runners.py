@@ -37,6 +37,7 @@ class ChunkRequest:
     restore: bool = False
     stable_chars: int = 0  # how much of the start of `user` is the same in every chunk of the run (the style guide)
     response_schema: str | None = None  # the reply shape as JSON text; sent by an API runner with Structured output on
+    parse: Callable[[str, tuple[int, ...]], dict[int, "Reply"]] | None = None  # read by RouteSession only
 
     @property
     def prompt_chars(self) -> int:
