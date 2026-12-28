@@ -19,7 +19,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core import proc as procs
-from app.db.models import Job, Line, Project, ScriptFile
+from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import ProjectContext, parser_config
 from app.queries import line_id_in
@@ -118,7 +118,7 @@ class _Reader:
         self.read = set(answered_in_run(db, self.job, stage.line_ids & ids, "review"))  # also before a Stop
         self.at = Place(0, 0)  # what stands before it is dealt with: a new session gets it as story
         self.same = SameText()  # over all sessions of the route
-        self.told: set[str] = set()  # the routes to read first that have no English
+        self.told: set[str] = set()  # the routes to read first that have no English to show
 
     def _files(self, route: dict) -> list[tuple[int, str]]:
         return [(file_id, self.run.paths[file_id]) for file_id in route["scripts"] if file_id in self.run.paths]
@@ -169,7 +169,7 @@ class _Reader:
                 story += scripts
             elif route["name"] not in self.told:
                 self.told.add(route["name"])
-                self._log(f"{route['name']} has no English yet, so its story is left out")
+                self._log(f"{route['name']} has no English to show, so it is left out of the story")
         return story
 
     def _doubts(self) -> list[Line]:
@@ -186,7 +186,7 @@ class _Reader:
 
     def read_route(self) -> None:
         if self.left and self.read:
-            self.at = self._first_place()
+            self._take_up()
         while self.left:
             self._go_on()
             scripts = self._load(0, len(self.files) - 1).scripts
@@ -198,16 +198,22 @@ class _Reader:
                       [line.id for line in doubts])
             self.db.commit()
 
-    def _first_place(self) -> Place:
-        """Where a run that was stopped goes on: after the last line it read before the first one left."""
-        place = Place(0, 0)
-        for script, (_, rows) in enumerate(self._load(0, len(self.files) - 1).scripts):
+    def _take_up(self) -> None:
+        """Where a run that was stopped goes on: after the last line it read before the first one left, and with the
+        texts it has given to lines, so none of them goes to another line now."""
+        scripts = self._load(0, len(self.files) - 1).scripts
+        answers = self.db.query(AiResponse.line_id).filter(
+            AiResponse.job_id == self.job.id, AiResponse.stage.in_(("review", "escalate")),
+            AiResponse.action == "rewrote")
+        rewrote = {line_id for (line_id,) in answers}
+        for row in (row for _, rows in scripts for row in rows if row.id in rewrote and row.english):
+            self.same.clash(row.id, row.english, row.source)
+        for script, (_, rows) in enumerate(scripts):
             for at, row in enumerate(rows):
                 if row.id in self.left:
-                    return place
+                    return
                 if row.id in self.read:
-                    place = Place(script, at + 1)
-        return place
+                    self.at = Place(script, at + 1)
 
     def _next_session(self, scripts: Scripts) -> None:
         messages = plan_sessions(part(scripts[self.at.script:], self.at, Place(len(scripts), 0)))[0]
@@ -370,7 +376,7 @@ class _Reader:
                     raise _Lost(f"{what} failed twice ({e})", ends_route=True) from e
                 is_last = True
                 record(self.db, run.job_id, STAGE, "retry", f"{self.name}: no answer ({e}). Sending it once more",
-                       line_ids=ids, data={"attempt": 1, "wait": 0, "reason": str(e), "detail": e.detail},
+                       data={"attempt": 1, "wait": 0, "reason": str(e), "detail": e.detail},
                        chunk_index=run.chunk_index)
                 self.db.commit()
                 continue

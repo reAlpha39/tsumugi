@@ -97,7 +97,8 @@ def test_a_start_that_fails_is_tried_once_more(world, codex, nana):
     world.run()
     assert world.kinds() == ["base", "base", "message", "message", "message"]
     [retry] = world.events("retry")
-    assert retry.message.startswith("Nana: no answer (") and retry.line_ids == nana[:90]
+    assert retry.message.startswith("Nana: no answer (") and retry.data["chunk_index"] == 1
+    assert retry.line_ids == []  # with ids the Logs page would call the lines recovered, also after a second failure
     assert world.accounted(nana) == []
 
 
@@ -319,6 +320,21 @@ def test_a_run_goes_on_in_the_middle_of_a_script(world, codex, nana):
     assert world.asked("closing") == [[nana[0]]]  # read before the Stop, so it only waits for the closing message
     assert {len(world.answers(i)) for i in nana[1:] if i != nana[200]} == {1}
     assert (world.job.summary["route_review"]["selected"], world.job.summary["skipped"]) == (269, 1)
+
+
+def test_a_text_used_before_a_stop_is_still_that_of_its_line(world, codex, nana):
+    barks, early, late = nana[5], nana[6], nana[100]
+    for line_id, source in ((barks, "犬が庭で吠えている"), (early, "明日のテストは延期"), (late, "駅前の店はもう閉まった")):
+        world.edit(line_id, source_raw=source)
+    codex.changes = {barks: rewrite("The dog barks."), late: rewrite("The dog barks.")}
+    codex.steps["message"] = [{"during": lambda call: world.set(status="cancelled")}]
+    world.run()
+    codex.changes[nana[101]] = rewrite(world.line(early).translation)  # a text the session kept is not one it gave out
+    codex.closing = {late: None}
+    world.run()
+    assert world.line(late).translation == "nana_01.ks text 100."
+    assert len(world.line(late).flags) == 1 and f"#{barks}" in world.line(late).flags[0]["note"]
+    assert world.line(nana[101]).translation == "nana_01.ks text 6." and world.line(nana[101]).flags == []
 
 
 def test_a_run_stopped_before_the_closing_message_opens_no_session_for_it(world, codex, nana):

@@ -224,7 +224,7 @@ def test_a_route_to_read_first_without_english_is_named_in_the_log(world, codex,
     world.route("Nana", nana, before=["Common"])
     world.run()
     assert "common_01.ks" not in world.start() and world.kinds().count("base") == 2
-    assert world.log().count("Nana: Common has no English yet, so its story is left out") == 1
+    assert world.log().count("Nana: Common has no English to show, so it is left out of the story") == 1
 
 
 # --- a long route ---
