@@ -160,16 +160,24 @@ at server exit like today's base sessions.
 **Rules on save:** names not empty and unique, a script in one route at most, "Read first" names an existing route and
 never leads back to itself.
 
-**Suggestion from script names,** no model call: natural order (`0_2` before `0_10`), the start all names share is cut
-off, and scripts are grouped by the letters left before their numbers. Groups named like a prologue or a common route are
-proposed as "Read first" for the rest. h-scenes and groups under 20 lines stay out. Tried on 29 projects: close
-to right for the D.C. games, `anemoi`, `hpywkd`, `amakano` and `one-night-after`; one big group for `galpapa` and
-`amanee`; none for `daunyasan`, whose names are only numbers; no use for `niizumalc`. A common route reads the prologue first. Suggestions are never saved by themselves.
+**Suggestion,** no model call. As built first it read script names only. Since the evening of 2026-12-28 it has three sources:
+
+- **Names** say which scripts belong together: natural order (`0_2` before `0_10`), the start all names share is cut off,
+  and scripts are grouped by the words before the scene number. Words such as prologue, common and extra put a group first
+  or last. h-scenes, test scripts and groups under 20 lines stay out.
+- **Links** say what follows what: a scene that leads to several groups is where the routes split, and what leads into a
+  route is what it reads first. A script that names another leads to it. Yu-ris and Siglus have readers for the script that
+  plays the others. Known links win over names and speakers for "Read first".
+- **Speakers** name a route that is only a number after who speaks at least two fifths of it, not counting who leads most
+  parts, and put a part all of them share before their routes.
+
+What is played after the last way into a route is the ending without a route: a part of its own, named "<part> End", that no
+route reads first. Less than half of the story placed gives no suggestion. Suggestions are never saved by themselves.
 
 **Page:** Settings, Translation, Routes.
 
 ```
-Routes                                          Suggest from script names   Add route
+Routes                                                     Suggest routes   Add route
 +---------------------------+  +----------------------------------------------------+
 | Prologue                  |  | Name        [ Nana A            ]                  |
 |   3 scripts, 2,692 lines  |  | Read first  [x] Prologue  [ ] Ran A  [ ] Tukiko A  |
