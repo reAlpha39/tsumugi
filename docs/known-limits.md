@@ -509,7 +509,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **A line kept out only for a sexual English word still goes to today's stages as before,** also when their runner is Codex: the runner's own guard knows only the Japanese list.
 - **The pattern for h-scene script names is wider than before** (`nana_a_h01` counts now). It also decides which scripts the Context line samples, so that changed too, with the switch off as well.
 - **A style guide that holds a word of the guard's list makes the guard refuse every start.** The log says so, and the lines take a first Review instead.
-- **Never tested:** a route of over 1,800 rows, which is split and pays a start again (up to 5 Sol credits); a session with many lines kept out; two routes in one real run; Codex on Windows going on in one session (`exec resume`).
+- **Never tested:** a route of over 1,800 rows, which is split and pays a start again (up to 5 Sol credits); a session with many lines kept out; two routes side by side in one real run (one after the other was checked on Windows).
 - **A Stop costs a new start.** Continue opens a new session with everything read so far as story; in the real run that was about 1.8 Sol credits. The same holds after a Pause or a quota wait of over 25 minutes, because Codex's cache is gone by then.
 - **Turned off between Stop and Continue,** the lines Route review had not read wait for Review and are not accepted, also with Review Off. The log says how many.
 - **A re-import between Stop and Continue** can move a line into or out of the route lines. It then stays drafted and counts as unreviewed.
@@ -517,7 +517,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **Repeated scenes with Review Off:** a copy outside the routes, of a scene in a route that was not read, stays drafted without being counted as waiting; the other way round the copy is accepted unreviewed.
 - **In the log:** a message that needed a second try shows only in the activity log, not at its lines; the number of messages grows as the stage goes; the closing total counts each line's first answer, so a line kept first and rewritten by the closing message is counted as kept.
 - The assistant's card for starting a run does not name Route review.
-- **The Routes page:** on a phone a tap on a route changes the editor below the list, which can be out of view with many routes; by keyboard the "Move" bar is far away in a route with hundreds of scripts; no drag and drop, search or range selection.
+- **The Routes tab:** on a phone a tap on a route changes the editor below the chart, which can be out of view with many routes; by keyboard the "Move" bar is far away in a route with hundreds of scripts; no drag and drop, search or range selection.
+- **The flowchart scrolls sideways** when more routes stand side by side than fit: beside the panel that is over seven at 1280 px and over eight at 1440 px (the "Add route" card in the first row counts as one). Branches side by side stand, and are read by a route that joins them, in the order they were added; there is no way to change it but to add them again.
 
 ## Resume a stopped or failed run
 
