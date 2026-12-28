@@ -1,13 +1,18 @@
 """Route review inside a whole run, started and continued through the API."""
 
+from collections import Counter
 from dataclasses import replace
 
 import pytest
 
-from app.db.models import JobEvent, ScriptFile
+from app.core.config import RunnerConfig
+from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
+from app.db.session import _fail_interrupted_jobs
+from app.translation.codex_runner import CodexRunner
 from app.translation.runners import Reply
-from tests.api.test_continue_run import Draft, Fluency, Review, run  # noqa: F401  `run` is a fixture
-from tests.repeat_helpers import add_script
+from tests.api.test_continue_run import Draft, Escalate, Fluency, Review, run  # noqa: F401  `run` is a fixture
+from tests.repeat_helpers import SCENE, add_script
+from tests.translation.route_world import NOTE, codex, rewrite  # noqa: F401  `codex` is a fixture
 
 FLAG = {"action": "flag", "note": "Who speaks?"}
 
@@ -20,6 +25,9 @@ def listed(runners):
     """Every call of the run in order: the runner's slot and the lines it was asked about."""
     calls = []
     for slot, runner in runners.items():
+        if runner is None:  # the slot is off
+            continue
+
         def translate(req, on_retry=None, *, slot=slot, answer=runner.translate):
             calls.append((slot, list(req.line_ids)))
             return answer(req, on_retry)
@@ -94,3 +102,267 @@ def test_without_the_switch_or_without_routes_a_run_is_the_one_it_was(run, switc
     job = run.job(jid)
     assert job["status"] == "done"
     assert [(s["key"], s["done"], s["total"]) for s in job["stages"]] == STRIP
+
+
+# --- the switch on ---
+
+
+class CodexReview(Review, CodexRunner):
+    """The Review runner of a run with routes: Review and Re-review are answered as `Review` does, a route's session by
+    the fake Codex."""
+
+    def __init__(self, codex, actions=None):
+        config = RunnerConfig(name="cx", type="codex", model="gpt-6.2-sol", timeout_s=600, max_concurrency=1)
+        CodexRunner.__init__(self, config, "codex", clock=lambda: codex.now, guard=True, usage=lambda path: [])
+        Review.__init__(self, actions)
+
+
+class Play:
+    """A project with the sample script, which is in no route, and the route Nana."""
+
+    def __init__(self, run, codex, count=270):
+        self.run, self.codex, self.ctx, self.plain = run, codex, run.ctx, run.ids
+        with self.ctx.Session() as db:
+            self.nana = add_script(db, "nana_01.ks", [f"ナナの{n}行目" for n in range(count)])
+            self.script = db.get(Line, self.nana[0]).file_id
+        self.set(route_review=True, routes=[{"name": "Nana", "before": [], "scripts": [self.script]}])
+        self.use()
+
+    def set(self, **fields):
+        assert self.run.client.patch(f"/api/projects/{self.run.slug}", json=fields).is_success
+
+    def use(self, actions=None, **runners):
+        self.calls = listed(self.run.use(**{"review": CodexReview(self.codex, actions), **runners}))
+        self.codex.calls.clear()
+        return self
+
+    def stop(self, *_):
+        with self.ctx.Session() as db:
+            db.query(Job).update({"status": "cancelled"})
+            db.commit()
+
+    def go_on(self, jid, **runners):
+        """Continue with fresh runners, so only the calls after it are counted."""
+        self.use(**runners)
+        reply = self.run.go_on(jid)
+        assert reply.status_code == 200, reply.text
+
+    def asked(self, slot):
+        return [i for name, ids in self.calls for i in ids if name == slot]
+
+    def read(self, kind="message"):
+        return [i for call in self.codex.calls for i in call.ids if call.kind == kind]
+
+    def strip(self, jid):
+        return {s["key"]: (s["done"], s["total"]) for s in self.run.job(jid)["stages"]}
+
+    def last_word(self, jid, stage):
+        with self.ctx.Session() as db:
+            events = db.query(JobEvent).filter_by(job_id=jid, stage=stage, kind="info")
+            return events.order_by(JobEvent.id.desc()).first().message
+
+    def reviews(self, jid):
+        """How often each line got a review in the run."""
+        with self.ctx.Session() as db:
+            return Counter(i for (i,) in db.query(AiResponse.line_id).filter_by(job_id=jid, stage="review"))
+
+    def assert_all_done(self, jid):
+        """Every line of the route was reviewed once and accepted, and nothing counts as a failure."""
+        reviews = self.reviews(jid)
+        assert [reviews[i] for i in self.nana] == [1] * len(self.nana)
+        with self.ctx.Session() as db:
+            assert {status for (status,) in db.query(Line.status).filter(Line.id.in_(self.nana))} == {"accepted"}
+        job = self.run.job(jid)
+        assert job["status"] == "done" and job["log"] == [] and job["chunks_done"] == job["chunks_total"]
+
+
+@pytest.fixture
+def play(run, codex):  # noqa: F811
+    return Play(run, codex)
+
+
+def test_a_route_is_read_after_autofix_and_every_other_line_keeps_its_order(play, codex):  # noqa: F811
+    plain, nana = play.plain, play.nana
+    play.use({plain[1]: FLAG}, fluency=Fluency({plain[4]: polish("One."), nana[3]: polish("Two."), nana[4]: FLAG}))
+    codex.changes = {nana[5]: rewrite("Three."), nana[6]: {"kind": "meaning", "note": NOTE}}
+    jid = play.run.start()
+
+    assert play.asked("draft")[2:] == [*plain, *nana] and play.asked("fluency")[-270:] == nana
+    assert play.asked("review") == [*plain, plain[4]]  # Review, then the Re-review of what Fluency changed
+    assert play.read() == nana and play.read("closing") == [nana[4], nana[6]]
+    assert play.asked("escalate") == plain[:2]  # the closing message settled those of the route
+    with play.ctx.Session() as db:
+        begun = db.query(JobEvent.stage).filter(JobEvent.kind.like("%_queued")).order_by(JobEvent.id)
+        assert [stage for (stage,) in begun] == ["review", "fluency", "autofix", "route_review", "review", "escalate"]
+        assert db.get(Line, nana[5]).translation == "Three."
+    play.assert_all_done(jid)
+    assert play.strip(jid) == {
+        "draft": (277, 277), "review": (7, 7), "fluency": (276, 276), "qc": (277, None), "autofix": (1, 1),
+        "route_review": (270, 270), "rereview": (1, 1), "escalate": (2, 2),
+    }
+
+
+def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, codex):  # noqa: F811
+    """Nothing was repaired in this run, so without them there would be no Re-review."""
+    play = Play(run, codex, count=40)
+    jid = run.start()
+    assert codex.calls == []
+    assert play.asked("review") == [*play.plain, *play.nana]
+    assert play.strip(jid)["route_review"] == (0, 40) and play.strip(jid)["rereview"] == (40, 40)
+    play.assert_all_done(jid)
+
+
+def test_a_rereview_with_unread_lines_does_not_send_what_stands_around_a_copied_scene_as_one(run, codex):  # noqa: F811
+    with run.ctx.Session() as db:
+        add_script(db, "a.ks", SCENE)
+        around = add_script(db, "b.ks", ["朝だ。", "起きた。", *SCENE, "夜だ。", "寝た。"])
+        script = db.get(Line, around[0]).file_id
+    play = Play(run, codex, count=1)
+    play.set(routes=[{"name": "B", "before": [], "scripts": [script]}])
+    run.start()
+    assert [ids for slot, ids in play.calls if slot == "review"][-2:] == [around[:2], around[-2:]]
+
+
+def test_a_rereview_of_repairs_alone_sends_them_as_it_always_did(run, codex):  # noqa: F811
+    with run.ctx.Session() as db:
+        add_script(db, "a.ks", SCENE)
+        around = add_script(db, "b.ks", ["朝だ。", "起きた。", *SCENE, "夜だ。", "寝た。"])
+    play = Play(run, codex)
+    play.use(fluency=Fluency({around[1]: polish("Up."), around[-2]: polish("Night.")}))
+    run.start()
+    assert [ids for slot, ids in play.calls if slot == "review"][-1] == [around[1], around[-2]]
+
+
+# --- Stop and Continue ---
+
+
+def test_a_whole_run_stopped_in_the_middle_of_a_route_and_continued(play, codex):  # noqa: F811
+    """The Stop button kills the message that is out, so its lines are the first ones asked after Continue."""
+    jobs = f"/api/projects/{play.run.slug}/jobs"
+
+    def press(call):
+        jid = play.run.client.get(f"{jobs}/latest").json()["id"]
+        assert play.run.client.post(f"{jobs}/{jid}/stop").is_success
+    codex.steps["message"] = [{}, {"code": 1, "during": press}]
+    jid = play.run.start()
+    assert play.run.job(jid)["status"] == "cancelled"
+    assert play.read() == play.nana[:180] and sorted(play.reviews(jid)) == [*play.plain, *play.nana[:90]]
+
+    play.go_on(jid)
+    assert play.read() == play.nana[90:]
+    assert play.asked("draft") + play.asked("review") + play.asked("fluency") == []
+    assert play.strip(jid)["route_review"] == (270, 270)
+    play.assert_all_done(jid)
+
+
+def test_a_run_a_server_restart_ended_in_the_middle_of_a_route_can_continue(play, codex):  # noqa: F811
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    with play.ctx.Session() as db:
+        job = db.get(Job, jid)
+        job.status, job.finished_at = "running", None
+        db.commit()
+    _fail_interrupted_jobs(play.ctx.Session)
+    assert play.run.job(jid)["status"] == "failed"
+    play.go_on(jid)
+    assert play.read() == play.nana[90:]
+    play.assert_all_done(jid)
+
+
+def test_a_line_whose_closing_message_a_stop_kept_back_goes_to_escalate(play, codex):  # noqa: F811
+    doubted = play.nana[7]
+    codex.changes = {doubted: {"kind": "meaning", "note": NOTE}}
+    codex.steps["message"] = [{}, {}, {"during": play.stop}]
+    jid = play.run.start()
+    assert play.read() == play.nana and play.read("closing") == []
+    play.go_on(jid, escalate=Escalate({doubted: {"action": "keep", "note": "She does."}}))
+    assert codex.calls == [] and doubted in play.asked("escalate")
+    play.assert_all_done(jid)
+
+
+@pytest.mark.parametrize("last_call", [False, True])
+def test_a_rereview_with_unread_lines_goes_on_where_it_was_stopped(run, codex, last_call):  # noqa: F811
+    play = Play(run, codex, count=40)
+    fluency = {} if last_call else {play.plain[4]: polish("One.")}
+    review = CodexReview(codex)
+    review.after = 3  # Review's only call, and two of the Re-review
+    play.use(review=review, fluency=Fluency(fluency))
+    jid = run.start()
+    first = play.asked("review")[7:]
+    assert run.job(jid)["status"] == "cancelled" and len(first) == (40 if last_call else 31)
+
+    play.go_on(jid)
+    assert sorted(first + play.asked("review")) == sorted([*fluency, *play.nana])
+    assert play.strip(jid)["rereview"] == (40 + len(fluency), 40 + len(fluency))
+    assert play.last_word(jid, "review").startswith(f"Re-review: {40 + len(fluency)} lines, {40 + len(fluency)} kept")
+    play.assert_all_done(jid)
+
+
+def test_with_the_switch_turned_off_continue_gives_the_rest_a_review(play, codex):  # noqa: F811
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    play.set(route_review=False)
+    play.go_on(jid, review=Review())  # a runner that is not Codex is fine then
+    assert codex.calls == [] and play.asked("review") == play.nana[90:]
+    assert play.strip(jid)["route_review"] == (90, 270) and play.strip(jid)["rereview"] == (180, 180)
+    play.assert_all_done(jid)
+
+
+def test_a_switch_turned_off_before_review_still_leaves_the_routes_to_the_rereview(play, codex):  # noqa: F811
+    draft = Draft()
+    draft.after = 1
+    play.use(draft=draft)
+    jid = play.run.start()
+    play.set(route_review=False)
+    play.go_on(jid, review=Review())
+    assert codex.calls == [] and play.asked("review") == [*play.plain, *play.nana]
+    assert "route_review" not in play.strip(jid)
+    play.assert_all_done(jid)
+
+
+def test_a_switch_turned_on_since_the_start_changes_nothing_in_that_run(play, codex):  # noqa: F811
+    play.set(route_review=False)
+    draft = Draft()
+    draft.after = 1
+    play.use(draft=draft, review=Review())
+    jid = play.run.start()
+    play.set(route_review=True)
+    play.go_on(jid, review=Review())
+    assert codex.calls == [] and play.asked("review") == [*play.plain, *play.nana]
+    assert "route_review" not in play.strip(jid) and "rereview" not in play.strip(jid)
+    play.assert_all_done(jid)
+
+
+@pytest.mark.parametrize("others", [False, True])
+def test_a_run_keeps_the_routes_it_started_with(play, codex, others):  # noqa: F811
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    with play.ctx.Session() as db:
+        first = db.query(ScriptFile.id).filter_by(relative_path="scenario/first.ks").scalar()
+    play.set(routes=[{"name": "Other", "before": [], "scripts": [first]}] if others else [])
+    play.go_on(jid)
+    assert play.read() == play.nana[90:]
+    play.assert_all_done(jid)
+
+
+def test_continue_refuses_a_review_runner_that_cannot_read_the_run_s_routes(play, codex):  # noqa: F811
+    codex.steps["message"] = [{"during": play.stop}]
+    jid = play.run.start()
+    before = play.run.job(jid)
+    play.set(routes=[])  # the run has its own copy
+    play.use(review=Review())
+    reply = play.run.go_on(jid)
+    assert (reply.status_code, reply.json()["detail"]) == (409, "Route review needs a Codex runner for Review.")
+    assert play.run.job(jid) == before and play.calls == []
+    play.go_on(jid)
+    play.assert_all_done(jid)
+
+
+def test_a_run_whose_scope_holds_no_route_needs_no_review_runner(play, codex):  # noqa: F811
+    with play.ctx.Session() as db:
+        first = db.query(ScriptFile.id).filter_by(relative_path="scenario/first.ks").scalar()
+    play.use(review=None)
+    reply = play.run.client.post(f"/api/projects/{play.run.slug}/pipeline", json={"scope": {"file_ids": [first]}})
+    assert reply.status_code == 201
+    assert codex.calls == [] and set(play.asked("draft")) == set(play.plain)
+    assert play.run.job(reply.json()["id"])["status"] == "done"

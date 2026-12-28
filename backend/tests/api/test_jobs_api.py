@@ -10,9 +10,11 @@ from app.core import proc as procs
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.qc.rules import apply_qc
+from app.translation.codex_runner import CodexRunner
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
+from tests.repeat_helpers import add_script
 
 
 def stream(client, slug, jid, headers=None):
@@ -993,6 +995,79 @@ def test_unknown_review_runner_is_409_before_job(client, project_slug):
     assert r.status_code == 409
     assert r.json()["detail"] == "no review runner"
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+NEEDS_CODEX = "Route review needs a Codex runner for Review."
+
+
+@pytest.fixture
+def routed(client, project_slug, db_for, monkeypatch):
+    """Starts a run of a project whose script 1 is in the route Nana, with no worker; returns the answer."""
+    with db_for(project_slug) as db:
+        other = add_script(db, "other.ks", ["雨。"])
+        files = {"route": db.query(Line.file_id).order_by(Line.id).first()[0], "other": db.get(Line, other[0]).file_id}
+    monkeypatch.setattr("app.api.jobs._launch", lambda *a: None)
+    codex = CodexRunner(RunnerConfig(name="cx", type="codex", model="m"), None)
+
+    def start(*, review="codex", switch=True, routes=("route",), scope=None, kind="pipeline"):
+        runners = {"review": {"codex": codex, "api": FakeRunner(), None: None}[review]}
+        monkeypatch.setattr("app.api.jobs.runner_for", lambda _s, _p, stage: runners.get(stage, FakeRunner()))
+        slots = {"draft": "d", **({"review": "r"} if review else {})}
+        stories = [] if routes is None else [{"name": "Nana", "before": [], "scripts": [files[f] for f in routes]}]
+        with db_for(project_slug) as db:
+            db.query(Project).update({"route_review": switch, "routes": stories, "stage_runners": slots})
+            db.commit()
+        body = {"scope": {"file_ids": [files[name] for name in scope]}} if scope is not None else {}
+        body |= {"stage": "draft"} if kind == "jobs" else {}
+        return client.post(f"/api/projects/{project_slug}/{kind}", json=body)
+    return start
+
+
+@pytest.mark.parametrize("how", [
+    {"review": "api"}, {"review": None}, {"review": "api", "scope": ["route"]},
+    {"review": "api", "scope": ["other", "route"]},
+])
+def test_a_run_that_would_read_a_route_without_codex_is_a_409_before_any_job(client, project_slug, routed, how):
+    reply = routed(**how)
+    assert (reply.status_code, reply.json()["detail"]) == (409, NEEDS_CODEX)
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+@pytest.mark.parametrize("how", [
+    {}, {"scope": ["route"]}, {"review": "api", "switch": False}, {"review": "api", "routes": None},
+    {"review": "api", "routes": ()}, {"review": "api", "scope": ["other"]}, {"review": None, "scope": ["other"]},
+    {"review": "api", "kind": "jobs"},
+])
+def test_any_other_run_starts_whatever_its_review_runner(routed, how):
+    assert routed(**how).status_code == 201
+
+
+@pytest.mark.parametrize("guard", [None, True, False])
+def test_a_run_keeps_the_routes_and_the_content_guard_of_its_start(client, routed, project_slug, db_for, guard):
+    if guard is not None:
+        assert client.put("/api/settings/cli-content-guard", json={"cli": "codex", "enabled": guard}).is_success
+    jid = routed().json()["id"]
+    with db_for(project_slug) as db:
+        options = db.get(Job, jid).options
+        assert options["routes"] == db.query(Project).one().routes and options["routes"][0]["name"] == "Nana"
+        assert (options["route_review"], options["route_guard"]) == (True, guard is True)
+
+
+@pytest.mark.parametrize("how, is_on", [({"switch": False}, False), ({"routes": None}, True)])
+def test_without_the_switch_or_without_routes_a_run_holds_no_routes(routed, project_slug, db_for, how, is_on):
+    jid = routed(**how).json()["id"]
+    with db_for(project_slug) as db:
+        options = db.get(Job, jid).options
+        assert options["route_review"] is is_on and options.keys().isdisjoint({"routes", "route_guard"})
+
+
+def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project_slug, ctx_for):
+    """The run's state goes out twice a second, and a story can have hundreds of scripts."""
+    jid = routed().json()["id"]
+    jobs = f"/api/projects/{project_slug}/jobs"
+    sent = [client.get(f"{jobs}/{jid}").text, client.get(f"{jobs}/latest").text, client.get(jobs).text,
+            client.post(f"{jobs}/{jid}/pause").text, next(_events(ctx_for(project_slug), jid, 0, lambda: True))]
+    assert not any("routes" in text or "Nana" in text for text in sent)
 
 
 def test_an_unusable_agy_path_on_the_review_runner_is_a_409_before_any_job(client, app, project_slug):

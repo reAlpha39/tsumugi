@@ -1372,7 +1372,7 @@ def _ask_judge(
 ) -> Judged | None:
     """The chunk's one judge call, made after the stage's own and before the save holds any write lock. Never a
     retry, never a second round: a failed, stopped or too long call is a Judged without a result."""
-    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never rewrites
+    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never asks
         return None
     asks = collect_asks(db, run.stage, chunk, results, config)
     if not asks:
@@ -2031,7 +2031,8 @@ def _start(
                                       first_look=first_look),
                 repairs_only=repairs_only,
                 first_look=first_look,
-                chunks=None if repairs_only else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
+                chunks=None if repairs_only and not unread
+                else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
             )
         elif stage == "fluency":
@@ -2500,7 +2501,7 @@ def _settle_stage(
     stage_outcome: Outcome,
     outcome: Outcome,
 ) -> tuple[bool, Outcome]:
-    """Settles the outcome of a stage (review, fluency, rereview): handles Stop (cancelled)
+    """Settles the outcome of a stage (review, fluency, route_review, rereview): handles Stop (cancelled)
     or halt (failed), or carries over done_with_errors. Returns (True, outcome) if the pipeline
     must exit early, or (False, outcome) to continue."""
     with ctx.Session() as db:
@@ -2648,7 +2649,7 @@ def _run_escalate(
         return False, "done_with_errors" if stage_outcome == "done_with_errors" else outcome
 
 
-PIPELINE_ORDER = ("draft", "review", "fluency", "autofix", "rereview", "escalate")
+PIPELINE_ORDER = ("draft", "review", "fluency", "autofix", "route_review", "rereview", "escalate")
 
 
 def _repaired(db: Session, job_id: int) -> bool:
@@ -2835,7 +2836,23 @@ def run_pipeline(
                 db.commit()
 
         with ctx.Session() as db:
-            needs_rereview = due("rereview") and _repaired(db, job_id)
+            options = db.get(Job, job_id).options
+        # Without Codex a run only gets here when no route is in its scope (see `_refuse_routes_without_codex`).
+        can_read = options.get("route_review") and options.get("routes") and isinstance(review_runner, CodexRunner)
+        if can_read and due("route_review"):
+            from app.translation.route_stage import run_route_stage  # it imports this module
+
+            stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
+            stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
+            if stopped:
+                return
+
+        with ctx.Session() as db:
+            needs_rereview = due("rereview") and (
+                continue_from == "rereview"  # stopped on its last call, only its counts may be left
+                or _repaired(db, job_id)
+                or bool(unread_route_lines(db, db.get(Job, job_id)))
+            )
 
         if review_runner is not None and needs_rereview:
             rereview_outcome = run_job(
