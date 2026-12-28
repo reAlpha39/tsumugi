@@ -11,7 +11,7 @@ from app.translation import route_prompt, route_rows
 from app.translation.codex_runner import BASE_ENDING
 from app.translation.route_prompt import CODEX_TOKENS, READ_NOTE, tokens
 from tests.repeat_helpers import add_script
-from tests.translation.route_world import MACROS, NOTE, codex, nana, rewrite, world  # noqa: F401  three are fixtures
+from tests.translation.route_world import MACROS, NOTE, World, codex, nana, rewrite, world  # noqa: F401  3 fixtures
 from tests.translation.test_route_select import BROKEN, FAILING, FLAG, change, polish
 
 
@@ -320,6 +320,15 @@ def test_a_word_that_only_the_row_as_sent_holds_keeps_the_line_out(world, codex,
     assert sum(world.asked(), []) == [*nana[:25], *nana[56:]]
     assert "Nana: 31 lines not read with the route: kept from Codex by the content guard" in world.log()
     assert world.accounted(nana) == nana[25:56]
+
+
+def test_a_guard_turned_on_since_the_run_started_holds_for_what_goes_out(world, codex, nana, monkeypatch):
+    """The lines of the routes stay those of the start; the runner's own guard would let the English through."""
+    monkeypatch.setattr(world, "runner", lambda workers, guard: World.runner(world, workers, guard=True))
+    world.edit(nana[40], translation=SECRET)
+    world.run(route_guard=False)
+    assert not any("naked" in call.text for call in codex.calls)
+    assert world.accounted(nana) == [nana[40]]
 
 
 def test_with_the_guard_off_nothing_is_left_out(world, codex, scenes):

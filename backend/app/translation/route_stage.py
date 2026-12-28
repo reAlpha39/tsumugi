@@ -450,7 +450,7 @@ def _read_routes(stage: _Stage) -> None:
 
 
 def _begin(
-    ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None], bases: RouteBases
+    ctx: ProjectContext, job_id: int, runner: CodexRunner, sleep: Callable[[float], None], bases: RouteBases
 ) -> tuple[_Stage, int]:
     with ctx.Session() as db:
         # Conditional, so a Pause or Stop sent before the worker started is kept.
@@ -480,7 +480,8 @@ def _begin(
             pipeline._build_review_request, first_look=line_ids,
             start_ai_id=job.summary.get("stage_starts", {}).get(STAGE, 0),
         )
-        guard = bool((job.options or {}).get("route_guard", True))
+        # `route_guard` says which lines the stage has. What goes out obeys the runner's guard too: it may be on by now.
+        guard = bool((job.options or {}).get("route_guard", True)) or runner._guard
         left = frozenset(line.id for line in lines)
         return _Stage(ctx, run, bases, guard, routes, line_ids, left), len(job.log)
 
