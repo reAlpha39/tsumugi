@@ -1,11 +1,12 @@
-"""The extract chain: GARbro, then msg-tool and Cxdec_Tools (recover, dump) on the data archives and on each other archive
-that hides its names, then xp3-brute.
+"""The extract chain: our own reader for a game whose exe holds the key, then GARbro, then msg-tool and Cxdec_Tools
+(recover, dump) on the data archives and on each other archive that hides its names, then xp3-brute.
 Stops at the first attempt whose files pass `check_scripts`; only then do they reach dump\\."""
 
 import math
 import os
 import shutil
 import time
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from app.core.config import Settings
 from app.core.tools import ToolMissing
 from app.dumping import count_scripts, dump_dir
 from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text, names_hidden
+from app.engines.kirikiri.cx import EXE_LIMIT, CxCipher, CxUnsupported, find_key
 from app.engines.kirikiri.psb import MAGICS
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
 from app.extract_checks import (
@@ -92,6 +94,50 @@ def _failed(r: Run, label: str, message: str, done: "cx.ToolRun | None" = None, 
     tail = done.tail if done else []
     r.log("failed", message, {"detail": "\n".join(tail)} if tail else None)
     return Attempt(label, [], ended, tail=tail)
+
+
+def attempt_own_reader(r: Run, exe: Path, archives: list[Path]) -> Attempt:
+    """Reads the archives where they are with the key in the exe (`engines/kirikiri/cx.py`), and starts no tool.
+    A game without that key goes on without a log line."""
+    label = "Our own reader"
+    try:
+        key = find_key(exe.read_bytes()) if exe.is_file() and exe.stat().st_size <= EXE_LIMIT else None
+        if key is None:
+            return Attempt(label, [], "failed")
+        r.log("info", f"{exe.name} holds the key of its archives; reading {_names(archives)} with our own reader")
+        cipher = CxCipher(key)
+        for archive in archives:
+            if problem := _decode_scripts(r, cipher, archive, r.work / "own" / archive.name):
+                return Attempt(label, [], problem) if problem in TERMINAL else _failed(r, label, f"{label}{problem}")
+    except CxUnsupported as e:
+        return _failed(r, label, f"{label}: {e}")
+    except OSError as e:
+        return _failed(r, label, f"{label} could not run: {e}")
+    taken, _, left = cx._select_scripts(r.work / "own", archives)
+    return Attempt(label, list(taken.values()), None, left)
+
+
+def _decode_scripts(r: Run, cipher: CxCipher, archive: Path, out: Path) -> str | None:
+    """Writes the archive's scripts to `out`. Returns "cancelled", or why it stopped: every script must match its checksum."""
+    try:
+        entries = read_index(archive)
+        if _hides_names(entries):
+            return f": {archive.name} hides its file names"
+        scripts = [e for e in entries if e.name.lower().endswith((".ks", ".scn"))]
+        if unsafe := garbro.unsafe_names(e.name for e in scripts):
+            return f": unsafe entry name {unsafe[0]}"
+        for entry in scripts:
+            if cx._status(r.ctx, r.job_id) == "cancelled":
+                return "cancelled"
+            data = cipher.decode(read_entry(archive, entry), entry.checksum or 0)
+            if zlib.adler32(data) != entry.checksum:  # also when the archive stores none
+                return f": {entry.name} in {archive.name} does not match its checksum"
+            target = out / entry.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    except Xp3FormatError as e:
+        return f" could not read {archive.name}: {e}"
+    return None
 
 
 def attempt_garbro(r: Run, archives: list[Path]) -> Attempt:
@@ -411,6 +457,10 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
     data = cx.data_archives(game_path)
     visible = [*data, *other_script_archives(game_path)]
     exe = game_path / game_exe
+    if end := _step(r, attempt_own_reader(r, exe, visible)):
+        return end
+    if not _remove(r, "own"):
+        return "failed"
     if end := _step(r, attempt_garbro(r, visible)):
         return end
     if not _remove(r, "garbro"):
