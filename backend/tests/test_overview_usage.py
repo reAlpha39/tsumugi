@@ -41,6 +41,17 @@ def test_usage_groups_stages_by_the_runner_that_ran_them(db, make_job):
     assert u["totals"]["tokens_in"] == 600 and u["totals"]["runs"] == 1
 
 
+def test_route_review_counts_for_the_review_runner_that_reads_the_routes(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, {"draft": A, "review": B, "escalate": B}, {
+        "draft": _stage(1, 10, 1), "escalate": _stage(1, 5, 1), "review": _stage(1, 10, 1),
+        "route_review": _stage(4, 400, 40)})
+    db.flush()
+    b = _rows(db)["runner:b:agy"]
+    assert (b["stages"], b["calls"], b["tokens_in"]) == (["review", "route_review", "escalate"], 6, 415)
+    assert "earlier" not in _rows(db)
+
+
 def test_a_mixed_cost_run_reports_what_it_can_and_says_so(db, make_job):
     job = make_job(stage="draft", options={"pipeline": True})
     _finish(job, {"draft": A, "review": B}, {"draft": _stage(1, 10, 1, 0.4), "review": _stage(1, 10, 1)})

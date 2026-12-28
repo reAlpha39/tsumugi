@@ -8,7 +8,7 @@ from app.db.models import Character, Line
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.translation.candidates import find_candidates, plain_text
-from app.translation.explicit import EXPLICIT, H_FILE, is_explicit
+from app.translation.explicit import EXPLICIT, H_FILE, base_name, is_explicit
 from app.translation.runners import ChunkRequest, Reply
 from app.translation.speakers import is_placeholder
 
@@ -33,10 +33,6 @@ _FILE_SUFFIX = re.compile(r"\.(ks\.scn|txt\.scn|ks|scn|bgi|ws2|ss|ast|lua|ybn)$"
 _NOT_ENGLISH = re.compile(r"[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ<]")
 
 
-def _base_name(path: str) -> str:
-    return path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-
-
 def _label(line: Line) -> str:
     return (line.speaker_raw or "").strip() or "narration"
 
@@ -45,7 +41,7 @@ def _windows(lines: Sequence[Line], paths: Mapping[int, str], config: ParserConf
     """16 windows of 6 lines from files of 20+ lines, none from an h-scene file, none holding explicit text."""
     by_file: dict[int, list[Line]] = defaultdict(list)
     for line in sorted(lines, key=lambda l: (l.file_id, l.ordinal or 0, l.id)):
-        h_file = H_FILE.search(_base_name(paths.get(line.file_id, "")))
+        h_file = H_FILE.search(base_name(paths.get(line.file_id, "")))
         if line.line_type != "choice" and line.status != ORPHANED and not h_file:
             by_file[line.file_id].append(line)
     files = [f for f in sorted(by_file) if len(by_file[f]) >= MIN_FILE]
@@ -76,7 +72,7 @@ def _facts(
         for c in sorted(found, key=lambda c: -c.count)
         if not EXPLICIT.search(c.term)
     ][:TOP_TERMS]
-    names = [_base_name(paths[f]) for f in sorted(paths) if not H_FILE.search(_base_name(paths[f]))]
+    names = [base_name(paths[f]) for f in sorted(paths) if not H_FILE.search(base_name(paths[f]))]
     step = max(1, len(names) / FILE_NAMES)
     picked = [_FILE_SUFFIX.sub("", names[int(i * step)]) for i in range(min(FILE_NAMES, len(names)))]
     return (

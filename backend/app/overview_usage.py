@@ -9,7 +9,7 @@ from app.assistant.usage import assistant_usage
 from app.db.models import Job
 from app.translation.events import figures_with_stages, stage_figures
 
-STAGE_ORDER = ["draft", "autofix", "review", "fluency", "escalate", "judge", "fallback"]
+STAGE_ORDER = ["draft", "autofix", "review", "fluency", "route_review", "escalate", "judge", "fallback"]
 SPECIAL = {"prepare": ("scan", "Reference"), "names": ("naming", "Speaker naming")}
 EARLIER = ("earlier", "Earlier runs (runner not recorded)")
 TAIL = ["scan", "naming", "assistant", "earlier"]
@@ -112,8 +112,8 @@ def _add_job(db: Session, rows: dict[str, _Row], job: Job) -> None:
     for stage, part in by_stage.items():
         if stage in SPECIAL:
             row = _special_row(rows, job, stage, records)
-        elif stage in records:
-            row = _runner_row(rows, records[stage], stage)
+        elif record := records.get("review" if stage == "route_review" else stage):  # one runner does both
+            row = _runner_row(rows, record, stage)
         else:
             row = _row(rows, *EARLIER)
         row.add(part["calls"], part["tokens_in"], part["tokens_out"], part["cost"])

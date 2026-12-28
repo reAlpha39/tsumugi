@@ -1,10 +1,13 @@
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import func
 
+from app import run_strip
 from app.db.models import AiResponse, Job, Line, ScriptFile
 from app.db.session import _fail_interrupted_jobs
 from app.run_strip import strip_stages
+from app.translation.pipeline import PIPELINE_ORDER
 
 
 def test_old_job_empty_summary_gives_draft_and_qc_only_with_draft_total_from_files(db):
@@ -290,6 +293,7 @@ def test_old_job_with_draft_rows_keeps_its_draft_item_beside_autofix(db):
         ("review", ["review", "qc"]),
         ("fluency", ["fluency", "qc"]),
         ("autofix", ["qc", "autofix"]),
+        ("route_review", ["qc", "route_review"]),
         ("rereview", ["qc", "rereview"]),
         ("escalate", ["qc", "escalate"]),
     ],
@@ -871,3 +875,57 @@ def test_rereview_counts_the_review_answers_after_it_started_and_review_keeps_th
     assert (by_key["review"]["done"], by_key["review"]["total"]) == (2, 3)
     assert (by_key["rereview"]["done"], by_key["rereview"]["total"]) == (1, 2)
     assert by_key["rereview"]["state"] == "current"
+
+
+@pytest.mark.parametrize("reaches_rereview", [True, False])
+def test_each_stage_that_saves_reviews_counts_only_its_own(db, reaches_rereview):
+    """Review, Route review and Re-review all save `review`, and a closing message saves `escalate`."""
+    selected = {"review": 1, "route_review": 3, **({"rereview": 2} if reaches_rereview else {}), "escalate": 2}
+    job = Job(stage="draft", status="running", options={"review": True, "escalate": True}, summary={
+        "draft": {"selected": 4}, "stage": "escalate", **{key: {"selected": n} for key, n in selected.items()}})
+    db.add(job)
+    db.flush()
+    lines, starts = _add_lines(db, 4), {}
+
+    def begin(key):
+        starts[key] = db.query(func.max(AiResponse.id)).scalar() or 0
+
+    def respond(stage, *answered):
+        for line in answered:
+            db.add(AiResponse(job_id=job.id, line_id=line.id, stage=stage, author="test", action="kept"))
+            db.flush()
+
+    begin("review")
+    respond("review", lines[0])
+    begin("route_review")
+    respond("review", lines[1], lines[2])
+    respond("escalate", lines[1])  # the closing message
+    if reaches_rereview:
+        begin("rereview")
+        respond("review", lines[0], lines[3])
+    begin("escalate")
+    respond("escalate", lines[0])
+    job.summary = {**job.summary, "stage_starts": starts}
+    db.flush()
+
+    stages = [(s["key"], s["label"], s["done"], s["total"]) for s in strip_stages(db, job)][1:]
+    assert stages == [
+        ("review", "Review", 1, 1), ("qc", "QC", 4 if reaches_rereview else 3, None),
+        ("route_review", "Route review", 2, 3),
+        *([("rereview", "Re-review", 2, 2)] if reaches_rereview else []),
+        ("escalate", "Escalate", 1, 2),
+    ]
+
+
+def test_route_review_is_current_before_the_later_stages_and_hidden_without_lines(db):
+    job = Job(stage="draft", status="running", options={"review": True}, summary={
+        "draft": {"selected": 0}, "review": {"selected": 0}, "route_review": {"selected": 5}, "stage": "draft"})
+    db.add(job)
+    db.flush()
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "waiting"), ("route_review", "current")]
+    job.summary = {**job.summary, "route_review": {"selected": 0}}
+    assert [s["key"] for s in strip_stages(db, job)] == ["qc"]
+
+
+def test_the_strip_and_the_run_have_the_stages_in_the_same_order():
+    assert tuple(run_strip._PIPELINE_ORDER) == PIPELINE_ORDER

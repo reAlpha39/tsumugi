@@ -34,6 +34,6 @@ test('rowCost shows the amount, else subscription or not reported', () => {
 })
 
 test('stagesText joins stage labels', () => {
-  expect(stagesText(['draft', 'autofix', 'rereview'])).toBe('Draft, Auto-fix, Re-review')
+  expect(stagesText(['draft', 'autofix', 'route_review', 'rereview'])).toBe('Draft, Auto-fix, Route review, Re-review')
   expect(stagesText([])).toBe('')
 })

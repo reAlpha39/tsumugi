@@ -53,6 +53,7 @@ import type {
   SpotCheck,
   SpotItem,
   SpotVerdict,
+  StoryRoute,
   VndbHit,
   VndbImportOut,
   StyleGuideHistoryItem,
@@ -110,6 +111,8 @@ export const detectSpeakers = (slug: string) => request<SpeakerDetection>('GET',
 export const importProject = (slug: string, encrypted?: boolean) =>
   request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
+/** The routes the script names suggest; saves nothing. */
+export const suggestRoutes = (slug: string) => request<{ routes: StoryRoute[] }>('GET', `${base(slug)}/routes/suggest`)
 
 // Dump by playing
 export const getDump = (slug: string) => request<DumpStatus>('GET', `${base(slug)}/dump`)

@@ -43,6 +43,7 @@ from app.projects import ProjectContext, check_inputs, create_project, list_proj
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
 from app.reference_counts import reference_waiting
+from app.routes import StoryRoute, check_routes, suggest_routes
 from app.semantic_macros import masking_context_key
 from app.style_guide_history import record_version
 from app.translation.escalate import ESCALATE_GROUP_MAX
@@ -103,6 +104,8 @@ class ProjectPatch(BaseModel):
     quota_max_wait_min: int | None = Field(default=None, ge=5, le=360)
     escalate_group_size: int | None = Field(default=None, ge=1, le=ESCALATE_GROUP_MAX)
     install_method: Literal["version_dll", "krkrpatch"] | None = None
+    route_review: bool | None = None
+    routes: list[StoryRoute] | None = None  # [] clears them
 
 
 class GamePatch(BaseModel):
@@ -221,6 +224,16 @@ def detect_speakers_again(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return {**answer, **asdict(finding), "applies": True, "skipped": skipped}
 
 
+@router.get("/{slug}/routes/suggest")
+def suggest_story_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """The routes the script names suggest. Writes nothing."""
+    with ctx.Session() as db:
+        live = and_(Line.file_id == ScriptFile.id, Line.status != ORPHANED)
+        rows = (db.query(ScriptFile.id, ScriptFile.relative_path, func.count(Line.id))
+                .outerjoin(Line, live).group_by(ScriptFile.id))
+        return {"routes": suggest_routes([(i, path, lines) for i, path, lines in rows])}
+
+
 @router.delete("/{slug}", status_code=204, dependencies=[Depends(require_host_action)])
 def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with _project_lock(ctx):
@@ -300,6 +313,11 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
                 locks.enter_context(_project_lock(ctx))
                 db.refresh(project)  # read installed/dump state as written under the lock
             _check_install_method(project, changes["install_method"])
+        if body.routes is not None:
+            try:
+                check_routes(body.routes, {i for (i,) in db.query(ScriptFile.id)})
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from None
         old_cpl = project.chars_per_line
         old_lpb = project.lines_per_box
         for key, value in changes.items():

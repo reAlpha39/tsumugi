@@ -20,6 +20,13 @@ export interface LastRun {
   finished_at: string | null
 }
 
+/** The scripts one Route review session reads in order. */
+export interface StoryRoute {
+  name: string
+  before: string[] // names of the routes read first
+  scripts: number[] // script file ids in story order
+}
+
 export interface ProjectOut {
   id: string // the slug
   title: string
@@ -42,6 +49,8 @@ export interface ProjectOut {
   escalate_group_size: number
   quota_action: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min: number
+  route_review: boolean
+  routes: StoryRoute[]
   needs_unencrypted_dll: boolean
   install_method: InstallMethod
   installed_dll: boolean
@@ -75,6 +84,8 @@ export interface ProjectPatch {
   escalate_group_size?: number
   quota_action?: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min?: number
+  route_review?: boolean
+  routes?: StoryRoute[]
   style_guide?: string
   install_method?: InstallMethod
 }
@@ -300,7 +311,7 @@ export interface JobRunner {
 }
 
 export interface JobStage {
-  key: 'draft' | 'review' | 'fluency' | 'qc' | 'autofix' | 'rereview' | 'escalate'
+  key: 'draft' | 'review' | 'fluency' | 'qc' | 'autofix' | 'route_review' | 'rereview' | 'escalate'
   label: string
   state: 'waiting' | 'current' | 'done'
   done: number | null

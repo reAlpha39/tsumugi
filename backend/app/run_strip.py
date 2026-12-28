@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Job
 
-_PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "rereview", "escalate"]
+_PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "route_review", "rereview", "escalate"]
 COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
 
 
@@ -23,7 +23,6 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     # Distinct lines per stage, and over the whole job, counted in the database (the SSE loop reads this twice a second)
     stage_counts: dict[str, int] = {}
     qc_done = 0
-    rereview_done: int | None = None  # a run from before `stage_starts` cannot count it
     if job.id is not None:
         job_rows = db.query(AiResponse).filter(AiResponse.job_id == job.id)
         stage_counts = dict(
@@ -32,14 +31,25 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             .all()
         )
         qc_done = job_rows.with_entities(func.count(func.distinct(AiResponse.line_id))).scalar() or 0
-        # Re-review saves its answers as `review`: the ones after its start are its own, the ones before are Review's
-        rereview_start = (summary.get("stage_starts") or {}).get("rereview")
-        if isinstance(rereview_start, int):
-            review_rows = job_rows.filter(AiResponse.stage == "review").with_entities(
-                func.count(func.distinct(AiResponse.line_id))
-            )
-            stage_counts["review"] = review_rows.filter(AiResponse.id <= rereview_start).scalar() or 0
-            rereview_done = review_rows.filter(AiResponse.id > rereview_start).scalar() or 0
+        # Route review and Re-review save their answers as `review` too, and Route review's closing messages save
+        # `escalate`. The stages run one after another, so each one's own come between its start and the next one's.
+        starts = summary.get("stage_starts") or {}
+        route_start, rereview_start = starts.get("route_review"), starts.get("rereview")
+
+        def answered(stage: str, after: int, until: int | None = None) -> int:
+            rows = job_rows.filter(AiResponse.stage == stage, AiResponse.id > after)
+            if until is not None:
+                rows = rows.filter(AiResponse.id <= until)
+            return rows.with_entities(func.count(func.distinct(AiResponse.line_id))).scalar() or 0
+
+        if route_start is not None or rereview_start is not None:
+            stage_counts["review"] = answered("review", 0, rereview_start if route_start is None else route_start)
+        if route_start is not None:
+            stage_counts["route_review"] = answered("review", route_start, rereview_start)
+            if "escalate" in starts:
+                stage_counts["escalate"] = answered("escalate", starts["escalate"])
+        if rereview_start is not None:
+            stage_counts["rereview"] = answered("review", rereview_start)
 
     # Inclusion rules
     draft_summary = summary.get("draft")
@@ -53,6 +63,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         summary, "fluency"
     )
     include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
+    include_route_review = "route_review" in summary and not _selected_nothing(summary, "route_review")
     include_rereview = "rereview" in summary and not _selected_nothing(summary, "rereview")
     # Like auto-fix and re-review, and unlike review and fluency: a run with an escalate runner and nothing to escalate shows no item
     include_escalate = "escalate" in summary and not _selected_nothing(summary, "escalate")
@@ -62,7 +73,9 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     curr_idx = _PIPELINE_ORDER.index(current_stage) if current_stage in _PIPELINE_ORDER else 0
     if not include_draft and curr_idx == 0:  # no Draft to highlight: the first stage that follows it is current
         # in _PIPELINE_ORDER[1:] order
-        later_included = (include_review, include_fluency, include_autofix, include_rereview, include_escalate)
+        later_included = (
+            include_review, include_fluency, include_autofix, include_route_review, include_rereview, include_escalate
+        )
         curr_idx = next((i for i, included in enumerate(later_included, start=1) if included), 0)
 
     def get_state(stage_key: str) -> str:
@@ -156,7 +169,17 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "total": autofix_total,
         })
 
-    # 6. Re-review
+    # 6. Route review
+    if include_route_review:
+        stages.append({
+            "key": "route_review",
+            "label": "Route review",
+            "state": get_state("route_review"),
+            "done": stage_counts.get("route_review", 0),
+            "total": summary["route_review"].get("selected"),
+        })
+
+    # 7. Re-review
     if include_rereview:
         rereview_summary = summary.get("rereview")
         rereview_total = (
@@ -168,11 +191,11 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "key": "rereview",
             "label": "Re-review",
             "state": get_state("rereview"),
-            "done": rereview_done,
+            "done": stage_counts.get("rereview"),  # None: a run from before `stage_starts` cannot count it
             "total": rereview_total,
         })
 
-    # 7. Escalate
+    # 8. Escalate
     if include_escalate:
         escalate_done = stage_counts.get("escalate", 0)
         escalate_summary = summary.get("escalate")

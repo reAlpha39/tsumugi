@@ -501,6 +501,24 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The base session is a file in Codex's own session folder on the server's machine, holding the prompt rules and the style guide. It is deleted when idle for 25 minutes (at the next Codex call) or when the server exits. A crash or a closed console window leaves the file behind.
 - The call that opens a base carries the base's tokens in the run's totals. How the plan quota weighs cached tokens is not documented.
 
+## Route review (2026-12-28)
+
+- **Off by default, and not proven better than today's order.** On copies it was as good for a part of the Sol credits. The owner's blind read of the English is still open, and it comes before any talk of a default. The real run is in `docs/records/2026-12-28-route-review-run.md`.
+- **Codex only.** The Review runner must be a Codex runner. Routes are sorted by the owner, helped by a suggestion from script names; for a game whose names are only numbers the suggestion is empty.
+- **The content guard is a word list here too.** With it on, h-scene scripts and lines around an explicit line stay out of the session, but a suggestive line with none of the words in a script with an ordinary name goes to Codex, and a session sends more text than today's calls do. To keep a scene out, leave its script out of the route. With the guard off nothing is left out.
+- **A line kept out only for a sexual English word still goes to today's stages as before,** also when their runner is Codex: the runner's own guard knows only the Japanese list.
+- **The pattern for h-scene script names is wider than before** (`nana_a_h01` counts now). It also decides which scripts the Context line samples, so that changed too, with the switch off as well.
+- **A style guide that holds a word of the guard's list makes the guard refuse every start.** The log says so, and the lines take a first Review instead.
+- **Never tested:** a route of over 1,800 rows, which is split and pays a start again (up to 5 Sol credits); a session with many lines kept out; two routes in one real run; Codex on Windows going on in one session (`exec resume`).
+- **A Stop costs a new start.** Continue opens a new session with everything read so far as story; in the real run that was about 1.8 Sol credits. The same holds after a Pause or a quota wait of over 25 minutes, because Codex's cache is gone by then.
+- **Turned off between Stop and Continue,** the lines Route review had not read wait for Review and are not accepted, also with Review Off. The log says how many.
+- **A re-import between Stop and Continue** can move a line into or out of the route lines. It then stays drafted and counts as unreviewed.
+- **Continue answers "Route review needs a Codex runner for Review." also when the run is past Route review.** Turning the switch off gets past it.
+- **Repeated scenes with Review Off:** a copy outside the routes, of a scene in a route that was not read, stays drafted without being counted as waiting; the other way round the copy is accepted unreviewed.
+- **In the log:** a message that needed a second try shows only in the activity log, not at its lines; the number of messages grows as the stage goes; the closing total counts each line's first answer, so a line kept first and rewritten by the closing message is counted as kept.
+- The assistant's card for starting a run does not name Route review.
+- **The Routes page:** on a phone a tap on a route changes the editor below the list, which can be out of view with many routes; by keyboard the "Move" bar is far away in a route with hundreds of scripts; no drag and drop, search or range selection.
+
 ## Resume a stopped or failed run
 
 - Only the latest pipeline run can be resumed; starting a new run leaves the stopped one behind.

@@ -68,7 +68,7 @@ class Project_:
     def use(self, **runners):
         """Fresh fakes, so each run's calls are counted on their own."""
         self.runners = {"draft": Draft(), "autofix": Draft(), "review": Review(), "fluency": Fluency(), "escalate": Escalate(), **runners}
-        for runner in self.runners.values():
+        for runner in filter(None, self.runners.values()):
             runner.ctx = self.ctx
         return self.runners
 

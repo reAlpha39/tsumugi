@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from collections import Counter, deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
@@ -19,7 +19,7 @@ from functools import partial
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
@@ -46,7 +46,7 @@ from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, blank_source, reimport_message
-from app.queries import needs_polish_filter, needs_review_filter
+from app.queries import line_id_in, needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.codex_runner import CodexRunner
 from app.translation.autofix import (
@@ -108,6 +108,7 @@ from app.translation.rereview_check import (
 from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
+from app.translation.route_select import route_line_ids, settled_in_run, unread_route_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
     ApiRunner,
@@ -216,10 +217,11 @@ def _build_review_request(
     characters: bool,
     *,
     ignore_reviews: bool = False,
+    first_look: Collection[int] = (),
     judge_on: bool = False,
 ) -> ChunkRequest:
     return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters,
-                                ignore_reviews=ignore_reviews, judge_on=judge_on)
+                                ignore_reviews=ignore_reviews, first_look=first_look, judge_on=judge_on)
 
 
 def _build_fluency_request(
@@ -339,6 +341,7 @@ class _Run:
     streaks: Streaks = field(default_factory=Streaks)
     chunk_index: int | None = None
     repairs_only: bool = False
+    first_look: Collection[int] = ()  # the lines of a Re-review that nobody reviewed yet: the unread route lines
     start_ai_id: int = 0
     standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
@@ -1234,7 +1237,7 @@ def _record_outcome(
     elif outcome.action == "flagged":
         data = {}
         message = f"Flagged #{line.id}"
-    elif run.stage == "escalate":
+    elif isinstance(outcome, EscalateOutcome):  # by its type: Route review's closing answers are Escalate's too
         data = {}
         kind, message = "settled", f"Settled #{line.id}: kept as it was"
     else:
@@ -1291,6 +1294,7 @@ def _save_review(
             config=config,
             include_accepted=include_accepted,
             ignore_reviews=bool(job.options.get("review_again")),
+            first_look=line.id in run.first_look,
         )
         if outcome is not None:
             _record_outcome(db, run, line, outcome)
@@ -1368,7 +1372,7 @@ def _ask_judge(
 ) -> Judged | None:
     """The chunk's one judge call, made after the stage's own and before the save holds any write lock. Never a
     retry, never a second round: a failed, stopped or too long call is a Judged without a result."""
-    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never rewrites
+    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never asks
         return None
     asks = collect_asks(db, run.stage, chunk, results, config)
     if not asks:
@@ -1510,7 +1514,8 @@ def _check_restores(
     if run.check is None or run.stage != "review":
         return results, {}
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
-    cases = check_cases(db, chunk, replies, ignore_reviews=bool((job.options or {}).get("review_again")))
+    cases = check_cases(db, chunk, replies, ignore_reviews=bool((job.options or {}).get("review_again")),
+                        first_look=run.first_look)
     if not cases:
         return results, {}
     asked = {case.line_id for case in cases}
@@ -1749,7 +1754,7 @@ def _continued(db: Session, job: Job, key: str) -> _Continued | None:
     start = job.summary.get("stage_starts", {}).get(key)
     if job.summary.get("continue_from") != key or start is None:
         return None
-    stage = "review" if key == "rereview" else key
+    stage = "review" if key in ("route_review", "rereview") else key
     rows = (
         db.query(Line.id, Line.file_id)
         .join(AiResponse, AiResponse.line_id == Line.id)
@@ -2004,6 +2009,10 @@ def _start(
             lines, skipped = select_review_lines(
                 db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
             )
+            route_ids = route_line_ids(db, job)
+            unread = unread_route_lines(db, job) if repairs_only else []
+            lines = [line for line in lines if line.id not in route_ids] + unread  # make_chunks puts them in order
+            first_look = {line.id for line in unread}
             continued = _continued(db, job, "rereview" if repairs_only else "review")
             lines = _left_to_do(job, stage, lines, continued)
             run, chunks, start_index = _start_queued_stage(
@@ -2018,9 +2027,12 @@ def _start(
                 label="Re-review" if repairs_only else "Review",
                 lines=lines,
                 skipped=skipped,
-                build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
+                build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again")),
+                                      first_look=first_look),
                 repairs_only=repairs_only,
-                chunks=None if repairs_only else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
+                first_look=first_look,
+                chunks=None if repairs_only and not unread
+                else make_chunks(lines, chunk_size, _held_spots(_held(db, job))),
                 continued=continued,
             )
         elif stage == "fluency":
@@ -2046,6 +2058,8 @@ def _start(
             )
         elif stage == "escalate":
             lines, skipped = select_escalate_lines(db, job.scope or {}, job.options or {})
+            settled = settled_in_run(db, job)
+            lines = [line for line in lines if line.id not in settled]
             continued = _continued(db, job, "escalate")
             lines = _left_to_do(job, stage, lines, continued)
             size = db.get(Project, ctx.slug).escalate_group_size  # read once: a change applies from the next run
@@ -2204,7 +2218,7 @@ def _record_stage_summary(
     message += f", {flagged} flagged"
     if stage == "escalate":
         message += f", {counts['blocked']} blocked"
-    record(db, job.id, stage, "info", message)
+    record(db, job.id, run.stage, "info", message)
     db.commit()
 
 
@@ -2250,8 +2264,13 @@ def _run(
     else:
         with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
             list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    return _end_stage(ctx, run, stage, logged)
+
+
+def _end_stage(ctx: ProjectContext, run: _Run, stage: str, logged: int) -> Outcome:
+    """How a stage ended whose workers are done; `logged` is the size of the job's log when it started."""
     with ctx.Session() as db:
-        job = db.get(Job, job_id)
+        job = db.get(Job, run.job_id)
         if job.status == "cancelled":
             return "cancelled"
         if run.streaks.halted.is_set():
@@ -2260,7 +2279,7 @@ def _run(
             data = {"note": run.streaks.message}
             if run.streaks.diagnostics is not None:
                 data["diagnostics"] = run.streaks.diagnostics
-            record(db, job_id, run.stage, "failed", message, data=data)
+            record(db, run.job_id, run.stage, "failed", message, data=data)
             db.commit()
             return "failed"
         summary_key = "rereview" if run.repairs_only else stage
@@ -2268,6 +2287,8 @@ def _run(
         if stage == "review" and worked:
             label = "Re-review" if run.repairs_only else "Review"
             _record_stage_summary(db, job, run, "review", summary_key, label)
+        elif stage == "route_review" and worked:
+            _record_stage_summary(db, job, run, "review", "route_review", "Route review")
         elif stage == "fluency" and worked:
             _record_stage_summary(db, job, run, "fluency", "fluency", "Fluency")
         elif stage == "escalate" and worked:
@@ -2357,21 +2378,30 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     return runner_named(settings, name)
 
 
+def _waits_for_review(require_reviewed: bool, route_ids: frozenset[int]) -> ColumnElement[bool]:
+    """The lines a run must not accept before a review. With Review off, only those of the run's routes: first Review
+    left them out for a later stage, and the run may have been continued without one."""
+    if require_reviewed:
+        return needs_review_filter()
+    return and_(line_id_in(route_ids, "route_ids"), needs_review_filter())
+
+
 def accept_clean(
     db: Session,
     scope: dict,
     *,
     require_reviewed: bool = False,
     require_polished: bool = False,
+    route_ids: frozenset[int] = frozenset(),
 ) -> int:
     """Accepts drafted lines with clean QC and no flags; never touches any other status. With require_reviewed, a
-    line that still needs review (see needs_review_filter) stays drafted too. With require_polished, a line that
-    still needs polish (see needs_polish_filter) stays drafted too."""
+    line that still needs review (see needs_review_filter) stays drafted too; one of `route_ids` does so either way.
+    With require_polished, a line that still needs polish (see needs_polish_filter) stays drafted too."""
     query = update(Line).where(
         Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
     )
-    if require_reviewed:
-        query = query.where(~needs_review_filter())
+    if require_reviewed or route_ids:
+        query = query.where(~_waits_for_review(require_reviewed, route_ids))
     if require_polished:
         query = query.where(~needs_polish_filter())
     if (file_ids := scope.get("file_ids")) is not None:
@@ -2417,11 +2447,13 @@ def _finish_pipeline(
     require_reviewed: bool = False,
     require_polished: bool = False,
 ) -> None:
+    route_ids = route_line_ids(db, job)
     accepted = accept_clean(
         db,
         job.scope,
         require_reviewed=require_reviewed,
         require_polished=require_polished,
+        route_ids=route_ids,
     )
     copied, copied_files = Copied([], 0, []), {}
     if outcome != "failed":
@@ -2433,12 +2465,12 @@ def _finish_pipeline(
         files.update(copied_files)
         summary_updates["files"] = dict(files)
     unreviewed = 0
-    if require_reviewed:
+    if require_reviewed or route_ids:
         unreviewed_query = db.query(func.count(Line.id)).filter(
             Line.status == "drafted",
             Line.qc_status == "clean",
             func.json_array_length(Line.flags) == 0,
-            needs_review_filter(),
+            _waits_for_review(require_reviewed, route_ids),
         )
         if (file_ids := job.scope.get("file_ids")) is not None:
             unreviewed_query = unreviewed_query.filter(Line.file_id.in_(file_ids))
@@ -2465,7 +2497,7 @@ def _finish_pipeline(
     _report_copies(db, job, copied)
     if copied.missing and outcome == "done":
         outcome = "done_with_errors"
-    if require_reviewed and unreviewed > 0:
+    if unreviewed > 0:
         lines_word = "1 line" if unreviewed == 1 else f"{unreviewed} lines"
         record(db, job.id, job.stage, "info", f"{lines_word} awaiting review")
     if require_polished and unpolished > 0:
@@ -2480,7 +2512,7 @@ def _settle_stage(
     stage_outcome: Outcome,
     outcome: Outcome,
 ) -> tuple[bool, Outcome]:
-    """Settles the outcome of a stage (review, fluency, rereview): handles Stop (cancelled)
+    """Settles the outcome of a stage (review, fluency, route_review, rereview): handles Stop (cancelled)
     or halt (failed), or carries over done_with_errors. Returns (True, outcome) if the pipeline
     must exit early, or (False, outcome) to continue."""
     with ctx.Session() as db:
@@ -2628,7 +2660,7 @@ def _run_escalate(
         return False, "done_with_errors" if stage_outcome == "done_with_errors" else outcome
 
 
-PIPELINE_ORDER = ("draft", "review", "fluency", "autofix", "rereview", "escalate")
+PIPELINE_ORDER = ("draft", "review", "fluency", "autofix", "route_review", "rereview", "escalate")
 
 
 def _repaired(db: Session, job_id: int) -> bool:
@@ -2815,7 +2847,24 @@ def run_pipeline(
                 db.commit()
 
         with ctx.Session() as db:
-            needs_rereview = due("rereview") and _repaired(db, job_id)
+            options = db.get(Job, job_id).options
+        if options.get("routes") and due("route_review"):
+            from app.translation.route_stage import run_route_stage, tell_switched_off  # it imports this module
+
+            if not options.get("route_review"):
+                tell_switched_off(ctx, job_id)
+            elif isinstance(review_runner, CodexRunner):  # else no route is in scope: the start was not refused
+                stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
+                stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
+                if stopped:
+                    return
+
+        with ctx.Session() as db:
+            needs_rereview = due("rereview") and (
+                continue_from == "rereview"  # stopped on its last call, only its counts may be left
+                or _repaired(db, job_id)
+                or bool(unread_route_lines(db, db.get(Job, job_id)))
+            )
 
         if review_runner is not None and needs_rereview:
             rereview_outcome = run_job(

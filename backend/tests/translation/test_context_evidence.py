@@ -102,6 +102,14 @@ def test_screen_drops_h_files_hearts_explicit_lines_and_terms():
     assert {i // 1000 for i in ids} - {lines[heart].file_id, lines[explicit].file_id}  # clean windows remain
 
 
+def test_a_numbered_h_scene_is_no_sample_and_other_names_with_an_h_are():
+    lines, paths = corpus(files=3, per_file=30)
+    paths = {1: "nana_a_h01.ks", 2: "nana_a_01.ks", 3: "ch_hall.ks"}
+    req, ids = request(lines, paths)
+    assert {i // 1000 for i in ids} == {2, 3}
+    assert "nana_a_h01" not in req.user and "nana_a_01, ch_hall" in req.user
+
+
 def test_blocked_sends_facts_only():
     lines, paths = corpus()
     req, ids = request(lines, paths, blocked=True)
