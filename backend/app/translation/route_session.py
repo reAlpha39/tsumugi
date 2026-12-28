@@ -8,6 +8,7 @@ from concurrent.futures import Future
 from pathlib import Path
 from threading import Lock
 
+from app.core import proc
 from app.core.codex import NO_CODEX
 from app.translation.codex_runner import (
     BASE_ENDING,
@@ -31,6 +32,17 @@ class SessionStale(Exception):
     RunnerError, because nothing failed: the caller starts a new session."""
 
 
+class StartFailed(RunnerError):
+    """The start got no answer, so there is no session to send the message in. Only the caller whose call it was gets
+    the reason: a run counts its failures by it, and those who waited for that call saw the same one."""
+
+    def __init__(self, cause: RunnerError, *, is_mine: bool = True):
+        super().__init__(str(cause), reason=cause.reason if is_mine else None, detail=cause.detail,
+                         diagnostic_response=cause.diagnostic_response, diagnostic_reason=cause.diagnostic_reason,
+                         guarded=cause.guarded)
+        self.is_refused = cause.reason == "blocked"
+
+
 def _check(runner: CodexRunner, text: str) -> None:
     """What `CodexRunner.translate` refuses before it starts a process."""
     if runner._guard and is_explicit(text):
@@ -47,7 +59,7 @@ class RouteBases:
         self._delete = delete
         self._lock = Lock()  # never held while a process runs
         self._bases: dict[str, Future[Base]] = {}
-        self._used: dict[str, float] = {}  # by start text, like `_bases`
+        self._used: dict[str, float] = {}  # by start text, like `_bases`: when a call last read it
         self._uncounted: set[str] = set()  # bases whose own tokens no answer has carried yet
         self._saved: dict[str, Base] = {}
         self._closed = False
@@ -55,19 +67,28 @@ class RouteBases:
         file = Path(self._folder.name).resolve() / INSTRUCTIONS_FILE
         file.write_text(CODEX_INSTRUCTIONS, encoding="utf-8")
         self.instructions = str(file)  # absolute: a resumed session reads the path of its first call again
-        atexit.register(self.close)
+        atexit.register(self._at_exit)
+
+    def _at_exit(self) -> None:
+        """Exit hooks run last registered first, so this one comes before the one that kills the running processes: a
+        Codex still at work would write its session again after it was deleted."""
+        proc.kill_live()
+        self.close()
 
     def open(self, runner: CodexRunner, start: str) -> Base:
         """The base holding `start`, opened when there is none or it sat idle too long. A second caller waits for the
         first one's base, or gets its error; the next call after an error tries again."""
-        _check(runner, start)
-        now = runner._clock()
+        try:
+            _check(runner, start)
+        except RunnerError as e:
+            raise StartFailed(e) from e
         with self._lock:
+            if self._closed:
+                raise RunnerError("the run's Codex sessions are closed")
             opening = self._bases.get(start)
-            is_mine = opening is None or (opening.done() and now - self._used[start] > IDLE_S)
+            is_mine = opening is None or (opening.done() and runner._clock() - self._used[start] > IDLE_S)
             if is_mine:  # an idle base is deleted by `close`, not here: a fork of it may still be going on
                 opening = self._bases[start] = Future()
-            self._used[start] = now
         if not is_mine:
             return opening.result()
         try:
@@ -75,13 +96,21 @@ class RouteBases:
         except BaseException as e:
             with self._lock:
                 self._bases.pop(start, None)
-            opening.set_exception(e)
-            raise
+            if not isinstance(e, RunnerError) or e.reason == "quota":  # every caller has to wait a quota out
+                opening.set_exception(e)
+                raise
+            opening.set_exception(StartFailed(e, is_mine=False))
+            raise StartFailed(e) from e
         with self._lock:
             self._used[start] = runner._clock()
             self._uncounted.add(base.session)
         opening.set_result(base)
         return base
+
+    def was_read(self, start: str, at: float) -> None:
+        """A fork read the base at `at`, so Codex keeps it in its cache from then on."""
+        with self._lock:
+            self._used[start] = max(at, self._used.get(start, at))
 
     def _open(self, runner: CodexRunner, start: str) -> Base:
         prompt = f"{start}{BASE_ENDING}"
@@ -121,7 +150,7 @@ class RouteBases:
     def close(self) -> None:
         """Deletes every session and the instructions file. Does not wait for a call that is still out: at server exit
         that call never comes back."""
-        atexit.unregister(self.close)
+        atexit.unregister(self._at_exit)
         with self._lock:
             self._closed = True
             self._bases.clear()
@@ -148,28 +177,39 @@ class RouteSession:
         self.max_concurrency = runner.max_concurrency
         self.chunk_size = runner.chunk_size
 
+    def check_idle(self) -> None:
+        if self._session and self._runner._clock() - self._last_end > IDLE_S:
+            raise SessionStale(f"the Codex session was idle for more than {IDLE_S // 60} minutes")
+
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         """Sends the request as the next message. An error leaves the conversation usable: the next message goes on in
         the same session, or forks the base again when no first message was answered yet."""
         runner = self._runner
         message = f"{req.system}\n\n{req.user}" if req.system else req.user
         _check(runner, message)
-        if self._session and runner._clock() - self._last_end > IDLE_S:
-            raise SessionStale(f"the Codex session was idle for more than {IDLE_S // 60} minutes")
+        self.check_idle()
         base = None if self._session else self._bases.open(runner, self._start)
         began = runner._clock()
+        is_read = True
         try:
             stdout, stderr, code, reply = runner._run(
                 message, fork=base.session if base else None, resume=self._session, keep=True,
                 instructions=self._bases.instructions,
             )
+            ended = runner._clock()
+            session = self._session or _session_id(stdout)
+            if base and session:  # before anything can fail: a failed fork left its file too
+                self._forks.append(session)
+                self._bases.remember(Base(base.codex_path, session, {}))
+            reply = runner.checked(stdout, stderr, code, reply, message, ended - began)
+        except RunnerError as e:
+            is_read = e.reason != "quota"  # refused before the model ran: the cache grew older all the same
+            raise
         finally:
-            self._last_end = runner._clock()
-        session = self._session or _session_id(stdout)
-        if base and session:  # before anything can fail: a failed fork left its file too
-            self._forks.append(session)
-            self._bases.remember(Base(base.codex_path, session, {}))
-        reply = runner.checked(stdout, stderr, code, reply, message, self._last_end - began)
+            if is_read:
+                self._last_end = runner._clock()
+                if base:
+                    self._bases.was_read(self._start, began)
         try:
             replies = req.parse(reply, req.line_ids)
         except RunnerError as e:
@@ -183,7 +223,7 @@ class RouteSession:
             tokens_in=own.get("input_tokens"),
             tokens_out=own.get("output_tokens"),
             tokens_cached=own.get("cached_input_tokens"),
-            latency_ms=round((self._last_end - began) * 1000),
+            latency_ms=round((ended - began) * 1000),
             model=self.model,
             diagnostic_response=reply[:DIAGNOSTIC_MAX],
         )

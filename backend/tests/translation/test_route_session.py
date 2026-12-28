@@ -14,7 +14,7 @@ from app.core.codex import NO_CODEX
 from app.core.config import RunnerConfig
 from app.translation import route_session
 from app.translation.codex_runner import BASE_ENDING, CODEX_INSTRUCTIONS, CodexRunner
-from app.translation.route_session import RouteBases, RouteSession, SessionStale
+from app.translation.route_session import RouteBases, RouteSession, SessionStale, StartFailed
 from app.translation.runners import ChunkRequest, Reply, RunnerError
 
 START = "RULES, GUIDE, STORY SO FAR"
@@ -175,15 +175,49 @@ def test_a_session_idle_for_too_long_is_stale_and_calls_nothing(codex, bases):
 
 def test_a_base_idle_for_too_long_is_opened_again(codex, bases):
     runner = make(codex)
-    bases.open(runner, START)
-    codex.now += 24 * MIN
-    bases.open(runner, START)
-    codex.now += 24 * MIN  # idle since its last use, not since it was opened
-    RouteSession(runner, START, bases).translate(ask())
-    assert kinds(codex) == ["base", "fork"]
+    for minutes in (0, 24, 24):  # idle since a fork last read it, not since it was opened
+        codex.now += minutes * MIN
+        RouteSession(runner, START, bases).translate(ask())
+    assert kinds(codex) == ["base", "fork", "fork", "fork"]
     codex.now += 26 * MIN
     RouteSession(runner, START, bases).translate(ask())
-    assert kinds(codex) == ["base", "fork", "base", "fork"] and codex.calls[-1].argv[-2] == "B2"
+    assert kinds(codex)[4:] == ["base", "fork"] and codex.calls[-1].argv[-2] == "B2"
+
+
+def test_a_call_out_of_quota_does_not_keep_the_session_fresh(codex, bases):
+    codex.script["resume"] = [dict(QUOTA)]
+    session = RouteSession(make(codex), START, bases)
+    session.translate(ask())
+    codex.now += 24 * MIN
+    with pytest.raises(RunnerError):
+        session.translate(ask())  # refused: it never read what Codex holds in its cache
+    codex.now += 2 * MIN
+    with pytest.raises(SessionStale):
+        session.translate(ask())
+
+
+def test_a_fork_out_of_quota_does_not_keep_the_base_fresh(codex, bases):
+    codex.script["fork"] = [{}, dict(QUOTA)]
+    runner = make(codex)
+    RouteSession(runner, START, bases).translate(ask())
+    session = RouteSession(runner, START, bases)
+    codex.now += 24 * MIN
+    with pytest.raises(RunnerError):
+        session.translate(ask())
+    codex.now += 2 * MIN
+    session.translate(ask())
+    assert kinds(codex) == ["base", "fork", "fork", "base", "fork"]
+
+
+def test_the_idle_check_can_be_asked_before_a_message_is_written(codex, bases):
+    session = RouteSession(make(codex), START, bases)
+    codex.now += 60 * MIN
+    session.check_idle()  # nothing was said yet, so nothing can be stale
+    session.translate(ask())
+    session.check_idle()
+    codex.now += 26 * MIN
+    with pytest.raises(SessionStale):
+        session.check_idle()
 
 
 FAILURES = {
@@ -305,9 +339,18 @@ def test_the_server_exit_closes_what_is_still_open(codex, monkeypatch):
     monkeypatch.setattr(route_session, "atexit", SimpleNamespace(register=hooks.append, unregister=hooks.remove))
     bases = RouteBases(delete=lambda base: deleted.append(base.session))
     RouteSession(make(codex), START, bases).translate(ask())
+    monkeypatch.setattr(proc, "kill_live", lambda: deleted.append("the running Codex is killed"))
     [at_exit] = hooks
     at_exit()
-    assert sorted(deleted) == ["B1", "F1"] and hooks == []
+    assert deleted[0] == "the running Codex is killed"  # first, or a session it still writes would be deleted under it
+    assert sorted(deleted[1:]) == ["B1", "F1"] and hooks == []
+
+
+def test_nothing_is_opened_after_closing(codex, bases):
+    bases.close()
+    with pytest.raises(RunnerError, match="closed"):
+        bases.open(make(codex), START)
+    assert codex.calls == []
 
 
 def test_closing_does_not_wait_for_a_call_that_is_out_and_its_session_is_deleted_too(codex, bases, deleted):
@@ -346,3 +389,25 @@ def test_an_error_while_opening_reaches_every_caller(codex, bases, waiting):
         errors = [f.exception(5) for f in [pool.submit(bases.open, runner, START) for _ in range(2)]]
     assert [e.reason for e in errors] == ["quota", "quota"] and kinds(codex) == ["base"]
     assert bases.open(runner, START).session == "B2"
+
+
+@pytest.mark.parametrize("step, is_refused", [({"code": 1, "stderr": "boom"}, False),
+                                              ({"reply": "I can't help with that."}, True)])
+def test_a_failed_start_has_its_reason_only_for_the_caller_that_made_the_call(codex, bases, waiting, step, is_refused):
+    codex.script["base"] = [{**step, "during": lambda: waiting.wait(5)}]
+    runner = make(codex)
+    with ThreadPoolExecutor(2) as pool:
+        errors = [f.exception(5) for f in [pool.submit(bases.open, runner, START) for _ in range(2)]]
+    # the run counts failures by their reason, and this was one call
+    assert sorted(str(e.reason) for e in errors) == sorted(["None", "blocked" if is_refused else "failed"])
+    assert all(isinstance(e, StartFailed) and e.is_refused == is_refused for e in errors)
+    assert str(errors[0]) == str(errors[1])
+
+
+def test_a_start_the_guard_refuses_is_told_from_a_message_it_refuses(codex, bases):
+    runner = make(codex, guard=True)
+    with pytest.raises(StartFailed) as start:
+        RouteSession(runner, "オナニー", bases).translate(ask())
+    with pytest.raises(RunnerError) as message:
+        RouteSession(runner, START, bases).translate(ask("オナニー"))
+    assert start.value.is_refused and start.value.guarded and not isinstance(message.value, StartFailed)
