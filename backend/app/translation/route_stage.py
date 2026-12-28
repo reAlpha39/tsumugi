@@ -23,6 +23,7 @@ from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import ProjectContext, parser_config
 from app.queries import line_id_in
+from app.routes import read_before
 from app.semantic_macros import with_semantic_rules
 from app.translation import pipeline
 from app.translation.codex_runner import CodexRunner
@@ -118,7 +119,7 @@ class _Reader:
         self.read = set(answered_in_run(db, self.job, stage.line_ids & ids, "review"))  # also before a Stop
         self.at = Place(0, 0)  # what stands before it is dealt with: a new session gets it as story
         self.same = SameText()  # over all sessions of the route
-        self.told: set[str] = set()  # the routes to read first that have no English to show
+        self.told: set[str] = set()  # the routes read before this one that have no English to show
 
     def _files(self, route: dict) -> list[tuple[int, str]]:
         return [(file_id, self.run.paths[file_id]) for file_id in route["scripts"] if file_id in self.run.paths]
@@ -159,11 +160,9 @@ class _Reader:
         return loaded
 
     def _read_first(self) -> Scripts:
-        """The scripts of the routes under "Read first", in the order of the list."""
+        """The scripts of every route read before this one, in story order."""
         story: Scripts = []
-        for route in self.stage.routes:
-            if route["name"] not in self.route["before"]:
-                continue
+        for route in read_before(self.stage.routes, self.name):
             scripts = load_rows(self.db, self.project, self._files(route), guard=self.stage.guard).scripts
             if any(row.english and not row.out for _, rows in scripts for row in rows):
                 story += scripts

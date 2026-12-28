@@ -22,7 +22,7 @@ RouteName = Annotated[str, StringConstraints(strip_whitespace=True)]  # "Nana" a
 
 class StoryRoute(BaseModel):
     name: RouteName
-    before: list[RouteName] = []  # the routes a reader has read when this one starts
+    before: list[RouteName] = []  # the routes read first; those they read first come along (`read_before`)
     scripts: list[int] = []  # ScriptFile ids, in story order
 
 
@@ -48,6 +48,29 @@ def check_routes(routes: list[StoryRoute], script_ids: set[int]) -> None:
     except CycleError as e:
         one, other = e.args[1][:2]
         raise ValueError(f'"{one}" and "{other}" wait for each other.') from None
+
+
+def _story_order(before: dict[str, list[str]]) -> list[str]:
+    """Every route after all it reads first: down one branch to its end, then the next, branches in list order."""
+    order: dict[str, None] = {}
+    waiting = [name for name in reversed(before) if not before[name]]
+    while waiting:
+        name = waiting.pop()
+        order[name] = None
+        waiting += [other for other in reversed(before) if name in before[other] and order.keys() >= set(before[other])]
+    return list(order)
+
+
+def read_before(routes: list[dict], name: str) -> list[dict]:
+    """The routes a reader has read when this one starts, in story order: its "Read first", and what those read first."""
+    by_name = {route["name"]: route for route in routes}
+    story: list[dict] = []
+    wanted = set(by_name[name]["before"])
+    for other in reversed(_story_order({n: route["before"] for n, route in by_name.items()})):
+        if other in wanted:
+            story.append(by_name[other])
+            wanted.update(by_name[other]["before"])
+    return story[::-1]
 
 
 def _natural(name: str) -> list[str | int]:

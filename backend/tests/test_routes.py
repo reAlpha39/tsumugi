@@ -6,7 +6,7 @@ import pytest
 
 from app.db.models import Project
 from app.db.session import close_db, open_db
-from app.routes import StoryRoute, check_routes, suggest_routes
+from app.routes import StoryRoute, check_routes, read_before, suggest_routes
 
 
 def _route(name, before=(), scripts=()):
@@ -40,6 +40,38 @@ def test_check_routes_accepts_no_routes_and_a_sound_list():
     check_routes([], {1})
     check_routes([_route("Prologue", scripts=[1]), _route("Nana", ["Prologue"], [2]),
                   _route("Ran", [" Prologue", "Nana "])], {1, 2, 3})
+
+
+def _story(name, *routes):
+    """The names of the routes read before `name`, for routes given as (name, before)."""
+    return [r["name"] for r in read_before([{"name": n, "before": list(before)} for n, before in routes], name)]
+
+
+def test_a_route_reads_what_its_routes_read_first_too():
+    routes = [("Prologue", []), ("Common", ["Prologue"]), ("Nana", ["Common"]), ("Ran", ["Common"])]
+    assert _story("Nana", *routes) == ["Prologue", "Common"]
+    assert _story("Prologue", *routes) == []
+
+
+def test_ticks_that_name_every_earlier_route_read_the_same():
+    routes = [("Prologue", []), ("Common", ["Prologue"]), ("Nana", ["Common", "Prologue"])]
+    assert _story("Nana", *routes) == ["Prologue", "Common"]
+
+
+def test_the_story_goes_down_one_branch_to_its_end_whatever_order_the_list_has():
+    routes = [("Epilogue", ["B", "A end"]), ("Prologue", []), ("A", ["Prologue"]), ("B", ["Prologue"]), ("A end", ["A"])]
+    assert _story("Epilogue", *routes) == ["Prologue", "A", "A end", "B"]
+
+
+def test_a_route_that_depends_on_nothing_is_no_part_of_the_story_of_others():
+    routes = [("Side", []), ("Prologue", []), ("Nana", ["Prologue"])]
+    assert _story("Nana", *routes) == ["Prologue"]
+    assert _story("Side", *routes) == []
+
+
+def test_a_long_chain_of_routes_is_read_whole():
+    routes = [("R0", []), *((f"R{i}", [f"R{i - 1}"]) for i in range(1, 2000))]
+    assert _story("R1999", *routes) == [f"R{i}" for i in range(1999)]
 
 
 def _suggest(*names, lines=20):

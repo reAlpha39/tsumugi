@@ -33,9 +33,21 @@ def test_a_route_starts_when_the_ones_it_reads_first_are_done(world, codex, work
     assert world.run(workers=workers) == "done"
     assert world.asked() == [opening, common, nana]
     story = world.start(2)
-    # in the order of the list, whatever order "Read first" has, with the English of this run
+    # in story order, whatever order the list and "Read first" have, with the English of this run
     assert story.index("op_01.ks text 0.") < story.index("common_01.ks text 0.") < story.index("Common as read now.")
     assert "nana_01.ks" not in story
+
+
+def test_a_route_gets_the_story_of_the_routes_its_own_read_first(world, codex):
+    nana, common, opening = (world.script(f"{name}_01.ks") for name in ("nana", "common", "op"))
+    world.route("Nana", nana, before=["Common"])
+    world.route("Common", common, before=["Opening"])
+    world.route("Opening", opening)
+    world.route("Ran", world.script("ran_01.ks"))
+    assert world.run() == "done"
+    story = next(text for text in (world.start(i) for i in range(4)) if "common_01.ks text 0." in text)
+    assert story.index("op_01.ks text 0.") < story.index("common_01.ks text 0.")
+    assert "ran_01.ks" not in story and "nana_01.ks" not in story
 
 
 def test_routes_that_do_not_wait_for_each_other_run_side_by_side(world, codex):
