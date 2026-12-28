@@ -7,7 +7,9 @@ from typing import NamedTuple
 
 from app.translation.runners import RunnerError
 
-H_FILE = re.compile(r"(?i)(_h[._\d]|\dh\.|^h_|_h$)")
+# An h that stands alone in a script name (`03h_a`, `09ah`, `ゆりh`, `_h01`, `h01`), but not the scene after it
+# (`01h_after`, `02h後`) and not a route called h (`h01_01`).
+H_FILE = re.compile(r"(?i)((?:(?<=[^a-z])|(?<=\d[a-z]))h(?![a-z]|後|_after)|_exh\.|^h_|^h\d+\.)")
 HEARTS = re.compile(r"[♥♡❤]")
 # ponytail: a fixed word list (a dropped line only costs a sample).
 # Upgrade path: a per-game list, or the runner's own block signal.

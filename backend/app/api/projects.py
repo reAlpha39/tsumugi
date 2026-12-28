@@ -20,8 +20,9 @@ from app.characters import resolve_speakers
 from app.core.config import Settings
 from app.core.security import require_host_action
 from app.core.tools import ToolMissing
-from app.db.models import Job, Line, Project, ScriptFile
+from app.db.models import Character, Job, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
+from app.dumping import dump_dir
 from app.engines import CatSystem2Adapter, HibikiAdapter, NScripter2Adapter, TyranoScriptAdapter, detect
 from app.engines.base import (
     EncryptedArchive,
@@ -32,18 +33,23 @@ from app.engines.base import (
     NeedsExtraction,
     promote_source,
 )
+from app.engines.bgi import root_flow
 from app.engines.bgi.encoding import unstorable
 from app.engines.kirikiri import krkrpatch
 from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
 from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
 from app.engines.kirikiri.tags import semantic_collisions
+from app.engines.siglus import scene_flow
+from app.engines.yuris import script_flow
+from app.engines.yuris.script_names import script_names
 from app.importer import ORPHANED, ImportSummary, _file_key, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
 from app.reference_counts import reference_waiting
 from app.routes import StoryRoute, check_routes, suggest_routes
+from app.script_links import read_links
 from app.semantic_macros import masking_context_key
 from app.style_guide_history import record_version
 from app.translation.escalate import ESCALATE_GROUP_MAX
@@ -226,12 +232,41 @@ def detect_speakers_again(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.get("/{slug}/routes/suggest")
 def suggest_story_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """The routes the script names suggest. Writes nothing."""
+    """The routes the script names, the jumps between the scripts and their speakers suggest. Writes nothing."""
+    source = ctx.dir / "source"
     with ctx.Session() as db:
+        engine = _project(db, ctx).engine
         live = and_(Line.file_id == ScriptFile.id, Line.status != ORPHANED)
         rows = (db.query(ScriptFile.id, ScriptFile.relative_path, func.count(Line.id))
                 .outerjoin(Line, live).group_by(ScriptFile.id))
-        return {"routes": suggest_routes([(i, path, lines) for i, path, lines in rows])}
+        scripts = [(i, path, lines) for i, path, lines in rows]
+        speakers = _lines_by_speaker(db)
+    paths = {i: path for i, path, _ in scripts}
+    if engine == "yuris":  # its scripts are only numbers, and the game keeps their names in a list
+        names = script_names(source)
+        named = [(i, names.get(Path(path).stem, path), lines) for i, path, lines in scripts]
+        scripts = [script for script in named if not script[1].endswith(".yst")]  # the engine's own
+        links = script_flow.read_flow(source, {i: paths[i] for i, _, _ in scripts})
+    elif engine == "siglus":
+        links = scene_flow.read_flow(source, paths)
+    else:
+        links = read_links(source, paths)
+    flow = root_flow.read_flow(dump_dir(ctx) / root_flow.FLOW_DIR, paths) if engine == "bgi" else None
+    return {"routes": suggest_routes(scripts, links, speakers, flow)}
+
+
+def _lines_by_speaker(db: Session) -> dict[int, dict[str, int]]:
+    """{script: {name: lines}}, by the character's English given name where there is one."""
+    names = {c.id: c.given_en or c.name_en or c.name_jp for c in db.query(Character)}
+    spoken: dict[int, dict[str, int]] = {}
+    rows = (db.query(Line.file_id, Line.character_id, Line.speaker_raw, func.count(Line.id))
+            .filter(Line.status != ORPHANED, Line.speaker_raw.is_not(None))
+            .group_by(Line.file_id, Line.character_id, Line.speaker_raw))
+    for script, character, tag, lines in rows:
+        if name := names.get(character) or tag.strip():
+            in_script = spoken.setdefault(script, {})
+            in_script[name] = in_script.get(name, 0) + lines
+    return spoken
 
 
 @router.delete("/{slug}", status_code=204, dependencies=[Depends(require_host_action)])

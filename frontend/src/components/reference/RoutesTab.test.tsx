@@ -204,7 +204,7 @@ describe('Save and Discard', () => {
     await userEvent.click(button('Save'))
     await userEvent.click(button('Discard'))
     await userEvent.click(button('Add route'))
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     expect(update).toHaveBeenCalledTimes(1)
     expect(cards()).toEqual(['Prologue1', 'Nana A', 'Ran A'])
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -247,18 +247,18 @@ describe('Save and Discard', () => {
   })
 })
 
-describe('Suggest from script names', () => {
+describe('Suggest routes', () => {
   const suggest = (routes: StoryRoute[]) => vi.spyOn(api, 'suggestRoutes').mockResolvedValue({ routes })
 
   test('without routes it fills the page at once, as unsaved edits', async () => {
     const asked = suggest(SUGGESTED)
     const update = vi.spyOn(api, 'updateProject')
     await renderPage([])
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     await waitFor(() => expect(cards()).toEqual(['Common', 'Nana']))
     expect(asked).toHaveBeenCalledExactlyOnceWith('s')
     expect(selected()).toHaveTextContent('Common')
-    expect(button('Suggest from script names')).toHaveFocus()
+    expect(button('Suggest routes')).toHaveFocus()
     expectUnsaved(true)
     expect(update).not.toHaveBeenCalled()
     await userEvent.click(button('Discard'))
@@ -268,26 +268,26 @@ describe('Suggest from script names', () => {
   test('with routes it asks first: Cancel keeps them, Replace takes the suggestion', async () => {
     const asked = suggest(SUGGESTED)
     await renderPage()
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     const question = within(screen.getByRole('alertdialog', { name: 'Replace the routes with a suggestion?' }))
     await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
     expect(asked).not.toHaveBeenCalled()
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
-    expect(button('Suggest from script names')).toHaveFocus()
+    expect(button('Suggest routes')).toHaveFocus()
 
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     await userEvent.click(button('Replace'))
     await waitFor(() => expect(cards()).toEqual(['Common', 'Nana']))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(button('Suggest from script names')).toHaveFocus()
+    expect(button('Suggest routes')).toHaveFocus()
   })
 
   test('an empty suggestion says so and changes nothing', async () => {
     suggest([])
     await renderPage()
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     await userEvent.click(button('Replace'))
-    expect(await findToast()).toHaveTextContent('The script names suggest no routes.')
+    expect(await findToast()).toHaveTextContent('No routes found in the scripts.')
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
     expectUnsaved(false)
   })
@@ -295,7 +295,7 @@ describe('Suggest from script names', () => {
   test('a failed suggestion says so and changes nothing', async () => {
     vi.spyOn(api, 'suggestRoutes').mockRejectedValue(new api.ApiError(500, null))
     await renderPage([])
-    await userEvent.click(button('Suggest from script names'))
+    await userEvent.click(button('Suggest routes'))
     expect(await findToast()).toHaveTextContent('Could not suggest routes.')
     expect(cards()).toEqual([])
   })

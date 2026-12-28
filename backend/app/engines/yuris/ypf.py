@@ -13,6 +13,7 @@ an empty trailer, because a stale trailer is provably wrong while an absent one
 is merely unproven.
 """
 
+import mmap
 import os
 import struct
 import zlib
@@ -108,6 +109,18 @@ def read_ypf(path: Path) -> YpfArchive:
     starts = sorted({entry.offset for entry in raw})
     ends = {offset: (starts[i + 1] if i + 1 < len(starts) else len(data)) for i, offset in enumerate(starts)}
     return YpfArchive(version, key, [_build_entry(data, entry, key, ends[entry.offset]) for entry in raw])
+
+
+def read_entry(path: Path, file_name: str) -> bytes | None:
+    """The payload of the first entry with this file name, without reading the rest of a large archive."""
+    with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        version, count, directory_size = _parse_header(data)
+        raw = _parse_directory(data[:directory_size], version, count, directory_size)
+        key = _guess_key(raw)
+        for entry in raw:
+            if _decode_name(entry.raw_name, key).rsplit("/", 1)[-1].lower() == file_name:
+                return _build_entry(data, entry, key, entry.offset + entry.size).payload
+    return None
 
 
 def _parse_header(data: bytes, size: int | None = None) -> tuple[int, int, int]:

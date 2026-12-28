@@ -156,11 +156,12 @@ def test_nothing_readable_ends_done_with_errors_without_importing(make, run_job)
     assert not [e for e in events if e.data and "kept" in e.data]
 
 
-def test_a_script_with_no_strings_is_not_written(make, run_job):
-    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "flow": EMPTY_SCRIPT}})
+def test_a_script_with_no_text_is_kept_apart_from_the_scripts_to_import(make, run_job):
+    ctx, _ = make({ARCHIVE: {"scene_a": SCENE_A, "root_common": EMPTY_SCRIPT}})
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "done"
-    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ["scene_a.bgi", "scene_a.bgi.json"]
+    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ["flow", "scene_a.bgi", "scene_a.bgi.json"]
+    assert (dump_dir(ctx) / "flow/root_common.bgi").read_bytes() == EMPTY_SCRIPT
     assert imported(events).data["unreadable"] == []
 
 

@@ -97,7 +97,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
     try {
       const next = makeDraft((await suggestRoutes(slug)).routes, files)
       if (next.length === 0) {
-        showError('The script names suggest no routes.')
+        showError('No routes found in the scripts.')
         return
       }
       setDraft(next)
@@ -123,7 +123,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
       <div className="flex flex-wrap items-center gap-2">
         <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
           <ButtonSpinner on={suggesting} />
-          Suggest from script names
+          Suggest routes
         </button>
         <div className="ml-auto flex items-center gap-2">
           {state.saved && !dirty && <span role="status" className="mr-1 text-muted">Saved</span>}
