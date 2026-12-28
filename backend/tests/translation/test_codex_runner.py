@@ -303,5 +303,6 @@ def test_a_given_instructions_file_is_named_whatever_the_custom_agent_setting(co
     codex.script = {"during": lambda argv: seen.extend(Path(argv[argv.index("-o") + 1]).parent.iterdir())}
     r._run("x", instructions="/abs/instructions.md")
     argv, _ = codex.launched[0]
-    assert [a for a in argv if a.startswith("model_instructions_file")] == ["model_instructions_file=/abs/instructions.md"]
+    named = [a for a in argv if a.startswith("model_instructions_file")]
+    assert named == ["model_instructions_file=/abs/instructions.md"]
     assert seen == []  # and none is written of its own

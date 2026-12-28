@@ -50,6 +50,7 @@ class RouteBases:
         self._used: dict[str, float] = {}  # by start text, like `_bases`
         self._uncounted: set[str] = set()  # bases whose own tokens no answer has carried yet
         self._saved: dict[str, Base] = {}
+        self._closed = False
         self._folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         file = Path(self._folder.name).resolve() / INSTRUCTIONS_FILE
         file.write_text(CODEX_INSTRUCTIONS, encoding="utf-8")
@@ -104,9 +105,12 @@ class RouteBases:
         return base.usage
 
     def remember(self, session: Base) -> None:
-        """A session Codex saved on disk, to be deleted."""
+        """A session Codex saved on disk, to be deleted by `close`; at once when that has already run."""
         with self._lock:
-            self._saved[session.session] = session
+            if not self._closed:
+                self._saved[session.session] = session
+                return
+        self._delete(session)
 
     def forget(self, sessions: Iterable[str]) -> None:
         with self._lock:
@@ -115,9 +119,11 @@ class RouteBases:
             self._delete(session)
 
     def close(self) -> None:
-        """Deletes every session and the instructions file. Does not wait for a call that is still out."""
+        """Deletes every session and the instructions file. Does not wait for a call that is still out: at server exit
+        that call never comes back."""
         atexit.unregister(self.close)
         with self._lock:
+            self._closed = True
             self._bases.clear()
             sessions = list(self._saved)
         self.forget(sessions)

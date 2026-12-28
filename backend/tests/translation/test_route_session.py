@@ -1,5 +1,4 @@
 """A route's Codex conversation: a base with the shared start, one fork per route, all further messages in it."""
-import atexit
 import json
 import subprocess
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -302,8 +301,8 @@ def test_closing_deletes_every_session_also_after_an_error(codex, bases, deleted
 
 def test_the_server_exit_closes_what_is_still_open(codex, monkeypatch):
     hooks, deleted = [], []
-    monkeypatch.setattr(atexit, "register", hooks.append)
-    monkeypatch.setattr(atexit, "unregister", hooks.remove)
+    # not the shared module: the temporary folder registers a hook of its own there
+    monkeypatch.setattr(route_session, "atexit", SimpleNamespace(register=hooks.append, unregister=hooks.remove))
     bases = RouteBases(delete=lambda base: deleted.append(base.session))
     RouteSession(make(codex), START, bases).translate(ask())
     [at_exit] = hooks
@@ -311,10 +310,10 @@ def test_the_server_exit_closes_what_is_still_open(codex, monkeypatch):
     assert sorted(deleted) == ["B1", "F1"] and hooks == []
 
 
-def test_closing_does_not_wait_for_a_call_that_is_out(codex, bases):
+def test_closing_does_not_wait_for_a_call_that_is_out_and_its_session_is_deleted_too(codex, bases, deleted):
     codex.script["base"] = [{"during": bases.close}]  # a lock held around the call would hang here
     bases.open(make(codex), START)
-    assert kinds(codex) == ["base"]
+    assert kinds(codex) == ["base"] and deleted == ["B1"]
 
 
 @pytest.fixture
