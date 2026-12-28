@@ -4,11 +4,13 @@ from itertools import groupby
 
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Job, Line, ScriptFile
+from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.importer import ORPHANED
-from app.translation.escalate import select_escalate_lines
+from app.projects import parser_config
+from app.translation.chunker import _parses
+from app.translation.escalate import escalate_candidates
 from app.translation.explicit import GuardRow, kept_out
-from app.translation.review import select_review_lines
+from app.translation.review import review_candidates, select_review_lines
 
 
 def route_line_ids(db: Session, job: Job) -> frozenset[int]:
@@ -34,7 +36,7 @@ def route_line_ids(db: Session, job: Job) -> frozenset[int]:
     ))
 
 
-def _answered(db: Session, job: Job, ids: frozenset[int], stage: str) -> frozenset[int]:
+def answered_in_run(db: Session, job: Job, ids: frozenset[int], stage: str) -> frozenset[int]:
     """The lines among `ids` with an answer of the stage from this job. "blocked" is Escalate's row for a refusal."""
     if not ids:
         return ids
@@ -44,28 +46,31 @@ def _answered(db: Session, job: Job, ids: frozenset[int], stage: str) -> frozens
     return ids.intersection(line_id for (line_id,) in rows)
 
 
-def select_route_lines(db: Session, job: Job) -> list[Line]:
-    """The route lines Review or Escalate would take now, in file and position order. Neither takes a copy of a repeated
-    scene: it has no English until the run ends."""
+def select_route_lines(db: Session, job: Job) -> tuple[list[Line], int]:
+    """The route lines Review or Escalate would take now, in file and position order, and how many more there are whose
+    source no longer parses, without those first Review of this run has already told of. Neither takes a copy of a
+    repeated scene: it has no English until the run ends."""
     ids = route_line_ids(db, job)
     if not ids:
-        return []
+        return [], 0
     scope, options = job.scope or {}, job.options or {}
+    reviewable = review_candidates(db, scope, options)
     # by id, because Review and Escalate both take an unreviewed line that fails QC
-    taken = {
-        line.id: line
-        for select in (select_review_lines, select_escalate_lines)
-        for line in select(db, scope, options)[0]
-        if line.id in ids
-    }
-    return sorted(taken.values(), key=lambda line: (line.file_id, line.ordinal))
+    taken = {line.id: line for line in (*reviewable, *escalate_candidates(db, scope, options)) if line.id in ids}
+    config = parser_config(db.query(Project).one())
+    lines = {line_id: line for line_id, line in taken.items() if _parses(line, config)}
+    # Review counts them only when it has a line to send
+    was_told = bool(((job.summary or {}).get("review") or {}).get("selected"))
+    told = {line.id for line in reviewable} if was_told else set()
+    skipped = len(taken.keys() - lines.keys() - told)
+    return sorted(lines.values(), key=lambda line: (line.file_id, line.ordinal)), skipped
 
 
 def unread_route_lines(db: Session, job: Job) -> list[Line]:
     """The route lines that still need a first Review: Review would take them and nothing reviewed them in this run
     ("review again" would take the ones already read, too)."""
     ids = route_line_ids(db, job)
-    ids -= _answered(db, job, ids, "review")
+    ids -= answered_in_run(db, job, ids, "review")
     if not ids:
         return []
     lines, _ = select_review_lines(db, job.scope or {}, job.options or {})
@@ -74,4 +79,4 @@ def unread_route_lines(db: Session, job: Job) -> list[Line]:
 
 def settled_in_run(db: Session, job: Job) -> frozenset[int]:
     """The route lines a closing message answered in this run: Escalate passes them, "escalate again" or not."""
-    return _answered(db, job, route_line_ids(db, job), "escalate")
+    return answered_in_run(db, job, route_line_ids(db, job), "escalate")

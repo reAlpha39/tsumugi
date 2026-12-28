@@ -70,14 +70,8 @@ def make_escalate_chunks(lines: list[Line], size: int, span: int = ESCALATE_GROU
     return groups
 
 
-def select_escalate_lines(
-    db: Session,
-    scope: dict,
-    options: dict,
-) -> tuple[list[Line], int]:
-    """Selects drafted lines with a translation that hold a flag or have qc_status != "clean", inside
-    scope["file_ids"] when given, whose source parses, and (unless options["escalate_again"]) that
-    needs_escalation_filter() accepts. Returns (lines, skipped_unparseable_count)."""
+def escalate_candidates(db: Session, scope: dict, options: dict) -> list[Line]:
+    """What `select_escalate_lines` chooses from: also the lines whose source no longer parses."""
     query = db.query(Line.id).filter(
         Line.status == "drafted",
         Line.translation.isnot(None),
@@ -91,8 +85,18 @@ def select_escalate_lines(
     candidates = db.query(Line).filter(line_id_in(ids, "escalate_candidate_ids"))
     if not options.get("escalate_again"):
         candidates = candidates.filter(needs_escalation_filter())
-    candidates = candidates.order_by(Line.file_id, Line.ordinal).all()
+    return candidates.order_by(Line.file_id, Line.ordinal).all()
 
+
+def select_escalate_lines(
+    db: Session,
+    scope: dict,
+    options: dict,
+) -> tuple[list[Line], int]:
+    """Selects drafted lines with a translation that hold a flag or have qc_status != "clean", inside
+    scope["file_ids"] when given, whose source parses, and (unless options["escalate_again"]) that
+    needs_escalation_filter() accepts. Returns (lines, skipped_unparseable_count)."""
+    candidates = escalate_candidates(db, scope, options)
     config = parser_config(db.query(Project).one())
     lines = [line for line in candidates if _parses(line, config)]
     return lines, len(candidates) - len(lines)

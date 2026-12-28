@@ -27,17 +27,10 @@ from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
 
-def select_review_lines(
-    db: Session,
-    scope: dict,
-    options: dict,
-    *,
-    repaired_in_job: int | None = None,
-) -> tuple[list[Line], int]:
-    """Selects drafted lines (and accepted lines if options["review_accepted"]) with a translation,
-    holding no flags, that still need review, inside scope["file_ids"] when given, whose source parses.
-    repaired_in_job limits to lines with a 'fixed' autofix or 'rewrote' fluency AiResponse in that job.
-    Returns (lines, skipped_unparseable_count)."""
+def review_candidates(
+    db: Session, scope: dict, options: dict, *, repaired_in_job: int | None = None
+) -> list[Line]:
+    """What `select_review_lines` chooses from: also the lines whose source no longer parses."""
     statuses = ["drafted"]
     if options.get("review_accepted"):
         statuses.append("accepted")
@@ -65,7 +58,21 @@ def select_review_lines(
         query = query.filter(Line.id.in_(repaired_in_job_sub))
 
     # a source with no text is kept as itself at Draft (pipeline._keep_blank_sources) and never sent to a runner
-    candidates = [line for line in query.order_by(Line.file_id, Line.ordinal) if not blank_source(line.source_raw)]
+    return [line for line in query.order_by(Line.file_id, Line.ordinal) if not blank_source(line.source_raw)]
+
+
+def select_review_lines(
+    db: Session,
+    scope: dict,
+    options: dict,
+    *,
+    repaired_in_job: int | None = None,
+) -> tuple[list[Line], int]:
+    """Selects drafted lines (and accepted lines if options["review_accepted"]) with a translation,
+    holding no flags, that still need review, inside scope["file_ids"] when given, whose source parses.
+    repaired_in_job limits to lines with a 'fixed' autofix or 'rewrote' fluency AiResponse in that job.
+    Returns (lines, skipped_unparseable_count)."""
+    candidates = review_candidates(db, scope, options, repaired_in_job=repaired_in_job)
     project = db.query(Project).one()
     config = parser_config(project)
     lines = [line for line in candidates if _parses(line, config)]

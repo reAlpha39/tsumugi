@@ -110,7 +110,8 @@ def test_no_route_or_a_script_that_is_gone_gives_no_line(db, options):
     job = Job(stage="draft", scope={}, options=options)
     db.add(job)
     db.commit()
-    assert not any(f(db, job) for f in (route_line_ids, select_route_lines, unread_route_lines, settled_in_run))
+    assert not any(f(db, job) for f in (route_line_ids, unread_route_lines, settled_in_run))
+    assert select_route_lines(db, job) == ([], 0)
 
 
 def test_a_script_whose_lines_are_all_orphaned_gives_no_line(db):
@@ -118,7 +119,8 @@ def test_a_script_whose_lines_are_all_orphaned_gives_no_line(db):
     for line_id in nana:
         change(db, line_id, status=ORPHANED)
     job = start(db, nana)
-    assert not any(f(db, job) for f in (route_line_ids, select_route_lines, unread_route_lines, settled_in_run))
+    assert not any(f(db, job) for f in (route_line_ids, unread_route_lines, settled_in_run))
+    assert select_route_lines(db, job) == ([], 0)
 
 
 # --- Review ---
@@ -166,20 +168,37 @@ def test_route_review_takes_what_review_and_escalate_would(db, standing, options
     drafted(db, "menu.ks")
     job = start(db, [standing["clean"]], **options)
     names = {line_id: name for name, line_id in standing.items()}
-    taken = [names[i] for i in ids_of(select_route_lines(db, job))]
+    taken = [names[i] for i in ids_of(select_route_lines(db, job)[0])]
     assert taken == ["clean", "both", "failing", "flagged", "back", *more]
 
 
 def test_route_review_stays_inside_the_run(db):
     nana, later = drafted(db, "nana_a_01.ks"), drafted(db, "nana_a_02.ks")
     job = start(db, nana, later, scope={"file_ids": [db.get(Line, nana[0]).file_id]})
-    assert ids_of(select_route_lines(db, job)) == nana
+    assert ids_of(select_route_lines(db, job)[0]) == nana
 
 
 def test_a_copy_of_a_repeated_scene_is_not_read(db):
     first = add_script(db, "nana_a_01.ks", SCENE, status="drafted", translation="Text.")
     copy = add_script(db, "nana_a_02.ks", SCENE)
-    assert ids_of(select_route_lines(db, start(db, first, copy))) == first
+    assert ids_of(select_route_lines(db, start(db, first, copy))[0]) == first
+
+
+BROKEN = "[broken"  # a tag that never ends
+
+
+@pytest.mark.parametrize("review, skipped", [(None, 2), ({"selected": 0}, 2), ({"selected": 5}, 1)])
+def test_lines_whose_source_no_longer_parses_are_counted_unless_first_review_told_of_them(db, review, skipped):
+    fine, unreviewed, failing = nana = drafted(db, "nana_a_01.ks", 3)
+    menu = drafted(db, "menu.ks")
+    for line_id in (unreviewed, failing, menu[0]):
+        change(db, line_id, source_raw=BROKEN)
+    answer(db, failing, "review", at=T0)
+    change(db, failing, **FAILING)  # only Escalate would take this one, so first Review never saw it
+    job = start(db, nana)
+    job.summary = {} if review is None else {"review": review}
+    lines, count = select_route_lines(db, job)
+    assert (ids_of(lines), count) == ([fine], skipped)
 
 
 # --- Re-review ---
