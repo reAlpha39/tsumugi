@@ -1237,7 +1237,7 @@ def _record_outcome(
     elif outcome.action == "flagged":
         data = {}
         message = f"Flagged #{line.id}"
-    elif run.stage == "escalate":
+    elif isinstance(outcome, EscalateOutcome):  # by its type: Route review's closing answers are Escalate's too
         data = {}
         kind, message = "settled", f"Settled #{line.id}: kept as it was"
     else:
@@ -1754,7 +1754,7 @@ def _continued(db: Session, job: Job, key: str) -> _Continued | None:
     start = job.summary.get("stage_starts", {}).get(key)
     if job.summary.get("continue_from") != key or start is None:
         return None
-    stage = "review" if key == "rereview" else key
+    stage = "review" if key in ("route_review", "rereview") else key
     rows = (
         db.query(Line.id, Line.file_id)
         .join(AiResponse, AiResponse.line_id == Line.id)
@@ -2217,7 +2217,7 @@ def _record_stage_summary(
     message += f", {flagged} flagged"
     if stage == "escalate":
         message += f", {counts['blocked']} blocked"
-    record(db, job.id, stage, "info", message)
+    record(db, job.id, run.stage, "info", message)
     db.commit()
 
 
@@ -2263,8 +2263,13 @@ def _run(
     else:
         with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
             list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    return _end_stage(ctx, run, stage, logged)
+
+
+def _end_stage(ctx: ProjectContext, run: _Run, stage: str, logged: int) -> Outcome:
+    """How a stage ended whose workers are done; `logged` is the size of the job's log when it started."""
     with ctx.Session() as db:
-        job = db.get(Job, job_id)
+        job = db.get(Job, run.job_id)
         if job.status == "cancelled":
             return "cancelled"
         if run.streaks.halted.is_set():
@@ -2273,7 +2278,7 @@ def _run(
             data = {"note": run.streaks.message}
             if run.streaks.diagnostics is not None:
                 data["diagnostics"] = run.streaks.diagnostics
-            record(db, job_id, run.stage, "failed", message, data=data)
+            record(db, run.job_id, run.stage, "failed", message, data=data)
             db.commit()
             return "failed"
         summary_key = "rereview" if run.repairs_only else stage
@@ -2281,6 +2286,8 @@ def _run(
         if stage == "review" and worked:
             label = "Re-review" if run.repairs_only else "Review"
             _record_stage_summary(db, job, run, "review", summary_key, label)
+        elif stage == "route_review" and worked:
+            _record_stage_summary(db, job, run, "review", "route_review", "Route review")
         elif stage == "fluency" and worked:
             _record_stage_summary(db, job, run, "fluency", "fluency", "Fluency")
         elif stage == "escalate" and worked:
