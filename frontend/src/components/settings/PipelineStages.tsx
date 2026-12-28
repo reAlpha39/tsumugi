@@ -179,6 +179,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   }
 
   const chooseRouteReview = async (on: boolean) => {
+    if (busy) return
     setBusy(true)
     try {
       setReadsRoutes((await updateProject(slug, { route_review: on })).route_review)
@@ -329,9 +330,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             aria-label="Route review"
             aria-describedby={routeNoteId}
             // Turning it off is always possible; a run with it on is refused without a Codex Review runner.
-            disabled={busy || (!readsRoutes && !reviewsOnCodex)}
+            disabled={!readsRoutes && !reviewsOnCodex}
+            aria-disabled={busy || undefined} // not `disabled`: that would drop the keyboard focus at each save
             onClick={() => void chooseRouteReview(!readsRoutes)}
-            className="inline-flex h-8 items-center self-start rounded-control disabled:opacity-50"
+            className="inline-flex h-8 items-center self-start rounded-control disabled:opacity-50 aria-disabled:opacity-50"
           >
             <span
               aria-hidden="true"

@@ -98,16 +98,21 @@ test('the switch follows a Review runner chosen on this page', async () => {
   expect(toggle()).toBeDisabled()
 })
 
-test('the switch is disabled while a save is pending', async () => {
+test('while a save is pending the switch takes no second change, without the native disabled that would drop its focus', async () => {
   let resolveSave: (value: Awaited<ReturnType<typeof api.updateProject>>) => void = () => {}
-  vi.spyOn(api, 'updateProject').mockReturnValue(new Promise((resolve) => { resolveSave = resolve }))
+  const upd = vi.spyOn(api, 'updateProject').mockReturnValue(new Promise((resolve) => { resolveSave = resolve }))
   renderStages()
   await userEvent.click(toggle())
-  expect(toggle()).toBeDisabled()
+  expect(toggle()).toHaveAttribute('aria-disabled', 'true')
+  expect(toggle()).not.toHaveAttribute('disabled')
   expect(screen.getByLabelText('Review runner')).toBeDisabled()
+  await userEvent.click(toggle())
+  expect(upd).toHaveBeenCalledTimes(1)
 
   resolveSave(project({}, { route_review: true }))
-  await waitFor(() => expect(toggle()).toBeEnabled())
+  await waitFor(() => expect(toggle()).not.toHaveAttribute('aria-disabled'))
+  expect(toggle()).toBeChecked()
+  expect(toggle()).toHaveFocus()
 })
 
 test('a failed save shows the error and keeps the old value', async () => {
