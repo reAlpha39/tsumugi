@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import type { FileOut, StoryRoute } from '../../types'
@@ -35,7 +35,18 @@ function renderEditor(selected: number | null, { routes = ROUTES, files = FILES 
 }
 const box = (name: string) => screen.getByRole('checkbox', { name })
 const button = (name: string) => screen.getByRole('button', { name })
-const shown = () => screen.getAllByRole('listitem').map((row) => within(row).getByRole('checkbox').closest('label')?.textContent)
+/** The scripts as they are read: the number of each and its name. */
+const shown = () => screen.getAllByRole('listitem').map((row) => `${within(row).getByText(/^\d+$/).textContent} ${within(row).getByRole<HTMLInputElement>('checkbox').labels?.[0].textContent}`)
+const row = (name: string) => box(name).closest('li')!
+/** Drags a script over the upper or the lower half of another one; every row is 40 px high here. */
+function drag(name: string, over: string, half: 'upper' | 'lower') {
+  vi.spyOn(row(over), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 40))
+  fireEvent.dragStart(row(name), { dataTransfer: { setData: vi.fn() } })
+  const event = createEvent.dragOver(row(over))
+  Object.defineProperty(event, 'clientY', { value: half === 'upper' ? 105 : 135 }) // jsdom drops it from a drag event
+  fireEvent(row(over), event)
+}
+const dropLine = () => document.querySelector('[data-drop-line]')
 /** The boxes under "Read first": `[x]` is ticked. */
 const readFirst = () => within(screen.getByRole('group', { name: 'Read first' })).getAllByRole<HTMLInputElement>('checkbox')
   .map((tick) => `[${tick.checked ? 'x' : ' '}] ${tick.closest('label')?.textContent}`)
@@ -92,7 +103,7 @@ describe('a route', () => {
 describe('the scripts of a route', () => {
   test('stand in reading order with their lines', () => {
     renderEditor(NANA)
-    expect(shown()).toEqual(['nana_a_01', 'nana_a_02', 'nana_a_03'])
+    expect(shown()).toEqual(['1 nana_a_01', '2 nana_a_02', '3 nana_a_03'])
     expect(screen.getByText('312 lines')).toBeInTheDocument()
     expect(screen.getByText('1 line')).toBeInTheDocument()
   })
@@ -108,6 +119,63 @@ describe('the scripts of a route', () => {
     expect(route('Nana A')?.scripts).toEqual([4, 2, 3])
   })
 
+  test('one is dragged before or after another, with a line where it would go', () => {
+    renderEditor(NANA)
+    drag('nana_a_01', 'nana_a_03', 'lower')
+    expect(row('nana_a_03')).toContainElement(dropLine() as HTMLElement)
+    fireEvent.drop(row('nana_a_03'))
+    fireEvent.dragEnd(row('nana_a_01'))
+    expect(route('Nana A')?.scripts).toEqual([3, 4, 2])
+    expect(dropLine()).toBeNull()
+
+    drag('nana_a_01', 'nana_a_02', 'upper')
+    fireEvent.drop(row('nana_a_02'))
+    fireEvent.dragEnd(row('nana_a_01'))
+    expect(route('Nana A')?.scripts).toEqual([2, 3, 4])
+
+    drag('nana_a_01', 'nana_a_03', 'upper')
+    fireEvent.drop(row('nana_a_03'))
+    fireEvent.dragEnd(row('nana_a_01'))
+    expect(route('Nana A')?.scripts).toEqual([3, 2, 4])
+    expect(shown()).toEqual(['1 nana_a_02', '2 nana_a_01', '3 nana_a_03'])
+  })
+
+  test('one dragged back beside its own place, or away from the list, stays', () => {
+    renderEditor(NANA)
+    const before = last
+    drag('nana_a_02', 'nana_a_01', 'lower')
+    expect(dropLine()).toBeNull()
+    fireEvent.drop(row('nana_a_01'))
+    fireEvent.dragEnd(row('nana_a_02'))
+    expect(last).toBe(before)
+
+    drag('nana_a_02', 'nana_a_01', 'upper')
+    expect(dropLine()).not.toBeNull()
+    fireEvent.dragLeave(row('nana_a_01').parentElement!, { relatedTarget: document.body })
+    expect(dropLine()).toBeNull()
+    fireEvent.dragEnd(row('nana_a_02'))
+    expect(last).toBe(before)
+  })
+
+  test('one dropped in the room below the last one goes to the end', () => {
+    renderEditor(NANA)
+    const list = row('nana_a_01').parentElement!
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 136))
+    fireEvent.dragStart(row('nana_a_01'), { dataTransfer: { setData: vi.fn() } })
+    const event = createEvent.dragOver(list)
+    Object.defineProperty(event, 'clientY', { value: 230 })
+    fireEvent(list, event)
+    expect(row('nana_a_03')).toContainElement(dropLine() as HTMLElement)
+    fireEvent.drop(list)
+    expect(route('Nana A')?.scripts).toEqual([3, 4, 2])
+  })
+
+  test('something else dragged over the list is not taken', () => {
+    renderEditor(NANA)
+    expect(fireEvent.dragOver(row('nana_a_01'))).toBe(true) // not prevented, so it cannot be dropped here
+    expect(dropLine()).toBeNull()
+  })
+
   test('only ticked ones can be moved to another route, to its end and in their order', async () => {
     renderEditor(NANA)
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
@@ -119,7 +187,7 @@ describe('the scripts of a route', () => {
     await userEvent.selectOptions(to, 'Prologue')
     await userEvent.click(button('Move'))
     expect(route('Prologue')?.scripts).toEqual([1, 2, 4])
-    expect(shown()).toEqual(['nana_a_02'])
+    expect(shown()).toEqual(['1 nana_a_02'])
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
   })
 
@@ -168,7 +236,8 @@ describe('Not in a route', () => {
   test('has its scripts and nothing of a route', async () => {
     renderEditor(null)
     expect(screen.getByRole('heading', { name: 'Not in a route' })).toBeInTheDocument()
-    expect(shown()).toEqual(['extra'])
+    expect(shown()).toEqual(['1 extra'])
+    expect(row('extra')).not.toHaveAttribute('draggable', 'true')
     expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Read first' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()

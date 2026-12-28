@@ -1570,6 +1570,21 @@ test.describe('layout sweep', () => {
     ])
   })
 
+  test('routes: a script is dragged to another place and saved there', async ({ page }) => {
+    const saved = await mockRoutesTab(page, DC5_STORY.slice(0, 3))
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('/p/layout/reference?tab=routes')
+    const rows = page.getByRole('region', { name: 'Pro', exact: true }).getByRole('listitem')
+    await expect(rows).toHaveCount(12)
+    const height = (await rows.nth(3).boundingBox())!.height
+    await rows.nth(0).dragTo(rows.nth(3), { targetPosition: { x: 60, y: height - 6 } }) // below the fourth
+    await rows.nth(11).dragTo(rows.nth(0), { targetPosition: { x: 60, y: 6 } }) // above the first
+    await expect(rows.nth(0)).toContainText('1data/dc5_pro19601121a')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+    expect((saved[0].routes[0] as Story & { scripts: number[] }).scripts).toEqual([12, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11])
+  })
+
   test('reference: the tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
     await mockAuditTab(page)
     await page.setViewportSize({ width: 390, height: 844 })

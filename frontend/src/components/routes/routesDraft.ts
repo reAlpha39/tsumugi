@@ -8,9 +8,6 @@ export interface DraftRoute {
   scripts: number[]
 }
 
-/** One place up or one place down. */
-export type Step = -1 | 1
-
 /** The routes to edit. Scripts the project no longer has are left out: the server refuses them. */
 export function makeDraft(routes: StoryRoute[], files: FileOut[], keys: number[] = routes.map((_, i) => i)): DraftRoute[] {
   const known = new Set(files.map((file) => file.id))
@@ -70,14 +67,6 @@ export const toRoutes = (draft: DraftRoute[]): StoryRoute[] =>
 const change = (draft: DraftRoute[], key: number, edit: (route: DraftRoute) => Partial<DraftRoute>): DraftRoute[] =>
   draft.map((route) => (route.key === key ? { ...route, ...edit(route) } : route))
 
-/** The list with the item at `from` one place up or down; at the end it is the same list. */
-function shift<T>(list: T[], from: number, step: Step): T[] {
-  const to = from + step
-  if (from < 0 || to < 0 || to >= list.length) return list
-  const rest = list.toSpliced(from, 1)
-  return rest.toSpliced(to, 0, list[from])
-}
-
 /** Adds an empty route that reads `after` first; null adds one that depends on nothing. */
 export const addRoute = (draft: DraftRoute[], after: number | null): DraftRoute[] => [
   ...draft,
@@ -101,8 +90,11 @@ export const setReadFirst = (draft: DraftRoute[], key: number, other: number, on
     return { before: on ? [...rest, other] : rest }
   })
 
-export const moveScript = (draft: DraftRoute[], key: number, script: number, step: Step): DraftRoute[] =>
-  change(draft, key, ({ scripts }) => ({ scripts: shift(scripts, scripts.indexOf(script), step) }))
+/** Puts a script at the place `to` of its route. A place the route does not have changes nothing. */
+export const moveScript = (draft: DraftRoute[], key: number, script: number, to: number): DraftRoute[] =>
+  change(draft, key, ({ scripts }) => (
+    to < 0 || to >= scripts.length ? {} : { scripts: scripts.filter((id) => id !== script).toSpliced(to, 0, script) }
+  ))
 
 /** Puts the scripts, in the order given, at the end of the route `to`; null takes them out of every route. */
 export const moveScripts = (draft: DraftRoute[], scripts: number[], to: number | null): DraftRoute[] =>

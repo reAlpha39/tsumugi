@@ -1,26 +1,40 @@
-import type { JSX } from 'react'
+import { useState, type DragEvent, type JSX } from 'react'
+import { GripVertical } from 'lucide-react'
 import type { FileOut } from '../../types'
-import { quietButton } from '../common/buttons'
 import { linesText, scriptBoxId, scriptsText } from './routeText'
-import type { Step } from './routesDraft'
 import { StepButtons } from './StepButtons'
 
 /** The scripts of a route in reading order, or those in no route. */
-export function RouteScripts({ scripts, names, ticked, onTick, onStep }: {
+export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
   scripts: FileOut[]
   names: Map<number, string>
   ticked: ReadonlySet<number>
   /** Left out when there is nowhere to move a script to: then none can be ticked. */
   onTick?: (ticked: ReadonlySet<number>) => void
-  /** Left out for scripts that stand in name order. */
-  onStep?: (id: number, step: Step) => void
+  /** Gets a script and its new place. Left out for scripts that stand in name order. */
+  onMove?: (id: number, to: number) => void
 }): JSX.Element {
   const count = scripts.filter((script) => ticked.has(script.id)).length
-  // On a phone Up and Down leave no room for the name, so it takes a row of its own above them.
-  const [rowWraps, nameWraps, linesWrap] = onStep
-    ? ['max-[720px]:flex-wrap', 'max-[720px]:basis-full', 'max-[720px]:flex-1 max-[720px]:pl-5']
-    : ['', '', '']
-  const nameClass = `flex min-w-0 flex-1 items-center gap-2 ${nameWraps}`
+  const [dragged, setDragged] = useState<number | null>(null)
+  const [gap, setGap] = useState<number | null>(null) // the dragged script would go before the one at this place
+  // The gaps on both sides of the dragged script are where it stands already.
+  const isMoving = dragged !== null && gap !== null && gap !== dragged && gap !== dragged + 1
+  const over = (event: DragEvent<HTMLElement>, index: number) => {
+    if (dragged === null) return
+    event.preventDefault() // the browser allows a drop only then
+    const { top, height } = event.currentTarget.getBoundingClientRect()
+    setGap(event.clientY < top + height / 2 ? index : index + 1)
+  }
+  const endDrag = () => {
+    setDragged(null)
+    setGap(null)
+  }
+  const drop = (event: DragEvent) => {
+    if (dragged === null) return
+    event.preventDefault()
+    if (isMoving) onMove?.(scripts[dragged].id, gap > dragged ? gap - 1 : gap)
+    endDrag()
+  }
   const toggle = (id: number) => {
     const next = new Set(ticked)
     if (!next.delete(id)) next.add(id)
@@ -41,34 +55,57 @@ export function RouteScripts({ scripts, names, ticked, onTick, onStep }: {
           {scriptsText(scripts.length)}
         </label>
       )}
-      <ul>
+      <ol
+        className="-mb-4 pb-4" // the room below the last script is the end of the list, not outside it
+        onDragOver={(event) => { if (event.target === event.currentTarget) over(event, scripts.length - 1) }}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGap(null) }}
+        onDrop={drop}
+        onDragEnd={endDrag}
+      >
         {scripts.map((script, index) => {
           const name = names.get(script.id) ?? script.relative_path
-          const label = <span className="wrap-anywhere">{name}</span>
           return (
-            <li key={script.id} className={`flex min-h-10 items-center gap-x-3 border-t border-rule py-1 ${rowWraps}`}>
-              {onTick ? (
-                <label className={nameClass}>
-                  <input
-                    id={scriptBoxId(script.id)}
-                    type="checkbox"
-                    className="shrink-0 accent-indigo-solid"
-                    checked={ticked.has(script.id)}
-                    onChange={() => toggle(script.id)}
-                  />
-                  {label}
-                </label>
-              ) : (
-                <span className={nameClass}>{label}</span>
+            <li
+              key={script.id}
+              draggable={!!onMove}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('application/x-script', '') // not as text: that could be dropped into the name field
+                setDragged(index)
+              }}
+              onDragOver={(event) => over(event, index)}
+              className={`relative flex min-h-10 items-center gap-x-2 border-t border-rule py-1 ${dragged === index ? 'opacity-50' : ''}`}
+            >
+              {isMoving && (gap === index || (gap === scripts.length && index === gap - 1)) && (
+                <span data-drop-line aria-hidden="true" className={`absolute inset-x-0 border-t-2 border-indigo ${gap === index ? '-top-px' : '-bottom-px'}`} />
               )}
-              <span className={`shrink-0 text-meta text-muted ${linesWrap}`}>{linesText(script.lines)}</span>
-              {onStep && (
-                <StepButtons name={name} index={index} count={scripts.length} onStep={(step) => onStep(script.id, step)} className={`${quietButton} px-2!`} />
+              {onTick && (
+                <input
+                  id={scriptBoxId(script.id)}
+                  type="checkbox"
+                  className="shrink-0 accent-indigo-solid"
+                  checked={ticked.has(script.id)}
+                  onChange={() => toggle(script.id)}
+                />
+              )}
+              <span className="shrink-0 text-right text-meta text-muted tabular-nums" style={{ minWidth: `${String(scripts.length).length}ch` }}>
+                {index + 1}
+              </span>
+              {/* In the narrow panel the lines stand under the name, which needs the width. */}
+              <div className="flex min-w-0 flex-1 flex-col @min-[620px]:flex-row @min-[620px]:items-center @min-[620px]:gap-2">
+                <label htmlFor={onTick && scriptBoxId(script.id)} className="flex-1 wrap-anywhere">{name}</label>
+                <span className="shrink-0 text-meta text-muted">{linesText(script.lines)}</span>
+              </div>
+              {onMove && (
+                <>
+                  <StepButtons name={name} index={index} count={scripts.length} onMove={(to) => onMove(script.id, to)} />
+                  <GripVertical size={14} aria-hidden="true" className="shrink-0 cursor-grab text-muted" />
+                </>
               )}
             </li>
           )
         })}
-      </ul>
+      </ol>
     </div>
   )
 }

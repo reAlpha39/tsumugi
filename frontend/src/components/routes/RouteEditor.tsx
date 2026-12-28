@@ -115,7 +115,7 @@ export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, 
             names={names}
             ticked={ticked}
             onTick={targets.length > 0 ? onTick : undefined}
-            onStep={route && ((id, step) => onChange(moveScript(draft, route.key, id, step)))}
+            onMove={route && ((id, to) => onChange(moveScript(draft, route.key, id, to)))}
           />
         </div>
       </ScrollRegion>
