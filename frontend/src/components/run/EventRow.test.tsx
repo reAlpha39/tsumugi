@@ -266,7 +266,7 @@ describe('EventRow', () => {
       expect(note.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       const bar = note.parentElement as HTMLElement
       expect(bar).toContainElement(group)
-      expect(bar).toHaveClass('ml-38', 'border-l-2', 'border-indigo')
+      expect(bar).toHaveClass('ml-42', 'border-l-2', 'border-indigo')
     })
 
     test('a repair with a diff and no note still shows the diff', () => {
@@ -346,7 +346,7 @@ test('stacks the message and unindents notes and details in a narrow log', () =>
   const message = screen.getByText('A message')
   expect(message.parentElement).toHaveClass('@max-[480px]:flex-wrap')
   expect(message).toHaveClass('@max-[480px]:basis-full')
-  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-38', '@max-[480px]:ml-0')
+  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-42', '@max-[480px]:ml-0')
 })
 
 test('only paths and identifiers can break inside a token in messages and details', () => {

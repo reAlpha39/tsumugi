@@ -143,6 +143,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const fallback = current.fallback ?? ''
   const needsReview = fluency !== '' && review === ''
   const reviewsOnCodex = runnerTypeOf(runners, review) === 'codex'
+  // Turning Route review off is always possible; a run with it on is refused without a Codex Review runner.
+  const routeReviewBlocked = busy || (!readsRoutes && !reviewsOnCodex)
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -179,7 +181,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   }
 
   const chooseRouteReview = async (on: boolean) => {
-    if (busy) return
+    if (routeReviewBlocked) return
     setBusy(true)
     try {
       setReadsRoutes((await updateProject(slug, { route_review: on })).route_review)
@@ -329,11 +331,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             aria-checked={readsRoutes}
             aria-label="Route review"
             aria-describedby={routeNoteId}
-            // Turning it off is always possible; a run with it on is refused without a Codex Review runner.
-            disabled={!readsRoutes && !reviewsOnCodex}
-            aria-disabled={busy || undefined} // not `disabled`: that would drop the keyboard focus at each save
+            aria-disabled={routeReviewBlocked || undefined} // not `disabled`: that would drop the keyboard focus
             onClick={() => void chooseRouteReview(!readsRoutes)}
-            className="inline-flex h-8 items-center self-start rounded-control disabled:opacity-50 aria-disabled:opacity-50"
+            className="inline-flex h-8 items-center self-start rounded-control aria-disabled:opacity-50"
           >
             <span
               aria-hidden="true"
