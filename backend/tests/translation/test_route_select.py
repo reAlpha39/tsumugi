@@ -187,7 +187,7 @@ def test_a_copy_of_a_repeated_scene_is_not_read(db):
 
 @pytest.mark.parametrize("again", [False, True])
 def test_rereview_takes_unread_route_lines_and_repaired_other_lines(ctx, db, again):
-    unread, polished, read, failing, flagged = nana = drafted(db, "nana_a_01.ks", 5)
+    unread, polished, failing, read, flagged, reviewed = nana = drafted(db, "nana_a_01.ks", 6)
     repaired, _untouched = menu = drafted(db, "menu.ks")
     job = start(db, nana, review_again=again)
     for line_id in (polished, read, repaired):
@@ -195,8 +195,12 @@ def test_rereview_takes_unread_route_lines_and_repaired_other_lines(ctx, db, aga
     answer(db, read, "review", job=job)
     change(db, failing, **FAILING)
     change(db, flagged, flags=FLAG)
-    assert ids_of(unread_route_lines(db, job)) == [unread, polished]
-    assert sent(ctx, job, "review", repairs_only=True) == [unread, polished, menu[0]]
+    answer(db, reviewed, "review")
+    change(db, reviewed, **FAILING)
+    first_look = [unread, polished, failing, *([reviewed] if again else [])]
+    assert ids_of(unread_route_lines(db, job)) == first_look
+    assert sent(ctx, job, "review", repairs_only=True, finish=False) == [*first_look, menu[0]]
+    assert sent(ctx, job, "escalate") == [failing, flagged, reviewed]  # kept as they were, so still in doubt
 
 
 def test_an_answer_of_another_run_does_not_make_a_line_read(db):

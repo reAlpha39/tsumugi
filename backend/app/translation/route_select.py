@@ -8,7 +8,6 @@ from app.db.models import AiResponse, Job, Line, ScriptFile
 from app.importer import ORPHANED
 from app.translation.escalate import select_escalate_lines
 from app.translation.explicit import GuardRow, kept_out
-from app.translation.repeats import held_lines
 from app.translation.review import select_review_lines
 
 
@@ -46,32 +45,31 @@ def _answered(db: Session, job: Job, ids: frozenset[int], stage: str) -> frozens
 
 
 def select_route_lines(db: Session, job: Job) -> list[Line]:
-    """The route lines Review or Escalate would take now, in file and position order, without the copies of repeated
-    scenes, which get their English when the run ends."""
+    """The route lines Review or Escalate would take now, in file and position order. Neither takes a copy of a repeated
+    scene: it has no English until the run ends."""
     ids = route_line_ids(db, job)
     if not ids:
         return []
     scope, options = job.scope or {}, job.options or {}
-    held = held_lines(db, scope) if options.get("pipeline") else {}
     # by id, because Review and Escalate both take an unreviewed line that fails QC
     taken = {
         line.id: line
         for select in (select_review_lines, select_escalate_lines)
         for line in select(db, scope, options)[0]
-        if line.id in ids and line.id not in held
+        if line.id in ids
     }
     return sorted(taken.values(), key=lambda line: (line.file_id, line.ordinal))
 
 
 def unread_route_lines(db: Session, job: Job) -> list[Line]:
     """The route lines that still need a first Review: Review would take them and nothing reviewed them in this run
-    ("review again" would take the ones already read, too). One that fails QC is left to Escalate."""
+    ("review again" would take the ones already read, too)."""
     ids = route_line_ids(db, job)
     ids -= _answered(db, job, ids, "review")
     if not ids:
         return []
     lines, _ = select_review_lines(db, job.scope or {}, job.options or {})
-    return [line for line in lines if line.id in ids and line.qc_status == "clean"]
+    return [line for line in lines if line.id in ids]
 
 
 def settled_in_run(db: Session, job: Job) -> frozenset[int]:
