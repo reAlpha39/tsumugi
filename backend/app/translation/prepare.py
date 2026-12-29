@@ -240,7 +240,7 @@ def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:
 
 def prepare_runner_for(settings: Settings, project: Project) -> Runner:
     """Prepare runner when set on the project, otherwise draft runner."""
-    stage = "prepare" if project.stage_runners and "prepare" in project.stage_runners else "draft"
+    stage = "prepare" if (project.stage_runners or {}).get("prepare") else "draft"
     return runner_for(settings, project, stage)
 
 

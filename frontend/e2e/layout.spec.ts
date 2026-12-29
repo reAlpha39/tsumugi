@@ -1570,6 +1570,29 @@ test.describe('layout sweep', () => {
     ])
   })
 
+  for (const theme of ['light', 'dark']) {
+    test(`routes: what Check reading order added fits with its reasons in ${theme}, on a 390 px phone too`, async ({ page }) => {
+      await mockRoutesTab(page, DC5_STORY)
+      const line = { why: 'The hero wakes up in the house of the last heroine and remembers every spring he spent with the others.' }
+      await page.route('**/routes/order', route => route.fulfill({ json: { id: 'c1' } }))
+      await page.route('**/routes/order/c1', route => route.fulfill({ json: { done: true, answers: 3, error: null, links: [
+        { ...line, route: 'Gep', reads: 'Aik', line_id: 1402, quote: '二つの世界を、この目で見てきた。だからこそ、もう一度だけこの桜の下に立っていたいと、そう思ったのだ。' },
+        { ...line, route: 'Gep', reads: 'Mna', line_id: 1403, quote: 'あの春の日に交わした約束を、俺はまだ覚えている。' },
+      ], unproven: [{ route: 'Aft', reads: 'Gep' }, { route: 'Side', reads: 'Ykn' }] } }))
+      for (const width of [390, 896, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/reference?tab=routes')
+        await setTheme(page, theme)
+        await page.getByRole('button', { name: 'Check reading order' }).click()
+        await expect(page.getByRole('status').filter({ hasText: '2 added: Gep. Not proven: Aft after Gep, Side after Ykn' })).toBeVisible()
+        await expect(page.getByRole('list', { name: 'Why' }).getByRole('listitem')).toHaveCount(2)
+        expect(await pageOverflow(page), `document overflow at ${width}px`).toBeLessThanOrEqual(2)
+        if (width >= 896) expect(await sweep(page), `at ${width}px`).toEqual([])
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/order-${theme}-${width}.png` })
+      }
+    })
+  }
+
   test('routes: a script is dragged to another place and saved there', async ({ page }) => {
     const saved = await mockRoutesTab(page, DC5_STORY.slice(0, 3))
     await page.setViewportSize({ width: 1280, height: 900 })

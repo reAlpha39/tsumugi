@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { ReferencePage } from '../../pages/ReferencePage'
@@ -7,7 +7,7 @@ import { renderWithDataRouter } from '../../test/dataRouter'
 import { deferred } from '../../test/deferred'
 import { prepareJob, project } from '../../test/factories'
 import { findToast, mountToaster } from '../../test/toast'
-import type { ReferenceState, StoryRoute } from '../../types'
+import type { OrderCheck, ReferenceState, StoryRoute } from '../../types'
 import { FILES, ROUTES } from '../routes/routeFixtures'
 
 const STATE: ReferenceState = {
@@ -317,4 +317,132 @@ test('a Reference run that goes on reads the page again, and the edits stay', as
   } finally {
     vi.useRealTimers()
   }
+})
+
+describe('Check reading order', () => {
+  const LINK = { route: 'Ran A', reads: 'Nana A', line_id: 402, quote: '二つの世界を見てきた。', why: 'Looks back on Nana.' }
+  const check = () => userEvent.click(button('Check reading order'))
+  /** A check that starts and has this answer at once. */
+  const answers = (state: Partial<OrderCheck>) => {
+    const start = vi.spyOn(api, 'startOrderCheck').mockResolvedValue({ id: 'c1' })
+    vi.spyOn(api, 'getOrderCheck').mockResolvedValue({ done: true, answers: 3, error: null, links: [], unproven: [], ...state })
+    return start
+  }
+
+  test('ticks what a route still has to read first, shows the line that says so and saves nothing', async () => {
+    const ask = answers({ links: [LINK], unproven: [] })
+    const update = vi.spyOn(api, 'updateProject')
+    await renderPage()
+    await check()
+    expect(ask).toHaveBeenCalledExactlyOnceWith('s', ROUTES)
+    expect(selected()).toHaveTextContent('Ran A')
+    expect(screen.getByRole('checkbox', { name: 'Nana A' })).toBeChecked()
+    const why = within(screen.getByRole('list', { name: 'Why' }))
+    expect(why.getByText('二つの世界を見てきた。')).toBeInTheDocument()
+    expect(why.getByText(/Looks back on Nana\./)).toBeInTheDocument()
+    expect(why.getByRole('link', { name: 'Open line #402' })).toHaveAttribute('href', '/p/s/lines?line=402')
+    expect(screen.getByRole('status')).toHaveTextContent('1 added: Ran A')
+    expect(update).not.toHaveBeenCalled()
+    expectUnsaved(true)
+  })
+
+  test('two routes that one line proves share its entry, and the line opens beside the unsaved routes', async () => {
+    answers({ links: [LINK, { ...LINK, reads: 'Prologue' }], unproven: [] })
+    await renderPage()
+    await check()
+    const why = within(screen.getByRole('list', { name: 'Why' }))
+    expect(why.getAllByRole('listitem')).toHaveLength(1)
+    expect(why.getByText('Nana A, Prologue')).toBeInTheDocument()
+    expect(why.getByRole('link', { name: 'Open line #402' })).toHaveAttribute('target', '_blank')
+  })
+
+  test('the reason goes with its tick, and Discard takes back both', async () => {
+    answers({ links: [LINK], unproven: [] })
+    await renderPage()
+    await check()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
+    expect(screen.queryByRole('list', { name: 'Why' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
+    expect(screen.getByRole('list', { name: 'Why' })).toBeInTheDocument()
+    await userEvent.click(button('Discard'))
+    expect(screen.queryByRole('list', { name: 'Why' })).not.toBeInTheDocument()
+    expectUnsaved(false)
+  })
+
+  test('says when nothing is missing and leaves the routes as they are', async () => {
+    answers({ links: [], unproven: [] })
+    await renderPage()
+    await check()
+    expect(await screen.findByRole('status')).toHaveTextContent('Nothing missing')
+    expectUnsaved(false)
+  })
+
+  test('names what the runner could not show, and does not tick it', async () => {
+    answers({ links: [], unproven: [{ route: 'Ran A', reads: 'Nana A' }] })
+    await renderPage()
+    await check()
+    expect(await screen.findByRole('status')).toHaveTextContent('Not proven: Ran A after Nana A')
+    expect(screen.queryByText('Nothing missing')).not.toBeInTheDocument()
+    expectUnsaved(false)
+  })
+
+  test('a failed check shows the text of the server and keeps the edits', async () => {
+    answers({ error: 'Runner error: quota used up' })
+    await renderPage()
+    await userEvent.type(nameField(), ' 1')
+    await check()
+    expect(await findToast()).toHaveTextContent('Runner error: quota used up')
+    expect(nameField()).toHaveValue('Prologue 1')
+    expectUnsaved(true)
+  })
+
+  test('a check that cannot start shows the text of the server', async () => {
+    vi.spyOn(api, 'startOrderCheck').mockRejectedValue(new api.ApiError(409, { detail: 'No Reference runner is set.' }))
+    await renderPage()
+    await check()
+    expect(await findToast()).toHaveTextContent('No Reference runner is set.')
+    expect(button('Check reading order')).toHaveAttribute('aria-busy', 'false')
+  })
+
+  test('counts the answers while it runs, and Stop ends it and leaves the routes as they are', async () => {
+    answers({ done: false, answers: 4 })
+    const stop = vi.spyOn(api, 'stopOrderCheck').mockResolvedValue({ stopped: true })
+    await renderPage()
+    await check()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Answers: 4'))
+    expect(button('Suggest routes')).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(button('Stop'))
+    expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    expect(button('Check reading order')).toHaveFocus()
+    expect(button('Suggest routes')).not.toHaveAttribute('aria-disabled')
+    expectUnsaved(false)
+  })
+
+  test('leaving the page stops a running check', async () => {
+    answers({ done: false })
+    const stop = vi.spyOn(api, 'stopOrderCheck').mockResolvedValue({ stopped: true })
+    await renderPage()
+    await check()
+    await waitFor(() => expect(button('Stop')).toBeInTheDocument())
+    cleanup()
+    expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
+  })
+
+  test('a check the server no longer holds ends with its text', async () => {
+    vi.spyOn(api, 'startOrderCheck').mockResolvedValue({ id: 'c1' })
+    vi.spyOn(api, 'getOrderCheck').mockRejectedValue(new api.ApiError(404, { detail: 'This check has ended.' }))
+    await renderPage()
+    await check()
+    expect(await findToast()).toHaveTextContent('This check has ended.')
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+  })
+
+  test('a single route has nothing to check', async () => {
+    const ask = vi.spyOn(api, 'startOrderCheck')
+    await renderPage([ROUTES[0]])
+    expect(button('Check reading order')).toHaveAttribute('aria-disabled', 'true')
+    await check()
+    expect(ask).not.toHaveBeenCalled()
+  })
 })

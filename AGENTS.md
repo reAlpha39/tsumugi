@@ -76,10 +76,10 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS): backend 10,086 passed, 9 failed, 17 skipped; frontend 2,898 passed (both 2026-12-28), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 299 passed; a Characters tab test sometimes fails in its own request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS): backend 10,140 passed, 9 failed, 17 skipped; frontend 2,910 passed (both 2026-12-29), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 301 passed; a test that changes the project's own answer (Characters tab, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
-- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
+- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits" and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
 
 ## Code conventions that matter here
 
@@ -165,7 +165,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `479a1585` (2026-12-28). No experiment is scheduled; next are the checks below.
+- The Windows server runs `f80df3f8` (2026-12-28). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
@@ -196,8 +196,9 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **Route review on API and agy runners** (not deployed yet): one route without h-scenes on the server with an agy runner and agy's content guard on, with the weekly limit read before and after.
-- **Suggest routes reads the order of the story** (not deployed yet): the button on `tengoku-no-vinea`, `anemoi` and `galpapa`; Extract on `hpywkd`, then Suggest gives a "Com End" with script 024.
+- **Route review on API and agy runners**: one route without h-scenes on the server with an agy runner and agy's content guard on, with the weekly limit read before and after.
+- **Suggest routes reads the order of the story**: Suggest after the next deploy on the Yu-ris project whose script names all begin with `sc_`; its heroines read Common first.
+- **Check reading order**: the button on the project it was asked for (its last route reads the two before it), then on a game with a harem or epilogue route; first pick a runner that still answers under Settings, Pipeline, Reading order.
 - **Scripts of a route are numbered and dragged**: a drag with a real mouse, and by a long press on a phone.
 - **The release zip has no `python.exe`**: a patched game started from the zip keeps running after Quit; the Windows Firewall question says Tsumugi.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.

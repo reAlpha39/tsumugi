@@ -2365,6 +2365,12 @@ def runner_named(settings: Settings, name: str) -> Runner:
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
+def is_guarded(settings: Settings, runner: Runner | None) -> bool:
+    """Whether the content guard keeps explicit text from this runner: it is a setting of each CLI."""
+    cli = "codex" if isinstance(runner, CodexRunner) else "agy" if isinstance(runner, AgyRunner) else None
+    return settings.cli_content_guard.get(cli, False)
+
+
 def prompt_limit(settings: Settings, name: str) -> int | None:
     return MAX_PROMPT_CHARS if _named_config(settings, name).type == "agy" else None
 

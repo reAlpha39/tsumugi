@@ -34,19 +34,23 @@ from app.proposals import (
 from app.qc.recheck import recheck_terms
 from app.queries import latest_audit_job, latest_prepare_job
 from app.reference_counts import reference_counts
+from app.routes import StoryRoute, check_routes
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
 from app.translation.events import runner_record
 from app.translation.family_detect import FAMILY_KIND
 from app.translation.identity_detect import IDENTITY_KIND
 from app.translation.name_job import run_name_speakers, speaker_lines
-from app.translation.pipeline import runner_for
+from app.translation.order_check import get_check, start_check, stop_check
+from app.translation.pipeline import is_guarded, runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
 from app.translation.prepare_style import base_style_guide_text
 from app.translation.runners import Runner
 from app.translation.speakers import unnamed_tags
 
 router = APIRouter(prefix="/api/projects/{slug}")
+
+NO_CHECK = "This check has ended, or another one took its place."
 
 NON_DECLINED_STATUSES = ("pending", "flagged", "accepted", "rejected")
 Kind = Literal["glossary", "character", "style_guide", "family_name", "identity", "context"]
@@ -228,7 +232,7 @@ def _optional_runner(request: Request, project: Project, stage: str) -> Runner |
     except AgyPathError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
     except LookupError:
-        raise HTTPException(status_code=409, detail=f"no {stage} runner") from None
+        raise HTTPException(status_code=409, detail=f"no {stage.replace('_', ' ')} runner") from None
 
 
 def _prepare_runners(request: Request, project: Project) -> tuple[Runner, Runner | None, Runner | None]:
@@ -240,6 +244,38 @@ def _prepare_runners(request: Request, project: Project) -> tuple[Runner, Runner
     except LookupError:
         raise HTTPException(status_code=409, detail="no prepare runner") from None
     return runner, _optional_runner(request, project, "fallback"), _optional_runner(request, project, "judge")
+
+
+class RoutesIn(BaseModel):
+    routes: list[StoryRoute]
+
+
+@router.post("/routes/order")
+def check_reading_order(body: RoutesIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """Starts asking the Reading order runner (the Reference runner when that slot is empty) what these routes, saved or
+    not, still have to read first. Writes nothing."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        try:
+            check_routes(body.routes, {i for (i,) in db.query(ScriptFile.id)})
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        runner = _optional_runner(request, project, "reading_order") or _prepare_runners(request, project)[0]
+    return {"id": start_check(ctx, body.routes, runner, guard=is_guarded(request.app.state.settings, runner))}
+
+
+@router.get("/routes/order/{check_id}")
+def poll_reading_order(check_id: str, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    if (state := get_check(ctx.slug, check_id)) is None:
+        raise HTTPException(status_code=404, detail=NO_CHECK)
+    return state
+
+
+@router.post("/routes/order/{check_id}/stop")
+def stop_reading_order(check_id: str, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    if not stop_check(ctx.slug, check_id):
+        raise HTTPException(status_code=404, detail=NO_CHECK)
+    return {"stopped": True}
 
 
 def _queue_reference_job(

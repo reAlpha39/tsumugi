@@ -27,6 +27,24 @@ export interface StoryRoute {
   scripts: number[] // script file ids in story order
 }
 
+/** A route takes another one for granted: a line of its own says so. */
+export interface ReadFirstLink {
+  route: string
+  reads: string
+  line_id: number
+  quote: string
+  why: string
+}
+
+/** A Check reading order. `answers`: calls done so far. `unproven`: named by the runner without a line that shows it, so not added. */
+export interface OrderCheck {
+  done: boolean
+  answers: number
+  error: string | null
+  links: ReadFirstLink[]
+  unproven: Pick<ReadFirstLink, 'route' | 'reads'>[]
+}
+
 export interface ProjectOut {
   id: string // the slug
   title: string

@@ -1,9 +1,12 @@
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from app.db.models import Character, Line, Project, ScriptFile
 from app.importer import ORPHANED
+from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.engines.bgi.helpers import END, bgi_script, leave_if, play
 
 NANA = {"name": "Nana", "before": [], "scripts": [1]}
@@ -145,3 +148,176 @@ def test_suggest_reads_the_flow_scripts_a_bgi_extraction_kept(client, project_sl
 
 def test_suggest_for_an_unknown_project_is_404(client):
     assert client.get("/api/projects/nope/routes/suggest").status_code == 404
+
+
+class OrderRunner:
+    """Answers the reading-order question from a function of the request; remembers what it was asked."""
+
+    author, name, max_concurrency = "fake", "fake", 1
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def translate(self, request, on_retry=None):
+        self.asked.append(request)
+        return RunnerResult(self.answer(request), 10, 5, 1, "fake")
+
+
+def _checked(client, slug, routes):
+    """Starts a check and follows it to its end, as the page does."""
+    url = f"/api/projects/{slug}/routes/order"
+    started = client.post(url, json={"routes": routes})
+    assert started.status_code == 200
+    for _ in range(500):
+        state = client.get(f"{url}/{started.json()['id']}").json()
+        if state["done"]:
+            return state
+        time.sleep(0.01)
+    raise AssertionError("the check did not end")
+
+
+def _story(db):
+    """Two routes; the second one's only line looks back on the first."""
+    main, vin = _script(db, "scenario/main.ks", 1), _script(db, "scenario/vin.ks", 1)
+    line = db.query(Line).filter_by(file_id=vin).one()
+    line.source_raw = "二つの世界を、この目で見てきた。"
+    db.commit()
+    return [{"name": "Main", "before": [], "scripts": [main]}, {"name": "Vin", "before": [], "scripts": [vin]}], line.id
+
+
+def _looks_back(request):
+    return {2: Reply("Looks back.", None, {"reads": [{"part": 1, "quote": "二つの世界を、この目で見てきた。"}]})}
+
+
+def test_the_reading_order_of_unsaved_routes_is_checked_and_nothing_is_saved(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, line_id = _story(db)
+    runner = OrderRunner(_looks_back)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    assert _checked(client, project_slug, routes) == {
+        "done": True, "answers": 3, "error": None, "unproven": [],
+        "links": [{"route": "Vin", "reads": "Main", "line_id": line_id, "why": "Looks back.", "quote": "二つの世界を、この目で見てきた。"}],
+    }
+    assert len(runner.asked) == 3 and client.get(f"/api/projects/{project_slug}").json()["routes"] == []
+
+
+def test_what_the_runner_names_without_a_line_that_shows_it_is_told(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+    made_up = OrderRunner(lambda request: {2: Reply("Later.", None, {"reads": [{"part": 1, "quote": "どこにもない一行です。"}]})})
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: made_up)
+    answer = _checked(client, project_slug, routes)
+    assert answer["links"] == [] and answer["unproven"] == [{"route": "Vin", "reads": "Main"}]
+
+
+def test_a_prompt_the_runner_blocks_is_sent_again_without_its_explicit_lines(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+        db.add(Line(file_id=routes[0]["scripts"][0], ordinal=5, line_type="narration", source_raw="セックスした。", source_hash="h", status="untranslated"))
+        db.commit()
+
+    def answer(request):
+        if "セックス" in request.user:
+            raise RunnerError("blocked by the prompt filter", reason="blocked")
+        return _looks_back(request)
+
+    runner = OrderRunner(answer)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    assert len(_checked(client, project_slug, routes)["links"]) == 1
+    assert len(runner.asked) == 4  # refused, the first read, the second read twice
+
+
+@pytest.mark.parametrize("said", ["セックスした。", "セック[wait time=100]スした。"])  # the second is whole only without its code
+def test_a_second_read_the_runner_blocks_starts_over_without_the_explicit_lines(client, project_slug, db_for, monkeypatch, said):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+        vin = routes[1]["scripts"][0]
+        db.add_all(Line(file_id=vin, ordinal=n, line_type="narration", source_raw="雪が降り続いていた。" * 5, source_hash="h", status="untranslated") for n in range(5, 505) if n != 300)
+        db.add(Line(file_id=vin, ordinal=300, line_type="narration", source_raw=said, source_hash="h", status="untranslated"))  # too deep for the first read
+        db.commit()
+
+    def answer(request):
+        if "セックス" in request.user:
+            raise RunnerError("blocked by the prompt filter", reason="blocked")
+        return _looks_back(request)
+
+    runner = OrderRunner(answer)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    assert [link["reads"] for link in _checked(client, project_slug, routes)["links"]] == ["Main"]
+    assert ["セックス" in request.user for request in runner.asked] == [False, True, False, False, False]
+
+
+def test_a_check_without_a_runner_or_with_one_that_fails_says_so(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+    url = f"/api/projects/{project_slug}/routes/order"
+    assert client.post(url, json={"routes": routes}).status_code == 409
+
+    def fails(request):
+        raise RunnerError("quota used up", reason="quota")
+
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: OrderRunner(fails))
+    failed = _checked(client, project_slug, routes)
+    assert "quota used up" in failed["error"] and failed["links"] == []
+
+
+def test_the_check_asks_the_runner_of_its_own_slot_and_the_reference_runner_without_one(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+    own, reference = OrderRunner(_looks_back), OrderRunner(_looks_back)
+    asked_for = []
+    monkeypatch.setattr("app.api.setup.runner_for", lambda settings, project, stage: asked_for.append(stage) or own)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: reference)
+    patched = client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"reading_order": "own"}})
+    assert patched.status_code == 200
+    _checked(client, project_slug, routes)
+    assert asked_for == ["reading_order"] and (len(own.asked), len(reference.asked)) == (3, 0)
+
+    client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"reading_order": ""}})  # Same as Reference
+    _checked(client, project_slug, routes)
+    assert (len(own.asked), len(reference.asked)) == (3, 3)
+
+
+def test_a_check_whose_own_runner_is_gone_says_so_and_asks_no_other(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+    reference = OrderRunner(_looks_back)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: reference)
+    client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"reading_order": "gone"}})
+    refused = client.post(f"/api/projects/{project_slug}/routes/order", json={"routes": routes})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "no reading order runner") and reference.asked == []
+
+
+def test_stop_ends_a_check_and_a_new_one_takes_the_place_of_the_last(client, project_slug, db_for, monkeypatch):
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+    url, reached, go_on = f"/api/projects/{project_slug}/routes/order", threading.Semaphore(0), threading.Event()
+
+    def waits(request):
+        reached.release()
+        go_on.wait(5)
+        return _looks_back(request)
+
+    runner = OrderRunner(waits)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    first = client.post(url, json={"routes": routes}).json()["id"]
+    assert reached.acquire(timeout=5) and client.get(f"{url}/{first}").json()["done"] is False
+    assert client.delete(f"/api/projects/{project_slug}").status_code == 409
+    second = client.post(url, json={"routes": routes}).json()["id"]
+    assert reached.acquire(timeout=5) and client.get(f"{url}/{first}").status_code == 404
+    assert client.post(f"{url}/{first}/stop").status_code == 404
+    assert client.post(f"{url}/{second}/stop").json() == {"stopped": True}
+    go_on.set()
+    for _ in range(500):
+        if (state := client.get(f"{url}/{second}").json())["done"]:
+            break
+        time.sleep(0.01)
+    assert state["done"] and state["links"] == [] and "stopped" in state["error"] and len(runner.asked) == 2
+
+
+def test_routes_that_wait_for_each_other_are_refused_before_a_runner_is_asked(client, project_slug, monkeypatch):
+    runner = OrderRunner(_looks_back)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    routes = [{"name": "A", "before": ["B"]}, {"name": "B", "before": ["A"]}]
+    refused = client.post(f"/api/projects/{project_slug}/routes/order", json={"routes": routes})
+    assert refused.status_code == 422 and refused.json()["detail"] == '"A" and "B" wait for each other.' and runner.asked == []

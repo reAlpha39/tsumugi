@@ -25,6 +25,7 @@ from app.core.security import require_host
 from app.db.session import has_live_job, open_db
 from app.translation.prepare_style import BASE_GUIDE_CUT, BASE_STYLE_GUIDE, base_style_guide_text
 from app.translation.runners import is_openrouter
+from app.translation.order_check import has_active_check
 from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/settings")
@@ -264,7 +265,7 @@ def _check_new_workspace(app: FastAPI, root: Path) -> None:
     if not root.is_absolute() or (root.exists() and not root.is_dir()):
         raise HTTPException(status_code=422, detail="Workspace root must be the full path to a folder")
     try:
-        busy = app.state.assistant_turns.busy() or has_active_try() or has_live_job()
+        busy = app.state.assistant_turns.busy() or has_active_try() or has_active_check() or has_live_job()
     except SQLAlchemyError:
         if app.state.settings.workspace_root.is_dir():
             raise

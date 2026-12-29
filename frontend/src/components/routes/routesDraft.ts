@@ -1,4 +1,4 @@
-import type { FileOut, StoryRoute } from '../../types'
+import type { FileOut, ReadFirstLink, StoryRoute } from '../../types'
 
 /** A route being edited. `before` holds the keys ticked under "Read first", so a rename changes nothing else. */
 export interface DraftRoute {
@@ -89,6 +89,21 @@ export const setReadFirst = (draft: DraftRoute[], key: number, other: number, on
     const rest = before.filter((k) => k !== other)
     return { before: on ? [...rest, other] : rest }
   })
+
+/** Why a route reads another one first: a line of it that takes the other one for granted. */
+export interface Reason extends Pick<ReadFirstLink, 'line_id' | 'quote' | 'why'> {
+  key: number
+  other: number
+}
+
+/** The links as keys of the draft, which a later rename does not change. */
+export const toReasons = (draft: DraftRoute[], links: ReadFirstLink[]): Reason[] => {
+  const keyOf = new Map(draft.map((route) => [route.name.trim(), route.key]))
+  return links.flatMap(({ route, reads, ...rest }) => {
+    const [key, other] = [keyOf.get(route), keyOf.get(reads)]
+    return key === undefined || other === undefined ? [] : [{ key, other, ...rest }]
+  })
+}
 
 /** Puts a script at the place `to` of its route. A place the route does not have changes nothing. */
 export const moveScript = (draft: DraftRoute[], key: number, script: number, to: number): DraftRoute[] =>
