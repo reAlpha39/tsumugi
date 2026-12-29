@@ -177,7 +177,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     if include_route_review:
         stages.append({
             "key": "route_review",
-            "label": "Route review",
+            "label": "Read-through",
             "state": get_state("route_review"),
             "done": stage_counts.get("route_review", 0),
             "total": (summary.get("route_review") or {}).get("selected"),

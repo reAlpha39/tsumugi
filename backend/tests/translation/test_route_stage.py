@@ -88,7 +88,7 @@ def test_every_line_is_saved_as_a_review_with_its_reason(world, codex, nana):
     [first, *_] = world.log("chunk_sent")
     assert first.startswith("Nana: message 1 of 3 sent: nana_01.ks, lines 0 to 89, cx (gpt-6.2-sol)")
     assert len(world.log("reply")) == 3 and world.log("rewrote") == [f"Rewrote #{nana[0]}"]
-    assert world.log()[-1] == "Route review: 270 lines, 269 kept, 1 rewritten, 0 restored, 0 flagged"
+    assert world.log()[-1] == "Read-through: 270 lines, 269 kept, 1 rewritten, 0 restored, 0 flagged"
     assert world.job.summary["route_review"]["selected"] == 270 and "route_review" in world.job.summary["stage_starts"]
     assert world.job.chunks_done == world.job.chunks_total == 3
     assert world.accounted(nana) == []
@@ -424,7 +424,7 @@ def test_a_run_whose_only_lines_no_longer_parse_says_so(world, codex):
     world.route("Nana", ids)
     assert world.run() == "done"
     assert codex.calls == []
-    assert world.log("route_review_queued") == ["Route review: no line to read"]
+    assert world.log("route_review_queued") == ["Read-through: no line to read"]
     [skipped] = world.log()
     assert skipped.startswith("Skipped 2 lines whose source no longer parses")
 

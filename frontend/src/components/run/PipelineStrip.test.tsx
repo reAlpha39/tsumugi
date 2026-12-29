@@ -93,16 +93,16 @@ test('Fluency sits between Review and QC with its own count, highlighted while c
   expect(items).toEqual(['Draft 10 of 10', 'Review 10 of 10', 'Fluency 3 of 10', 'QC 0 checked'])
 })
 
-test('Route review shows its count between Auto-fix and Re-review, highlighted while current', () => {
+test('Read-through shows its count between Auto-fix and Re-review, highlighted while current', () => {
   const stages: JobStage[] = [
     { key: 'autofix', label: 'Auto-fix', state: 'done', done: 2, total: 2 },
-    { key: 'route_review', label: 'Route review', state: 'current', done: 412, total: 1457 },
+    { key: 'route_review', label: 'Read-through', state: 'current', done: 412, total: 1457 },
     { key: 'rereview', label: 'Re-review', state: 'waiting', done: 0, total: 5 },
   ]
   render(<PipelineStrip job={job({ status: 'running', stages })} />)
 
-  expect(screen.getByText('Route review 412 of 1,457')).toHaveClass('bg-indigo-tint', 'text-indigo')
-  expect(screen.getAllByText(/ of /).map((el) => el.textContent)).toEqual(['Auto-fix 2 of 2', 'Route review 412 of 1,457', 'Re-review 0 of 5'])
+  expect(screen.getByText('Read-through 412 of 1,457')).toHaveClass('bg-indigo-tint', 'text-indigo')
+  expect(screen.getAllByText(/ of /).map((el) => el.textContent)).toEqual(['Auto-fix 2 of 2', 'Read-through 412 of 1,457', 'Re-review 0 of 5'])
 })
 
 test('Escalate comes last, after Re-review, with its own count, highlighted while current', () => {

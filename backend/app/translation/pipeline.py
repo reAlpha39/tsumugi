@@ -2288,7 +2288,7 @@ def _end_stage(ctx: ProjectContext, run: _Run, stage: str, logged: int) -> Outco
             label = "Re-review" if run.repairs_only else "Review"
             _record_stage_summary(db, job, run, "review", summary_key, label)
         elif stage == "route_review" and worked:
-            _record_stage_summary(db, job, run, "review", "route_review", "Route review")
+            _record_stage_summary(db, job, run, "review", "route_review", "Read-through")
         elif stage == "fluency" and worked:
             _record_stage_summary(db, job, run, "fluency", "fluency", "Fluency")
         elif stage == "escalate" and worked:

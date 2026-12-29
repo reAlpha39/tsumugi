@@ -27,9 +27,9 @@ test('the page has no help line', async () => {
   expect(screen.queryByText(/only after review/)).not.toBeInTheDocument()
 })
 
-test("the Route review row shows the project's switch and the number of its routes", async () => {
+test("the Read-through row shows the project's switch and the number of its routes", async () => {
   const route = (name: string) => ({ name, before: [], scripts: [] })
   renderPipelinePage({ stage_runners: { review: 'sol' }, route_review: true, routes: [route('Prologue'), route('Nana A'), route('Ran A')] })
-  expect(await screen.findByRole('switch', { name: 'Route review' })).toBeChecked()
+  expect(await screen.findByRole('switch', { name: 'Read-through' })).toBeChecked()
   expect(screen.getByRole('link', { name: 'Routes (3)' })).toHaveAttribute('href', '/p/s/reference?tab=routes')
 })

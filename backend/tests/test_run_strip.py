@@ -911,7 +911,7 @@ def test_each_stage_that_saves_reviews_counts_only_its_own(db, reaches_rereview)
     stages = [(s["key"], s["label"], s["done"], s["total"]) for s in strip_stages(db, job)][1:]
     assert stages == [
         ("review", "Review", 1, 1), ("qc", "QC", 4 if reaches_rereview else 3, None),
-        ("route_review", "Route review", 2, 3),
+        ("route_review", "Read-through", 2, 3),
         *([("rereview", "Re-review", 2, 2)] if reaches_rereview else []),
         ("escalate", "Escalate", 1, 2),
     ]
@@ -937,7 +937,7 @@ def test_route_review_waits_in_the_list_from_the_start_of_the_run(db):
 
     stages = strip_stages(db, job)
     assert [s["key"] for s in stages] == ["draft", "review", "qc", "route_review"]
-    assert stages[-1] == {"key": "route_review", "label": "Route review", "state": "waiting", "done": 0, "total": None}
+    assert stages[-1] == {"key": "route_review", "label": "Read-through", "state": "waiting", "done": 0, "total": None}
 
 
 @pytest.mark.parametrize(

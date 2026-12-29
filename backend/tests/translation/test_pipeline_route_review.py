@@ -191,7 +191,7 @@ def test_without_the_switch_or_without_routes_a_run_is_the_one_it_was(run, switc
 # --- the switch on ---
 
 
-TURNED_OFF = "lines not read with the route: Route review was turned off"
+TURNED_OFF = "lines not read with the route: Read-through was turned off"
 
 
 class Halting(Escalate):
@@ -596,7 +596,7 @@ def test_continue_refuses_to_go_on_with_a_run_s_routes_when_review_is_off(play, 
     play.set(routes=[])  # the run has its own copy
     play.use(review=None)
     reply = play.run.go_on(jid)
-    assert (reply.status_code, reply.json()["detail"]) == (409, "Route review needs a Review runner.")
+    assert (reply.status_code, reply.json()["detail"]) == (409, "Read-through needs a Review runner.")
     assert play.run.job(jid) == before and play.calls == []
     play.go_on(jid)
     play.assert_all_done(jid)

@@ -322,14 +322,14 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
           <span className="text-meta text-muted">Uses the Draft runner</span>
         </StageRow>
         <StageRow
-          name="Route review"
+          name="Read-through"
           description="Reads each route once in story order, in place of Review, Re-review and Escalate."
         >
           <button
             type="button"
             role="switch"
             aria-checked={readsRoutes}
-            aria-label="Route review"
+            aria-label="Read-through"
             aria-describedby={routeNoteId}
             aria-disabled={routeReviewBlocked || undefined} // not `disabled`: that would drop the keyboard focus
             onClick={() => void chooseRouteReview(!readsRoutes)}

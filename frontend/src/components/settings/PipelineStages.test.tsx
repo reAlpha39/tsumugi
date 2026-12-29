@@ -9,7 +9,7 @@ import type { RunnerView } from '../../types'
 import { PipelineStages } from './PipelineStages'
 import { findToast, mountToaster } from '../../test/toast'
 
-// The Route review row holds a link, so the component needs a router.
+// The Read-through row holds a link, so the component needs a router.
 const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter })
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
@@ -741,7 +741,7 @@ test('a saved fallback runner missing from the runners list warns', () => {
 test('stage rows read in pipeline order', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Route review', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Link routes'])
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Read-through', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Link routes'])
 })
 
 test('a stage row carries no number and no on or off label', () => {

@@ -122,6 +122,7 @@ UI names changed; code ids did not. When docs or code say the old name, it is th
 | Scripts | All lines (`AllLinesPage`) | `/p/<slug>/lines` |
 | Group scripts | Suggest routes (`suggest_routes`) | `/p/<slug>/reference?tab=routes` |
 | Link routes | Check reading order (slot `reading_order`, `order_check.py`, `route_order.py`) | `/p/<slug>/reference?tab=routes` |
+| Read-through | Route review (`route_review`, `route_stage.py`) | a stage of the Pipeline |
 | raw scripts | extracted scripts (`extracted_dir`, `GetScriptsPanel`) | |
 | Extract with bundled tools | Cxdec extract (`POST /extract/cxdec`, method `cxdec`, `cxdec-work`) | |
 

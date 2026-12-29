@@ -35,7 +35,7 @@ function Note({ event }: { event: EventOut }) {
   )
   if (!note && !change) return null
   return (
-    <div className={`mt-1 ml-42 @max-[480px]:ml-0 border-l-2 pl-3 ${event.kind === 'failed' ? 'border-crimson/40' : stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-43 @max-[480px]:ml-0 border-l-2 pl-3 ${event.kind === 'failed' ? 'border-crimson/40' : stageOf(event.stage).bar}`}>
       {note && <p>{note}</p>}
       {change && <HistoryDiff diff={change} />}
     </div>
@@ -68,7 +68,7 @@ function Detail({ event, folded = false }: { event: EventOut; folded?: boolean }
   if (!detail) return null
   const text = <p className="whitespace-pre-wrap text-muted"><BreakableText text={detail} /></p>
   return (
-    <div className={`mt-1 ml-42 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-43 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {folded ? (
         <details>
           <summary className="cursor-pointer text-meta text-muted hover:text-ink">Show more</summary>
@@ -96,8 +96,8 @@ export const EventRow = memo(function EventRow({
     <li className="py-1">
       <div className="flex gap-3 @max-[480px]:flex-wrap">
         <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
-        {/* As wide as "Route review" needs; the ml-42 of the notes is this column, the time and the two gaps. */}
-        <span className={`w-20 shrink-0 break-words font-medium ${stage.text}`}>{stage.label}</span>
+        {/* As wide as "Read-through" needs; the ml-43 of the notes is this column, the time and the two gaps. */}
+        <span className={`w-21 shrink-0 break-words font-medium ${stage.text}`}>{stage.label}</span>
         <span className={`min-w-0 @max-[480px]:basis-full ${MESSAGE_TEXT[event.kind] ?? ''}`}>
           <Message event={event} slug={slug} />
         </span>
@@ -105,7 +105,7 @@ export const EventRow = memo(function EventRow({
       {event.decision && <Note event={event} />}
       {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && <Detail event={event} />}
       {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && (
-        <div className="ml-42 @max-[480px]:ml-0">
+        <div className="ml-43 @max-[480px]:ml-0">
           <FailureDiagnostics data={event.data.diagnostics} slug={slug} />
         </div>
       )}

@@ -81,7 +81,7 @@ def test_start_run_is_refused_like_the_page_when_review_is_off_and_routes_wait(s
                                   'stage_runners': {'draft': 'd'}})
         db.commit()
     result, _, ok = invoke(app, ctx, 'start_run', {'reason': 'read the routes'})
-    assert ok is False and result == {'error': '409: Route review needs a Review runner.'}
+    assert ok is False and result == {'error': '409: Read-through needs a Review runner.'}
 
 
 def test_start_run_when_a_run_is_active_is_the_routes_409_as_tool_error(setup, make_job_ctx, monkeypatch):

@@ -485,7 +485,7 @@ def _begin(
             count = sum(not files.isdisjoint(route["scripts"]) for route in routes)
             what = f"{_lines(len(lines))} in {'1 route' if count == 1 else f'{count} routes'}"
             pipeline._prepare_pipeline_stage(db, job, STAGE, lines, skipped, MESSAGE_ROWS, paths,
-                                             f"Route review: {what if lines else 'no line to read'}", STAGE,
+                                             f"Read-through: {what if lines else 'no line to read'}", STAGE,
                                              chunks=[], continued=continued)
         else:
             job.summary = {**job.summary, STAGE: {"selected": len(continued.answered) if continued else 0}}
@@ -531,6 +531,6 @@ def tell_switched_off(ctx: ProjectContext, job_id: int) -> None:
         lines, _ = select_route_lines(db, job)
         ids = frozenset(line.id for line in lines)
         if unread := ids - answered_in_run(db, job, ids, "review"):
-            record(db, job_id, STAGE, "info", f"{_lines(len(unread))} {UNREAD}: Route review was turned off",
+            record(db, job_id, STAGE, "info", f"{_lines(len(unread))} {UNREAD}: Read-through was turned off",
                    line_ids=sorted(unread))
             db.commit()

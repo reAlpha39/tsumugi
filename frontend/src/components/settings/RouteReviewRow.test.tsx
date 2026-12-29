@@ -22,7 +22,7 @@ function renderStages(props: Partial<ComponentProps<typeof PipelineStages>> = {}
     { wrapper: MemoryRouter },
   )
 }
-const toggle = () => screen.getByRole('switch', { name: 'Route review' })
+const toggle = () => screen.getByRole('switch', { name: 'Read-through' })
 const row = () => within(toggle().closest('.grid') as HTMLElement)
 /** Off for a click but never natively disabled, which would drop the keyboard focus. */
 const expectBlocked = (blocked: boolean) => {

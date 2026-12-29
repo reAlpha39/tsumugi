@@ -249,7 +249,7 @@ def _refuse_routes_without_review(options: dict, scope: dict, review: Runner | N
     file_ids = scope.get("file_ids")
     in_scope = scripts if file_ids is None else scripts.intersection(file_ids)  # no scope takes every script
     if in_scope:
-        raise HTTPException(status_code=409, detail="Route review needs a Review runner.")
+        raise HTTPException(status_code=409, detail="Read-through needs a Review runner.")
 
 
 def _runner_records(runners: dict[str, Runner | None], *, pipeline: bool) -> dict[str, dict[str, str]]:

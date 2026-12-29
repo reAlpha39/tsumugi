@@ -30,10 +30,10 @@ test('lists every stage with its count and marks done and current ones', () => {
   expect(items[3]).not.toHaveAttribute('aria-current')
 })
 
-test('Route review is listed with its count', () => {
-  render(<StageList job={job({ status: 'running', stages: [stage('route_review', 'Route review', 'current', 412, 1457)] })} />)
+test('Read-through is listed with its count', () => {
+  render(<StageList job={job({ status: 'running', stages: [stage('route_review', 'Read-through', 'current', 412, 1457)] })} />)
   const item = screen.getByRole('listitem')
-  expect(item).toHaveTextContent('Route review412 of 1,457')
+  expect(item).toHaveTextContent('Read-through412 of 1,457')
   expect(item).toHaveAttribute('aria-current', 'step')
 })
 

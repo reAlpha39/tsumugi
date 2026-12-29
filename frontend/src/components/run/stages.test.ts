@@ -7,8 +7,8 @@ describe('stageOf', () => {
     expect(stageOf('rereview_check').label).toBe('Verify')
   })
 
-  test('Route review has the label and colours of Re-review', () => {
-    expect(stageOf('route_review')).toEqual({ ...stageOf('rereview'), label: 'Route review' })
+  test('Read-through has the label and colours of Re-review', () => {
+    expect(stageOf('route_review')).toEqual({ ...stageOf('rereview'), label: 'Read-through' })
   })
 
   test('a copy of a repeated scene is named for what it is', () => {

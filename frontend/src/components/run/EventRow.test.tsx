@@ -30,10 +30,10 @@ describe('EventRow', () => {
     expect(screen.getByText('QC')).toBeInTheDocument()
   })
 
-  test('shows Route review for stage route_review, coloured like the other agent stages', () => {
+  test('shows Read-through for stage route_review, coloured like the other agent stages', () => {
     renderRow(ev({ stage: 'route_review', message: '180 lines in 2 routes' }))
 
-    expect(screen.getByText('Route review')).toHaveClass('text-indigo')
+    expect(screen.getByText('Read-through')).toHaveClass('text-indigo')
   })
 
   test("a fallback event's message has class text-indigo", () => {
@@ -266,7 +266,7 @@ describe('EventRow', () => {
       expect(note.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       const bar = note.parentElement as HTMLElement
       expect(bar).toContainElement(group)
-      expect(bar).toHaveClass('ml-42', 'border-l-2', 'border-indigo')
+      expect(bar).toHaveClass('ml-43', 'border-l-2', 'border-indigo')
     })
 
     test('a repair with a diff and no note still shows the diff', () => {
@@ -346,7 +346,7 @@ test('stacks the message and unindents notes and details in a narrow log', () =>
   const message = screen.getByText('A message')
   expect(message.parentElement).toHaveClass('@max-[480px]:flex-wrap')
   expect(message).toHaveClass('@max-[480px]:basis-full')
-  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-42', '@max-[480px]:ml-0')
+  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-43', '@max-[480px]:ml-0')
 })
 
 test('only paths and identifiers can break inside a token in messages and details', () => {

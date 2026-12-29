@@ -998,7 +998,7 @@ def test_unknown_review_runner_is_409_before_job(client, project_slug):
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
 
 
-NEEDS_REVIEW = "Route review needs a Review runner."
+NEEDS_REVIEW = "Read-through needs a Review runner."
 
 
 @pytest.fixture
