@@ -63,7 +63,11 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         summary, "fluency"
     )
     include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
-    include_route_review = "route_review" in summary and not _selected_nothing(summary, "route_review")
+    # Known when the run starts, like Review and Fluency: it runs on the Review runner over the routes the run saved
+    will_route_review = options.get("review") and options.get("route_review") and options.get("routes")
+    include_route_review = bool(will_route_review or "route_review" in summary) and not _selected_nothing(
+        summary, "route_review"
+    )
     include_rereview = "rereview" in summary and not _selected_nothing(summary, "rereview")
     # Like auto-fix and re-review, and unlike review and fluency: a run with an escalate runner and nothing to escalate shows no item
     include_escalate = "escalate" in summary and not _selected_nothing(summary, "escalate")
@@ -176,7 +180,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "label": "Route review",
             "state": get_state("route_review"),
             "done": stage_counts.get("route_review", 0),
-            "total": summary["route_review"].get("selected"),
+            "total": (summary.get("route_review") or {}).get("selected"),
         })
 
     # 7. Re-review

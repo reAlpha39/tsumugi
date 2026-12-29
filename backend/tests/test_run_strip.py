@@ -927,5 +927,45 @@ def test_route_review_is_current_before_the_later_stages_and_hidden_without_line
     assert [s["key"] for s in strip_stages(db, job)] == ["qc"]
 
 
+_ROUTE_OPTIONS = {"review": True, "route_review": True, "routes": [{"name": "Common", "scripts": [1]}]}
+
+
+def test_route_review_waits_in_the_list_from_the_start_of_the_run(db):
+    job = Job(stage="draft", status="running", options=_ROUTE_OPTIONS, summary={"draft": {"selected": 5}})
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [s["key"] for s in stages] == ["draft", "review", "qc", "route_review"]
+    assert stages[-1] == {"key": "route_review", "label": "Route review", "state": "waiting", "done": 0, "total": None}
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"route_review": False},  # switched off before the run was continued
+        {"routes": []},
+        {"review": False},  # it runs on the Review runner, so without one the stage never starts
+    ],
+)
+def test_route_review_that_will_not_run_has_no_item(db, changed):
+    job = Job(
+        stage="draft", status="running", options={**_ROUTE_OPTIONS, **changed}, summary={"draft": {"selected": 5}}
+    )
+    db.add(job)
+    db.flush()
+
+    assert "route_review" not in [s["key"] for s in strip_stages(db, job)]
+
+
+def test_route_review_in_options_that_selected_zero_lines_has_no_item(db):
+    summary = {"draft": {"selected": 5}, "route_review": {"selected": 0}}
+    job = Job(stage="draft", status="running", options=_ROUTE_OPTIONS, summary=summary)
+    db.add(job)
+    db.flush()
+
+    assert "route_review" not in [s["key"] for s in strip_stages(db, job)]
+
+
 def test_the_strip_and_the_run_have_the_stages_in_the_same_order():
     assert tuple(run_strip._PIPELINE_ORDER) == PIPELINE_ORDER
