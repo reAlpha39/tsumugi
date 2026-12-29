@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { answerQuota, ApiError } from '../../services/api'
+import { answerQuota } from '../../services/api'
+import { detailMessage } from '../common/errors'
+import { showError } from '../common/toast'
 import type { RunStatus } from './useRunStatus'
 
 const currentDate = () => new Date()
@@ -15,7 +17,6 @@ export function QuotaDialog({ slug, status, now = currentDate }: { slug: string;
 function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus; now: () => Date }) {
   const [time, setTime] = useState(now)
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
 
   useEffect(() => {
     const remaining = new Date(status.quota!.resets_at).getTime() - now().getTime()
@@ -36,11 +37,10 @@ function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus;
 
   async function choose(choice: 'wait' | 'fallback') {
     setPending(true)
-    setError('')
     try {
       await answerQuota(slug, status.jobId!, choice)
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail ?? err.message : String(err))
+      showError(detailMessage(err, 'Could not answer the quota question.'))
     } finally {
       setPending(false)
     }
@@ -57,7 +57,6 @@ function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus;
         <button type="button" disabled={pending} onClick={() => void choose('wait')} className="rounded-control border border-rule px-3 py-1.5 text-body disabled:opacity-50">Keep waiting</button>
         {quota.fallback && <button type="button" disabled={pending} onClick={() => void choose('fallback')} className="rounded-control bg-indigo-solid px-3 py-1.5 text-body text-white disabled:opacity-50">Use {quota.fallback} until then</button>}
       </div>}
-      {error && <p className="mt-2 text-meta text-crimson">{error}</p>}
     </section>
   )
 }

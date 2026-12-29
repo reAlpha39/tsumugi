@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { ApiError, dismissQcIssue, fixPunctuation } from '../../services/api'
 import type { LineOut } from '../../types'
 import { secondaryButton } from '../common/buttons'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 export interface QcIssueActionsProps {
   slug: string
@@ -15,9 +15,9 @@ export interface QcIssueActionsProps {
   /** Disables both buttons. */
   disabled?: boolean
   fixDisabled?: boolean
-  /** Why Fix is disabled, shown as its tooltip. */
-  fixTitle?: string
   dismissDisabled?: boolean
+  /** Why a held button is held, shown as its tooltip. */
+  heldTitle?: string
   /** True when a call starts and false when it settles, so a parent can hold its own actions meanwhile. */
   onBusy?: (busy: boolean) => void
   onChanged: (line: LineOut, action?: 'fix' | 'dismiss') => void
@@ -35,8 +35,8 @@ export function QcIssueActions({
   severity,
   disabled = false,
   fixDisabled = false,
-  fixTitle,
   dismissDisabled = false,
+  heldTitle,
   onBusy,
   onChanged,
 }: QcIssueActionsProps) {
@@ -56,6 +56,7 @@ export function QcIssueActions({
     onBusy?.(true)
     try {
       onChanged(await call(), action)
+      showSuccess(action === 'fix' ? 'Punctuation fixed.' : 'Issue dismissed.')
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
       showError(detail || failure)
@@ -74,7 +75,7 @@ export function QcIssueActions({
             type="button"
             className={buttonStyle}
             disabled={fixBlocked || inFlight}
-            title={fixDisabled ? fixTitle : undefined}
+            title={fixDisabled ? heldTitle : undefined}
             onClick={() =>
               void run('fix', fixBlocked, () => fixPunctuation(slug, lineId), 'Could not fix punctuation.')
             }
@@ -87,6 +88,7 @@ export function QcIssueActions({
           className={buttonStyle}
           aria-label={`Dismiss: ${message}`}
           disabled={dismissBlocked || inFlight}
+          title={dismissDisabled ? heldTitle : undefined}
           onClick={() =>
             void run(
               'dismiss',

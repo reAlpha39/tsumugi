@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { detail, line } from '../../test/factories'
 import type { LineOut } from '../../types'
 import { NeedsDetail } from './NeedsDetail'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 describe('NeedsDetail Auto-fix', () => {
   const qcWarn = {
@@ -14,9 +15,6 @@ describe('NeedsDetail Auto-fix', () => {
   }
 
   const qcReasons = [{ kind: 'qc' as const, label: 'Punctuation', message: 'Fullwidth punctuation' }]
-  const punctuationReasons = [
-    { kind: 'qc' as const, label: 'Punctuation', message: 'Fullwidth punctuation', rule: 'JP_PUNCTUATION', key: '', severity: 'warning' as const },
-  ]
   const renderDetail = () =>
     render(<NeedsDetail slug="s" lineId={1} onDone={vi.fn()} draft={null} onDraft={vi.fn()} />)
 
@@ -226,14 +224,14 @@ describe('NeedsDetail Auto-fix', () => {
         lineId={1}
         onDone={onDone}
         onRetranslated={onRetranslated}
-        draft="unsaved draft"
+        draft={null}
         onDraft={onDraft}
       />,
     )
     const button = await screen.findByRole('button', { name: 'Auto-fix' })
     await userEvent.click(button)
 
-    expect(await screen.findByText('Auto-fix: recheck found 1 warning')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Line 1: Auto-fix: recheck found 1 warning')
     // Changes nothing else:
     expect(onDone).not.toHaveBeenCalled()
     expect(onRetranslated).not.toHaveBeenCalled()
@@ -257,7 +255,7 @@ describe('NeedsDetail Auto-fix', () => {
     })
     renderDetail()
     await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
-    await screen.findByText(/^Auto-fix: /)
+    await screen.findByText(/^Line 1: Auto-fix: /)
     await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
   })
 
@@ -265,47 +263,15 @@ describe('NeedsDetail Auto-fix', () => {
     ['a note', 'recheck found 1 warning', 'Auto-fix: recheck found 1 warning'],
     ['no note', null, 'Auto-fix kept the old text.'],
     ['an empty note', '', 'Auto-fix kept the old text.'],
-  ])('a kept result with %s reads %j as a muted status, never "null"', async (_name, note, expected) => {
+  ])('a kept result with %s reads %j as an info toast, never "null"', async (_name, note, expected) => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
     )
     vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note })
     renderDetail()
     await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
-    const status = await screen.findByRole('status')
-    expect(status).toHaveTextContent(new RegExp(`^${expected.replace(/[.]/g, '\\.')}$`))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  test('the kept message clears on the next action', async () => {
-    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
-      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
-    )
-    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note: 'nothing better' })
-    vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1, { translation: 'Hi again', ...qcWarn }))
-    renderDetail()
-    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
-    await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
-    await waitFor(() => expect(api.retranslateLine).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  })
-
-  test.each([
-    ['Fix punctuation', 'Fix punctuation', 'fixPunctuation'],
-    ['Dismiss', 'Dismiss: Fullwidth punctuation', 'dismissQcIssue'],
-  ] as const)('the kept message clears after %s', async (_name, buttonName, apiName) => {
-    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
-      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: punctuationReasons }),
-    )
-    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note: 'nothing better' })
-    const qcCall = vi.spyOn(api, apiName).mockResolvedValue(line(1, { translation: 'Hi' }))
-    renderDetail()
-    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
-    await userEvent.click(screen.getByRole('button', { name: buttonName }))
-    await waitFor(() => expect(qcCall).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+    expect(await findToast()).toHaveTextContent(`Line 1: ${expected}`)
+    expect(toastTone()).toBe('info')
   })
 
   test('Alt+Q on a clean line does nothing', async () => {
@@ -383,7 +349,7 @@ describe('NeedsDetail Auto-fix', () => {
     expect(button).toHaveAttribute('title', 'Nothing to fix: no open QC issue')
   })
 
-  test('Auto-fix has no title when it is enabled, or disabled only because another action is busy', async () => {
+  test('Auto-fix names its key when it is enabled, and has no title while another action is busy', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
     )
@@ -396,7 +362,7 @@ describe('NeedsDetail Auto-fix', () => {
     renderDetail()
     const button = await screen.findByRole('button', { name: 'Auto-fix' })
     expect(button).toBeEnabled()
-    expect(button).not.toHaveAttribute('title')
+    expect(button).toHaveAttribute('title', 'Alt+Q')
 
     await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
     expect(button).toBeDisabled()
@@ -437,7 +403,7 @@ describe('NeedsDetail Auto-fix', () => {
         lineId={1}
         onDone={onDone}
         onRetranslated={onRetranslated}
-        draft="old text"
+        draft={null}
         onDraft={onDraft}
       />,
     )
@@ -445,7 +411,6 @@ describe('NeedsDetail Auto-fix', () => {
     await userEvent.click(button)
 
     await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(2))
-    expect(onDraft).toHaveBeenCalledWith(null)
     expect(onRetranslated).toHaveBeenCalledTimes(1)
     expect(onDone).not.toHaveBeenCalled()
   })
@@ -468,6 +433,119 @@ describe('NeedsDetail Auto-fix', () => {
     )
     await screen.findByRole('button', { name: 'Auto-fix' })
     expect(screen.queryByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes')).toBeNull()
+  })
+})
+
+describe('NeedsDetail with an unsaved edit', () => {
+  const warned = {
+    qc_status: 'warning' as const,
+    qc_issues: [{ rule: 'JP_PUNCTUATION', message: 'Fullwidth punctuation', severity: 'warning' as const }],
+  }
+  const reasons = [
+    { kind: 'qc' as const, label: 'Punctuation', message: 'Fullwidth punctuation', rule: 'JP_PUNCTUATION', key: '', severity: 'warning' as const },
+  ]
+  const HELD = 'Approve or discard your edit first'
+  const props = { slug: 's', lineId: 1, onDone: vi.fn() }
+
+  beforeEach(() => {
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+    vi.spyOn(api, 'previewLine').mockResolvedValue({ ...line(1).preview, lines: ['Mine'] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { translation: 'Hi', ...warned }), reasons }))
+  })
+
+  test('holds everything that would replace the text or drop the line, and says why', async () => {
+    render(<NeedsDetail {...props} draft="Mine" onDraft={vi.fn()} />)
+    for (const name of ['Re-translate', 'Auto-fix', 'Fix punctuation', 'Dismiss: Fullwidth punctuation']) {
+      const button = await screen.findByRole('button', { name })
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('title', HELD)
+    }
+    expect(screen.getByRole('button', { name: 'Approve and next' })).toBeEnabled()
+  })
+
+  test('Alt+R and Alt+Q in the box do not replace it', async () => {
+    const retranslate = vi.spyOn(api, 'retranslateLine')
+    const autofix = vi.spyOn(api, 'autofixLine')
+    render(<NeedsDetail {...props} draft="Mine" onDraft={vi.fn()} />)
+    const box = await screen.findByRole('textbox', { name: 'Translation' })
+    fireEvent.keyDown(box, { code: 'KeyR', altKey: true })
+    fireEvent.keyDown(box, { code: 'KeyQ', altKey: true })
+    expect(retranslate).not.toHaveBeenCalled()
+    expect(autofix).not.toHaveBeenCalled()
+  })
+
+  test('is marked, and Discard edit drops it', async () => {
+    const onDraft = vi.fn()
+    const { rerender } = render(<NeedsDetail {...props} draft="Mine" onDraft={onDraft} />)
+    expect(await screen.findByText(/^Unsaved edit/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard edit' }))
+    expect(onDraft).toHaveBeenCalledWith(null)
+    rerender(<NeedsDetail {...props} draft={null} onDraft={onDraft} />)
+    expect(screen.queryByText(/^Unsaved edit/)).toBeNull()
+  })
+
+  test('typing the saved text back is no edit', async () => {
+    const onDraft = vi.fn()
+    render(<NeedsDetail {...props} draft="Hi!" onDraft={onDraft} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Translation' }), { target: { value: 'Hi' } })
+    expect(onDraft).toHaveBeenCalledWith(null)
+  })
+
+  test('the game window follows it', async () => {
+    render(<NeedsDetail {...props} draft="Mine" onDraft={vi.fn()} />)
+    await waitFor(() => expect(api.previewLine).toHaveBeenCalledWith('s', 1, 'Mine'))
+    expect(await screen.findByText('Mine', { selector: ':not(textarea)' })).toBeInTheDocument()
+  })
+
+  test('approving saves it, approves and says so once', async () => {
+    const onDraft = vi.fn()
+    const onDone = vi.fn()
+    vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Mine', qc_status: 'clean' }))
+    vi.spyOn(api, 'approveLine').mockResolvedValue(line(1, { translation: 'Mine', status: 'approved' }))
+    render(<NeedsDetail {...props} onDone={onDone} draft="Mine" onDraft={onDraft} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
+    expect(await findToast()).toHaveTextContent('Line approved.')
+    expect(toastTone()).toBe('success')
+    expect(onDraft).toHaveBeenCalledWith(null)
+    expect(onDone).toHaveBeenCalledWith(1)
+  })
+
+  test('saved but still with QC errors: a warning, no approval, and the edit is no longer unsaved', async () => {
+    const onDraft = vi.fn()
+    const issue = { rule: 'X', message: 'Tag lost', severity: 'error' as const }
+    vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Mine', qc_status: 'error', qc_issues: [issue] }))
+    const approve = vi.spyOn(api, 'approveLine')
+    render(<NeedsDetail {...props} draft="Mine" onDraft={onDraft} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
+    expect(await findToast()).toHaveTextContent('Line 1 is saved, but QC still finds errors, so it ships as the original Japanese until fixed: Tag lost')
+    expect(toastTone()).toBe('warning')
+    expect(onDraft).toHaveBeenCalledWith(null)
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  test('saved but the approve fails: the box keeps the saved text', async () => {
+    vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Mine', qc_status: 'clean' }))
+    vi.spyOn(api, 'approveLine').mockRejectedValue(new Error('boom'))
+    function Host() {
+      const [draft, setDraft] = useState<string | null>('Mine')
+      return <NeedsDetail {...props} draft={draft} onDraft={setDraft} />
+    }
+    render(<Host />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
+    expect(await findToast()).toHaveTextContent('Could not approve the line.')
+    expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Mine')
+    expect(screen.queryByText(/^Unsaved edit/)).toBeNull()
+  })
+
+  test('the box cannot be typed in while a call that replaces its text is out', async () => {
+    let finish!: (value: LineOut) => void
+    vi.spyOn(api, 'retranslateLine').mockReturnValue(new Promise<LineOut>((resolve) => (finish = resolve)))
+    render(<NeedsDetail {...props} draft={null} onDraft={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
+    expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveAttribute('readonly')
+    await act(async () => finish(line(1, { translation: 'Hello' })))
+    expect(screen.getByRole('textbox', { name: 'Translation' })).not.toHaveAttribute('readonly')
+    expect(await findToast()).toHaveTextContent(`Line ${line(1).ordinal} re-translated.`)
   })
 })
 

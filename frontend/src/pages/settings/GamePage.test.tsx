@@ -7,6 +7,7 @@ import * as api from '../../services/api'
 import { project } from '../../test/factories'
 import type { HostSettings } from '../../types'
 import { GamePage } from './GamePage'
+import { findToast, mountToaster } from '../../test/toast'
 
 const dllProject = () => project({}, { engine: 'kirikiri', needs_unencrypted_dll: true })
 
@@ -18,6 +19,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 it('keeps the leave guard on while either card has unsaved changes', async () => {
+  mountToaster()
   const setDirty = vi.fn()
   vi.spyOn(api, 'updateProject').mockResolvedValue({ ...dllProject(), install_method: 'krkrpatch' })
   render(
@@ -39,6 +41,6 @@ it('keeps the leave guard on while either card has unsaved changes', async () =>
   // Change and save the loader: the unsaved game folder must still be guarded.
   await userEvent.selectOptions(screen.getByLabelText('Loader for the patch'), 'krkrpatch')
   await userEvent.click(screen.getByRole('button', { name: 'Save loader' }))
-  await screen.findByRole('status')
+  expect(await findToast()).toHaveTextContent('Saved.')
   expect(setDirty).toHaveBeenLastCalledWith(true)
 })

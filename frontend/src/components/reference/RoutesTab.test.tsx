@@ -6,7 +6,7 @@ import * as api from '../../services/api'
 import { renderWithDataRouter } from '../../test/dataRouter'
 import { deferred } from '../../test/deferred'
 import { prepareJob, project } from '../../test/factories'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 import type { OrderCheck, ReferenceState, StoryRoute } from '../../types'
 import { FILES, ROUTES } from '../routes/routeFixtures'
 
@@ -166,11 +166,10 @@ describe('Save and Discard', () => {
       { name: 'Nana A', before: ['Prologue 1'], scripts: [2, 3, 4] },
       ROUTES[2],
     ] })
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved')
+    expect(await findToast()).toHaveTextContent('Saved.')
     expectUnsaved(false)
     expect(button('Save')).toHaveFocus()
     await userEvent.type(nameField(), '2')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expectUnsaved(true)
   })
 
@@ -299,6 +298,7 @@ describe('Group scripts', () => {
     await userEvent.click(button('Group scripts'))
     await userEvent.click(button('Replace'))
     expect(await findToast()).toHaveTextContent('No routes found in the scripts.')
+    expect(toastTone()).toBe('warning')
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
     expectUnsaved(false)
   })
@@ -397,7 +397,7 @@ describe('Link routes', () => {
     await findToast()
     expect(screen.getByText('Looks back on Nana.')).toBeInTheDocument()
     await userEvent.click(button('Save'))
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
     expect(update).toHaveBeenCalledTimes(2)
     expect(readBefore()).toEqual(['Nana A'])
     expect(screen.queryByText('Looks back on Nana.')).not.toBeInTheDocument()

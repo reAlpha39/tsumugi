@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { HostActionsContext } from '../../context'
 import * as api from '../../services/api'
 import { ApprovalCard } from './ApprovalCard'
-import { mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 const approval: api.ExtractApproval = { id: 3, program: 'tool.exe', sha256: 'abc123', url: 'https://example.com/tool.exe', args: ['--input', 'game.xp3'], reason: 'Extract the scripts', state: 'pending' }
 const show = (item = approval, hostActions = true, onAnswered = vi.fn()) => render(<HostActionsContext.Provider value={hostActions}><ApprovalCard slug="s" jobId={7} approval={item} onAnswered={onAnswered} /></HostActionsContext.Provider>)
@@ -29,12 +29,14 @@ test.each([['Allow', true], ['Deny', false]] as const)('%s posts the answer once
   expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
   resolve()
   await vi.waitFor(() => expect(onAnswered).toHaveBeenCalledOnce())
+  expect(await findToast()).toHaveTextContent(allow ? 'Program allowed.' : 'Program denied.')
 })
-test('a 409 shows Already answered', async () => {
+test('a 409 warns that it was already answered', async () => {
   vi.spyOn(api, 'answerExtractApproval').mockRejectedValue(new api.ApiError(409, null))
   show()
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
-  expect(await screen.findByText('Already answered')).toBeInTheDocument()
+  expect(await findToast()).toHaveTextContent('Already answered.')
+  expect(toastTone()).toBe('warning')
 })
 test('buttons are disabled with the host-only note on a LAN device without host actions', () => {
   show(approval, false)

@@ -9,7 +9,7 @@ import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
 import { PartCard } from './PartCard'
 import { useBaseline, useReportDirty } from './useDirty'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
@@ -47,7 +47,6 @@ export function HostAccess({
   const [agy, setAgy] = useState(host.agy_path ?? '')
   const [codex, setCodex] = useState(host.codex_path ?? '')
   const [toolsDir, setToolsDir] = useState(host.user_tools_dir ?? '')
-  const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -57,7 +56,6 @@ export function HostAccess({
   useReportDirty(dirty, onDirtyChange)
 
   const save = async () => {
-    setSaved(false)
     const portNumber = Number(port)
     if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
       setSaveError('Port must be a whole number from 1 to 65535.')
@@ -93,8 +91,8 @@ export function HostAccess({
           result.codex_path ?? '',
           result.user_tools_dir ?? '',
         ])
-        setSaved(true)
       })
+      showSuccess('Saved.')
       if (result.workspace_root !== host.workspace_root) onWorkspaceChange?.()
     } catch (err) {
       showError(detailMessage(err, 'Could not save the host settings.'))
@@ -109,6 +107,7 @@ export function HostAccess({
     setBusy(true)
     try {
       setLanActions((await putLanHostActions(enabled)).lan_host_actions)
+      showSuccess('Saved.')
     } catch (err) {
       setLanActions(!enabled)
       showError(detailMessage(err, 'Could not change the switch.'))
@@ -121,6 +120,7 @@ export function HostAccess({
     setBusy(true)
     try {
       setToken((await regenerateToken()).token)
+      showSuccess('New token made.')
     } catch (err) {
       showError(detailMessage(err, 'Could not regenerate the token.'))
     } finally {
@@ -174,7 +174,6 @@ export function HostAccess({
             <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
               Save host settings
             </BusyButton>
-            {saved && <span role="status" className="text-muted">Saved.</span>}
           </div>
           {saveError && <NoticeBox tone="error">{saveError}</NoticeBox>}
         </div>

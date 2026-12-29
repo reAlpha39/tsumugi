@@ -179,6 +179,7 @@ test('Delete asks once, then deletes the row', async () => {
   await userEvent.click(within(rowOf('いっくん')).getByRole('button', { name: 'Delete' }))
   await userEvent.click(within(rowOf('いっくん')).getByRole('button', { name: 'Confirm delete' }))
   expect(remove).toHaveBeenCalledWith('s', 5)
+  expect(await findToast()).toHaveTextContent('Name deleted.')
 })
 
 test('a refused write shows the server message', async () => {

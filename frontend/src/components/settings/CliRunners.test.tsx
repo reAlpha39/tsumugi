@@ -27,6 +27,7 @@ test('picking Custom agent saves it', async () => {
   expect(put).toHaveBeenCalledTimes(1)
   expect(put).toHaveBeenCalledWith('agy', true)
   await waitFor(() => expect(agy().getByRole('radio', { name: 'Custom agent' })).toHaveAttribute('aria-checked', 'true'))
+  expect(await findToast()).toHaveTextContent('Saved.')
 })
 
 test('a failed save goes back and shows a toast', async () => {

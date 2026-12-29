@@ -7,7 +7,7 @@ import { AssistantContext, useAssistant, type AssistantApi } from '../assistant/
 import * as api from '../../services/api'
 import type { AssistantSettingsOut, RunnerView } from '../../types'
 import { AssistantSettingsForm } from './AssistantSettingsForm'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 const apiRunner: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
 const batch: RunnerView = { ...apiRunner, name: 'bulk', batch: true }
@@ -87,7 +87,7 @@ test('save sends the whole block and reports Saved', async () => {
   await userEvent.type(screen.getByLabelText('Tool calls per message'), '20')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(put).toHaveBeenCalledWith({ ...body, default_mode: 'yolo', max_tool_calls: 20 })
-  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  expect(await findToast()).toHaveTextContent('Saved.')
   expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ default_mode: 'yolo', max_tool_calls: 20 }))
   expect(reload).toHaveBeenCalled()
 })
@@ -145,7 +145,7 @@ test('editing marks the section dirty and saving clears it', async () => {
   await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText('Saved')
+  await screen.findByText('Saved.')
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
@@ -169,6 +169,15 @@ test("clear every project's chat asks, then says how many", async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
   expect(clear).toHaveBeenCalledTimes(1)
   expect(await screen.findByText('Cleared 7 messages.')).toBeInTheDocument()
+})
+
+test.each([[1, 'Cleared 1 message.', 'success'], [0, 'No messages to clear.', 'info']] as const)('clearing %i messages says so', async (cleared, text, tone) => {
+  vi.spyOn(api, 'clearAllChats').mockResolvedValue({ cleared })
+  renderForm()
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(await findToast()).toHaveTextContent(text)
+  expect(toastTone()).toBe(tone)
 })
 
 test("clearing every chat reads the open project's chat again", async () => {

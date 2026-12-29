@@ -9,7 +9,7 @@ import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { getBaseStyleGuide, putBaseStyleGuide } from '../../services/api'
 import type { BaseStyleGuideOut } from '../../types'
-import { showError } from '../../components/common/toast'
+import { showError, showSuccess } from '../../components/common/toast'
 
 function BaseStyleGuideForm({
   value,
@@ -21,19 +21,17 @@ function BaseStyleGuideForm({
   const [defaultText, setDefaultText] = useState(value.default_text)
   const [text, setText] = useState(value.text)
   const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
   const { dirty, markSaved } = useBaseline(text)
   useReportDirty(dirty, onDirtyChange)
 
   const send = async (body: string | null) => {
     setBusy(true)
-    setSaved(false)
     try {
       const out = await putBaseStyleGuide(body)
       setText(out.text)
       setDefaultText(out.default_text)
       markSaved(out.text)
-      setSaved(true)
+      showSuccess('Saved.')
     } catch (err) {
       showError(detailMessage(err, 'Could not save the base style guide.'))
     } finally {
@@ -56,7 +54,6 @@ function BaseStyleGuideForm({
         <button type="button" className={secondaryButton} disabled={busy || text === defaultText} onClick={() => void send(null)}>
           Restore default
         </button>
-        {saved && <span role="status" className="text-muted">Saved</span>}
       </div>
     </Card>
   )

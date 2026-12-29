@@ -1,11 +1,11 @@
 import { beforeEach } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import { job } from '../../test/factories'
 import type { JobOut } from '../../types'
 import { RunHeader } from './RunHeader'
-import { mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 /** An accepted-lines option in the ⋯ menu, opened if needed; null when the menu or the option is not there. */
 function option(name: string): HTMLElement | null {
@@ -16,7 +16,7 @@ function option(name: string): HTMLElement | null {
 
 test('header buttons follow job state', async () => {
   const handlers = { reviewReady: false, fluencyReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
-  const { rerender } = render(<RunHeader job={null} {...handlers} />)
+  const { rerender, container } = render(<RunHeader job={null} {...handlers} />)
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(handlers.onStart).toHaveBeenCalled()
   rerender(<RunHeader job={job({ status: 'running' })} {...handlers} />)
@@ -27,10 +27,26 @@ test('header buttons follow job state', async () => {
   expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Run pipeline' })).toBeNull()
   rerender(<RunHeader job={job({ status: 'cancelled', finished_at: null })} {...handlers} />)
-  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Stopping'])
+  expect(within(container).getAllByRole('button').map((b) => b.textContent)).toEqual(['Stopping'])
   expect(screen.getByRole('button', { name: 'Stopping' })).toBeDisabled()
   rerender(<RunHeader job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })} {...handlers} />)
   expect(screen.getByRole('button', { name: 'Run pipeline' })).toBeInTheDocument()
+})
+
+test.each([
+  [null, 'Run pipeline', 'Run started.'],
+  [job({ status: 'paused' }), 'Resume', 'Run resumed.'],
+  [job({ status: 'running' }), 'Pause', 'Pausing the run.'],
+  [job({ status: 'running' }), 'Stop', 'Stopping the run.'],
+] as [JobOut | null, string, string][])('%#: %s says what is under way once the server took it', async (shown, name, text) => {
+  let answer = () => {}
+  const handler = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)))
+  render(<RunHeader job={shown} reviewReady={false} fluencyReady={false} onStart={handler} onPause={handler} onResume={handler} onStop={handler} />)
+  await userEvent.click(screen.getByRole('button', { name }))
+  expect(screen.queryByText(text)).toBeNull()
+  await act(async () => answer())
+  expect(await findToast()).toHaveTextContent(text)
+  expect(toastTone()).toBe('info')
 })
 
 test('a 409 from Run pipeline explains what to do', async () => {

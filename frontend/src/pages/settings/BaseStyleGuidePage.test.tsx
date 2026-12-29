@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { BaseStyleGuidePage } from './BaseStyleGuidePage'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 const DEFAULT = 'Context: <Describe the game.> Translate every line.'
 const custom = (text: string) => ({ text, default_text: DEFAULT, is_default: false })
@@ -30,8 +30,8 @@ test('saves the edited text and says so', async () => {
   expect(screen.getByRole('button', { name: 'Restore default' })).toBeEnabled()
   await userEvent.click(screen.getByRole('button', { name: 'Save base style guide' }))
   expect(put).toHaveBeenCalledWith('Mine.')
-  expect(await screen.findByRole('status')).toHaveTextContent('Saved')
-  expect(screen.getByRole('status')).toHaveClass('text-muted')
+  expect(await findToast()).toHaveTextContent('Saved.')
+  expect(toastTone()).toBe('success')
 })
 
 test('Restore default sends null and shows the default text again', async () => {

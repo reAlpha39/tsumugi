@@ -8,7 +8,7 @@ import { EllipsisMenu, MENU_ITEM } from '../common/EllipsisMenu'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
 import { batchWait } from './stages'
-import { showError } from '../common/toast'
+import { showError, showInfo } from '../common/toast'
 
 const buttonLayout = 'inline-flex items-center justify-center gap-1.5 max-[720px]:h-10 max-[720px]:flex-1'
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
@@ -61,6 +61,9 @@ function useNow(live: boolean): number {
   return now
 }
 
+/** What a press says once the server took it. Calls already out still end, so Pause and Stop are under way, not done. */
+const ANSWER: Record<string, string> = { 'Run pipeline': 'Run started.', Resume: 'Run resumed.', Pause: 'Pausing the run.', Stop: 'Stopping the run.' }
+
 interface CheckItemProps {
   label: string
   checked: boolean
@@ -112,6 +115,7 @@ export function RunHeader({
     setPending(label)
     try {
       await action()
+      showInfo(ANSWER[label])
     } catch (err) {
       showError(errorMessage(err))
     } finally {

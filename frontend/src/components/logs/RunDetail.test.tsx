@@ -8,6 +8,7 @@ import { deferred } from '../../test/deferred'
 import { ev, job } from '../../test/factories'
 import type { EventOut, JobOut } from '../../types'
 import { RunDetail } from './RunDetail'
+import { findToast, mountToaster, toast, toastTone } from '../../test/toast'
 
 describe('RunDetail', () => {
   beforeEach(() => {
@@ -558,56 +559,23 @@ describe('RunDetail', () => {
     expect(screen.queryByText('Message from run 1')).not.toBeInTheDocument()
   })
 
-  it('Copy log', async () => {
+  it('Copy log says how it went in a toast', async () => {
+    mountToaster()
     const copySpy = vi.spyOn(copyModule, 'copyText').mockResolvedValue(true)
-    const j = job({
-      id: 12,
-      log: [],
-    })
-
-    const { unmount: unmount1 } = showRun(j)
+    showRun(job({ id: 12, log: [] }))
     await waitFor(() => expect(entries()).toBeInTheDocument())
-
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
     const copyBtn = screen.getByRole('button', { name: 'Copy log' })
+
     fireEvent.click(copyBtn)
-
-    await act(async () => {})
-
+    expect(await findToast()).toHaveTextContent('Log copied.')
+    expect(toastTone()).toBe('success')
     expect(copySpy).toHaveBeenCalledTimes(1)
-    const copiedText = copySpy.mock.calls[0][0]
-    expect(copiedText).toMatch(/^Run #12, Draft/)
+    expect(copySpy.mock.calls[0][0]).toMatch(/^Run #12, Draft/)
 
-    const status = screen.getByRole('status')
-    expect(status).toHaveTextContent('Copied')
-
-    act(() => {
-      vi.advanceTimersByTime(3000)
-    })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-
-    // Failure case: copyText resolves false
     copySpy.mockResolvedValueOnce(false)
     fireEvent.click(copyBtn)
-    await act(async () => {})
-    expect(screen.getByRole('status')).toHaveTextContent('Could not copy the log.')
-
-    // Clean up first run
-    unmount1()
-
-    // Clean unmount clears timers
-    const { unmount: unmount2 } = render(
-      <MemoryRouter initialEntries={['/p/s/logs']}>
-        <RunDetail slug="s" runId={12} />
-      </MemoryRouter>,
-    )
-    await act(async () => {})
-    const btn = screen.getByRole('button', { name: 'Copy log' })
-    fireEvent.click(btn)
-    await act(async () => {})
-    unmount2()
-    expect(vi.getTimerCount()).toBe(0)
+    await waitFor(() => expect(toast()).toHaveTextContent('Could not copy the log.'))
+    expect(toastTone()).toBe('error')
   })
 
   it('the strip and the bar stay outside the scroll region', async () => {

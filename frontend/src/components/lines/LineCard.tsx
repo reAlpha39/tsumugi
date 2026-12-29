@@ -1,21 +1,19 @@
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ApiError, approveLine, editLine, previewLine, retranslateLine } from '../../services/api'
-import type { LineOut, LineStatus, Preview } from '../../types'
+import { ApiError, approveLine, editLine, retranslateLine } from '../../services/api'
+import type { LineOut, LineStatus } from '../../types'
 import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
-import { NoticeBox } from '../common/NoticeBox'
 import { Pill, type PillTone } from '../common/Pill'
 import { primaryButton, secondaryButton } from '../common/buttons'
-import type { AutofixNote } from './autofixMessage'
 import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
 import { ProblemBars } from './ProblemBars'
 import { isAgentChange, isEditable } from './scriptsModel'
-import { showError } from '../common/toast'
-
-const PREVIEW_DELAY_MS = 250
+import { UnsavedEdit } from './UnsavedEdit'
+import { useLivePreview } from './useLivePreview'
+import { showError, showSuccess, showWarning } from '../common/toast'
 
 /** An approve the card refused itself: its message is shown as it is. */
 class HeldBack extends Error {}
@@ -45,7 +43,6 @@ export interface LineCardProps {
   onApproveNext: (line: LineOut) => void
   onAutofix: (line: LineOut) => void
   autofixPending: boolean
-  autofixNote: AutofixNote | null
   onOpenInScene: () => void
   focusEditor: boolean
 }
@@ -62,29 +59,9 @@ function Block({ label, aside, htmlFor, children }: { label: string; aside: Reac
   )
 }
 
-/** The game window for the text in the box: the saved preview, or the server's answer for the edit being typed. */
-function useLivePreview(slug: string, line: LineOut, text: string, dirty: boolean): Preview {
-  const [live, setLive] = useState<{ id: number; preview: Preview } | null>(null)
-  useEffect(() => {
-    if (!dirty) return
-    let current = true
-    const timer = setTimeout(() => {
-      previewLine(slug, line.id, text).then(
-        (preview) => { if (current) setLive({ id: line.id, preview }) },
-        () => {}, // the last answer stays on screen; Save reports a real problem
-      )
-    }, PREVIEW_DELAY_MS)
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
-  }, [slug, line.id, text, dirty])
-  return dirty && live?.id === line.id ? live.preview : line.preview
-}
-
 /** The open line: game window, Japanese, the English editor, problems and history, with its actions. */
 export function LineCard({
-  slug, line, draft, searching, backLabel, onDraft, onClose, onSaved, onApproveNext, onAutofix, autofixPending, autofixNote, onOpenInScene, focusEditor,
+  slug, line, draft, searching, backLabel, onDraft, onClose, onSaved, onApproveNext, onAutofix, autofixPending, onOpenInScene, focusEditor,
 }: LineCardProps) {
   const saved = line.translation ?? ''
   const text = draft ?? saved
@@ -93,7 +70,7 @@ export function LineCard({
   const editable = isEditable(line)
   const doneAlready = line.status === 'approved' && !dirty
   const hasErrors = line.qc_status === 'error' && !dirty // an edit may fix them; the saved result decides
-  const preview = useLivePreview(slug, line, text, dirty)
+  const preview = useLivePreview(slug, line, text, dirty) ?? line.preview
   const editor = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState(false)
   // The count of the line before stays (dimmed) until this line's history arrives.
@@ -104,17 +81,18 @@ export function LineCard({
     if (focusEditor) editor.current?.focus()
   }, [line.id, focusEditor])
 
-  async function act(failure: string, call: () => Promise<LineOut>): Promise<LineOut | null> {
+  async function act(failure: string, done: string, call: () => Promise<LineOut>): Promise<LineOut | null> {
     if (busy) return null
     setBusy(true)
     try {
       const updated = await call()
       onSaved(updated)
+      showSuccess(done)
       return updated
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      const text = err instanceof HeldBack ? err.message : detail ? `${failure} ${detail}` : failure
-      showError(text)
+      if (err instanceof HeldBack) showWarning(err.message)
+      else showError(detail ? `${failure} ${detail}` : failure)
       return null
     } finally {
       setBusy(false)
@@ -122,7 +100,7 @@ export function LineCard({
   }
 
   const save = () =>
-    act('Could not save the line.', async () => {
+    act('Could not save the line.', 'Line saved.', async () => {
       const updated = await editLine(slug, line.id, text)
       onDraft(null)
       return updated
@@ -130,7 +108,7 @@ export function LineCard({
 
   /** Saves an edit first; a line that still has QC errors is not approved, since it would ship as the Japanese. */
   const approve = () =>
-    act('Could not approve the line.', async () => {
+    act('Could not approve the line.', 'Line approved.', async () => {
       let current = line
       if (dirty) {
         current = await editLine(slug, line.id, text)
@@ -144,9 +122,9 @@ export function LineCard({
       return approveLine(slug, line.id)
     })
 
-  const discard = () => act('Could not discard the translation.', () => editLine(slug, line.id, ''))
+  const discard = () => act('Could not discard the translation.', 'Translation discarded.', () => editLine(slug, line.id, ''))
 
-  const retranslate = () => act('Could not re-translate the line.', () => retranslateLine(slug, line.id))
+  const retranslate = () => act(`Could not re-translate line ${line.ordinal}.`, `Line ${line.ordinal} re-translated.`, () => retranslateLine(slug, line.id))
 
   async function approveAndNext() {
     if (doneAlready) return onApproveNext(line)
@@ -230,8 +208,6 @@ export function LineCard({
             onChanged={onSaved}
           />
           {autofixPending && <p className="text-meta text-muted">Waiting for the auto-fix runner</p>}
-          {autofixNote?.kind === 'kept' && <p role="status" className="text-body text-muted">{autofixNote.text}</p>}
-          {autofixNote?.kind === 'failed' && <NoticeBox tone="error">{autofixNote.text}</NoticeBox>}
           {line.speaker_raw && !line.speaker_en && (
             <p className="text-meta text-ochre-ink">
               The game will show {line.speaker_raw} in the name box.{' '}
@@ -255,12 +231,7 @@ export function LineCard({
             }}
             className="min-h-[92px] w-full resize-y rounded-control border border-rule bg-input px-2.5 py-2 text-body hover:border-indigo-line focus-visible:border-indigo focus-visible:outline-none read-only:bg-paper"
           />
-          {dirty && (
-            <p className="-mt-0.5 text-meta text-ochre-ink">
-              Unsaved edit, kept if you open another line.{' '}
-              <button type="button" onClick={() => onDraft(null)} className="text-indigo hover:underline">Discard edit</button>
-            </p>
-          )}
+          {dirty && <UnsavedEdit onDiscard={() => onDraft(null)} />}
           {line.status === 'orphaned' && line.translation !== null && (
             <button type="button" className={`${secondaryButton} self-start`} disabled={busy} onClick={() => void discard()}>
               Discard translation

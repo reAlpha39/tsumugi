@@ -7,7 +7,7 @@ import { detailMessage } from '../common/errors'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
 import { TAGGED_SELECT, runnerTypeOf } from '../common/runnerType'
 import { PartCard } from './PartCard'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 interface PipelineStagesProps {
   slug: string
@@ -114,6 +114,8 @@ function StageRow({ name, sub, description, topRule = true, children }: {
   )
 }
 
+const SETTING = 'Could not save the setting.'
+
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
 export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, routeReview = false, routeCount = 0, runners }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
@@ -146,74 +148,37 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   // Turning Route review off is always possible; a run with it on is refused without a Review runner.
   const routeReviewBlocked = busy || (!readsRoutes && !hasReviewRunner)
 
-  const choose = async (stage: string, name: string) => {
+  /** Every control here is saved as it is changed, and a toast says how it went. */
+  const change = async (failed: string, send: () => Promise<void>) => {
     setBusy(true)
     try {
-      const updated = (await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {}
-      setCurrent(updated)
+      await send()
+      showSuccess('Saved.')
     } catch (err) {
-      showError(detailMessage(err, 'Could not save the runner.'))
+      showError(detailMessage(err, failed))
     } finally {
       setBusy(false)
     }
   }
-
-  const chooseHonorifics = async (checked: boolean) => {
-    setBusy(true)
-    try {
-      setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const chooseRestoreCheck = async (checked: boolean) => {
-    setBusy(true)
-    try {
-      setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+  const choose = (stage: string, name: string) =>
+    change('Could not save the runner.', async () => {
+      setCurrent((await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {})
+    })
+  const chooseHonorifics = (checked: boolean) =>
+    change(SETTING, async () => setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics))
+  const chooseRestoreCheck = (checked: boolean) =>
+    change(SETTING, async () => setRestoreCheck((await updateProject(slug, { check_rereview_restores: checked })).check_rereview_restores))
   const chooseRouteReview = async (on: boolean) => {
     if (routeReviewBlocked) return
-    setBusy(true)
-    try {
-      setReadsRoutes((await updateProject(slug, { route_review: on })).route_review)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
-    } finally {
-      setBusy(false)
-    }
+    await change(SETTING, async () => setReadsRoutes((await updateProject(slug, { route_review: on })).route_review))
   }
-
-  const chooseGroupSize = async (size: number) => {
-    setBusy(true)
-    try {
-      setGroupSize((await updateProject(slug, { escalate_group_size: size })).escalate_group_size)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const chooseQuota = async (choice: 'ask' | 'wait' | 'fallback') => {
-    setBusy(true)
-    try {
+  const chooseGroupSize = (size: number) =>
+    change(SETTING, async () => setGroupSize((await updateProject(slug, { escalate_group_size: size })).escalate_group_size))
+  const chooseQuota = (choice: 'ask' | 'wait' | 'fallback') =>
+    change(SETTING, async () => {
       await updateProject(slug, { quota_action: choice })
       setQuotaChoice(choice)
-    } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
   const saveWaitMinutes = async () => {
     const minutes = Number(waitMinutes)
@@ -227,8 +192,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     try {
       await updateProject(slug, { quota_max_wait_min: minutes })
       setSavedWaitMinutes(minutes)
+      showSuccess('Saved.')
     } catch (err) {
-      showError(detailMessage(err, 'Could not save the setting.'))
+      showError(detailMessage(err, SETTING))
     } finally {
       setWaitSaving(false)
     }

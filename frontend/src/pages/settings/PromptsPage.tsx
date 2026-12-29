@@ -39,7 +39,7 @@ import {
   type PromptStage,
   type PromptStageOut,
 } from '../../types'
-import { showError } from '../../components/common/toast'
+import { showError, showSuccess } from '../../components/common/toast'
 
 type PerStage<T> = Partial<Record<PromptStage, T>>
 interface Attempt {
@@ -138,6 +138,7 @@ export function PromptsPage(): JSX.Element {
           ? saved
           : { ...saved, edit: edited }
       })
+      showSuccess('Prompt saved.')
     } catch (error) {
       showError(detailMessage(error, 'Could not save.'))
     } finally {

@@ -50,6 +50,7 @@ test('edits survive tab switches, reset and discard, and save errors are shown',
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await vi.waitFor(() => expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument())
   expect(save).toHaveBeenLastCalledWith('s', 'review', { system: 'edited', user: 'user' })
+  expect(await screen.findByText('Prompt saved.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
   expect(screen.getByLabelText('System prompt')).toHaveValue('default system')
   expect(screen.getByText('Unsaved edit')).toBeInTheDocument()

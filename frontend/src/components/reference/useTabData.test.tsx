@@ -31,7 +31,7 @@ function Probe({ load, call, onChanged = () => {}, then }: Harness): JSX.Element
       <p data-testid="arrived">{[...t.arrivedIds].join(',')}</p>
       <button onClick={() => setReloadKey((k) => k + 1)}>reload</button>
       <button onClick={() => setItem('b')}>move</button>
-      <button onClick={() => void t.act(call ?? (() => Promise.resolve(1)), then)}>write</button>
+      <button onClick={() => void t.act('Written.', call ?? (() => Promise.resolve(1)), then)}>write</button>
     </div>
   )
 }
@@ -124,6 +124,7 @@ test('a write lands where it says when the item is unchanged', async () => {
   render(<Probe load={vi.fn().mockResolvedValue(['a'])} then={then} />)
   await userEvent.click(screen.getByText('write'))
   expect(then).toHaveBeenCalledWith(1)
+  expect(await findToast()).toHaveTextContent('Written.')
 })
 
 test('an item picked while a write runs wins: the write does not move the selection, and the tab still re-reads', async () => {

@@ -6,7 +6,7 @@ import * as api from '../services/api'
 import { prepareJob } from '../test/factories'
 import type { AuditOut, ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
-import { findToast, mountToaster } from '../test/toast'
+import { findToast, mountToaster, toastTone } from '../test/toast'
 
 vi.mock('../components/reference/StyleGuideTab', async () => {
   const { useNavigate } = await import('react-router')
@@ -194,6 +194,7 @@ describe('ReferencePage', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: /Reject all waiting/ }))
     expect(api.rejectRemaining).toHaveBeenCalledWith('s')
     expect(refresh).toHaveBeenCalled()
+    expect(await findToast()).toHaveTextContent('Waiting proposals rejected.')
   })
 
   test('Accept all waiting reports what it did and a failure shows the server detail', async () => {
@@ -201,11 +202,25 @@ describe('ReferencePage', () => {
     vi.spyOn(api, 'acceptAllProposals').mockResolvedValueOnce({ accepted: 3, skipped: 1 } as never)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Accept all waiting' }))
-    expect(await screen.findByText('3 accepted, 1 skipped')).toHaveAttribute('role', 'status')
+    expect(await findToast()).toHaveTextContent('3 accepted, 1 skipped.')
+    expect(toastTone()).toBe('success')
 
     vi.spyOn(api, 'acceptAllProposals').mockRejectedValueOnce(new api.ApiError(409, { detail: 'A run is going' }))
     await userEvent.click(screen.getByRole('button', { name: 'Accept all waiting' }))
     expect(await findToast()).toHaveTextContent('A run is going')
+  })
+
+  test.each([
+    [{ accepted: 2, skipped: 0 }, '2 accepted.', 'success'],
+    [{ accepted: 0, skipped: 4 }, '4 skipped.', 'info'],
+    [{ accepted: 0, skipped: 0 }, 'Nothing was waiting.', 'info'],
+  ] as const)('Accept all waiting answering %j says only what is not zero', async (answer, text, tone) => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    vi.spyOn(api, 'acceptAllProposals').mockResolvedValue(answer as never)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept all waiting' }))
+    expect((await findToast()).textContent).toBe(text)
+    expect(toastTone()).toBe(tone)
   })
 
   test('with an open edit, switching tab asks before leaving; Stay keeps the tab, Discard switches', async () => {

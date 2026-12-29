@@ -1,16 +1,16 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Circle, CircleCheck, Diamond, Flag, Hexagon, MessageSquareText, OctagonAlert, Square, Triangle, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, type KeyboardEvent, type Ref } from 'react'
 import { useShellRefresh } from '../../context'
 import { ApiError, autofixLine, retranslateLine } from '../../services/api'
 import type { LineOut, LineStatus } from '../../types'
 import { useAssistantChanges } from '../assistant/assistantContext'
 import { MaskedText } from '../common/MaskedText'
 import { agentNote, isEditable } from './scriptsModel'
-import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
+import { autofixKeptMessage } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 import { NoticeBox } from '../common/NoticeBox'
-import { showError } from '../common/toast'
+import { showError, showInfo, showSuccess } from '../common/toast'
 
 const ROW_HEIGHT = 64
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon }> = {
@@ -42,8 +42,7 @@ function failureMessage(failure: string, err: unknown): string {
 }
 
 export interface LineGridHandle {
-  /** Auto-fixes the line. Its kept or failed note goes to the grid's banners, or to `report` when the caller shows it itself. */
-  autofix: (line: LineOut, report?: (note: AutofixNote | null) => void) => Promise<void>
+  autofix: (line: LineOut) => Promise<void>
 }
 
 /** A row to bring into view once the window under the current filters has loaded. A new object asks again. */
@@ -84,14 +83,6 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   useEffect(() => {
     if (updatedLine) replace(updatedLine)
   }, [updatedLine, replace])
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
-  // A kept note is about the line it came from, so it goes when another line becomes the active one.
-  const [noticeFor, setNoticeFor] = useState(activeId)
-  if (noticeFor !== activeId) {
-    setNoticeFor(activeId)
-    setNotice(null)
-  }
   const scroller = useRef<HTMLDivElement>(null)
   // The lines with an auto-fix call in flight: a second Alt+Q or click on one would only repeat the call.
   const autofixing = useRef(new Set<number>())
@@ -149,43 +140,28 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     virtualizer.scrollToIndex(made.target.index, { align: 'center' })
   }, [totalSize, viewport, virtualizer])
 
-  async function run(failure: string, action: () => Promise<boolean | void>): Promise<boolean> {
-    setError(null)
-    setNotice(null)
+  async function retranslate(line: LineOut) {
     try {
-      return (await action()) !== false
+      replaceLine(await retranslateLine(slug, line.id))
+      refreshRail()
+      showSuccess(`Line ${line.ordinal} re-translated.`)
     } catch (err) {
-      showError(failureMessage(failure, err))
-      return false
+      showError(failureMessage(`Could not re-translate line ${line.ordinal}.`, err))
     }
   }
 
-  const retranslate = (line: LineOut) =>
-    run('Could not re-translate the line.', async () => {
-      replaceLine(await retranslateLine(slug, line.id))
-      refreshRail()
-    })
-
-  async function autofix(line: LineOut, report?: (note: AutofixNote | null) => void) {
+  async function autofix(line: LineOut) {
     if (autofixing.current.has(line.id)) return
     autofixing.current.add(line.id)
     onAutofixingChange?.(new Set(autofixing.current))
-    const say =
-      report ??
-      ((note: AutofixNote | null) => {
-        if (note?.kind === 'failed') setError(note.text)
-        if (note?.kind === 'kept') setNotice(note.text)
-      })
-    setError(null)
-    setNotice(null)
-    report?.(null)
     try {
       const res = await autofixLine(slug, line.id)
       replaceLine(res.line)
       refreshRail()
-      if (res.outcome === 'kept') say({ kind: 'kept', text: autofixKeptMessage(res.note) })
+      if (res.outcome === 'kept') showInfo(autofixKeptMessage(res.line, res.note))
+      else showSuccess(`Line ${line.ordinal} fixed.`)
     } catch (err) {
-      say({ kind: 'failed', text: failureMessage('Could not auto-fix the line.', err) })
+      showError(failureMessage(`Could not auto-fix line ${line.ordinal}.`, err))
     } finally {
       autofixing.current.delete(line.id)
       onAutofixingChange?.(new Set(autofixing.current))
@@ -244,14 +220,6 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   if (loaded && total === 0) return <p className="p-6 text-body text-muted">No lines match these filters.</p>
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-      {error && (
-        <div className="border-b border-rule px-4 py-2"><NoticeBox tone="error">{error}</NoticeBox></div>
-      )}
-      {notice && (
-        <p role="status" className="border-b border-rule px-4 py-2 text-body text-muted">
-          {notice}
-        </p>
-      )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
         <div className="flex min-h-0 flex-1 flex-col">
           <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} aria-busy={busy || undefined} className={`min-h-0 flex-1 overflow-auto ${busy ? 'pointer-events-none opacity-55' : ''}`}>

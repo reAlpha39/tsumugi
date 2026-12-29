@@ -5,7 +5,7 @@ import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
-import { showError } from '../common/toast'
+import { showError, showSuccess, showWarning } from '../common/toast'
 
 export function ApprovalCard({ slug, jobId, approval, onAnswered }: { slug: string; jobId: number; approval: ExtractApproval; onAnswered: () => void }) {
   const hostActions = useContext(HostActionsContext)
@@ -17,9 +17,11 @@ export function ApprovalCard({ slug, jobId, approval, onAnswered }: { slug: stri
     setBusy(true)
     try {
       await answerExtractApproval(slug, { job_id: jobId, approval_id: approval.id, allow })
+      showSuccess(allow ? 'Program allowed.' : 'Program denied.')
       onAnswered()
     } catch (err) {
-      showError(err instanceof ApiError && err.status === 409 ? 'Already answered' : detailMessage(err, 'Could not answer the approval.'))
+      if (err instanceof ApiError && err.status === 409) showWarning('Already answered.')
+      else showError(detailMessage(err, 'Could not answer the approval.'))
     } finally {
       inFlight.current = false
       setBusy(false)

@@ -135,7 +135,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const acceptPerson = (proposal: GlossaryProposal, change?: ProposalEdit) => {
     const rowId = `g${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+    return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
       const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
       onDirtyChange(false) // before setItem: the page's guard reads this at once
       url.setItem(entryId === undefined ? next : `e${entryId}`)
@@ -144,7 +144,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const rejectPerson = (proposal: GlossaryProposal) => {
     const rowId = `g${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
       onDirtyChange(false)
       url.setItem(next)
     })
@@ -153,7 +153,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const acceptFamily = (proposal: FamilyNameProposal, change: ProposalEdit) => {
     const rowId = `n${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+    return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
       onDirtyChange(false)
       url.setItem(out.kind === 'family_name' ? `c${out.payload.character_id}` : next)
     })
@@ -161,31 +161,31 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const rejectFamily = (proposal: FamilyNameProposal) => {
     const rowId = `n${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
   }
-  const restoreFamily = (proposal: FamilyNameProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`n${back.id}`))
+  const restoreFamily = (proposal: FamilyNameProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`n${back.id}`))
   // Accept adds the notes to both characters; the tab lands on the first.
   const acceptIdentity = (proposal: IdentityProposal, change: ProposalEdit) => {
     const rowId = `i${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+    return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
       url.setItem(out.kind === 'identity' ? `c${out.payload.character_ids[0]}` : next)
     })
   }
   const rejectIdentity = (proposal: IdentityProposal) => {
     const rowId = `i${proposal.id}`
     const next = nextAfter(rowId)
-    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
   }
-  const restoreIdentity = (proposal: IdentityProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`i${back.id}`))
-  const restorePerson = (proposal: GlossaryProposal) => act(() => restoreProposal(slug, proposal.id), (back) => url.setItem(`g${back.id}`))
+  const restoreIdentity = (proposal: IdentityProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`i${back.id}`))
+  const restorePerson = (proposal: GlossaryProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`g${back.id}`))
   /** An entry another tab owns opens there; a person row opens here, under its character. */
   const openEntry = (id: number) => {
     if (sources?.entries.find((e) => e.id === id)?.category !== 'person') url.setTab('glossary')
     url.setItem(`e${id}`)
   }
   /** Linked by Belongs to: the row now sits under that character. Run through `act` so the detail holds until the re-read. */
-  const linked = (characterId: number) => act(async () => characterId, (id) => {
+  const linked = (characterId: number) => act(null, async () => characterId, (id) => {
     onDirtyChange(false)
     url.setItem(`c${id}`)
   })

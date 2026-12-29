@@ -42,17 +42,17 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   }
   const acceptRow = (row: AuditRow, edit: ProposalEdit) => {
     const next = nextAfter(row)
-    return act(() => leave(row.id, () => acceptProposal(slug, row.item.id, edit)), () => {
+    return act('Accepted.', () => leave(row.id, () => acceptProposal(slug, row.item.id, edit)), () => {
       markArrived([row.id])
       url.setItem(next)
     })
   }
   const rejectRow = (row: AuditRow) => {
     const next = nextAfter(row)
-    return act(() => leave(row.id, () => rejectProposal(slug, row.item.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(row.id, () => rejectProposal(slug, row.item.id)), () => url.setItem(next))
   }
-  const rollBackRow = (row: AuditRow) => act(() => rollbackProposal(slug, row.item.id), () => markArrived([row.id]))
-  const restoreRow = (row: AuditRow) => act(() => restoreProposal(slug, row.item.id), () => markArrived([row.id]))
+  const rollBackRow = (row: AuditRow) => act('Rolled back.', () => rollbackProposal(slug, row.item.id), () => markArrived([row.id]))
+  const restoreRow = (row: AuditRow) => act('Restored.', () => restoreProposal(slug, row.item.id), () => markArrived([row.id]))
 
   const loadError = failed && (
     <NoticeBox tone="error" action={<button type="button" onClick={retry} className={secondaryButton}>Retry</button>}>

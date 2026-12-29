@@ -4,6 +4,9 @@ import { MemoryRouter } from 'react-router'
 import * as api from '../../services/api'
 import type { GlossaryOut } from '../../types'
 import { GlossaryForms } from './GlossaryForms'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
+
+beforeEach(mountToaster)
 
 const entry: GlossaryOut = {
   id: 2, source_term: '桜', target_term: 'cherry tree', category: 'other', notes: 'Use for the plant', kind: 'flexible',
@@ -33,6 +36,7 @@ test('Add form posts the text and when note', async () => {
   await userEvent.type(screen.getByLabelText('When to use new form'), ' in poetry ')
   await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
   expect(add).toHaveBeenCalledWith('s', 2, { text: ' sakura blossom ', when_note: ' in poetry ' })
+  expect(await findToast()).toHaveTextContent('Form added.')
 })
 
 test('shows the server reason when the form cap is reached', async () => {
@@ -41,7 +45,8 @@ test('shows the server reason when the form cap is reached', async () => {
   render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
   await userEvent.type(await screen.findByLabelText('New form'), 'another form')
   await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('entry already has 4 forms')
+  expect(await findToast()).toHaveTextContent('entry already has 4 forms')
+  expect(toastTone()).toBe('error')
 })
 
 test('removes a listed form then notifies the editor', async () => {
@@ -66,7 +71,8 @@ test.each([
   await userEvent.click(screen.getByRole('button', { name: action }))
   await waitFor(() => expect(onChanged).toHaveBeenCalledOnce())
   rerender(<GlossaryForms slug="s" entry={{ ...entry, forms: entry.forms.filter((form) => form.text !== staleText) }} onChanged={onChanged} />)
-  expect(await screen.findByRole('alert')).toHaveTextContent('That form was already removed.')
+  expect(await findToast()).toHaveTextContent('That form was already removed.')
+  expect(toastTone()).toBe('warning')
   expect(screen.queryByText(staleText)).not.toBeInTheDocument()
 })
 

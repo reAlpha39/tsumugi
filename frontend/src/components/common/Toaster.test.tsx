@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from './Toaster'
-import { clearToasts, showError } from './toast'
+import { clearToasts, showError, showInfo, showSuccess, showWarning } from './toast'
 import { toast } from '../../test/toast'
 
+const all = () => within(screen.getByRole('region', { name: 'Notifications' })).getAllByText(/./, { selector: 'p' }).map((el) => el.textContent)
 const texts = () => screen.queryAllByRole('alert').map((el) => el.textContent)
 
 describe('Toaster', () => {
@@ -27,6 +28,44 @@ describe('Toaster', () => {
     render(<Toaster />)
     act(() => ['a', 'b', 'c', 'd'].forEach(showError))
     expect(texts()).toEqual(['b', 'c', 'd'])
+  })
+
+  it.each([
+    ['error', showError, 'alert'],
+    ['warning', showWarning, 'status'],
+    ['success', showSuccess, 'status'],
+    ['info', showInfo, 'status'],
+  ] as const)('%s has its own icon and announces as its role', (tone, show, role) => {
+    render(<Toaster />)
+    act(() => show('Done.'))
+    const shown = screen.getByRole(role)
+    expect(shown).toHaveTextContent('Done.')
+    expect(shown.querySelector(`[data-tone="${tone}"]`)).toBeInTheDocument()
+  })
+
+  it('a routine toast gives way before an unread error', () => {
+    render(<Toaster />)
+    act(() => {
+      showError('failed')
+      showSuccess('one')
+      showInfo('two')
+      showSuccess('three')
+    })
+    expect(all()).toEqual(['failed', 'two', 'three'])
+  })
+
+  it('the newest toast always shows, even over three errors', () => {
+    render(<Toaster />)
+    act(() => {
+      ;['a', 'b', 'c'].forEach(showError)
+      showSuccess('d')
+    })
+    expect(all()).toEqual(['b', 'c', 'd'])
+  })
+
+  it('the live wrapper is there before the first toast, so the first one is announced', () => {
+    const { container } = render(<Toaster />)
+    expect(container.querySelector('[aria-live="polite"]')).toBeInTheDocument()
   })
 
   it('the same message replaces, not stacks', () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { Chip } from '../components/common/FilterChips'
+import { LeaveGuard } from '../components/common/LeaveGuard'
 import { ListDetail } from '../components/common/ListDetail'
 import { NoticeBox } from '../components/common/NoticeBox'
 import { isTyping } from '../components/common/isTyping'
@@ -243,6 +244,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
           ) : null}
         />
       )}
+      {/* Drafts live only on this page. */}
+      <LeaveGuard when={Object.keys(drafts).length > 0} />
     </div>
   )
 }

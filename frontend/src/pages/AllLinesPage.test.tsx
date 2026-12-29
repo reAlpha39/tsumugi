@@ -6,6 +6,7 @@ import { detail, line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
 import type { FileOut, LineCounts, LineOut, LinesParams } from '../types'
 import { AllLinesPage } from './AllLinesPage'
+import { findToast, mountToaster } from '../test/toast'
 
 const file = (id: number, relative_path: string, lines = 2): FileOut => ({
   id, relative_path, lines, by_status: { accepted: 1, drafted: 1 }, triage: 0,
@@ -389,7 +390,8 @@ test('narrowing away the open line closes the card', async () => {
   await waitFor(noCard)
 })
 
-test('the card Auto-fix runs through the grid and says a kept result in the card', async () => {
+test('the card Auto-fix runs through the grid and says a kept result in a toast', async () => {
+  mountToaster()
   const warning = { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines', severity: 'warning' as const }
   const target = { ...LINES[1][0], qc_status: 'warning' as const, qc_issues: [warning] }
   vi.mocked(api.getLines).mockResolvedValue({ total: 1, items: [target] })
@@ -397,7 +399,7 @@ test('the card Auto-fix runs through the grid and says a kept result in the card
   renderPage()
   await userEvent.click(await row(10))
   await userEvent.click(within(card()).getByRole('button', { name: 'Auto-fix' }))
-  expect(await within(card()).findByRole('status')).toHaveTextContent('Auto-fix: Two shorter versions lost meaning.')
+  expect(await findToast()).toHaveTextContent('Auto-fix: Two shorter versions lost meaning.')
   expect(api.autofixLine).toHaveBeenCalledTimes(1)
 })
 

@@ -7,7 +7,7 @@ import * as api from '../services/api'
 import { project } from '../test/factories'
 import type { ProjectOut } from '../types'
 import { ProjectsPage } from './ProjectsPage'
-import { mountToaster } from '../test/toast'
+import { findToast, mountToaster } from '../test/toast'
 
 function mount(list: ProjectOut[], { url = '/', host = true }: { url?: string; host?: boolean } = {}) {
   vi.spyOn(api, 'listProjects').mockResolvedValue(list)
@@ -51,6 +51,7 @@ test('confirms permanent deletion, allows cancel, and removes the project after 
   await user.click(screen.getByRole('button', { name: 'Delete project' }))
   expect(remove).toHaveBeenCalledWith('s')
   expect(await screen.findByText(/No projects yet/)).toBeInTheDocument()
+  expect(await findToast()).toHaveTextContent('Project deleted.')
 })
 
 test('keeps the project and shows an error when deletion fails', async () => {

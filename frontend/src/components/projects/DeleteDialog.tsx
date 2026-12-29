@@ -3,7 +3,7 @@ import { ApiError, deleteProject } from '../../services/api'
 import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
 import { dangerButton, secondaryButton } from '../common/buttons'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 export function DeleteDialog({ project, onCancel, onDeleted }: { project: ProjectOut; onCancel: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false)
@@ -31,7 +31,7 @@ export function DeleteDialog({ project, onCancel, onDeleted }: { project: Projec
   async function remove() {
     if (busy) return
     setBusy(true)
-    try { await deleteProject(project.id); onDeleted() }
+    try { await deleteProject(project.id); showSuccess('Project deleted.'); onDeleted() }
     catch (e) { showError(e instanceof ApiError ? e.detail ?? 'Could not delete project.' : 'Could not delete project.') }
     finally { setBusy(false) }
   }

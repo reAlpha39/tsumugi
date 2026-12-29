@@ -93,6 +93,7 @@ test('changing mode saves and reports the new mode', async () => {
   await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
   expect(save).toHaveBeenCalledWith('s', 'yolo')
   expect(props.onChanged).toHaveBeenCalledWith({ runner: 'a-api', mode: 'yolo' })
+  expect(await findToast()).toHaveTextContent('Saved.')
 })
 test('a save finishing after switching projects does not report to the new project', async () => {
   let finish!: (value: { runner: string | null }) => void

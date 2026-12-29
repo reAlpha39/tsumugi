@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react'
 import { detailMessage } from '../common/errors'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 import { putCliContentGuard, putCliCustomAgent } from '../../services/api'
 import { PartCard } from './PartCard'
 
@@ -34,6 +34,7 @@ export function CliRunners({ agent, guard }: { agent: Record<string, boolean>; g
     try {
       const reply = read(await put())
       set(() => reply)
+      showSuccess('Saved.')
     } catch (err) {
       set((v) => ({ ...v, [cli]: before }))
       showError(detailMessage(err, failed))

@@ -6,6 +6,7 @@ import { HintRow, JudgeAddedNote } from '../common/JudgeForms'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { NoticeBox } from '../common/NoticeBox'
+import { showError, showSuccess, showWarning } from '../common/toast'
 import { input, textarea } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 
@@ -14,7 +15,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
   const [values, setValues] = useState<Record<number, string>>({})
   const [text, setText] = useState('')
   const [whenNote, setWhenNote] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState<number | 'add' | null>(null)
 
@@ -25,21 +26,21 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
         if (!current) return
         setNotes(termNotes)
       },
-      (err) => current && setError(detailMessage(err, 'Could not load glossary notes.')),
+      (err) => current && setLoadError(detailMessage(err, 'Could not load glossary notes.')),
     )
     return () => { current = false }
   }, [slug, entry.id, refresh])
 
   const saveNote = async (form: GlossaryForm) => {
     setBusy(form.id)
-    setError(null)
     try {
       await updateGlossaryForm(slug, form.id, { when_note: values[form.id] ?? form.when_note })
+      showSuccess('Note saved.')
       setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the form note.'))
+      showError(detailMessage(err, 'Could not save the form note.'))
     } finally {
       setBusy(null)
     }
@@ -47,15 +48,15 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
 
   const add = async () => {
     setBusy('add')
-    setError(null)
     try {
       await addGlossaryForm(slug, entry.id, { text, when_note: whenNote })
+      showSuccess('Form added.')
       setText('')
       setWhenNote('')
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
-      setError(detailMessage(err, 'Could not add the form.'))
+      showError(detailMessage(err, 'Could not add the form.'))
     } finally {
       setBusy(null)
     }
@@ -63,17 +64,17 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
 
   const keep = async (form: PendingForm) => {
     setBusy(form.id)
-    setError(null)
     try {
       await keepGlossaryForm(slug, form.id, { when_note: values[form.id] ?? form.when_note })
+      showSuccess('Form kept.')
       setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         onChanged()
-        setError('That form was already removed.')
-      } else setError(detailMessage(err, 'Could not keep the form.'))
+        showWarning('That form was already removed.')
+      } else showError(detailMessage(err, 'Could not keep the form.'))
     } finally {
       setBusy(null)
     }
@@ -81,17 +82,17 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
 
   const remove = async (form: GlossaryForm) => {
     setBusy(form.id)
-    setError(null)
     try {
       await removeGlossaryForm(slug, form.id)
+      showSuccess('Form removed.')
       setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         onChanged()
-        setError('That form was already removed.')
-      } else setError(detailMessage(err, 'Could not remove the form.'))
+        showWarning('That form was already removed.')
+      } else showError(detailMessage(err, 'Could not remove the form.'))
     } finally {
       setBusy(null)
     }
@@ -133,7 +134,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
         <label className="text-meta text-muted">When to use new form<textarea rows={3} className={textarea} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
         <BusyButton className={secondaryButton} disabled={busy !== null || !text.trim()} onClick={add}>Add form</BusyButton>
       </div>
-      {error && <NoticeBox tone="error">{error}</NoticeBox>}
+      {loadError && <NoticeBox tone="error">{loadError}</NoticeBox>}
     </section>
   )
 }

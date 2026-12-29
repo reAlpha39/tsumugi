@@ -589,7 +589,8 @@ test('the honorific box failure toast stays after a later save', async () => {
   upd.mockResolvedValue({ ...project(), stage_runners: { fluency: 'local', review: 'local' } })
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
   await waitFor(() => expect(upd).toHaveBeenCalledTimes(2))
-  expect(await findToast()).toHaveTextContent('box save failed')
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.getByText('box save failed')).toBeInTheDocument()
 })
 
 test('stage rows stack inside a narrow container', () => {

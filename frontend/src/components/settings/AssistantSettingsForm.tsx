@@ -11,7 +11,7 @@ import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
 import { PartCard } from './PartCard'
 import { useBaseline, useReportDirty } from './useDirty'
-import { showError } from '../common/toast'
+import { showError, showInfo, showSuccess } from '../common/toast'
 
 const MIN_TOOL_CALLS = 1
 const MAX_TOOL_CALLS = 30
@@ -35,14 +35,13 @@ function ChatsBlock() {
   const { reload } = useAssistant()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<string | null>(null)
 
   const clearAll = async () => {
     setBusy(true)
-    setResult(null)
     try {
       const { cleared } = await clearAllChats()
-      setResult(`Cleared ${cleared} messages.`)
+      if (cleared > 0) showSuccess(`Cleared ${cleared} ${cleared === 1 ? 'message' : 'messages'}.`)
+      else showInfo('No messages to clear.')
       reload() // an open panel holds this project's rows: read again so it empties
     } catch (err) {
       showError(err instanceof ApiError && err.status === 409 ? 'A turn is running in a project. Stop it first.' : detailMessage(err, 'Could not clear the chats.'))
@@ -66,7 +65,6 @@ function ChatsBlock() {
             Clear every project&apos;s chat
           </button>
         )}
-        {result && <span role="status" className="text-muted">{result}</span>}
       </div>
     </PartCard>
   )
@@ -91,7 +89,6 @@ export function AssistantSettingsForm({
   const [groups, setGroups] = useState<AssistantGroups>(value.groups)
   // runner_ok describes the saved runner only, so the note shows only while that runner is still selected.
   const [badRunner, setBadRunner] = useState(value.runner_ok ? null : value.runner)
-  const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -99,7 +96,6 @@ export function AssistantSettingsForm({
   useReportDirty(dirty, onDirtyChange)
 
   const save = async () => {
-    setSaved(false)
     const calls = Number(maxCalls)
     if (!maxCalls.trim() || !Number.isInteger(calls) || calls < MIN_TOOL_CALLS || calls > MAX_TOOL_CALLS) {
       setError(`Between ${MIN_TOOL_CALLS} and ${MAX_TOOL_CALLS}.`)
@@ -115,7 +111,7 @@ export function AssistantSettingsForm({
       setGroups(out.groups)
       setBadRunner(out.runner_ok ? null : out.runner)
       markSaved([out.runner, out.default_mode, String(out.max_tool_calls), out.groups])
-      setSaved(true)
+      showSuccess('Saved.')
       onSaved(out)
       reload()
     } catch (err) {
@@ -217,7 +213,6 @@ export function AssistantSettingsForm({
           </div>
           <div className="flex items-center gap-3">
             <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>Save</BusyButton>
-            {saved && !dirty && <span role="status" className="text-muted">Saved</span>}
           </div>
           {error && <NoticeBox tone="error">{error}</NoticeBox>}
         </div>
