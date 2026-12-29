@@ -78,6 +78,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const acceptRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>, edit?: ProposalEdit) => {
     const next = nextAfter(row)
     return act(
+      'Accepted.',
       () => leave(row.id, () => acceptProposal(slug, row.proposal.id, edit)),
       (out) => {
         const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
@@ -90,13 +91,13 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   }
   const rejectRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) => {
     const next = nextAfter(row)
-    return act(() => leave(row.id, () => rejectProposal(slug, row.proposal.id)), () => {
+    return act('Rejected.', () => leave(row.id, () => rejectProposal(slug, row.proposal.id)), () => {
       onDirtyChange(false)
       url.setItem(next)
     })
   }
   const restoreRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) =>
-    act(() => restoreProposal(slug, row.proposal.id), (back) => url.setItem(`p${back.id}`))
+    act('Restored.', () => restoreProposal(slug, row.proposal.id), (back) => url.setItem(`p${back.id}`))
   /** The form or flag is gone after the write, so an ?item= naming it moves to its entry. */
   const toEntry = (item: string, entryId: number) => () => {
     if (url.item !== item) return
@@ -104,17 +105,18 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     url.setItem(`e${entryId}`)
   }
   const keepForm = (form: PendingForm, whenNote: string) =>
-    act(() => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }), toEntry(`f${form.id}`, form.entry_id))
+    act('Form kept.', () => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }), toEntry(`f${form.id}`, form.entry_id))
   const removeForm = (form: GlossaryForm | PendingForm) =>
-    act(() => removeGlossaryForm(slug, form.id), 'entry_id' in form ? toEntry(`f${form.id}`, form.entry_id) : undefined)
-  const dismissFlag = (flag: EntryFlag) => act(() => removeGlossaryForm(slug, flag.id), toEntry(`x${flag.id}`, flag.entry_id))
+    act('Form removed.', () => removeGlossaryForm(slug, form.id), 'entry_id' in form ? toEntry(`f${form.id}`, form.entry_id) : undefined)
+  const dismissFlag = (flag: EntryFlag) => act('Flag dismissed.', () => removeGlossaryForm(slug, flag.id), toEntry(`x${flag.id}`, flag.entry_id))
   const rollBack = (proposal: GlossaryProposal | AuditProposal) =>
-    act(() => rollbackProposal(slug, proposal.id), (back) => proposal.kind === 'glossary' && url.setItem(`p${back.id}`))
+    act('Rolled back.', () => rollbackProposal(slug, proposal.id), (back) => proposal.kind === 'glossary' && url.setItem(`p${back.id}`))
 
   const editEntry = edit?.id != null ? sources?.entries.find((e) => e.id === edit.id) : undefined
   const editGone = edit?.id != null && !!sources && !editEntry
   const saveEntry = (body: GlossaryBody) =>
     act(
+      editEntry ? 'Term saved.' : 'Term added.',
       () => (editEntry ? updateGlossaryEntry(slug, editEntry.id, body) : createGlossaryEntry(slug, body)),
       (saved) => {
         onDirtyChange(false) // before setItem: the page's guard reads this at once
@@ -122,7 +124,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
         if (!editEntry) url.setItem(`e${saved.id}`)
       },
     )
-  const deleteEntry = (entry: GlossaryOut) => act(() => deleteGlossaryEntry(slug, entry.id), () => {
+  const deleteEntry = (entry: GlossaryOut) => act('Term deleted.', () => deleteGlossaryEntry(slug, entry.id), () => {
     onDirtyChange(false) // before setItem: the page's guard reads this at once
     url.setItem(null)
   })

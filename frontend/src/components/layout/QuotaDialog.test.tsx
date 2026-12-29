@@ -5,6 +5,7 @@ import * as api from '../../services/api'
 import type { JobQuota } from '../../types'
 import type { RunStatus } from './useRunStatus'
 import { QuotaDialog } from './QuotaDialog'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 const quota: JobQuota = {
   runner: 'agy-gemini-medium',
@@ -61,38 +62,20 @@ describe('QuotaDialog', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('clears an answer error when the question closes and reopens', async () => {
-    vi.spyOn(api, 'answerQuota').mockRejectedValue(new api.ApiError(409, { detail: 'no open quota question' }))
-    const now = () => new Date('2026-11-07T07:11:00Z')
-    const { rerender } = renderAt(status(), now)
-    await userEvent.click(screen.getByRole('button', { name: 'Keep waiting' }))
-    expect(await screen.findByText('no open quota question')).toBeInTheDocument()
-    rerender(<QuotaDialog slug="s" status={status({ quota: null })} now={now} />)
-    rerender(<QuotaDialog slug="s" status={status()} now={now} />)
-    expect(screen.queryByText('no open quota question')).toBeNull()
-  })
-
-  it('clears an answer error when a different question arrives', async () => {
-    vi.spyOn(api, 'answerQuota').mockRejectedValue(new api.ApiError(409, { detail: 'no open quota question' }))
-    const now = () => new Date('2026-11-07T07:11:00Z')
-    const { rerender } = renderAt(status(), now)
-    await userEvent.click(screen.getByRole('button', { name: 'Keep waiting' }))
-    expect(await screen.findByText('no open quota question')).toBeInTheDocument()
-    rerender(<QuotaDialog slug="s" status={status({ quota: { ...quota, resets_at: '2026-11-07T07:45:00Z' } })} now={now} />)
-    expect(screen.queryByText('no open quota question')).toBeNull()
-  })
-
   it('closes when the quota question closes', () => {
     const { rerender } = renderAt()
     rerender(<QuotaDialog slug="s" status={status({ quota: null })} now={() => new Date('2026-11-07T07:11:00Z')} />)
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('shows a 409 message in the card', async () => {
+  it('shows a refused answer as a toast and keeps the question open', async () => {
+    mountToaster()
     vi.spyOn(api, 'answerQuota').mockRejectedValue(new api.ApiError(409, { detail: 'no open quota question' }))
     renderAt()
     await userEvent.click(screen.getByRole('button', { name: 'Keep waiting' }))
-    expect(await screen.findByText('no open quota question')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('no open quota question')
+    expect(toastTone()).toBe('error')
+    expect(screen.getByRole('button', { name: 'Keep waiting' })).toBeEnabled()
   })
 
   it('renders nothing after reset, including an answered quota', () => {

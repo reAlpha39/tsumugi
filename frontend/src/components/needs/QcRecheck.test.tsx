@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import type { RecheckPreview, RecheckResult } from '../../types'
 import { QcRecheck } from './QcRecheck'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 describe('QcRecheck', () => {
   afterEach(() => {
@@ -33,7 +33,8 @@ describe('QcRecheck', () => {
     expect(prevSpy).toHaveBeenCalledWith('s')
     expect(applySpy).toHaveBeenCalledWith('s')
     expect(screen.queryByRole('button', { name: /Send back/ })).toBeNull()
-    expect(screen.getByText('Re-checked 10 lines: none sent back')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Re-checked 10 lines: none sent back.')
+    expect(toastTone()).toBe('info')
     expect(onApplied).toHaveBeenCalledTimes(1)
   })
 
@@ -55,7 +56,7 @@ describe('QcRecheck', () => {
     render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
-    expect(screen.getByText('Re-checked 0 lines: none sent back')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Re-checked 0 lines: none sent back.')
   })
 
   test('a preview of N shows reasons, samples and the confirm, and Cancel never calls apply', async () => {
@@ -132,7 +133,8 @@ describe('QcRecheck', () => {
     })
 
     expect(onApplied).toHaveBeenCalledTimes(1)
-    expect(screen.getByText(/sent back 2/)).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Sent back 2 lines.')
+    expect(toastTone()).toBe('success')
   })
 
   test('a preview of 0 followed by an apply that sent lines back says how many, not "none sent back"', async () => {
@@ -142,7 +144,7 @@ describe('QcRecheck', () => {
     render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
-    expect(await screen.findByText('sent back 3')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Sent back 3 lines.')
     expect(screen.queryByText(/none sent back/)).toBeNull()
   })
 
@@ -153,7 +155,7 @@ describe('QcRecheck', () => {
     render(<QcRecheck slug="s" runActive={false} onApplied={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
-    expect(await screen.findByText('Re-checked 1 line: none sent back')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Re-checked 1 line: none sent back.')
   })
 
   test('a preview of 1 reads "1 line" in the heading and on the button', async () => {

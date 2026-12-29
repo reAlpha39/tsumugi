@@ -18,7 +18,7 @@ import {
   acceptAllProposals, ApiError, getReferenceState, rejectRemaining, startAudit, startPrepare, stopJob,
 } from '../services/api'
 import type { ReferenceState } from '../types'
-import { showError } from '../components/common/toast'
+import { showError, showInfo, showSuccess } from '../components/common/toast'
 
 const POLL_MS = 2000
 const PANEL_ID = 'reference-tabpanel'
@@ -40,7 +40,6 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const [loadFailed, setLoadFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
 
   const refreshShell = useShellRefresh()
@@ -103,12 +102,12 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [dirty])
 
-  async function act(call: () => Promise<void>, fallback: string) {
+  async function act(call: () => Promise<void>, fallback: string, started?: string) {
     if (busy) return
     setBusy(true)
-    setStatusMessage(null)
     try {
       await call()
+      if (started) showInfo(started)
       setReloadKey((k) => k + 1)
       refreshRef.current()
     } catch (err) {
@@ -145,28 +144,30 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
         slug={slug}
         state={state}
         busy={busy}
-        onRun={(includeDeclined) => act(async () => void (await startPrepare(slug, includeDeclined)), 'Could not start Reference.')}
-        onStop={() => state?.job && act(async () => void (await stopJob(slug, state.job!.id)), 'Could not stop Reference.')}
+        onRun={(includeDeclined) => act(async () => void (await startPrepare(slug, includeDeclined)), 'Could not start Reference.', 'Reference started.')}
+        onStop={() => state?.job && act(async () => void (await stopJob(slug, state.job!.id)), 'Could not stop Reference.', 'Stopping Reference.')}
         onAudit={() =>
           act(async () => {
             await startAudit(slug)
             setTab('audit')
-          }, 'Could not start the term audit.')
+          }, 'Could not start the term audit.', 'Term audit started.')
         }
-        onStopAudit={() => state?.audit_job && act(async () => void (await stopJob(slug, state.audit_job!.id)), 'Could not stop the term audit.')}
+        onStopAudit={() => state?.audit_job && act(async () => void (await stopJob(slug, state.audit_job!.id)), 'Could not stop the term audit.', 'Stopping the term audit.')}
         onAcceptAll={() =>
           act(async () => {
             const res = await acceptAllProposals(slug)
-            setStatusMessage(`${res.accepted} accepted, ${res.skipped} skipped`)
+            const said = [res.accepted > 0 && `${res.accepted} accepted`, res.skipped > 0 && `${res.skipped} skipped`].filter(Boolean).join(', ')
+            if (res.accepted > 0) showSuccess(`${said}.`)
+            else showInfo(said ? `${said}.` : 'Nothing was waiting.')
           }, 'Could not accept all proposals.')
         }
-        onRejectAll={() => act(async () => void (await rejectRemaining(slug)), 'Could not reject all proposals.')}
+        onRejectAll={() => act(async () => {
+          await rejectRemaining(slug)
+          showSuccess('Waiting proposals rejected.')
+        }, 'Could not reject all proposals.')}
       />
 
       {loadFailed && !state && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
-      {statusMessage && (
-        <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">{statusMessage}</div>
-      )}
 
       <div data-layout-scroll role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 overflow-x-auto border-b border-rule">
         {TABS.map(({ key, label }, index) => {

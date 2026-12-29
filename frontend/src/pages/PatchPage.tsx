@@ -10,9 +10,13 @@ import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
 import { NoticeBox } from '../components/common/NoticeBox'
+import { showError, showSuccess } from '../components/common/toast'
 
 type Action = 'build' | 'install' | 'uninstall' | 'launch'
 type Failure = PatchFailure & { action: Action }
+
+const DONE: Record<Action, string> = { build: 'Patch built.', install: 'Patch installed.', uninstall: 'Patch uninstalled.', launch: 'Game started.' }
+const FAILED: Record<Action, string> = { build: 'The build failed.', install: 'The install failed.', uninstall: 'The uninstall failed.', launch: 'The game did not start.' }
 
 function PatchScreen({ slug }: { slug: string }) {
   const engine = useContext(EngineContext)
@@ -56,8 +60,10 @@ function PatchScreen({ slug }: { slug: string }) {
     let failed: Failure | null = null
     try {
       next = await run()
+      showSuccess(DONE[action])
     } catch (err) {
       failed = { ...fail(err), action }
+      showError(FAILED[action]) // the card holds the reason and its fix
     }
     if (next) {
       issue()() // the reply's state counts as a read issued now
@@ -113,21 +119,21 @@ function PatchScreen({ slug }: { slug: string }) {
               act(
                 'install',
                 async () => void (await installPatch(slug)),
-                (err) => actionFailure(err, 'The install failed.'),
+                (err) => actionFailure(err, FAILED.install),
               )
             }
             onUninstall={() =>
               act(
                 'uninstall',
                 async () => void (await uninstallPatch(slug)),
-                (err) => actionFailure(err, 'The uninstall failed.'),
+                (err) => actionFailure(err, FAILED.uninstall),
               )
             }
             onLaunch={() =>
               act(
                 'launch',
                 async () => void (await launchGame(slug)),
-                (err) => actionFailure(err, 'The game did not start.'),
+                (err) => actionFailure(err, FAILED.launch),
               )
             }
           />

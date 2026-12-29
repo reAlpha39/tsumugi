@@ -7,7 +7,7 @@ import { deferred } from '../test/deferred'
 import { detail, line, spotCheck, spotItem } from '../test/factories'
 import type { SpotItem } from '../types'
 import { SpotCheckPage } from './SpotCheckPage'
-import { findToast, mountToaster } from '../test/toast'
+import { findToast, mountToaster, toastTone } from '../test/toast'
 
 describe('SpotCheckPage', () => {
   beforeEach(() => {
@@ -32,6 +32,7 @@ describe('SpotCheckPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start a sample' }))
     expect(start).toHaveBeenCalledWith('s')
     expect(await screen.findByRole('region', { name: 'Queue' })).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Sample started.')
   })
 
   it('says nothing to spot-check when the pool is empty', async () => {
@@ -92,6 +93,7 @@ describe('SpotCheckPage', () => {
 
     await userEvent.keyboard('g')
     expect(judge).toHaveBeenCalledWith('s', 1, 'good', null)
+    expect(await findToast()).toHaveTextContent('Marked as good.')
 
     await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
     expect(screen.getByRole('button', { name: /to check 1/i })).toBeInTheDocument()
@@ -118,6 +120,7 @@ describe('SpotCheckPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Send back' }))
     expect(judge).toHaveBeenCalledWith('s', 1, 'back', 'Awkward phrasing')
+    expect(await findToast()).toHaveTextContent('Sent back.')
   })
 
   it('G and S are plain letters in the reason box', async () => {
@@ -234,6 +237,7 @@ describe('SpotCheckPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Next sample' }))
 
     expect(await findToast()).toHaveTextContent('Nothing left to sample')
+    expect(toastTone()).toBe('info')
     expect(screen.getByText('All 2 judged: 1 looks good, 1 sent back.')).toBeInTheDocument()
   })
 

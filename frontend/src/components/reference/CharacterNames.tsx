@@ -12,10 +12,10 @@ import { JaName } from './JaName'
 import { PersonNameDialog } from './PersonNameDialog'
 import { isGroup, namesOf } from './personRows'
 import { RefPill } from './RefPill'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
-/** One write: the call, then `then` on success. The Characters tab's `act` has this shape. */
-export type Run = <T>(call: () => Promise<T>, then?: (result: T) => void) => Promise<void>
+/** One write: the call, a toast saying `done`, then `then` on success. The Characters tab's `act` has this shape. */
+export type Run = <T>(done: string, call: () => Promise<T>, then?: (result: T) => void) => Promise<void>
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
 const NEW = 'new'
@@ -24,10 +24,11 @@ const GROUP = 'grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 max-[720px]:grid-cols
 /** A local `Run` with its own busy flag and error, for writes the tab's `act` does not cover. */
 function useRun(onChanged: () => void): { run: Run; busy: boolean } {
   const [busy, setBusy] = useState(false)
-  async function run<T>(call: () => Promise<T>, then?: (result: T) => void) {
+  async function run<T>(done: string, call: () => Promise<T>, then?: (result: T) => void) {
     setBusy(true)
     try {
       const result = await call() // not `then?.(await call())`: with no `then` that skips the call
+      showSuccess(done)
       then?.(result)
       onChanged()
     } catch (err) {
@@ -58,12 +59,12 @@ export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: Belo
   const value = entry.character_id ?? (entry.owner_ids.length === 1 ? entry.owner_ids[0] : '')
   const pick = (picked: string) => {
     if (picked === NEW) return setDraft({ name_jp: entry.source_term, given_en: entry.target_term })
-    if (picked === '') return void run(() => updateGlossaryEntry(slug, entry.id, { character_id: null }))
+    if (picked === '') return void run('Unlinked.', () => updateGlossaryEntry(slug, entry.id, { character_id: null }))
     const id = Number(picked)
-    void run(() => updateGlossaryEntry(slug, entry.id, { character_id: id }), () => onLinked?.(id))
+    void run('Linked.', () => updateGlossaryEntry(slug, entry.id, { character_id: id }), () => onLinked?.(id))
   }
   const create = (body: { name_jp: string; given_en: string }) =>
-    run(() => createCharacterForEntry(slug, entry.id, { ...blankForm, ...body }), (out) => {
+    run('Character added.', () => createCharacterForEntry(slug, entry.id, { ...blankForm, ...body }), (out) => {
       setDraft(null)
       onLinked?.(out.character.id)
     })
@@ -105,7 +106,7 @@ interface NameRowProps {
 function NameRow({ slug, character, entry, characters, busy, run, onEdit }: NameRowProps): JSX.Element {
   const part = entry.name_part === 'family' || entry.name_part === 'given' ? entry.name_part : null
   const updateCharacterToo = () =>
-    run(() => updateCharacter(slug, character.id, part === 'family' ? { family_en: entry.target_term } : { given_en: entry.target_term }))
+    run('Character saved.', () => updateCharacter(slug, character.id, part === 'family' ? { family_en: entry.target_term } : { given_en: entry.target_term }))
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-rule py-2 first:border-t-0">
       <span className="min-w-0 text-body [overflow-wrap:anywhere]"><JaName text={entry.source_term} /> → {entry.target_term}</span>
@@ -115,7 +116,7 @@ function NameRow({ slug, character, entry, characters, busy, run, onEdit }: Name
       <span className="ml-auto flex flex-wrap items-center gap-2">
         <BelongsTo slug={slug} entry={entry} characters={characters} busy={busy} run={run} />
         <button type="button" disabled={busy} onClick={onEdit} className={BTN}>Edit</button>
-        <ConfirmDelete key={entry.id} disabled={busy} onConfirm={() => void run(() => deleteGlossaryEntry(slug, entry.id))} />
+        <ConfirmDelete key={entry.id} disabled={busy} onConfirm={() => void run('Name deleted.', () => deleteGlossaryEntry(slug, entry.id))} />
       </span>
     </li>
   )
@@ -199,7 +200,7 @@ export function PersonDetail(p: PersonDetailProps): JSX.Element {
     return (
       <EntryEdit
         slug={slug} entry={entry} busy={p.busy}
-        onSave={(body) => run(() => updateGlossaryEntry(slug, entry.id, body), () => { p.onDirtyChange(false); setEditing(false) })}
+        onSave={(body) => run('Name saved.', () => updateGlossaryEntry(slug, entry.id, body), () => { p.onDirtyChange(false); setEditing(false) })}
         onCancel={() => { p.onDirtyChange(false); setEditing(false) }} onFormsChanged={p.onFormsChanged} onDirtyChange={p.onDirtyChange}
       />
     )
@@ -208,9 +209,9 @@ export function PersonDetail(p: PersonDetailProps): JSX.Element {
     <EntryDetail
       slug={slug} entry={entry} origin={null} forms={[]} flags={[]} focus={{}} busy={p.busy}
       onKeep={() => {}} onRollBackForm={() => {}} onDismissFlag={() => {}} onRollBack={() => {}}
-      onRemoveForm={(form) => void run(() => removeGlossaryForm(slug, form.id))}
+      onRemoveForm={(form) => void run('Form removed.', () => removeGlossaryForm(slug, form.id))}
       onEdit={() => setEditing(true)}
-      onDelete={() => void run(() => deleteGlossaryEntry(slug, entry.id), p.onDeleted)}
+      onDelete={() => void run('Name deleted.', () => deleteGlossaryEntry(slug, entry.id), p.onDeleted)}
       onDirtyChange={p.onDirtyChange}
       extra={<BelongsTo slug={slug} entry={entry} characters={p.characters} busy={p.busy} run={run} onLinked={p.onLinked} />}
     />

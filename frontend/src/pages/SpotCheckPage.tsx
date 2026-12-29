@@ -12,7 +12,7 @@ import { SpotCheckDetail } from '../components/spot/SpotCheckDetail'
 import { useShellRefresh } from '../context'
 import { ApiError, getSpotCheck, judgeLine, startSpotSample } from '../services/api'
 import type { LineOut, SpotCounts, SpotItem, SpotSample, SpotVerdict } from '../types'
-import { showError } from '../components/common/toast'
+import { showError, showInfo, showSuccess } from '../components/common/toast'
 
 type FilterKey = 'to_check' | 'good' | 'back'
 
@@ -142,15 +142,13 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           selectedId,
           filter: 'to_check',
         })
+        showSuccess('Sample started.')
       },
       (err: unknown) => {
         setBusy(false)
         // the pool shown here goes stale as lines are judged, so the server's 409 is the only reliable "empty" signal
-        showError(
-          err instanceof ApiError && err.status === 409
-            ? 'Nothing left to sample: no accepted lines remain.'
-            : 'Could not start a sample.',
-        )
+        if (err instanceof ApiError && err.status === 409) showInfo('Nothing left to sample: no accepted lines remain.')
+        else showError('Could not start a sample.')
       },
     )
   }
@@ -183,6 +181,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
       (res) => {
         setBusy(false)
         refreshRail()
+        showSuccess(verdict === 'good' ? 'Marked as good.' : 'Sent back.')
         setState((prev) => {
           if (!prev?.sample) return prev
           const items = prev.sample.items.map((i) => (i.line.id === lineId ? res : i))
@@ -305,7 +304,6 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           Next sample
         </BusyButton>
       </div>
-
 
       {finished && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">

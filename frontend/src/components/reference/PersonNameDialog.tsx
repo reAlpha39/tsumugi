@@ -2,7 +2,7 @@ import { useRef, useState, type JSX } from 'react'
 import type { CharacterOut, GlossaryOut } from '../../types'
 import { detailMessage } from '../common/errors'
 import { FormDialog } from '../common/FormDialog'
-import { showError } from '../common/toast'
+import { showError, showSuccess, showWarning } from '../common/toast'
 import { GlossaryForms } from '../settings/GlossaryForms'
 import { useBaseline } from '../settings/useDirty'
 import { bodyOf, draftOf, type EntryDraft } from './entryDraft'
@@ -40,7 +40,8 @@ export function PersonNameDialog({ slug, character, entry, onSaved, onClose, onF
       setBusy(false)
       return
     }
-    if (!linked) showError(`Saved, but the name could not be linked to ${character.name_jp}.`)
+    if (linked) showSuccess('Name saved.')
+    else showWarning(`Saved, but the name could not be linked to ${character.name_jp}.`)
     onSaved()
   }
 

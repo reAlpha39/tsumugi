@@ -8,7 +8,7 @@ import { project } from '../test/factories'
 import { renderWithDataRouter } from '../test/dataRouter'
 import { settingsRoute } from './settings/settingsRoute'
 import type { SectionId } from '../components/settings/sections'
-import { findToast, mountToaster } from '../test/toast'
+import { findToast, mountToaster, toast } from '../test/toast'
 
 const settings = {
   runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }],
@@ -274,7 +274,8 @@ test('the host changes the game folders; a refusal shows the backend detail', as
   await userEvent.type(screen.getByLabelText('Game exe'), 'game.exe')
   await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
   expect(upd).toHaveBeenLastCalledWith('s', { game_path: 'C:/games/sample', extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
-  expect(await screen.findByRole('status')).toHaveTextContent('Saved. Import again below to read the raw scripts from the new folder.')
+  expect(await screen.findByText('Import again below to read the raw scripts from the new folder.')).toBeInTheDocument()
+  expect(toast()).toHaveTextContent('Saved.')
 })
 
 test('a LAN client sees why the game folders cannot be changed', async () => {
@@ -344,11 +345,10 @@ test('saving a region-shaping parser change says a re-import is needed', async (
   await userEvent.click(box)
   await userEvent.paste(JSON.stringify(saved))
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Saved. Import again below to apply the new boundary tags and skip blocks.',
-  )
+  expect(await screen.findByText('Import again below to apply the new boundary tags and skip blocks.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
-  expect(await screen.findByRole('status')).toHaveTextContent(/^Saved$/)
+  await waitFor(() => expect(screen.queryByText(/^Import again below to apply/)).toBeNull())
+  expect(toast()).toHaveTextContent('Saved.')
 })
 
 test('invalid parser JSON is not sent', async () => {
@@ -503,7 +503,7 @@ describe('unsaved edits', () => {
     await userEvent.type(freshInput, c.typeText)
     c.setupSave()
     await userEvent.click(screen.getByRole('button', { name: c.saveButton }))
-    expect(await screen.findByRole('status')).toBeInTheDocument()
+    expect(await findToast()).toHaveTextContent('Saved.')
     await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.leaveLink}`) }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { level: 2, name: c.targetHeading })).toBeInTheDocument()
@@ -524,18 +524,14 @@ describe('unsaved edits', () => {
     await userEvent.type(parser, ' ')
 
     await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved')
+    expect(await findToast()).toHaveTextContent('Saved.')
 
     await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
-    await waitFor(() => {
-      const statuses = screen.getAllByRole('status')
-      expect(statuses).toHaveLength(2)
-      expect(statuses.every((s) => s.textContent === 'Saved')).toBe(true)
-    })
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledTimes(2))
 
     await userEvent.click(screen.getByRole('link', { name: 'Pipeline' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -647,7 +643,7 @@ test('changing blank-line messages says to re-import', async () => {
   await userEvent.clear(box)
   await userEvent.paste(JSON.stringify(saved))
   await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('blank-line messages')
+  expect(await screen.findByText(/blank-line messages/)).toBeInTheDocument()
 })
 
 beforeEach(mountToaster)

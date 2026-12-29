@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import type { GlossaryOut } from '../../types'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 import { character } from './characterFixtures'
 import { entry } from './entryFixtures'
 import { PersonNameDialog, type PersonNameDialogProps } from './PersonNameDialog'
@@ -66,6 +66,7 @@ test('a failed link closes the popup and says the row was saved', async () => {
   const { props } = setup()
   await add('いっくん', 'Ikkun')
   expect(await findToast()).toHaveTextContent('Saved, but the name could not be linked to 常坂 一登.')
+  expect(toastTone()).toBe('warning')
   expect(props.onSaved).toHaveBeenCalledTimes(1)
 })
 
@@ -103,6 +104,7 @@ test('edit: fields are filled and Save sends the exact body', async () => {
   expect(update).toHaveBeenCalledWith('s', 4, { source_term: '一登くん', target_term: 'Icchi-kun', category: 'person', kind: 'fixed', notes: '', source_exclusions: [] })
   expect(create).not.toHaveBeenCalled()
   expect(props.onSaved).toHaveBeenCalledTimes(1)
+  expect(await findToast()).toHaveTextContent('Name saved.')
 })
 
 test('edit: a row that lost its owner is linked back', async () => {

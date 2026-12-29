@@ -44,6 +44,7 @@ test('Edit opens the popup for that runner and Save sends the list with it repla
   await user.type(parallel, '3')
   await user.click(within(dialog()).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await findToast()).toHaveTextContent('Runner saved.')
   expect(put).toHaveBeenCalledTimes(1)
   const sent = put.mock.calls[0][0]
   expect(sent[1].max_concurrency).toBe(3)
@@ -174,6 +175,7 @@ test('Remove sends the list without it and closes', async () => {
   expect(put.mock.calls[0][0].map((c) => c.name)).toEqual(['b'])
   expect(screen.queryByRole('button', { name: 'Edit a' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Add runner' })).toHaveFocus()
+  expect(await findToast()).toHaveTextContent('Runner removed.')
 })
 
 test('a failed Remove keeps the popup and shows a toast', async () => {
@@ -207,6 +209,7 @@ test('Clear key deletes the key at once', async () => {
   expect(del).toHaveBeenCalledWith('a')
   expect(put).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getAllByText('JSON · No key').length).toBeGreaterThan(0))
+  expect(await findToast()).toHaveTextContent('Key removed.')
 })
 
 test('a failed Clear key says so beside the key field, with no toast, and keeps the key', async () => {

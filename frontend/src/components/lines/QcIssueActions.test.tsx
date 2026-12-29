@@ -5,7 +5,7 @@ import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
 import { line } from '../../test/factories'
 import { QcIssueActions, type QcIssueActionsProps } from './QcIssueActions'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 const MESSAGE = 'Non-ASCII punctuation: 。'
 
@@ -37,6 +37,14 @@ describe('QcIssueActions', () => {
     expect(dismissButton()).toBeInTheDocument()
   })
 
+  test.each([['fixPunctuation', fixButton, 'Punctuation fixed.'], ['dismissQcIssue', dismissButton, 'Issue dismissed.']] as const)('%s says so once the server took it', async (call, button, said) => {
+    vi.spyOn(api, call).mockResolvedValue(line(1))
+    renderActions()
+    await userEvent.click(button())
+    expect(await findToast()).toHaveTextContent(said)
+    expect(toastTone()).toBe('success')
+  })
+
   test('renders Dismiss but not Fix punctuation for other warnings', () => {
     renderActions({ rule: 'BOX_OVERFLOW' })
     expect(screen.queryByRole('button', { name: 'Fix punctuation' })).not.toBeInTheDocument()
@@ -66,8 +74,14 @@ describe('QcIssueActions', () => {
     expect(dismissButton()).toBeDisabled()
   })
 
-  test('fixDisabled disables Fix only, and fixTitle says why', () => {
-    renderActions({ fixDisabled: true, fixTitle: 'Save or discard your edit first' })
+  test('heldTitle says why on the button that is held, and only there', () => {
+    renderActions({ dismissDisabled: true, heldTitle: 'Approve or discard your edit first' })
+    expect(dismissButton()).toHaveAttribute('title', 'Approve or discard your edit first')
+    expect(fixButton()).not.toHaveAttribute('title')
+  })
+
+  test('fixDisabled disables Fix only, and heldTitle says why', () => {
+    renderActions({ fixDisabled: true, heldTitle: 'Save or discard your edit first' })
     expect(fixButton()).toBeDisabled()
     expect(fixButton()).toHaveAttribute('title', 'Save or discard your edit first')
     expect(dismissButton()).toBeEnabled()

@@ -13,12 +13,16 @@ import { autofixKeptMessage } from '../lines/autofixMessage'
 import { LineHistory } from '../lines/LineHistory'
 import { MessageWindow } from '../lines/MessageWindow'
 import { QcIssueActions } from '../lines/QcIssueActions'
+import { UnsavedEdit } from '../lines/UnsavedEdit'
+import { useLivePreview } from '../lines/useLivePreview'
 import { ContextGrid } from './ContextGrid'
 import { REASON_BAR, reasonTone } from './reasons'
-import { showError } from '../common/toast'
+import { showError, showInfo, showSuccess, showWarning } from '../common/toast'
 
 const primary = primaryButton
 const secondary = secondaryButton
+
+const HELD = 'Approve or discard your edit first'
 
 const issues = (line: LineOut) => line.qc_issues.map((issue) => issue.message).join('; ')
 
@@ -49,19 +53,15 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const [reads, setReads] = useState(0)
   const [busyOn, setBusyOn] = useState<{ scope: string; name: string } | null>(null)
   const [qcCalls, setQcCalls] = useState(0) // Fix and Dismiss calls in flight, which hold Approve and Re-translate too
-  const [error, setError] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
   const busyRef = useRef<{ scope: string; name: string } | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const textareaId = useId()
 
-  // Nothing of the previous line (an error, a message, a failed read) belongs to the next one.
+  // A failed read of the previous line does not belong to the next one.
   const scope = `${slug}:${lineId}`
   const [seenScope, setSeenScope] = useState(scope)
   if (seenScope !== scope) {
     setSeenScope(scope)
-    setError(null)
-    setMessage(null)
     setLoadFailed(false)
   }
   const busy = busyOn?.scope === scope ? busyOn.name : null
@@ -95,8 +95,6 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     const mine = { scope, name }
     busyRef.current = mine
     setBusyOn(mine)
-    setError(null)
-    setMessage(null)
     try {
       await run()
     } catch (err) {
@@ -113,47 +111,51 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const edited = ready && draft !== null && draft !== savedText
   const orphaned = data?.line.status === 'orphaned'
   const working = busy !== null || qcCalls > 0
+  const preview = useLivePreview(slug, data?.line ?? null, shownText, edited)
   const canApprove =
     ready &&
     !orphaned &&
     !working &&
     shownText.trim().length > 0 &&
     !(data?.line.qc_status === 'error' && !edited)
-  const canRetranslate = ready && !orphaned && !working
+  // An unsaved edit holds every action that would replace the text; the buttons and their keys both read this.
+  const canRetranslate = ready && !orphaned && !working && !edited
   const canAutofix = canRetranslate && data?.line.qc_status !== 'clean'
 
   const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
       if (edited) {
         const saved = await editLine(slug, lineId, shownText)
+        // Saved now, so it is no longer an unsaved edit, whatever the approval answers.
+        setLoaded((prev) => (prev?.slug === slug && prev.detail.line.id === lineId ? { ...prev, detail: { ...prev.detail, line: saved } } : prev))
+        onDraft(null)
         if (saved.qc_status === 'error') {
           setReads((n) => n + 1)
-          setError(`Saved, but QC still finds errors, so it ships as the original Japanese until fixed: ${issues(saved)}`)
+          showWarning(`Line ${saved.ordinal} is saved, but QC still finds errors, so it ships as the original Japanese until fixed: ${issues(saved)}`)
           return
         }
       }
       await approveLine(slug, lineId)
-      onDraft(null)
+      showSuccess('Line approved.')
       onDone(lineId)
     })
 
   const retranslate = () =>
-    act('retranslate', 'Could not re-translate the line.', async () => {
-      await retranslateLine(slug, lineId)
+    act('retranslate', `Could not re-translate line ${data?.line.ordinal}.`, async () => {
+      const updated = await retranslateLine(slug, lineId)
+      showSuccess(`Line ${updated.ordinal} re-translated.`)
       setReads((n) => n + 1)
-      onDraft(null)
       onRetranslated?.()
     })
 
   const autofix = () =>
-    act('autofix', 'Could not auto-fix the line.', async () => {
+    act('autofix', `Could not auto-fix line ${data?.line.ordinal}.`, async () => {
       const res = await autofixLine(slug, lineId)
+      setReads((n) => n + 1) // a kept line too: the backend noted it as flagged, and History shows it
       if (res.outcome === 'kept') {
-        setMessage(autofixKeptMessage(res.note))
-        setReads((n) => n + 1) // the backend noted the line as flagged: History shows it
+        showInfo(autofixKeptMessage(res.line, res.note))
       } else {
-        setReads((n) => n + 1)
-        onDraft(null)
+        showSuccess(`Line ${res.line.ordinal} fixed.`)
         onRetranslated?.()
       }
     })
@@ -161,6 +163,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const discard = () =>
     act('discard', 'Could not discard the translation.', async () => {
       await editLine(slug, lineId, '')
+      showSuccess('Translation discarded.')
       onDraft(null)
       onDone(lineId)
     })
@@ -265,16 +268,12 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                     message={reason.message}
                     severity={reason.severity ?? 'warning'}
                     fixDisabled={edited || working}
-                    fixTitle={edited ? 'Save or discard your edit first' : undefined}
-                    dismissDisabled={working}
+                    dismissDisabled={edited || working}
+                    heldTitle={edited ? HELD : undefined}
                     onBusy={(isBusy) => setQcCalls((n) => n + (isBusy ? 1 : -1))}
-                    onChanged={(_updated, action) => {
-                      setMessage(null)
+                    onChanged={() => {
                       setReads((n) => n + 1)
                       onRetranslated?.()
-                      if (action === 'fix') {
-                        onDraft(null)
-                      }
                     }}
                   />
                 )}
@@ -289,7 +288,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
           <div className="grid grid-cols-1 items-start gap-4 @min-[560px]:grid-cols-2">
             {/* Narration has no speaker tag, so the height of the Translation label beside it keeps the two boxes level. */}
             <div className={line.speaker_raw ? '' : '@min-[560px]:pt-5'}>
-              <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />
+              <MessageWindow speaker={line.speaker_raw} preview={preview ?? line.preview} size="wide" />
             </div>
             <div>
               <label htmlFor={textareaId} className="mb-1 block text-meta text-muted">
@@ -300,9 +299,10 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 rows={4}
                 className="w-full rounded-control border border-rule bg-input p-2 text-body"
                 value={shownText}
-                readOnly={!ready}
-                onChange={(e) => onDraft(e.target.value)}
+                readOnly={!ready || working}
+                onChange={(e) => onDraft(e.target.value === savedText ? null : e.target.value)}
               />
+              {edited && <UnsavedEdit disabled={working} onDiscard={() => onDraft(null)} />}
             </div>
           </div>
         )}
@@ -314,12 +314,6 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       </ScrollRegion>
 
       <div className="flex flex-col gap-2 border-t border-rule bg-surface px-5 py-3">
-        {error && <NoticeBox tone="error">{error}</NoticeBox>}
-        {message && (
-          <p role="status" className="text-body text-muted">
-            {message}
-          </p>
-        )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {orphaned ? (
@@ -334,12 +328,20 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                   className={primary}
                   disabled={!canApprove}
                   aria-busy={busy === 'approve'}
+                  title={canApprove ? 'Ctrl+Enter' : undefined}
                   onClick={approveAndNext}
                 >
                   <ButtonSpinner on={busy === 'approve'} />
                   Approve and next
                 </button>
-                <button type="button" className={secondary} disabled={!canRetranslate} aria-busy={busy === 'retranslate'} onClick={retranslate}>
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={!canRetranslate}
+                  aria-busy={busy === 'retranslate'}
+                  title={edited ? HELD : canRetranslate ? 'Alt+R' : undefined}
+                  onClick={retranslate}
+                >
                   <ButtonSpinner on={busy === 'retranslate'} />
                   Re-translate
                 </button>
@@ -348,7 +350,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                   className={secondary}
                   disabled={!canAutofix}
                   aria-busy={busy === 'autofix'}
-                  title={canRetranslate && !canAutofix ? 'Nothing to fix: no open QC issue' : undefined}
+                  title={edited ? HELD : canAutofix ? 'Alt+Q' : canRetranslate ? 'Nothing to fix: no open QC issue' : undefined}
                   onClick={autofix}
                 >
                   <ButtonSpinner on={busy === 'autofix'} />

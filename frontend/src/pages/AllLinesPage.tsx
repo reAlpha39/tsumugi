@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { useBlocker, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
-import type { AutofixNote } from '../components/lines/autofixMessage'
 import { LineCard } from '../components/lines/LineCard'
 import { LineGrid, type LineGridHandle, type ScrollTarget } from '../components/lines/LineGrid'
 import { LinesCard } from '../components/lines/LinesCard'
 import { ProjectSearch } from '../components/lines/ProjectSearch'
 import { SceneList } from '../components/lines/SceneList'
-import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
 import { useScriptsUrl } from '../components/lines/useScriptsUrl'
 import { useShellRefresh } from '../context'
 import { ApiError, getFiles, getLineCounts, getLineDetail } from '../services/api'
 import type { FileOut, LineOut } from '../types'
+import { LeaveGuard } from '../components/common/LeaveGuard'
 import { NoticeBox } from '../components/common/NoticeBox'
 
 interface AllLinesPageProps {
   slug: string
   initialRect?: { width: number; height: number }
 }
-
-type AutofixNotes = Readonly<Record<number, AutofixNote>>
 
 const without = <T,>(record: Readonly<Record<number, T>>, ids: Iterable<number>): Readonly<Record<number, T>> => {
   const next = { ...record }
@@ -66,7 +63,6 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   // The grid owns auto-fix (Alt+Q and the card's buttons share its path and its pending-line guard); the page relays it.
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
-  const [autofixNotes, setAutofixNotes] = useState<AutofixNotes>({})
   // The router moves the URL in a transition, a frame after a click opens a line; until it does, the clicked line stays
   // shown, so the card is never dropped and mounted again between two lines.
   const [opening, setOpening] = useState<{ id: number; from: number | null } | null>(null)
@@ -76,12 +72,6 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const lookingUp =
     url.lineId !== null && active !== null && active.id !== url.lineId && LINE_NUMBER.test(String(url.lineId)) && lookupFailure?.param !== String(url.lineId)
   const shownId = active !== null && (active.id === url.lineId || active.id === opening?.id || lookingUp) ? active.id : null
-  const [notesFor, setNotesFor] = useState(shownId)
-  if (notesFor !== shownId) {
-    setNotesFor(shownId)
-    setAutofixNotes({})
-  }
-  const forgetNotes = (ids: Iterable<number>) => setAutofixNotes((prev) => without(prev, ids))
 
   const sorted = files ? [...files].sort((a, b) => a.relative_path.localeCompare(b.relative_path)) : null
   const fileId = url.fileId ?? sorted?.[0]?.id ?? null
@@ -200,23 +190,9 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [open])
 
-  // Drafts live only on this page: leaving it (another page, a reload) asks first.
-  const unsaved = Object.keys(drafts).length > 0
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
-  useEffect(() => {
-    if (!unsaved) return
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [unsaved])
-
   function onSaved(line: LineOut) {
     setActive((prev) => (prev?.id === line.id ? line : prev))
     setUpdatedLine(line)
-    forgetNotes([line.id])
     refreshRail()
     setFileReads((k) => k + 1) // the scene's progress and Triage count move with the line
   }
@@ -320,11 +296,11 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
                 onOpen={openLine}
                 onVisibleChange={(rows) => { visible.current = rows }}
                 onTotalChange={onTotalChange}
-                onLineChange={(line) => { setActive((prev) => (prev?.id === line.id ? line : prev)); forgetNotes([line.id]) }}
+                onLineChange={(line) => setActive((prev) => (prev?.id === line.id ? line : prev))}
                 updatedLine={updatedLine}
                 scrollTarget={scrollTarget}
                 ref={grid}
-                onAutofixingChange={(ids) => { setAutofixing(ids); forgetNotes(ids) }}
+                onAutofixingChange={setAutofixing}
                 initialRect={initialRect}
               />
             )
@@ -341,13 +317,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             onClose={closeLine}
             onSaved={onSaved}
             onApproveNext={onApproveNext}
-            onAutofix={(target) =>
-              void grid.current?.autofix(target, (note) =>
-                setAutofixNotes((prev) => (note ? { ...prev, [target.id]: note } : without(prev, [target.id]))),
-              )
-            }
+            onAutofix={(target) => void grid.current?.autofix(target)}
             autofixPending={autofixing.has(open.id)}
-            autofixNote={autofixNotes[open.id] ?? null}
             onOpenInScene={() => {
               const target = open
               url.setQuery('')
@@ -359,7 +330,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           />
         )}
       </div>
-      {blocker.state === 'blocked' && <UnsavedPrompt onStay={blocker.reset} onDiscard={blocker.proceed} />}
+      {/* Drafts live only on this page. */}
+      <LeaveGuard when={Object.keys(drafts).length > 0} />
     </div>
   )
 }

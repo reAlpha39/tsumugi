@@ -4,12 +4,12 @@ import type { RecheckPreview, RecheckResult } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ScrollRegion } from '../common/ScrollRegion'
-import { showError } from '../common/toast'
+import { showError, showInfo, showSuccess } from '../common/toast'
 
 const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
-const describeResult = (res: RecheckResult) =>
-  res.sent_back === 0 ? `Re-checked ${lines(res.checked)}: none sent back` : `sent back ${res.sent_back}`
+const sayResult = (res: RecheckResult) =>
+  res.sent_back === 0 ? showInfo(`Re-checked ${lines(res.checked)}: none sent back.`) : showSuccess(`Sent back ${lines(res.sent_back)}.`)
 
 export interface QcRecheckProps {
   slug: string
@@ -25,20 +25,18 @@ export function QcRecheck({
 }: QcRecheckProps): JSX.Element {
   const [inFlight, setInFlight] = useState(false)
   const [preview, setPreview] = useState<RecheckPreview | null>(null)
-  const [resultText, setResultText] = useState<string | null>(null)
   const inFlightRef = useRef(false)
 
   async function handleRecheckClick() {
     if (inFlightRef.current || runActive) return
     inFlightRef.current = true
     setInFlight(true)
-    setResultText(null)
     setPreview(null)
     try {
       const prev = await previewQcRecheck(slug)
       if (prev.would_send_back === 0) {
         const res = await applyQcRecheck(slug)
-        setResultText(describeResult(res))
+        sayResult(res)
         onApplied()
       } else {
         setPreview(prev)
@@ -59,7 +57,7 @@ export function QcRecheck({
     try {
       const res = await applyQcRecheck(slug)
       setPreview(null)
-      setResultText(describeResult(res))
+      sayResult(res)
       onApplied()
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
@@ -79,7 +77,6 @@ export function QcRecheck({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div />
         <div className="flex items-center gap-3">
-          {resultText ? <span className="text-meta text-muted">{resultText}</span> : null}
           <BusyButton
             className={secondaryButton}
             disabled={runActive || inFlight}

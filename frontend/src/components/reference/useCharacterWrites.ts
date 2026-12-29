@@ -4,7 +4,7 @@ import type { CharacterBody, CharacterOut, CharacterProposal } from '../../types
 import { joinName, trimTag, type CharacterRow } from './characterRows'
 import type { Compose } from './characterCompose'
 
-type Act = <T>(call: () => Promise<T>, then?: (result: T) => void) => Promise<void>
+type Act = <T>(done: string | null, call: () => Promise<T>, then?: (result: T) => void) => Promise<void>
 type Leave = <T>(rowId: string, call: () => Promise<T>) => Promise<T>
 
 export interface CharacterWritesContext {
@@ -31,7 +31,7 @@ export function useCharacterWrites(c: CharacterWritesContext) {
   const acceptStyle = (proposal: CharacterProposal, text?: string) => {
     const rowId = `p${proposal.id}`
     const next = character ? `c${character.id}` : nextAfter(rowId)
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id, text === undefined ? undefined : { style: text })), () => {
+    return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, text === undefined ? undefined : { style: text })), () => {
       onDirtyChange(false) // before setItem: the page's guard reads this at once
       setItem(next)
     })
@@ -40,28 +40,28 @@ export function useCharacterWrites(c: CharacterWritesContext) {
     const rowId = `p${proposal.id}`
     // From a character's own row, stay on the character (as Accept does); from a proposal row, go to the next waiting row.
     const next = shownRow?.kind === 'character' ? shownRow.id : nextAfter(rowId)
-    return act(() => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
       onDirtyChange(false)
       setItem(next)
     })
   }
   const restoreStyle = (proposal: CharacterProposal) =>
-    act(() => restoreProposal(slug, proposal.id), (back) => setItem(`p${back.id}`))
+    act('Restored.', () => restoreProposal(slug, proposal.id), (back) => setItem(`p${back.id}`))
   const saveCharacter = (body: CharacterBody, updateRows?: number[]) =>
-    act(() => updateCharacter(slug, edit!.id, updateRows ? { ...body, update_rows: updateRows } : body), () => {
+    act('Character saved.', () => updateCharacter(slug, edit!.id, updateRows ? { ...body, update_rows: updateRows } : body), () => {
       onDirtyChange(false)
       setEdit(null)
     })
   const acceptNew = (proposal: CharacterProposal) => {
     const rowId = `p${proposal.id}`
-    return act(() => leave(rowId, () => acceptProposal(slug, proposal.id)), () => {
+    return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id)), () => {
       onDirtyChange(false)
       setItem(`t${trimTag(proposal.key)}`)
     })
   }
   /** Accept reads only name and style, so the rest of the form goes to the character it made. A refused PATCH leaves it as the accept made it. */
   const acceptWithForm = (form: Extract<Compose, { mode: 'accept' }>, body: CharacterBody) =>
-    act(async () => {
+    act('Character added.', async () => {
       const settle = () => { onChanged(); retry() } // the accept went through: the tab re-reads even though the form stays
       let id = form.accepted
       if (id === null) {
@@ -98,24 +98,24 @@ export function useCharacterWrites(c: CharacterWritesContext) {
     })
   /** A new character with no tag behind it (Add character, or Add a character by hand). */
   const addBlank = (body: CharacterBody) =>
-    act(() => createCharacter(slug, body), (made) => {
+    act('Character added.', () => createCharacter(slug, body), (made) => {
       onDirtyChange(false)
       setCompose(null)
       setItem(`c${made.id}`)
     })
   const addFromTag = (rowId: string, body: CharacterBody) =>
-    act(() => leave(rowId, () => createCharacter(slug, body)), (made) => {
+    act('Character added.', () => leave(rowId, () => createCharacter(slug, body)), (made) => {
       onDirtyChange(false)
       setCompose(null)
       setItem(`c${made.id}`)
     })
   const addTag = (rowId: string, tag: string, target: CharacterOut) =>
-    act(() => leave(rowId, () => updateCharacter(slug, target.id, { aliases: target.aliases.some((a) => trimTag(a) === tag) ? target.aliases : [...target.aliases, tag] })), () => {
+    act('Name added.', () => leave(rowId, () => updateCharacter(slug, target.id, { aliases: target.aliases.some((a) => trimTag(a) === tag) ? target.aliases : [...target.aliases, tag] })), () => {
       onDirtyChange(false)
       setCompose(null)
       setItem(`c${target.id}`)
     })
-  const removeCharacter = (target: { id: number }) => act(() => deleteCharacter(slug, target.id), () => {
+  const removeCharacter = (target: { id: number }) => act('Character deleted.', () => deleteCharacter(slug, target.id), () => {
     onDirtyChange(false)
     setItem(null)
   })

@@ -3,7 +3,7 @@ import { ApiError } from '../../services/api'
 import { detailMessage } from '../common/errors'
 import { MOVE_MS } from './RefList'
 import { useLatestReply } from './useLatestReply'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 export const ARRIVED_MS = 1400
 
@@ -82,13 +82,15 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
 
   const retry = () => setRetryKey((k) => k + 1)
 
-  /** One write: busy, the call, then the page and this tab re-read. A 404 or 409 means someone settled it already.
+  /** One write: busy, the call, a toast saying `done` (null: another write already said it), then the page and this tab re-read.
+   * A 404 or 409 means someone settled it already.
    * `then` says where the write lands; an item picked while the call ran wins over it. */
-  async function act<T>(call: () => Promise<T>, then?: (result: T) => void) {
+  async function act<T>(done: string | null, call: () => Promise<T>, then?: (result: T) => void) {
     const startItem = item
     setWriting(true)
     try {
       const result = await call()
+      if (done) showSuccess(done)
       writeSeq.current = lastIssued()
       setRereading(true)
       if (itemNow.current === startItem) then?.(result)

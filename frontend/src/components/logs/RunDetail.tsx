@@ -5,6 +5,7 @@ import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { TokenFigures } from '../common/TokenFigures'
 import { copyText } from '../common/copyText'
+import { showError, showSuccess } from '../common/toast'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { EventList } from '../run/EventList'
 import { FailureCard } from './FailureCard'
@@ -22,8 +23,6 @@ import { logText } from './logText'
 import { resultCells, unreadableOf } from './resultCells'
 import { useRunDetail } from './useRunDetail'
 
-export const COPY_STATUS_MS = 3000
-
 export interface RunDetailProps {
   slug: string
   runId: number
@@ -34,28 +33,17 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
   const { job, events, status, refreshing, stale, refresh } = useRunDetail(slug, runId)
 
   const [picked, setPicked] = useState<LogsView | null>(null)
-  const [copyStatus, setCopyStatus] = useState<string | null>(null)
   // Per-run choices reset when the next run arrives, not when it is clicked, so the run on screen keeps its own.
   const shownRunId = job?.id ?? null
   const [prevShownId, setPrevShownId] = useState(shownRunId)
   if (prevShownId !== shownRunId) {
     setPrevShownId(shownRunId)
     setPicked(null)
-    setCopyStatus(null)
   }
   const entriesRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (entriesRef.current) entriesRef.current.scrollTop = 0
   }, [shownRunId])
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current)
-      }
-    }
-  }, [])
 
   // Name speakers and Extract log their result as plain steps, so a clean run of theirs opens on Verbose.
   const quiet = job?.kind === 'names' || job?.kind === 'extract'
@@ -64,15 +52,6 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
   const failures = useMemo(() => (job ? buildFailures(job.log, events) : []), [job, events])
 
-  const handleViewChange = (nextView: LogsView) => {
-    setPicked(nextView)
-    if (copyTimerRef.current !== null) {
-      clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = null
-    }
-    setCopyStatus(null)
-  }
-
   const handleRefresh = () => {
     refresh()
     onRefresh?.()
@@ -80,21 +59,8 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
   const handleCopy = async () => {
     if (!job) return
-    if (copyTimerRef.current !== null) {
-      clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = null
-    }
-    const text = logText({ job, view, events, failures })
-    const success = await copyText(text)
-    if (success) {
-      setCopyStatus('Copied')
-    } else {
-      setCopyStatus('Could not copy the log.')
-    }
-    copyTimerRef.current = setTimeout(() => {
-      setCopyStatus(null)
-      copyTimerRef.current = null
-    }, COPY_STATUS_MS)
+    if (await copyText(logText({ job, view, events, failures }))) showSuccess('Log copied.')
+    else showError('Could not copy the log.')
   }
 
   if (job === null) {
@@ -222,7 +188,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
                 ? 'bg-surface font-medium text-ink'
                 : 'text-muted hover:text-ink'
             }`}
-            onClick={() => handleViewChange('decisions')}
+            onClick={() => setPicked('decisions')}
           >
             Decisions
           </button>
@@ -234,7 +200,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
                 ? 'bg-surface font-medium text-ink'
                 : 'text-muted hover:text-ink'
             }`}
-            onClick={() => handleViewChange('failures')}
+            onClick={() => setPicked('failures')}
           >
             Failures
           </button>
@@ -246,7 +212,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
                 ? 'bg-surface font-medium text-ink'
                 : 'text-muted hover:text-ink'
             }`}
-            onClick={() => handleViewChange('verbose')}
+            onClick={() => setPicked('verbose')}
           >
             Verbose
           </button>
@@ -270,11 +236,6 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           >
             Copy log
           </button>
-          {copyStatus && (
-            <span role="status" className="text-meta text-muted">
-              {copyStatus}
-            </span>
-          )}
         </div>
       </div>
 

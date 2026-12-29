@@ -4,7 +4,7 @@ import type { RunnerView } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { usePageSize } from '../common/usePageSize'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 import { RunnerDialog, type SaveOutcome } from './runners/RunnerDialog'
 import type { SortDir } from '../common/SortHeading'
 import { draftOf, runnerNaturalDir, sameDraft, sortRunners, toUpdate, usedBy, viewToUpdate, type RunnerDraft, type RunnerSortKey } from './runners/runnerForm'
@@ -106,6 +106,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
     }
     setPopup(null)
     flashRow(view.name)
+    showSuccess('Runner saved.')
     return 'saved'
   }, 'failed')
 
@@ -116,6 +117,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
       onSaved(views)
       setPage((p) => Math.min(p, Math.max(1, Math.ceil(views.length / size))))
       setPopup(null)
+      showSuccess('Runner removed.')
       return true
     } catch (err) {
       showError(detailMessage(err, 'Could not remove the runner.'))
@@ -127,6 +129,7 @@ export function RunnerEditor({ runners, onSaved, stageRunners, onDirtyChange }: 
     if (!saved) return
     await deleteRunnerKey(saved.name) // a failure reaches the popup, which says so beside the key field
     onSaved(runners.map((r) => (r.name === saved.name ? { ...r, has_key: false } : r)))
+    showSuccess('Key removed.')
   }, undefined)
 
   return (

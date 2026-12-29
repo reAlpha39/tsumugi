@@ -89,26 +89,26 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   function addRules(proposal: StyleGuideProposal, edit?: ProposalEdit) {
     const rules = edit?.rules ?? proposal.payload.rules ?? []
     setAdded(null)
-    act(() => leave('addition', () => acceptProposal(slug, proposal.id, edit)), () => {
+    act('Accepted.', () => leave('addition', () => acceptProposal(slug, proposal.id, edit)), () => {
       setAdditionDirty(false)
       if (rules.length > 0) setAdded({ rules, before: guide })
     })
   }
   function reject(proposal: StyleGuideProposal) {
     setAdded(null)
-    act(() => leave('addition', () => rejectProposal(slug, proposal.id)))
+    act('Rejected.', () => leave('addition', () => rejectProposal(slug, proposal.id)))
   }
   function acceptContext(proposal: ContextProposal, edit?: ProposalEdit) {
     setAdded(null)
-    act(() => leave('context', () => acceptProposal(slug, proposal.id, edit)), () => setContextDirty(false))
+    act('Accepted.', () => leave('context', () => acceptProposal(slug, proposal.id, edit)), () => setContextDirty(false))
   }
   function rejectContext(proposal: ContextProposal) {
     setAdded(null)
-    act(() => leave('context', () => rejectProposal(slug, proposal.id)), () => setContextDirty(false))
+    act('Rejected.', () => leave('context', () => rejectProposal(slug, proposal.id)), () => setContextDirty(false))
   }
   function restore(call: () => Promise<unknown>) {
     setAdded(null)
-    act(call)
+    act('Restored.', call)
   }
   function startEdit() {
     setDraftCount(charCount(guide))
@@ -120,7 +120,7 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }
   function save(text: string) {
     setAdded(null)
-    act(() => updateProject(slug, { style_guide: text }), () => {
+    act('Style guide saved.', () => updateProject(slug, { style_guide: text }), () => {
       setEditorDirty(false)
       setEditing(false)
     })

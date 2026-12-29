@@ -1,29 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
-import { Outlet, useBlocker, useParams } from 'react-router'
+import { useCallback, useMemo, useState, type JSX } from 'react'
+import { Outlet, useParams } from 'react-router'
+import { LeaveGuard } from '../components/common/LeaveGuard'
 import { SettingsNav } from '../components/settings/SettingsNav'
-import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
 import type { SettingsContext } from '../components/settings/settingsContext'
 import { useShellRefresh } from '../context'
 
 function SettingsLayout({ slug }: { slug: string }): JSX.Element {
   const shellRefresh = useShellRefresh()
   const [dirty, setDirtyState] = useState(false)
-
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname,
-  )
-
-  useEffect(() => {
-    if (!dirty) return
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload)
-    }
-  }, [dirty])
 
   const setDirty = useCallback((d: boolean) => {
     setDirtyState(d)
@@ -44,9 +28,7 @@ function SettingsLayout({ slug }: { slug: string }): JSX.Element {
         <SettingsNav slug={slug} />
         <Outlet context={context} />
       </div>
-      {blocker.state === 'blocked' && (
-        <UnsavedPrompt onStay={blocker.reset} onDiscard={blocker.proceed} />
-      )}
+      <LeaveGuard when={dirty} />
     </div>
   )
 }

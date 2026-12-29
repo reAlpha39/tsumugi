@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -206,7 +206,7 @@ test.describe('layout sweep', () => {
 
   for (const theme of ['light', 'dark']) {
     for (const width of [390, 896, 1440]) {
-      test(`an action error toast fits and can be dismissed in ${theme} at ${width}px`, async ({ page }) => {
+      test(`an action's error and success toasts fit and can be dismissed in ${theme} at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 })
         await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
         const detail = 'Could not save. E:\\very\\long\\path\\without\\spaces\\' + 'x'.repeat(120)
@@ -230,6 +230,17 @@ test.describe('layout sweep', () => {
         await expect(region).toHaveCount(0)
         await expect(save).toBeVisible()
         await expect(save).toBeEnabled()
+
+        // The same button, answered: a success toast in the same place.
+        await page.route('**/api/settings/base-style-guide', route =>
+          route.request().method() === 'PUT' ? route.fulfill({ json: { text: 'Keep honorifics.', default_text: 'x', is_default: false } }) : route.continue())
+        await save.click()
+        const answer = region.getByRole('status')
+        await expect(answer).toHaveText('Saved.')
+        await expect(answer.locator('[data-tone="success"]')).toBeVisible()
+        const said = await region.boundingBox()
+        expect(said!.y).toBe(box!.y)
+        expect(said!.width, 'as wide as its text').toBeLessThan(box!.width)
       })
     }
   }
@@ -1820,7 +1831,7 @@ test.describe('layout sweep', () => {
       page.getByLabel('Fluency runner').selectOption('fake'),
     ])
     const review = page.getByLabel('Review runner')
-    await expect(page.getByRole('status')).toContainText('Review is off while Fluency is on.')
+    await expect(page.getByRole('region', { name: 'Pipeline' }).getByRole('status')).toContainText('Review is off while Fluency is on.')
     const tint = await review.evaluate(() => {
       const marker = document.createElement('div')
       marker.className = 'bg-ochre-tint'
@@ -2036,6 +2047,8 @@ test.describe('layout sweep', () => {
   }
 
   test.describe('on a phone', () => {
+    type Box = { x: number; y: number; width: number; height: number }
+    const apart = (a: Box, b: Box) => a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x
     const session = async (page: import('@playwright/test').Page) => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
@@ -2196,6 +2209,61 @@ test.describe('layout sweep', () => {
             await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(name === 'Pausing' ? 1 : 0)
             expect(await sweep(page)).toEqual([])
           }
+        }
+      })
+
+      test(`the answer to Pause leaves Resume and Stop free in ${theme}`, async ({ page }) => {
+        await session(page)
+        let status = 'running'
+        const live = async (route: Route) => {
+          const latest = await page.request.get('/api/projects/layout/jobs/latest')
+          await route.fulfill({ json: { ...(await latest.json()), status, pausing: false, started_at: '2026-12-23T01:00:00Z', finished_at: null } })
+        }
+        await page.route('**/api/projects/layout/jobs/latest', live)
+        await page.route('**/api/projects/layout/jobs/*/pause', (route) => { status = 'paused'; return live(route) })
+        await page.route('**/api/projects/layout/jobs/*/stream*', (route) => route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }))
+        for (const width of [390, 740, 896, 1440]) {
+          status = 'running'
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto('/p/layout/pipeline')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await page.getByRole('button', { name: 'Pause', exact: true }).click()
+          const region = page.getByRole('region', { name: 'Notifications' })
+          await expect(region.getByRole('status')).toHaveText('Pausing the run.')
+          const toast = (await region.boundingBox())!
+          for (const name of ['Resume', 'Stop']) {
+            const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!
+            expect(apart(box, toast), `${name} at ${width}px`).toBe(true)
+          }
+        }
+      })
+
+      test(`the answer to a line's button leaves the way out of the line free in ${theme}`, async ({ page }) => {
+        await session(page)
+        // Answers with the line as it is, so nothing is written to the project the other checks read.
+        const answer = async (route: Route, id: string) =>
+          route.fulfill({ json: (await (await page.request.get(`/api/projects/layout/lines/${id}/detail`)).json()).line })
+        await page.route(/\/api\/projects\/layout\/lines\/(\d+)$/, (route) => route.request().method() === 'PATCH' ? answer(route, /(\d+)$/.exec(route.request().url())![1]) : route.continue())
+        await page.route(/\/api\/projects\/layout\/lines\/(\d+)\/retranslate$/, (route) => answer(route, /(\d+)\/retranslate$/.exec(route.request().url())![1]))
+        const { items } = await (await page.request.get('/api/projects/layout/lines?limit=2')).json()
+        const region = page.getByRole('region', { name: 'Notifications' })
+        for (const width of [390, 740, 896, 1440]) {
+          await page.setViewportSize({ width, height: 844 })
+          await page.goto(`/p/layout/lines?line=${items[1].id}`)
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await page.getByRole('textbox', { name: 'English' }).fill('An edit')
+          await page.getByRole('button', { name: 'Save', exact: true }).click()
+          await expect(region.getByRole('status')).toHaveText('Line saved.')
+          const close = page.getByRole('button', { name: width === 390 ? /^Back to / : 'Close line (Esc)' })
+          expect(apart((await close.boundingBox())!, (await region.boundingBox())!), `Scripts at ${width}px`).toBe(true)
+
+          if (width !== 390) continue // only a phone has a way back out of a Triage line
+          await page.goto('/p/layout/triage')
+          await page.getByRole('region', { name: 'Queue' }).getByRole('listitem').first().getByRole('button').click()
+          await page.getByRole('button', { name: 'Re-translate' }).click()
+          await expect(region.getByRole('status')).toHaveText(/^Line \d+ re-translated\.$/)
+          const back = page.getByRole('button', { name: 'Back to list' })
+          expect(apart((await back.boundingBox())!, (await region.boundingBox())!), 'Triage at 390px').toBe(true)
         }
       })
 

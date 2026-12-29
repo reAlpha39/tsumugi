@@ -1,19 +1,24 @@
 import { beforeEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
 import { detail, historyEntry, line, needsCounts, project } from '../../test/factories'
 import type { LastRun, ProjectOut } from '../../types'
-import { findToast, mountToaster } from '../../test/toast'
+import { findToast, mountToaster, toastTone } from '../../test/toast'
 
-const page = () =>
-  render(
-    <MemoryRouter>
-      <NeedsYouPage slug="s" />
-    </MemoryRouter>,
+/** The page under a data router, which its leave guard needs. `/other` is a page to leave to; `/t` is another project. */
+const page = () => {
+  const router = createMemoryRouter(
+    [
+      { path: '/:slug/triage', Component: () => <NeedsYouPage slug={useParams().slug!} /> },
+      { path: '/other', element: <p>Other page</p> },
+    ],
+    { initialEntries: ['/s/triage'] },
   )
+  return { ...render(<RouterProvider router={router} />), router }
+}
 
 const queue = () => screen.getByRole('region', { name: 'Queue' })
 
@@ -119,10 +124,14 @@ const qcError = { qc_status: 'error' as const, qc_issues: [{ rule: 'TAG_PRESERVA
 
 test('an edit that still has QC errors is saved but not approved', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+  let saved = 'Hi'
   vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
-    detail(id, { line: line(id, { translation: 'Hi', ...qcError }) }),
+    detail(id, { line: line(id, { translation: id === 1 ? saved : 'Hi', ...qcError }) }),
   )
-  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Hello', status: 'reviewed', ...qcError }))
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, _id, text) => {
+    saved = text
+    return line(1, { translation: text, status: 'reviewed', ...qcError })
+  })
   const approve = vi.spyOn(api, 'approveLine')
   page()
   const box = await screen.findByRole('textbox', { name: 'Translation' })
@@ -131,7 +140,8 @@ test('an edit that still has QC errors is saved but not approved', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(edit).toHaveBeenCalledWith('s', 1, 'Hello')
   expect(approve).not.toHaveBeenCalled()
-  expect(await screen.findByRole('alert')).toHaveTextContent('ships as the original Japanese until fixed: Missing tag [l]')
+  expect(await findToast()).toHaveTextContent('ships as the original Japanese until fixed: Missing tag [l]')
+  expect(toastTone()).toBe('warning')
   await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2)) // its issues read again
   expect(api.getLineDetail).not.toHaveBeenCalledWith('s', 2)
   expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hello')
@@ -164,7 +174,7 @@ test('Approve and next is disabled while the editor is blank', async () => {
   expect(btn).toBeEnabled()
 })
 
-test('Re-translate replaces what was typed', async () => {
+test('Re-translate waits for an unsaved edit, then replaces the saved text', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
   let callCount = 0
   vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => {
@@ -177,6 +187,9 @@ test('Re-translate replaces what was typed', async () => {
   expect(box).toHaveValue('Hi')
   await userEvent.type(box, 'zzz')
   expect(box).toHaveValue('Hizzz')
+  expect(screen.getByRole('button', { name: 'Re-translate' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Discard edit' }))
+  expect(box).toHaveValue('Hi')
   await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Fresh'))
 })
@@ -247,7 +260,7 @@ test('a typed edit survives a chip change that keeps the line', async () => {
   })
 })
 
-test('a draft is dropped after Approve and next, Re-translate and Discard translation', async () => {
+test('a draft is dropped after Discard edit, Approve and next and Discard translation', async () => {
   vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(needsCounts(3))
   let line1Translation = 'Hi'
   vi.spyOn(api, 'getLines').mockResolvedValue({
@@ -267,10 +280,11 @@ test('a draft is dropped after Approve and next, Re-translate and Discard transl
   vi.spyOn(api, 'editLine').mockResolvedValue(line(3, { translation: '' }))
 
   page()
-  // Re-translate line 1:
+  // Discard the edit on line 1, then re-translate it:
   const box = await screen.findByRole('textbox', { name: 'Translation' })
   await userEvent.type(box, ' edited')
   expect(box).toHaveValue('Hi edited')
+  await userEvent.click(screen.getByRole('button', { name: 'Discard edit' }))
   await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Fresh1'))
 
@@ -372,7 +386,7 @@ test('a re-translate the server refuses shows its reason', async () => {
   page()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
   const alert = await findToast()
-  expect(alert).toHaveTextContent('Could not re-translate the line.')
+  expect(alert).toHaveTextContent(`Could not re-translate line ${line(1).ordinal}.`)
   expect(alert).toHaveTextContent('no draft runner')
 })
 
@@ -1142,11 +1156,7 @@ describe('the Re-check QC panel on the page', () => {
     const view = page()
     await screen.findByRole('button', { name: 'Re-check QC' })
 
-    view.rerender(
-      <MemoryRouter>
-        <NeedsYouPage slug="t" />
-      </MemoryRouter>,
-    )
+    await act(() => view.router.navigate('/t/triage'))
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
     await act(async () => {
       resolveOld(project({}, { last_run: lastRun('running') }))
@@ -1159,8 +1169,8 @@ describe('the Re-check QC panel on the page', () => {
     oneLine()
     vi.spyOn(api, 'getProject').mockRejectedValue(new Error('network'))
     page()
-    await waitFor(() => expect(api.getProject).toHaveBeenCalled())
-    expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Re-check QC' })).toBeEnabled()
+    expect(api.getProject).toHaveBeenCalled()
     expect(screen.queryByText(/QC sent|QC note/)).toBeNull()
   })
 
@@ -1177,14 +1187,39 @@ describe('the Re-check QC panel on the page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Re-check QC' }))
     expect(await screen.findByRole('button', { name: 'Send back 2 lines' })).toBeInTheDocument()
 
-    view.rerender(
-      <MemoryRouter>
-        <NeedsYouPage slug="t" />
-      </MemoryRouter>,
-    )
+    await act(() => view.router.navigate('/t/triage'))
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
     expect(screen.queryByRole('button', { name: /Send back/ })).not.toBeInTheDocument()
     expect(applySpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('leaving Triage', () => {
+  const open = async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const view = page()
+    return { ...view, box: await screen.findByRole('textbox', { name: 'Translation' }) }
+  }
+
+  test('with an unsaved edit it asks first: Stay keeps the text, Discard leaves', async () => {
+    const { router, box } = await open()
+    await userEvent.type(box, ' more')
+    await act(() => router.navigate('/other'))
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(box).toHaveValue('Hi more')
+    await act(() => router.navigate('/other'))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(await screen.findByText('Other page')).toBeInTheDocument()
+  })
+
+  test('without one it just leaves', async () => {
+    const { router, box } = await open()
+    await userEvent.type(box, 'x')
+    await userEvent.type(box, '{Backspace}') // the saved text again: nothing to lose
+    await act(() => router.navigate('/other'))
+    expect(await screen.findByText('Other page')).toBeInTheDocument()
   })
 })
 
@@ -1261,7 +1296,7 @@ describe('QC actions in the detail', () => {
     expect(within(pane).getByRole('button', { name: `Dismiss: ${punctuationReason.message}` })).toBeDisabled()
   })
 
-  test('an unsaved edit disables Fix with a reason but leaves Dismiss working', async () => {
+  test('an unsaved edit holds Fix and Dismiss with a reason, and discarding it frees both', async () => {
     showLines([punctuationReason])
     const dismiss = vi.spyOn(api, 'dismissQcIssue').mockResolvedValue(warnedLine(1))
     page()
@@ -1270,10 +1305,13 @@ describe('QC actions in the detail', () => {
 
     const fix = within(pane).getByRole('button', { name: 'Fix punctuation' })
     expect(fix).toBeDisabled()
-    expect(fix).toHaveAttribute('title', 'Save or discard your edit first')
+    expect(fix).toHaveAttribute('title', 'Approve or discard your edit first')
     const dismissButton = within(pane).getByRole('button', { name: `Dismiss: ${punctuationReason.message}` })
-    expect(dismissButton).toBeEnabled()
+    expect(dismissButton).toBeDisabled()
+    expect(dismissButton).toHaveAttribute('title', 'Approve or discard your edit first')
 
+    await userEvent.click(within(pane).getByRole('button', { name: 'Discard edit' }))
+    expect(fix).toBeEnabled()
     await userEvent.click(dismissButton)
     expect(dismiss).toHaveBeenCalledWith('s', 1, 'JP_PUNCTUATION', '')
   })

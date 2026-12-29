@@ -10,6 +10,7 @@ import { deferred } from '../test/deferred'
 import { readiness } from '../test/factories'
 import type { PatchBuild, PatchInstall, Readiness } from '../types'
 import { PatchPage } from './PatchPage'
+import { findToast, mountToaster, toastTone } from '../test/toast'
 
 /** The assistant as the page sees it, with its count of changes to the project. */
 function Assistant({ changes, children }: { changes: number; children: ReactNode }) {
@@ -136,9 +137,11 @@ test.each<[string, Partial<PatchBuild>]>([
 test('Build shows the state the reply carries', async () => {
   const get = await open(readiness({ build: NOT_BUILT }))
   const build = vi.spyOn(api, 'buildPatch').mockResolvedValue({ patch: 'x', readiness: readiness() })
+  mountToaster()
   await click('Build')
   expect(build).toHaveBeenCalledWith('s')
   await waitFor(() => expect(pill(buildCard())).toHaveTextContent('Up to date'))
+  expect(await findToast()).toHaveTextContent('Patch built.')
   expect(filled()).toEqual(['Install'])
   expect(get).toHaveBeenCalledTimes(1)
 })
@@ -228,6 +231,21 @@ test.each([
   await click(name)
   expect(await within(gameCard()).findByRole('alert')).toHaveTextContent('the game is running')
   expect(pill(gameCard())).toHaveTextContent('Installed')
+})
+
+test.each([
+  ['Build', 'buildPatch', 'The build failed.'],
+  ['Install', 'installPatch', 'The install failed.'],
+  ['Uninstall', 'uninstallPatch', 'The uninstall failed.'],
+  ['Launch', 'launchGame', 'The game did not start.'],
+] as const)('a failed %s says so in a toast and keeps its reason in the card', async (name, call, said) => {
+  mountToaster()
+  await open(readiness({ install: name === 'Install' ? readiness().install : INSTALLED }))
+  reject(call, 422, { detail: 'the game is running' })
+  await click(name)
+  expect(await findToast()).toHaveTextContent(said)
+  expect(toastTone()).toBe('error')
+  expect(within(name === 'Build' ? buildCard() : gameCard()).getByRole('alert')).toHaveTextContent('the game is running')
 })
 
 test('a server that stops answering keeps the last state and frees the buttons', async () => {
@@ -329,9 +347,12 @@ test('the host can install, uninstall and launch', async () => {
   const calls = (['installPatch', 'uninstallPatch', 'launchGame'] as const).map((name) =>
     vi.spyOn(api, name).mockResolvedValue({ name: 'patch.xp3' } as never),
   )
-  for (const name of ['Install', 'Uninstall', 'Launch']) {
+  mountToaster()
+  for (const [name, said] of [['Install', 'Patch installed.'], ['Uninstall', 'Patch uninstalled.'], ['Launch', 'Game started.']]) {
     await waitFor(() => expect(button(name)).toBeEnabled())
     await click(name)
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    expect(toastTone()).toBe('success')
   }
   for (const call of calls) expect(call).toHaveBeenCalledWith('s')
   expect(screen.queryByText(/work only on the machine that runs the server/)).toBeNull()

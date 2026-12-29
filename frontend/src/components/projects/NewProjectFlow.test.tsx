@@ -110,6 +110,7 @@ test('a Kirikiri import shows Open project and does not leave', async () => {
   expect(created).toHaveBeenCalledWith({ title: 'Sample', game_path: 'C:/games/sample', game_exe: 'game.exe' })
   expect(imp).toHaveBeenCalledWith('s', undefined)
   expect(step('Get the raw scripts').getByText('Done')).toBeInTheDocument()
+  expect(screen.getByText('Project created.')).toBeInTheDocument()
 })
 
 test('step 3 keeps Open project when the project cannot be loaded', async () => {

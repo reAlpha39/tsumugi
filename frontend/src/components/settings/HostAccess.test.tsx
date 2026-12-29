@@ -15,6 +15,7 @@ test('regenerate token shows the new link, on the address the server runs at now
   await userEvent.click(screen.getByRole('button', { name: 'Regenerate token' }))
   const link = await screen.findByRole('link', { name: `http://${location.hostname}:${location.port}/?token=new-tok` })
   expect(link).toHaveAttribute('href', 'http://localhost:3000/?token=new-tok')
+  expect((await findToast()).textContent).toBe('New token made.') // never the token itself
 })
 
 test('regenerating warns first that every session ends, then says so after', async () => {
@@ -147,6 +148,7 @@ test('ticking the switch saves at once, leaves the form clean and shows it check
   resolve({ ...host, lan_host_actions: true })
   await waitFor(() => expect(box).toBeEnabled())
   expect(box).toBeChecked()
+  expect(await findToast()).toHaveTextContent('Saved.')
   expect(dirty).not.toHaveBeenCalledWith(true)
 })
 

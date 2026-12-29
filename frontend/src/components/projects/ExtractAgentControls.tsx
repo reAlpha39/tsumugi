@@ -8,7 +8,7 @@ import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
 import { TAGGED_SELECT } from '../common/runnerType'
-import { showError } from '../common/toast'
+import { showError, showSuccess } from '../common/toast'
 
 export function ExtractAgentControls({ slug, runners, runner, mode, disabled, onChanged, onSavingChange, runnersLoaded = true }: {
   slug: string
@@ -29,13 +29,13 @@ export function ExtractAgentControls({ slug, runners, runner, mode, disabled, on
   const type = selected?.type ?? null
   const saveRunner = async (next: string | null) => {
     setSaving(true); onSavingChange?.(true)
-    try { await putExtractRunner(slug, next); if (currentSlug.current === slug) onChanged({ runner: next, mode }) }
+    try { await putExtractRunner(slug, next); if (currentSlug.current === slug) { onChanged({ runner: next, mode }); showSuccess('Saved.') } }
     catch (err) { if (currentSlug.current === slug) showError(detailMessage(err, 'Could not save the runner.')) }
     finally { setSaving(false); if (currentSlug.current === slug) onSavingChange?.(false) }
   }
   const saveMode = async (next: 'approval' | 'yolo') => {
     setSaving(true); onSavingChange?.(true)
-    try { await putExtractMode(slug, next); if (currentSlug.current === slug) onChanged({ runner, mode: next }) }
+    try { await putExtractMode(slug, next); if (currentSlug.current === slug) { onChanged({ runner, mode: next }); showSuccess('Saved.') } }
     catch (err) { if (currentSlug.current === slug) showError(detailMessage(err, 'Could not save the mode.')) }
     finally { setSaving(false); if (currentSlug.current === slug) onSavingChange?.(false) }
   }

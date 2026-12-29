@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from 'react'
 
+export type ToastTone = 'error' | 'warning' | 'success' | 'info'
+
 export interface Toast {
   readonly id: number
+  readonly tone: ToastTone
   readonly message: string
 }
 
-/** Most toasts shown at once; a newer one drops the oldest. */
+/** Most toasts shown at once; a newer one drops the oldest success or info, else the oldest. */
 export const MAX_TOASTS = 3
 /** How long a toast stays before it goes by itself. */
 export const TOAST_MS = 5000
@@ -32,13 +35,24 @@ function publish(next: readonly Toast[]): void {
   listeners.forEach((listener) => listener())
 }
 
-/** Show an action's failure for TOAST_MS, or until dismissed; the same message again replaces it and starts over. */
-export function showError(message: string): void {
+/** Answer a button for TOAST_MS, or until dismissed; the same message again replaces it and starts over. */
+function show(tone: ToastTone, message: string): void {
   const id = nextId++
   const others = toasts.filter((t) => t.message !== message)
-  publish([...others, { id, message }].slice(-MAX_TOASTS))
-  if (!held && toasts.some((t) => t.id === id)) arm(id)
+  const routine = others.find((t) => t.tone === 'success' || t.tone === 'info')
+  const drop = others.length < MAX_TOASTS ? undefined : (routine ?? others[0])
+  publish([...others.filter((t) => t !== drop), { id, tone, message }])
+  if (!held) arm(id)
 }
+
+/** The action failed. */
+export const showError = (message: string): void => show('error', message)
+/** The action went through, but something in the result needs a look. */
+export const showWarning = (message: string): void => show('warning', message)
+/** The action is done. */
+export const showSuccess = (message: string): void => show('success', message)
+/** The action started something, or changed nothing. */
+export const showInfo = (message: string): void => show('info', message)
 
 export function dismissToast(id: number): void {
   if (!toasts.some((t) => t.id === id)) return

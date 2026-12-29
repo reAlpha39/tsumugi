@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { NoticeBox } from '../common/NoticeBox'
-import { showError } from '../common/toast'
+import { showError, showWarning } from '../common/toast'
 import { RouteChart } from '../routes/RouteChart'
 import { RouteEditor } from '../routes/RouteEditor'
 import { addRoute, deleteRoute, makeDraft, nearest, setReadFirst, toReasons, toRoutes, type DraftRoute, type Reason } from '../routes/routesDraft'
@@ -116,7 +116,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
     try {
       const next = makeDraft((await suggestRoutes(slug)).routes, files)
       if (next.length === 0) {
-        showError('No routes found in the scripts.')
+        showWarning('No routes found in the scripts.')
         return
       }
       setDraft(next)
@@ -182,7 +182,6 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
         )}
         {reasons && !(state.saved && !dirty) && <span role="status" className="min-w-0 wrap-anywhere text-muted">{checkText(draft, reasons, unproven)}</span>}
         <div className="ml-auto flex items-center gap-2">
-          {state.saved && !dirty && <span role="status" className="mr-1 text-muted">Saved</span>}
           <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
           <button {...off(!dirty || busy)} aria-busy={state.busy} className={primaryButton} onClick={() => void save()}>
             <ButtonSpinner on={state.busy} />
