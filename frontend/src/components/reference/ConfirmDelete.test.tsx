@@ -15,6 +15,12 @@ test('the first click asks, the second confirms', async () => {
   expect(onConfirm).toHaveBeenCalledTimes(1)
 })
 
+test('the first button can say what it deletes', async () => {
+  render(<ConfirmDelete label="Delete route" onConfirm={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Delete route' }))
+  expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeInTheDocument()
+})
+
 test('Cancel and Escape put Delete back', async () => {
   render(<ConfirmDelete onConfirm={vi.fn()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))

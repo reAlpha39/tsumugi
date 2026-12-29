@@ -1,5 +1,5 @@
 import type { FileOut } from '../../types'
-import { countText, linesText, scriptNames } from './routeText'
+import { countText, linesText, scriptNames, sharedStart } from './routeText'
 
 const file = (id: number, relative_path: string, lines = 10): FileOut => ({ id, relative_path, lines, by_status: {}, triage: 0 })
 const names = (...paths: string[]) => [...scriptNames(paths.map((path, id) => file(id, path))).values()]
@@ -19,6 +19,20 @@ describe('scriptNames', () => {
 
   test('a number after a dot is part of the name, and a name is never left empty', () => {
     expect(names('ep1.5', 'ep2.5.ks', 'a/.ks')).toEqual(['ep1.5', 'ep2.5', 'a/.ks'])
+  })
+})
+
+describe('sharedStart', () => {
+  test('is what every name begins with, up to its last / or _', () => {
+    expect(sharedStart(['data/ep_nana01', 'data/ep_nana02'])).toBe('data/ep_')
+    expect(sharedStart(['scenario/a_01', 'scenario/b_01'])).toBe('scenario/')
+    expect(sharedStart(['ep_1', 'ep_1_b'])).toBe('ep_')
+  })
+
+  test('is empty when the names share no part, and for a single script', () => {
+    expect(sharedStart(['nana01', 'nana02'])).toBe('')
+    expect(sharedStart(['data/ep_01'])).toBe('')
+    expect(sharedStart([])).toBe('')
   })
 })
 

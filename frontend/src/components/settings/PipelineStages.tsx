@@ -514,11 +514,11 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
           />
         </StageRow>
         <StageRow
-          name="Reading order"
-          description="Finds which routes another route must read first, for the Check reading order button on the Reference page."
+          name="Link routes"
+          description="Finds which routes another route must read first, for the Routes tab of the Reference page."
         >
           <StageRunnerSelect
-            label="Reading order runner"
+            label="Link routes runner"
             value={current.reading_order ?? ''}
             disabled={busy}
             runners={runners}

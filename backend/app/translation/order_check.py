@@ -1,4 +1,4 @@
-"""Check reading order in the background: its calls take minutes, so the page starts it, asks how far it is and can
+"""Link routes in the background: its calls take minutes, so the page starts it, asks how far it is and can
 stop it. One check a project, kept in memory; nothing is written."""
 
 import logging

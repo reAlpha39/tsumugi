@@ -29,7 +29,7 @@ export function StepButtons({ name, index, count, onMove }: {
           title={`Move ${label}`}
           aria-disabled={isOutside(index + step) || undefined} // not `disabled`: that would drop the keyboard focus at the end
           onClick={(event) => move(event, index + step)}
-          className={`${quietButton} w-6 px-0! max-[720px]:w-9`}
+          className={`${quietButton} w-6 px-0! touch:w-9`}
         >
           <Icon size={16} aria-hidden="true" />
         </button>

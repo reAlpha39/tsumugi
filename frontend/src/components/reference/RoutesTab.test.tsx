@@ -43,7 +43,17 @@ const list = () => within(screen.getByRole('region', { name: 'Route list' }))
 const cards = () => list().queryAllByRole('listitem').map((card) => within(card).getAllByRole('button')[0].firstElementChild?.textContent)
 const selected = () => list().getAllByRole('button').find((card) => card.getAttribute('aria-current') === 'true')
 const pick = (name: string) => userEvent.click(list().getByRole('button', { name: new RegExp(`^${name}`) }))
-const nameField = () => screen.getByRole('textbox', { name: 'Name' })
+const nameField = () => screen.getByRole('textbox', { name: 'Route name' })
+/** The routes listed as read before the selected one. */
+const readBefore = () => screen.queryAllByRole('button', { name: /^Remove / }).map((remove) => remove.getAttribute('aria-label')?.slice('Remove '.length))
+const addBefore = async (name: string) => {
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Route to read before/ }), name)
+  await userEvent.click(button('Add'))
+}
+const deleteRoute = async () => {
+  await userEvent.click(button('Delete route'))
+  await userEvent.click(button('Confirm delete'))
+}
 const expectUnsaved = (unsaved: boolean) => {
   for (const name of ['Save', 'Discard']) {
     expect(button(name)).not.toHaveAttribute('disabled') // the focus would fall off a natively disabled button
@@ -71,7 +81,7 @@ test('a project without routes shows its scripts under Not in a route', async ()
 test('a script no route holds, such as a new one, shows under Not in a route', async () => {
   await renderPage(ROUTES, [...FILES, { ...FILES[4], id: 6, relative_path: 'after_story.ks.scn' }])
   await pick('Not in a route')
-  expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(expect.arrayContaining(['1after_story40 lines', '2extra40 lines']))
+  expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(expect.arrayContaining(['after_story40 lines', 'extra40 lines']))
 })
 
 test('a script that left the project is no unsaved edit', async () => {
@@ -98,7 +108,7 @@ describe('editing', () => {
     expect(nameField()).toHaveFocus()
     await userEvent.keyboard('Tukiko')
     expect(selected()).toHaveTextContent('Tukiko')
-    expect(screen.getByRole('checkbox', { name: 'Prologue' })).not.toBeChecked()
+    expect(readBefore()).toEqual([])
     expectUnsaved(true)
   })
 
@@ -107,19 +117,19 @@ describe('editing', () => {
     await userEvent.click(button('Add a route after Prologue'))
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Unnamed', 'Ran A'])
     expect(nameField()).toHaveFocus()
-    expect(screen.getByRole('checkbox', { name: 'Prologue' })).toBeChecked()
+    expect(readBefore()).toEqual(['Prologue'])
   })
 
   test('Delete route selects the one before it, gives it the focus and frees the scripts', async () => {
     await renderPage()
     await pick('Nana A')
-    await userEvent.click(button('Delete route'))
+    await deleteRoute()
     expect(cards()).toEqual(['Prologue', 'Ran A'])
     expect(selected()).toHaveTextContent('Prologue')
     expect(selected()).toHaveFocus()
-    await userEvent.click(button('Delete route')) // nothing before it: the first one left
+    await deleteRoute() // nothing before it: the first one left
     expect(selected()).toHaveTextContent('Ran A')
-    await userEvent.click(button('Delete route')) // the only one
+    await deleteRoute() // the only one
     expect(selected()).toHaveTextContent('Not in a route5 scripts, 3,343 lines')
     expect(selected()).toHaveFocus()
   })
@@ -136,6 +146,7 @@ describe('editing', () => {
   test('the focus goes to the selected card when the last script leaves the route', async () => {
     await renderPage()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select all 1 script' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Move 1 script to' }), 'Nana A')
     await userEvent.click(button('Move'))
     expect(selected()).toHaveTextContent('Prologue')
     expect(selected()).toHaveFocus()
@@ -204,7 +215,7 @@ describe('Save and Discard', () => {
     await userEvent.click(button('Save'))
     await userEvent.click(button('Discard'))
     await userEvent.click(button('Add route'))
-    await userEvent.click(button('Suggest routes'))
+    await userEvent.click(button('Group scripts'))
     expect(update).toHaveBeenCalledTimes(1)
     expect(cards()).toEqual(['Prologue1', 'Nana A', 'Ran A'])
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -215,9 +226,9 @@ describe('Save and Discard', () => {
   test('an edit taken back by hand is no unsaved edit', async () => {
     await renderPage()
     await pick('Ran A')
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
+    await addBefore('Nana A')
     expectUnsaved(true)
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
+    await userEvent.click(button('Remove Nana A'))
     expectUnsaved(false)
   })
 
@@ -225,7 +236,7 @@ describe('Save and Discard', () => {
     await renderPage()
     await pick('Nana A')
     await userEvent.type(nameField(), 'x')
-    await userEvent.click(button('Delete route'))
+    await deleteRoute()
     await userEvent.click(button('Add route'))
     await userEvent.click(button('Discard'))
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
@@ -247,18 +258,18 @@ describe('Save and Discard', () => {
   })
 })
 
-describe('Suggest routes', () => {
+describe('Group scripts', () => {
   const suggest = (routes: StoryRoute[]) => vi.spyOn(api, 'suggestRoutes').mockResolvedValue({ routes })
 
   test('without routes it fills the page at once, as unsaved edits', async () => {
     const asked = suggest(SUGGESTED)
     const update = vi.spyOn(api, 'updateProject')
     await renderPage([])
-    await userEvent.click(button('Suggest routes'))
+    await userEvent.click(button('Group scripts'))
     await waitFor(() => expect(cards()).toEqual(['Common', 'Nana']))
     expect(asked).toHaveBeenCalledExactlyOnceWith('s')
     expect(selected()).toHaveTextContent('Common')
-    expect(button('Suggest routes')).toHaveFocus()
+    expect(button('Group scripts')).toHaveFocus()
     expectUnsaved(true)
     expect(update).not.toHaveBeenCalled()
     await userEvent.click(button('Discard'))
@@ -268,24 +279,24 @@ describe('Suggest routes', () => {
   test('with routes it asks first: Cancel keeps them, Replace takes the suggestion', async () => {
     const asked = suggest(SUGGESTED)
     await renderPage()
-    await userEvent.click(button('Suggest routes'))
-    const question = within(screen.getByRole('alertdialog', { name: 'Replace the routes with a suggestion?' }))
+    await userEvent.click(button('Group scripts'))
+    const question = within(screen.getByRole('alertdialog', { name: 'Replace the routes?' }))
     await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
     expect(asked).not.toHaveBeenCalled()
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
-    expect(button('Suggest routes')).toHaveFocus()
+    expect(button('Group scripts')).toHaveFocus()
 
-    await userEvent.click(button('Suggest routes'))
+    await userEvent.click(button('Group scripts'))
     await userEvent.click(button('Replace'))
     await waitFor(() => expect(cards()).toEqual(['Common', 'Nana']))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(button('Suggest routes')).toHaveFocus()
+    expect(button('Group scripts')).toHaveFocus()
   })
 
   test('an empty suggestion says so and changes nothing', async () => {
     suggest([])
     await renderPage()
-    await userEvent.click(button('Suggest routes'))
+    await userEvent.click(button('Group scripts'))
     await userEvent.click(button('Replace'))
     expect(await findToast()).toHaveTextContent('No routes found in the scripts.')
     expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
@@ -295,8 +306,8 @@ describe('Suggest routes', () => {
   test('a failed suggestion says so and changes nothing', async () => {
     vi.spyOn(api, 'suggestRoutes').mockRejectedValue(new api.ApiError(500, null))
     await renderPage([])
-    await userEvent.click(button('Suggest routes'))
-    expect(await findToast()).toHaveTextContent('Could not suggest routes.')
+    await userEvent.click(button('Group scripts'))
+    expect(await findToast()).toHaveTextContent('Could not group the scripts.')
     expect(cards()).toEqual([])
   })
 })
@@ -319,9 +330,9 @@ test('a Reference run that goes on reads the page again, and the edits stay', as
   }
 })
 
-describe('Check reading order', () => {
+describe('Link routes', () => {
   const LINK = { route: 'Ran A', reads: 'Nana A', line_id: 402, quote: '二つの世界を見てきた。', why: 'Looks back on Nana.' }
-  const check = () => userEvent.click(button('Check reading order'))
+  const check = () => userEvent.click(button('Link routes'))
   /** A check that starts and has this answer at once. */
   const answers = (state: Partial<OrderCheck>) => {
     const start = vi.spyOn(api, 'startOrderCheck').mockResolvedValue({ id: 'c1' })
@@ -329,44 +340,69 @@ describe('Check reading order', () => {
     return start
   }
 
-  test('ticks what a route still has to read first, shows the line that says so and saves nothing', async () => {
+  /** The box of a route that is read before the selected one. */
+  const boxOf = (name: string) => within(button(`Remove ${name}`).closest('li')!)
+
+  test('adds what a route still has to read first, shows the line that says so and saves nothing', async () => {
     const ask = answers({ links: [LINK], unproven: [] })
     const update = vi.spyOn(api, 'updateProject')
     await renderPage()
     await check()
     expect(ask).toHaveBeenCalledExactlyOnceWith('s', ROUTES)
     expect(selected()).toHaveTextContent('Ran A')
-    expect(screen.getByRole('checkbox', { name: 'Nana A' })).toBeChecked()
-    const why = within(screen.getByRole('list', { name: 'Why' }))
-    expect(why.getByText('二つの世界を見てきた。')).toBeInTheDocument()
-    expect(why.getByText(/Looks back on Nana\./)).toBeInTheDocument()
-    expect(why.getByRole('link', { name: 'Open line #402' })).toHaveAttribute('href', '/p/s/lines?line=402')
+    expect(readBefore()).toEqual(['Nana A'])
+    expect(boxOf('Nana A').getByText('二つの世界を見てきた。')).toBeInTheDocument()
+    expect(boxOf('Nana A').getByText('Looks back on Nana.')).toBeInTheDocument()
+    const line = boxOf('Nana A').getByRole('link', { name: 'Open line #402' })
+    expect(line).toHaveTextContent('Open line')
+    expect(line).toHaveAttribute('href', '/p/s/lines?line=402')
+    expect(line).toHaveAttribute('target', '_blank') // the routes beside it are unsaved
     expect(screen.getByRole('status')).toHaveTextContent('1 added: Ran A')
     expect(update).not.toHaveBeenCalled()
     expectUnsaved(true)
   })
 
-  test('two routes that one line proves share its entry, and the line opens beside the unsaved routes', async () => {
-    answers({ links: [LINK, { ...LINK, reads: 'Prologue' }], unproven: [] })
-    await renderPage()
+  test('two routes that one line proves share a box, and one keeps it when the other is removed', async () => {
+    answers({ links: [{ ...LINK, route: 'Side' }, { ...LINK, route: 'Side', reads: 'Ran A' }], unproven: [] })
+    await renderPage([...ROUTES, { name: 'Side', before: [], scripts: [] }])
     await check()
-    const why = within(screen.getByRole('list', { name: 'Why' }))
-    expect(why.getAllByRole('listitem')).toHaveLength(1)
-    expect(why.getByText('Nana A, Prologue')).toBeInTheDocument()
-    expect(why.getByRole('link', { name: 'Open line #402' })).toHaveAttribute('target', '_blank')
+    expect(readBefore()).toEqual(['Nana A', 'Ran A'])
+    expect(screen.getAllByRole('link', { name: 'Open line #402' })).toHaveLength(1)
+    expect(button('Remove Nana A').closest('li')).toBe(button('Remove Ran A').closest('li'))
+    await userEvent.click(button('Remove Nana A'))
+    expect(boxOf('Ran A').getByText('Looks back on Nana.')).toBeInTheDocument()
   })
 
-  test('the reason goes with its tick, and Discard takes back both', async () => {
+  test('the reason goes with its route, and Discard takes back both', async () => {
     answers({ links: [LINK], unproven: [] })
     await renderPage()
     await check()
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
-    expect(screen.queryByRole('list', { name: 'Why' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Nana A' }))
-    expect(screen.getByRole('list', { name: 'Why' })).toBeInTheDocument()
+    await userEvent.click(button('Remove Nana A'))
+    expect(screen.queryByText('Looks back on Nana.')).not.toBeInTheDocument()
+    await addBefore('Nana A')
+    expect(screen.getByText('Looks back on Nana.')).toBeInTheDocument()
     await userEvent.click(button('Discard'))
-    expect(screen.queryByRole('list', { name: 'Why' })).not.toBeInTheDocument()
+    expect(readBefore()).toEqual([])
+    expect(screen.queryByText('Looks back on Nana.')).not.toBeInTheDocument()
     expectUnsaved(false)
+  })
+
+  test('Save keeps the added route and clears its reason; a refused Save keeps both', async () => {
+    answers({ links: [LINK], unproven: [] })
+    const update = vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new api.ApiError(422, { detail: 'No.' }))
+      .mockImplementation(async (_, body) => project({}, { routes: body.routes }))
+    await renderPage()
+    await check()
+    await userEvent.click(button('Save'))
+    await findToast()
+    expect(screen.getByText('Looks back on Nana.')).toBeInTheDocument()
+    await userEvent.click(button('Save'))
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(readBefore()).toEqual(['Nana A'])
+    expect(screen.queryByText('Looks back on Nana.')).not.toBeInTheDocument()
+    await userEvent.type(nameField(), '2')
+    expect(screen.queryByText(/1 added/)).not.toBeInTheDocument()
   })
 
   test('says when nothing is missing and leaves the routes as they are', async () => {
@@ -401,7 +437,7 @@ describe('Check reading order', () => {
     await renderPage()
     await check()
     expect(await findToast()).toHaveTextContent('No Reference runner is set.')
-    expect(button('Check reading order')).toHaveAttribute('aria-busy', 'false')
+    expect(button('Link routes')).toHaveAttribute('aria-busy', 'false')
   })
 
   test('counts the answers while it runs, and Stop ends it and leaves the routes as they are', async () => {
@@ -410,12 +446,12 @@ describe('Check reading order', () => {
     await renderPage()
     await check()
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Answers: 4'))
-    expect(button('Suggest routes')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('Group scripts')).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(button('Stop'))
     expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
-    expect(button('Check reading order')).toHaveFocus()
-    expect(button('Suggest routes')).not.toHaveAttribute('aria-disabled')
+    expect(button('Link routes')).toHaveFocus()
+    expect(button('Group scripts')).not.toHaveAttribute('aria-disabled')
     expectUnsaved(false)
   })
 
@@ -441,7 +477,7 @@ describe('Check reading order', () => {
   test('a single route has nothing to check', async () => {
     const ask = vi.spyOn(api, 'startOrderCheck')
     await renderPage([ROUTES[0]])
-    expect(button('Check reading order')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('Link routes')).toHaveAttribute('aria-disabled', 'true')
     await check()
     expect(ask).not.toHaveBeenCalled()
   })

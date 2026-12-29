@@ -741,7 +741,7 @@ test('a saved fallback runner missing from the runners list warns', () => {
 test('stage rows read in pipeline order', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Route review', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Reading order'])
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Route review', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Link routes'])
 })
 
 test('a stage row carries no number and no on or off label', () => {
@@ -838,10 +838,10 @@ test('Context slot saves stage_runners.context and offers Same as Reference', as
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', context: 'careful' } })
 })
 
-test('Reading order slot saves stage_runners.reading_order and offers Same as Reference', async () => {
+test('Link routes slot saves stage_runners.reading_order and offers Same as Reference', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)
-  const select = screen.getByLabelText('Reading order runner')
+  const select = screen.getByLabelText('Link routes runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Same as Reference' })).toBeInTheDocument()
   expect(select.closest('section')).toBe(screen.getByRole('region', { name: 'Reference' }))

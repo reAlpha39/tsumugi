@@ -92,7 +92,7 @@ def _write_pairs(stage: Path, pairs: dict[str, list[dict]], scripts: dict[str, e
 
 
 def _write_flow(stage: Path, flow: dict[str, bytes]) -> dict[str, Path]:
-    """The scripts without text, which say what is played after what: Suggest routes reads them, the import does not."""
+    """The scripts without text, which say what is played after what: Group scripts reads them, the import does not."""
     stage.mkdir()
     for name, data in flow.items():
         (stage / name).write_bytes(data)

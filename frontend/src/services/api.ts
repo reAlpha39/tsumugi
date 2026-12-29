@@ -114,7 +114,7 @@ export const importProject = (slug: string, encrypted?: boolean) =>
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
 /** The routes the scripts suggest; saves nothing. */
 export const suggestRoutes = (slug: string) => request<{ routes: StoryRoute[] }>('GET', `${base(slug)}/routes/suggest`)
-/** What these routes, saved or not, still have to read first, by the Reading order runner; saves nothing. */
+/** What these routes, saved or not, still have to read first, by the Link routes runner; saves nothing. */
 export const startOrderCheck = (slug: string, routes: StoryRoute[]) => request<{ id: string }>('POST', `${base(slug)}/routes/order`, { routes })
 export const getOrderCheck = (slug: string, id: string) => request<OrderCheck>('GET', `${base(slug)}/routes/order/${encodeURIComponent(id)}`)
 export const stopOrderCheck = (slug: string, id: string) => request<{ stopped: boolean }>('POST', `${base(slug)}/routes/order/${encodeURIComponent(id)}/stop`)

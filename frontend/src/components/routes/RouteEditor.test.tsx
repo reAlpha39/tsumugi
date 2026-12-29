@@ -20,7 +20,7 @@ function Harness({ selected, routes, files, onDelete, onEmptied }: {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   return (
     <RouteEditor
-      draft={draft} files={files} selected={selected} ticked={ticked}
+      slug="s" draft={draft} files={files} selected={selected} ticked={ticked}
       onChange={(next) => { last = next; setDraft(next) }} onTick={setTicked} onDelete={onDelete} onEmptied={onEmptied}
     />
   )
@@ -36,7 +36,8 @@ function renderEditor(selected: number | null, { routes = ROUTES, files = FILES 
 const box = (name: string) => screen.getByRole('checkbox', { name })
 const button = (name: string) => screen.getByRole('button', { name })
 /** The scripts as they are read: the number of each and its name. */
-const shown = () => screen.getAllByRole('listitem').map((row) => `${within(row).getByText(/^\d+$/).textContent} ${within(row).getByRole<HTMLInputElement>('checkbox').labels?.[0].textContent}`)
+const shown = () => within(screen.getByRole('list', { name: /scripts?/ })).getAllByRole('listitem')
+  .map((row) => `${within(row).getByText(/^\d+$/, { selector: 'li > span' }).textContent} ${within(row).getByRole<HTMLInputElement>('checkbox').labels?.[0].textContent}`)
 const row = (name: string) => box(name).closest('li')!
 /** Drags a script over the upper or the lower half of another one; every row is 40 px high here. */
 function drag(name: string, over: string, half: 'upper' | 'lower') {
@@ -47,55 +48,99 @@ function drag(name: string, over: string, half: 'upper' | 'lower') {
   fireEvent(row(over), event)
 }
 const dropLine = () => document.querySelector('[data-drop-line]')
-/** The boxes under "Read first": `[x]` is ticked. */
-const readFirst = () => within(screen.getByRole('group', { name: 'Read first' })).getAllByRole<HTMLInputElement>('checkbox')
-  .map((tick) => `[${tick.checked ? 'x' : ' '}] ${tick.closest('label')?.textContent}`)
+/** The routes listed as read before this one, and those that can be added. */
+const readBefore = () => screen.queryAllByRole('button', { name: /^Remove / }).map((remove) => remove.getAttribute('aria-label')?.slice('Remove '.length))
+const picker = () => screen.queryByRole('combobox', { name: /^Route to read before/ })
+const offered = () => within(picker()!).getAllByRole('option').map((option) => option.textContent).slice(1)
+async function add(name: string) {
+  await userEvent.selectOptions(picker()!, name)
+  await userEvent.click(button('Add'))
+}
+const moveTo = async (name: string) => {
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Move/ }), name)
+  await userEvent.click(button('Move'))
+}
 const route = (name: string) => toRoutes(last).find((r) => r.name === name)
 
 describe('a route', () => {
-  test('its name is edited', async () => {
+  test('its name is edited, and the heading below follows it', async () => {
     renderEditor(NANA)
-    const name = screen.getByRole('textbox', { name: 'Name' })
+    const name = screen.getByRole('textbox', { name: 'Route name' })
     expect(name).toHaveValue('Nana A')
     await userEvent.type(name, 'B')
     expect(toRoutes(last).map((r) => r.name)).toEqual(['Prologue', 'Nana AB', 'Ran A'])
+    expect(screen.getByRole('heading', { name: 'Read before Nana AB' })).toBeInTheDocument()
+    await userEvent.clear(name)
+    expect(screen.getByRole('heading', { name: 'Read before this route' })).toBeInTheDocument()
   })
 
-  test('Read first offers every other route and ticks one of them', async () => {
+  test('lists what is read before it, adds another route and removes one', async () => {
     renderEditor(NANA)
-    expect(readFirst()).toEqual(['[x] Prologue', '[ ] Ran A'])
-    await userEvent.click(box('Ran A'))
+    expect(readBefore()).toEqual(['Prologue'])
+    expect(offered()).toEqual(['Ran A'])
+    await add('Ran A')
+    expect(readBefore()).toEqual(['Prologue', 'Ran A'])
     expect(route('Nana A')?.before).toEqual(['Prologue', 'Ran A'])
-    await userEvent.click(box('Prologue'))
+    await userEvent.click(button('Remove Prologue'))
+    expect(readBefore()).toEqual(['Ran A'])
     expect(route('Nana A')?.before).toEqual(['Ran A'])
   })
 
-  test('a tick brings along what that route reads first, and gives it back', async () => {
+  test('Add does nothing until a route is chosen', async () => {
+    renderEditor(NANA)
+    const before = last
+    expect(button('Add')).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(button('Add'))
+    expect(last).toBe(before)
+    await userEvent.selectOptions(picker()!, 'Ran A')
+    expect(button('Add')).not.toHaveAttribute('aria-disabled')
+  })
+
+  test('what an added route reads first is neither listed nor offered, and comes back when that one is removed', async () => {
     renderEditor(RAN)
-    await userEvent.click(box('Nana A'))
-    expect(readFirst()).toEqual(['[x] Prologue', '[x] Nana A'])
-    expect(box('Prologue')).toBeDisabled()
-    expect(box('Nana A')).toBeEnabled()
+    await add('Prologue')
+    await add('Nana A') // it reads the Prologue first itself
+    expect(readBefore()).toEqual(['Nana A'])
+    expect(picker()).not.toBeInTheDocument()
     expect(route('Ran A')?.before).toEqual(['Nana A'])
-    await userEvent.click(box('Nana A'))
-    expect(readFirst()).toEqual(['[ ] Prologue', '[ ] Nana A'])
-    expect(box('Prologue')).toBeEnabled()
+    await userEvent.click(button('Remove Nana A'))
+    expect(readBefore()).toEqual(['Prologue'])
+    expect(offered()).toEqual(['Nana A'])
+  })
+
+  test('the focus stays in the list: on the picker after Add, on the next route after Remove', async () => {
+    renderEditor(PROLOGUE, { routes: ['Prologue', 'Nana', 'Ran', 'Side'].map((name) => ({ name, before: [], scripts: [] })) })
+    await add('Nana')
+    expect(picker()).toHaveFocus()
+    expect(picker()).toHaveValue('')
+    await add('Ran')
+    await add('Side')
+    expect(button('Remove Side')).toHaveFocus() // no route is left to add
+    await userEvent.click(button('Remove Nana'))
+    expect(button('Remove Ran')).toHaveFocus()
+    await userEvent.click(button('Remove Side'))
+    expect(button('Remove Ran')).toHaveFocus()
+    await userEvent.click(button('Remove Ran'))
+    expect(picker()).toHaveFocus()
   })
 
   test('a route read after this one is not offered: they would wait for each other', () => {
     renderEditor(PROLOGUE, { routes: [...ROUTES.slice(0, 2), { ...ROUTES[2], before: ['Nana A'] }, { name: 'Side', before: [], scripts: [] }] })
-    expect(readFirst()).toEqual(['[ ] Side'])
+    expect(readBefore()).toEqual([])
+    expect(offered()).toEqual(['Side'])
   })
 
-  test('the only route has nothing to read first', () => {
+  test('the only route has nothing to read before it', () => {
     renderEditor(PROLOGUE, { routes: [ROUTES[0]] })
-    expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument()
-    expect(screen.queryByText('Read first')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Route name' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Read before/)).not.toBeInTheDocument()
   })
 
-  test('Delete route asks nothing', async () => {
+  test('Delete route asks once', async () => {
     const { onDelete } = renderEditor(NANA)
     await userEvent.click(button('Delete route'))
+    expect(onDelete).not.toHaveBeenCalled()
+    await userEvent.click(button('Confirm delete'))
     expect(onDelete).toHaveBeenCalledTimes(1)
   })
 })
@@ -103,6 +148,7 @@ describe('a route', () => {
 describe('the scripts of a route', () => {
   test('stand in reading order with their lines', () => {
     renderEditor(NANA)
+    expect(screen.getByRole('heading', { name: '3 scripts in reading order' })).toBeInTheDocument()
     expect(shown()).toEqual(['1 nana_a_01', '2 nana_a_02', '3 nana_a_03'])
     expect(screen.getByText('312 lines')).toBeInTheDocument()
     expect(screen.getByText('1 line')).toBeInTheDocument()
@@ -183,9 +229,12 @@ describe('the scripts of a route', () => {
     expect(screen.getByRole('combobox', { name: 'Move 1 script to' })).toBeInTheDocument()
     await userEvent.click(box('nana_a_01'))
     const to = screen.getByRole('combobox', { name: 'Move 2 scripts to' })
-    expect(within(to).getAllByRole('option').map((o) => o.textContent)).toEqual(['Prologue', 'Ran A', 'Not in a route'])
-    await userEvent.selectOptions(to, 'Prologue')
+    expect(within(to).getAllByRole('option').map((o) => o.textContent)).toEqual(['Route', 'Prologue', 'Ran A', 'Not in a route'])
+    const before = last
+    expect(button('Move')).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(button('Move'))
+    expect(last).toBe(before)
+    await moveTo('Prologue')
     expect(route('Prologue')?.scripts).toEqual([1, 2, 4])
     expect(shown()).toEqual(['1 nana_a_02'])
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
@@ -194,18 +243,17 @@ describe('the scripts of a route', () => {
   test('they can be taken out of every route', async () => {
     renderEditor(NANA)
     await userEvent.click(box('nana_a_02'))
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'Not in a route')
-    await userEvent.click(button('Move'))
+    await moveTo('Not in a route')
     expect(toRoutes(last).map((r) => r.scripts)).toEqual([[1], [2, 4], []])
   })
 
   test('after a move the focus is on the next script, on the last one at the end', async () => {
     renderEditor(NANA)
     await userEvent.click(box('nana_a_01'))
-    await userEvent.click(button('Move'))
+    await moveTo('Prologue')
     expect(box('nana_a_02')).toHaveFocus()
     await userEvent.click(box('nana_a_03'))
-    await userEvent.click(button('Move'))
+    await userEvent.click(button('Move')) // the route chosen last stays chosen
     expect(box('nana_a_02')).toHaveFocus()
   })
 
@@ -220,13 +268,14 @@ describe('the scripts of a route', () => {
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
     await userEvent.click(box('Select all 3 scripts'))
     expect(onEmptied).not.toHaveBeenCalled()
-    await userEvent.click(button('Move'))
+    await moveTo('Prologue')
     expect(route('Prologue')?.scripts).toEqual([1, 2, 3, 4])
     expect(onEmptied).toHaveBeenCalledTimes(1) // no script is left to hold the focus
   })
 
-  test('a route without scripts has no box above them', () => {
+  test('a route without scripts says so and has no box above them', () => {
     renderEditor(RAN)
+    expect(screen.getByText('No scripts')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /Select all/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
   })
@@ -236,14 +285,15 @@ describe('Not in a route', () => {
   test('has its scripts and nothing of a route', async () => {
     renderEditor(null)
     expect(screen.getByRole('heading', { name: 'Not in a route' })).toBeInTheDocument()
-    expect(shown()).toEqual(['1 extra'])
+    expect(screen.getByRole('heading', { name: '1 script' })).toBeInTheDocument()
+    expect(row('extra')).toHaveTextContent(/^extra40 lines$/) // no number: they stand in no order
     expect(row('extra')).not.toHaveAttribute('draggable', 'true')
-    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Read first' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     await userEvent.click(box('extra'))
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Prologue', 'Nana A', 'Ran A'])
-    await userEvent.click(button('Move'))
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Route', 'Prologue', 'Nana A', 'Ran A'])
+    await moveTo('Prologue')
     expect(route('Prologue')?.scripts).toEqual([1, 5])
   })
 

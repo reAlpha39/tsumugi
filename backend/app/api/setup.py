@@ -224,6 +224,9 @@ def _job_out(job: Job) -> dict:
     }
 
 
+SLOT_LABELS = {"reading_order": "Link routes"}  # where the id is not the name in Settings
+
+
 def _optional_runner(request: Request, project: Project, stage: str) -> Runner | None:
     if not (project.stage_runners or {}).get(stage):
         return None
@@ -232,7 +235,7 @@ def _optional_runner(request: Request, project: Project, stage: str) -> Runner |
     except AgyPathError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
     except LookupError:
-        raise HTTPException(status_code=409, detail=f"no {stage.replace('_', ' ')} runner") from None
+        raise HTTPException(status_code=409, detail=f"no {SLOT_LABELS.get(stage, stage)} runner") from None
 
 
 def _prepare_runners(request: Request, project: Project) -> tuple[Runner, Runner | None, Runner | None]:
@@ -252,7 +255,7 @@ class RoutesIn(BaseModel):
 
 @router.post("/routes/order")
 def check_reading_order(body: RoutesIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """Starts asking the Reading order runner (the Reference runner when that slot is empty) what these routes, saved or
+    """Starts asking the Link routes runner (the Reference runner when that slot is empty) what these routes, saved or
     not, still have to read first. Writes nothing."""
     with ctx.Session() as db:
         project = _project(db, ctx)

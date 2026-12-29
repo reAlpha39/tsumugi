@@ -275,7 +275,7 @@ def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx))
     with _project_lock(ctx):
         turns = request.app.state.assistant_turns
         if turns.running(ctx.slug) or turns.winding_down(ctx.slug) or has_active_try(ctx.slug) or has_active_check(ctx.slug):
-            raise HTTPException(status_code=409, detail='an assistant, a prompt try or a reading order check is still running')
+            raise HTTPException(status_code=409, detail='an assistant, a prompt try or a Link routes check is still running')
         if ctx.dir.is_symlink() or ctx.dir.is_junction():
             raise HTTPException(status_code=409, detail='project workspace is a link')
         with ctx.Session() as db:
