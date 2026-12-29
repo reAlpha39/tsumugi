@@ -53,6 +53,7 @@ from app.script_links import read_links
 from app.semantic_macros import masking_context_key
 from app.style_guide_history import record_version
 from app.translation.escalate import ESCALATE_GROUP_MAX
+from app.translation.order_check import has_active_check
 from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
@@ -273,8 +274,8 @@ def _lines_by_speaker(db: Session) -> dict[int, dict[str, int]]:
 def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with _project_lock(ctx):
         turns = request.app.state.assistant_turns
-        if turns.running(ctx.slug) or turns.winding_down(ctx.slug) or has_active_try(ctx.slug):
-            raise HTTPException(status_code=409, detail='an assistant or prompt try is still running')
+        if turns.running(ctx.slug) or turns.winding_down(ctx.slug) or has_active_try(ctx.slug) or has_active_check(ctx.slug):
+            raise HTTPException(status_code=409, detail='an assistant, a prompt try or a reading order check is still running')
         if ctx.dir.is_symlink() or ctx.dir.is_junction():
             raise HTTPException(status_code=409, detail='project workspace is a link')
         with ctx.Session() as db:

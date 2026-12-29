@@ -39,6 +39,7 @@ export const STAGE_LABELS: readonly (readonly [string, string])[] = [
   ['fallback', 'Fallback'],
   ['prepare', 'Reference'],
   ['context', 'Context'],
+  ['reading_order', 'Reading order'],
   ['extract', 'Extract'],
 ]
 

@@ -344,6 +344,9 @@ def test_prepare_runner_for_picks_prepare_or_falls_back_to_draft():
     r2 = prepare_runner_for(settings, proj_without_prepare)
     assert r2.name == "draft_r"
 
+    same_as_draft = Project(id="p3", stage_runners={"prepare": "", "draft": "draft_r"})  # picked again after another one
+    assert prepare_runner_for(settings, same_as_draft).name == "draft_r"
+
 
 def test_latest_prepare_job(project_ctx):
     with project_ctx.Session() as db:

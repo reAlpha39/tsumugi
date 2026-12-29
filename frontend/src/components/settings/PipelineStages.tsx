@@ -513,6 +513,19 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
             defaultOption={{ value: '', label: 'Same as Reference' }}
           />
         </StageRow>
+        <StageRow
+          name="Reading order"
+          description="Finds which routes another route must read first, for the Check reading order button on the Reference page."
+        >
+          <StageRunnerSelect
+            label="Reading order runner"
+            value={current.reading_order ?? ''}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('reading_order', name)}
+            defaultOption={{ value: '', label: 'Same as Reference' }}
+          />
+        </StageRow>
       </PartCard>
     </div>
   )

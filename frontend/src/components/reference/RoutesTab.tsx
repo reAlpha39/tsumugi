@@ -8,12 +8,14 @@ import { NoticeBox } from '../common/NoticeBox'
 import { showError } from '../common/toast'
 import { RouteChart } from '../routes/RouteChart'
 import { RouteEditor } from '../routes/RouteEditor'
-import { addRoute, deleteRoute, makeDraft, nearest, toRoutes } from '../routes/routesDraft'
+import { addRoute, deleteRoute, makeDraft, nearest, setReadFirst, toReasons, toRoutes, type DraftRoute, type Reason } from '../routes/routesDraft'
+import { routeLabel } from '../routes/routeText'
+import { useOrderCheck } from '../routes/useOrderCheck'
 import { useWidth } from '../routes/useWidth'
 import { useProjectSave } from '../settings/projectSave'
 import { useReportDirty } from '../settings/useDirty'
 import { getFiles, getProject, suggestRoutes, updateProject } from '../../services/api'
-import type { FileOut, StoryRoute } from '../../types'
+import type { FileOut, OrderCheck, StoryRoute } from '../../types'
 import type { TabProps } from './referenceUrl'
 
 const NO_TICKS: ReadonlySet<number> = new Set()
@@ -27,6 +29,16 @@ const SIDE_BY_SIDE = 1000
 /** Below this width the flowchart becomes a tree with one route a row. */
 const FLOWCHART = 640
 
+/** What the last check added and to which routes, and what it named but could not show. */
+const checkText = (draft: DraftRoute[], reasons: Reason[], unproven: OrderCheck['unproven']): string => {
+  const names = draft.filter((route) => reasons.some(({ key }) => key === route.key)).map(routeLabel)
+  const texts = [
+    reasons.length > 0 && `${reasons.length} added: ${names.join(', ')}`,
+    unproven.length > 0 && `Not proven: ${unproven.map(({ route, reads }) => `${route} after ${reads}`).join(', ')}`,
+  ].filter(Boolean)
+  return texts.join('. ') || 'Nothing missing'
+}
+
 function RoutesForm({ slug, routes, files, onDirtyChange }: {
   slug: string
   routes: StoryRoute[]
@@ -39,14 +51,19 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   const [ticked, setTicked] = useState(NO_TICKS)
   const [asking, setAsking] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const orderCheck = useOrderCheck(slug)
+  const [reasons, setReasons] = useState<Reason[] | null>(null) // of the last check; null before one
+  const [unproven, setUnproven] = useState<OrderCheck['unproven']>([])
   const state = useProjectSave()
   const nameRef = useRef<HTMLInputElement>(null)
   const cardRef = useRef<HTMLButtonElement>(null)
+  const checkRef = useRef<HTMLButtonElement>(null)
   const [sizeRef, measured] = useWidth()
   const width = measured || SIDE_BY_SIDE
   const isBeside = width >= SIDE_BY_SIDE
 
-  const busy = state.busy || suggesting
+  const isChecking = orderCheck.answers !== null
+  const busy = state.busy || suggesting || isChecking
   const dirty = JSON.stringify(toRoutes(draft)) !== JSON.stringify(toRoutes(saved))
   useReportDirty(dirty, onDirtyChange)
 
@@ -78,6 +95,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   const discard = () => {
     if (!dirty || busy) return
     setDraft(saved)
+    setReasons(null)
     select(selected === null || saved.some((route) => route.key === selected) ? selected : saved[0]?.key ?? null)
   }
 
@@ -101,12 +119,38 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
         return
       }
       setDraft(next)
+      setReasons(null)
       select(next[0].key)
     } catch (err) {
       showError(detailMessage(err, 'Could not suggest routes.'))
     } finally {
       setSuggesting(false)
     }
+  }
+
+  const check = async () => {
+    if (busy || draft.length < 2) return
+    setReasons(null)
+    try {
+      const answer = await orderCheck.run(toRoutes(draft))
+      if (!answer) return
+      if (answer.error) {
+        showError(answer.error)
+        return
+      }
+      const found = toReasons(draft, answer.links)
+      setDraft(found.reduce((routes, { key, other }) => setReadFirst(routes, key, other, true), draft))
+      setReasons(found)
+      setUnproven(answer.unproven)
+      if (found.length > 0) select(found[0].key)
+    } catch (err) {
+      showError(detailMessage(err, 'Could not check the reading order.'))
+    }
+  }
+
+  const stopCheck = () => {
+    orderCheck.stop()
+    checkRef.current?.focus()
   }
 
   const askOrSuggest = () => {
@@ -125,6 +169,17 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           <ButtonSpinner on={suggesting} />
           Suggest routes
         </button>
+        <button {...off(busy || draft.length < 2)} ref={checkRef} aria-busy={isChecking} className={secondaryButton} onClick={() => void check()}>
+          <ButtonSpinner on={isChecking} />
+          Check reading order
+        </button>
+        {isChecking && (
+          <>
+            <button type="button" className={secondaryButton} onClick={stopCheck}>Stop</button>
+            <span role="status" className="text-muted">Answers: {orderCheck.answers}</span>
+          </>
+        )}
+        {reasons && !(state.saved && !dirty) && <span role="status" className="min-w-0 wrap-anywhere text-muted">{checkText(draft, reasons, unproven)}</span>}
         <div className="ml-auto flex items-center gap-2">
           {state.saved && !dirty && <span role="status" className="mr-1 text-muted">Saved</span>}
           <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
@@ -156,6 +211,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
         />
         <RouteEditor
           key={selected}
+          slug={slug}
           draft={draft}
           files={files}
           selected={selected}
@@ -163,6 +219,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onChange={setDraft}
           onTick={setTicked}
           onDelete={remove}
+          reasons={reasons ?? undefined}
           onEmptied={() => cardRef.current?.focus()}
           nameRef={nameRef}
           width={isBeside ? PANEL : undefined}

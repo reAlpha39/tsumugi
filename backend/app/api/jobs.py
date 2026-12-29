@@ -26,11 +26,9 @@ from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is
 from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import COMPLETED, strip_stages
-from app.translation.agy_runner import AgyRunner
-from app.translation.codex_runner import CodexRunner
 from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
-from app.translation.pipeline import run_job, run_pipeline, runner_for
+from app.translation.pipeline import is_guarded, run_job, run_pipeline, runner_for
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -240,8 +238,7 @@ def _route_options(settings: Settings, project: Project, review: Runner | None) 
     the middle of it. Not in `summary`, which goes to the browser twice a second."""
     if not project.route_review or not project.routes:
         return {}
-    cli = "codex" if isinstance(review, CodexRunner) else "agy" if isinstance(review, AgyRunner) else None
-    return {"routes": project.routes, "route_guard": settings.cli_content_guard.get(cli, False)}
+    return {"routes": project.routes, "route_guard": is_guarded(settings, review)}
 
 
 def _refuse_routes_without_review(options: dict, scope: dict, review: Runner | None) -> None:

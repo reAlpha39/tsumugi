@@ -3,16 +3,18 @@ import { flushSync } from 'react-dom'
 import type { FileOut } from '../../types'
 import { dangerButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
+import { LineLink } from '../common/LineLink'
 import { SELECT } from '../common/controls'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { fieldLabel, input } from '../settings/fieldStyles'
 import { RouteScripts } from './RouteScripts'
 import { NOT_IN_A_ROUTE, routeLabel, scriptBoxId, scriptNames, scriptsText } from './routeText'
 import {
-  above, moveScript, moveScripts, nearest, renameRoute, setReadFirst, unrouted, type DraftRoute,
+  above, moveScript, moveScripts, nearest, renameRoute, setReadFirst, unrouted, type DraftRoute, type Reason,
 } from './routesDraft'
 
 export interface RouteEditorProps {
+  slug: string
   draft: DraftRoute[]
   files: FileOut[]
   /** The key of the route being edited; null shows the scripts in no route. */
@@ -21,6 +23,8 @@ export interface RouteEditorProps {
   onChange: (draft: DraftRoute[]) => void
   onTick: (ticked: ReadonlySet<number>) => void
   onDelete: () => void
+  /** What Check reading order added, and the line that says so. */
+  reasons?: Reason[]
   /** The last script was moved away, so nothing here can take the focus. */
   onEmptied: () => void
   nameRef?: Ref<HTMLInputElement>
@@ -28,10 +32,12 @@ export interface RouteEditorProps {
   width?: number
 }
 
-function RouteFields({ route, draft, onChange, nameRef }: Pick<RouteEditorProps, 'draft' | 'onChange' | 'nameRef'> & { route: DraftRoute }): JSX.Element {
+function RouteFields({ slug, route, draft, onChange, reasons = [], nameRef }: Pick<RouteEditorProps, 'slug' | 'draft' | 'onChange' | 'reasons' | 'nameRef'> & { route: DraftRoute }): JSX.Element {
   const id = useId()
   const ticks = nearest(draft, route.key)
   const earlier = above(draft, route.key)
+  const shown = reasons.filter(({ key, other }) => key === route.key && route.before.includes(other))
+  const lines = [...new Set(shown.map(({ line_id }) => line_id))].map((id) => shown.filter(({ line_id }) => line_id === id)) // one line may prove several
   const others = draft.filter((other) => other !== route && !above(draft, other.key).has(route.key)) // no circle
   return (
     <div className="flex flex-col gap-3">
@@ -66,6 +72,17 @@ function RouteFields({ route, draft, onChange, nameRef }: Pick<RouteEditorProps,
               )
             })}
           </div>
+          {shown.length > 0 && (
+            <ul aria-label="Why" className="mt-1.5 flex flex-col gap-2">
+              {lines.map((proven) => (
+                <li key={proven[0].line_id} className="wrap-anywhere">
+                  <span className="font-medium">{proven.map(({ other }) => routeLabel(draft.find((r) => r.key === other)!)).join(', ')}</span>{' '}
+                  {proven[0].why}
+                  <span className="block text-muted"><span lang="ja">{proven[0].quote}</span> <LineLink slug={slug} id={proven[0].line_id} newTab /></span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>
@@ -73,7 +90,7 @@ function RouteFields({ route, draft, onChange, nameRef }: Pick<RouteEditorProps,
 }
 
 /** One route and its scripts, or the scripts in no route. Every change goes to `onChange`; nothing is saved here. */
-export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, onDelete, onEmptied, nameRef, width }: RouteEditorProps): JSX.Element {
+export function RouteEditor({ slug, draft, files, selected, ticked, onChange, onTick, onDelete, reasons, onEmptied, nameRef, width }: RouteEditorProps): JSX.Element {
   const route = draft.find((r) => r.key === selected)
   const names = useMemo(() => scriptNames(files), [files])
   const byId = useMemo(() => new Map(files.map((file) => [file.id, file])), [files])
@@ -108,7 +125,7 @@ export function RouteEditor({ draft, files, selected, ticked, onChange, onTick, 
       <ScrollRegion label={route ? routeLabel(route) : NOT_IN_A_ROUTE} className="flex-1 px-4 py-4">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-3 @min-[620px]:grid-cols-[280px_minmax(0,1fr)]">
           {route
-            ? <RouteFields route={route} draft={draft} onChange={onChange} nameRef={nameRef} />
+            ? <RouteFields slug={slug} route={route} draft={draft} onChange={onChange} reasons={reasons} nameRef={nameRef} />
             : <h3 className="text-pane font-semibold">{NOT_IN_A_ROUTE}</h3>}
           <RouteScripts
             scripts={scripts}
