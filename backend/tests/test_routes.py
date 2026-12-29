@@ -355,6 +355,18 @@ def test_a_part_all_the_leads_share_is_read_before_their_routes_when_no_jump_say
         "Kt": [], "Xem": ["Kt"], "Xhs": ["Kt"], "Xtm": ["Kt"], "Zz": ["Kt"], "Zzz": ["Kt"]}
 
 
+def test_a_first_word_most_scripts_share_names_no_route_and_does_not_hide_the_common_part():
+    heroines = [f"sc_{name}_{part}" for name in ("ann", "bea") for part in ("d01_a", "d02_a", "end_a", "main_a_1")]
+    routes = _suggest(*(f"{name}.ks" for name in ("sc_common_00", *heroines, "definitions")))
+    assert [(name, before) for name, before, _ in routes] == [
+        ("Common", []), ("Definitions", ["Common"]), ("Ann", ["Common"]), ("Bea", ["Common"])]
+
+
+def test_a_first_word_of_one_route_stays_its_name():
+    names = ("ann_a_1", "ann_b_1", "ann_c_1", "ann_d_1", "bea_1")
+    assert [name for name, *_ in _suggest(*(f"{name}.ks" for name in names))] == ["Ann A", "Ann B", "Ann C", "Ann D", "Bea"]
+
+
 def test_a_list_of_definitions_is_no_route():
     assert [name for name, *_ in _suggest("キャラ名定義.ks", "koharu_01.ks", "mio_01.ks")] == ["Koharu", "Mio"]
 

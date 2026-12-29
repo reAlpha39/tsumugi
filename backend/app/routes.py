@@ -140,7 +140,18 @@ def _read_names(scripts: list[tuple[int, str, int]]) -> list[_Script]:
         # The shared start can be all the name a script has.
         found.append(_Script(script, stem, _group(own) or _group(stem), number, lines, bool(H_FILE.search(name))))
     routes = {s.number for s in found if not s.group and s.number.isdigit()}
-    return [_with_one_name(s, routes) for s in found]
+    return _without_shared_word([_with_one_name(s, routes) for s in found])
+
+
+def _without_shared_word(scripts: list[_Script]) -> list[_Script]:
+    """A first word that nearly all named scripts begin with (`sc_common`, `sc_nana`) names no route. The shared start
+    misses it when a few other files have names of their own."""
+    named = [s.group.split() for s in scripts if s.group and s.lines]
+    word, count = Counter(words[0] for words in named).most_common(1)[0] if named else ("", 0)
+    behind = {words[1] for words in named if words[0] == word and len(words) > 1}
+    if 10 * count < 9 * len(named) or len(behind) < 3:
+        return scripts
+    return [s._replace(group=s.group.removeprefix(f"{word} ")) for s in scripts]
 
 
 def _with_one_name(script: _Script, routes: Collection[str]) -> _Script:
