@@ -1,6 +1,6 @@
 import type { FileOut, ReadFirstLink, StoryRoute } from '../../types'
 
-/** A route being edited. `before` holds the keys ticked under "Read first", so a rename changes nothing else. */
+/** A route being edited. `before` holds the keys added under "Read before", so a rename changes nothing else. */
 export interface DraftRoute {
   key: number
   name: string
@@ -36,7 +36,7 @@ export function above(draft: DraftRoute[], key: number): Set<number> {
   return found
 }
 
-/** The ticks of a route that no other tick of it brings along. */
+/** What was added to a route and no other route of its list brings along. */
 export function nearest(draft: DraftRoute[], key: number): number[] {
   const before = routeOf(draft, key)?.before ?? []
   const brought = new Set(before.flatMap((other) => [...above(draft, other)]))
@@ -57,7 +57,7 @@ export function storyOrder(draft: DraftRoute[]): DraftRoute[] {
   return order
 }
 
-/** What Save sends. "Read first" goes in list order, so the order it was ticked in is no change. */
+/** What Save sends. What is read before goes in list order, so the order it was added in is no change. */
 export const toRoutes = (draft: DraftRoute[]): StoryRoute[] =>
   draft.map(({ key, name, scripts }) => {
     const before = new Set(nearest(draft, key))
@@ -83,7 +83,7 @@ export function deleteRoute(draft: DraftRoute[], key: number): DraftRoute[] {
     .map((route) => ({ ...route, before: [...new Set(route.before.flatMap((other) => (other === key ? instead : other)))] }))
 }
 
-/** Ticks or unticks the route `other` under "Read first" of the route `key`. */
+/** Adds the route `other` to those read before the route `key`, or removes it. */
 export const setReadFirst = (draft: DraftRoute[], key: number, other: number, on: boolean): DraftRoute[] =>
   change(draft, key, ({ before }) => {
     const rest = before.filter((k) => k !== other)

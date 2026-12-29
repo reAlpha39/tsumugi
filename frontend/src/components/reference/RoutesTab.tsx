@@ -107,6 +107,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
     const next = makeDraft(out.routes, files, draft.map((route) => route.key))
     setSaved(next)
     setDraft(next)
+    setReasons(null)
   }
 
   const suggest = async () => {
@@ -122,7 +123,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
       setReasons(null)
       select(next[0].key)
     } catch (err) {
-      showError(detailMessage(err, 'Could not suggest routes.'))
+      showError(detailMessage(err, 'Could not group the scripts.'))
     } finally {
       setSuggesting(false)
     }
@@ -144,7 +145,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
       setUnproven(answer.unproven)
       if (found.length > 0) select(found[0].key)
     } catch (err) {
-      showError(detailMessage(err, 'Could not check the reading order.'))
+      showError(detailMessage(err, 'Could not link the routes.'))
     }
   }
 
@@ -167,11 +168,11 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
       <div className="flex flex-wrap items-center gap-2">
         <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
           <ButtonSpinner on={suggesting} />
-          Suggest routes
+          Group scripts
         </button>
         <button {...off(busy || draft.length < 2)} ref={checkRef} aria-busy={isChecking} className={secondaryButton} onClick={() => void check()}>
           <ButtonSpinner on={isChecking} />
-          Check reading order
+          Link routes
         </button>
         {isChecking && (
           <>
@@ -190,12 +191,12 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
         </div>
       </div>
       {/* Each part scrolls on its own; on a phone they stand in one column that scrolls as a whole,
-          with room at the bottom for the editor's footer, which would cover the focused row.
+          with room at the top for the scripts' heading, which would cover the focused row.
           Inert while a request is out: its answer replaces the draft, and an edit made meanwhile would be lost. */}
       <div
         ref={sizeRef}
         inert={busy}
-        className="flex min-h-0 flex-1 max-[720px]:overflow-y-auto max-[720px]:scroll-pb-28"
+        className="flex min-h-0 flex-1 max-[720px]:overflow-y-auto max-[720px]:scroll-pt-13"
         style={{ flexDirection: isBeside ? 'row' : 'column', gap: GAP }}
       >
         <RouteChart
@@ -227,7 +228,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
       </div>
       {asking && (
         <ConfirmDialog
-          heading="Replace the routes with a suggestion?"
+          heading="Replace the routes?"
           stayLabel="Cancel"
           confirmLabel="Replace"
           onStay={() => setAsking(false)}

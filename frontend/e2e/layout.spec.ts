@@ -1558,9 +1558,10 @@ test.describe('layout sweep', () => {
     await expect(page).toHaveURL(/\/reference\?tab=routes$/)
     await page.getByRole('button', { name: /^Aft/ }).click()
     await page.getByRole('button', { name: 'Add a route after Aft' }).click()
-    await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Route name' })).toBeFocused()
     await page.keyboard.type('Finale')
-    await expect(page.getByRole('checkbox', { name: 'Com' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveText(['Remove']) // Aft; what it reads first is not listed
+    await expect(page.getByRole('combobox', { name: 'Route to read before Finale' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Add route' }).click()
     await page.keyboard.type('Side story')
     await page.getByRole('button', { name: 'Save' }).click()
@@ -1571,7 +1572,7 @@ test.describe('layout sweep', () => {
   })
 
   for (const theme of ['light', 'dark']) {
-    test(`routes: what Check reading order added fits with its reasons in ${theme}, on a 390 px phone too`, async ({ page }) => {
+    test(`routes: what Link routes added fits with its reasons in ${theme}, on a 390 px phone too`, async ({ page }) => {
       await mockRoutesTab(page, DC5_STORY)
       const line = { why: 'The hero wakes up in the house of the last heroine and remembers every spring he spent with the others.' }
       await page.route('**/routes/order', route => route.fulfill({ json: { id: 'c1' } }))
@@ -1583,15 +1584,38 @@ test.describe('layout sweep', () => {
         await page.setViewportSize({ width, height: 900 })
         await page.goto('/p/layout/reference?tab=routes')
         await setTheme(page, theme)
-        await page.getByRole('button', { name: 'Check reading order' }).click()
+        await page.getByRole('button', { name: 'Link routes' }).click()
         await expect(page.getByRole('status').filter({ hasText: '2 added: Gep. Not proven: Aft after Gep, Side after Ykn' })).toBeVisible()
-        await expect(page.getByRole('list', { name: 'Why' }).getByRole('listitem')).toHaveCount(2)
+        await expect(page.getByRole('link', { name: /^Open line #140/ })).toHaveCount(2)
         expect(await pageOverflow(page), `document overflow at ${width}px`).toBeLessThanOrEqual(2)
         if (width >= 896) expect(await sweep(page), `at ${width}px`).toEqual([])
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/order-${theme}-${width}.png` })
       }
     })
   }
+
+  test('routes: the scripts can be moved from anywhere in the list, and the keyboard never lands under their heading', async ({ page }) => {
+    await mockRoutesTab(page, DC5_STORY)
+    for (const width of [390, 700, 896, 1280]) { // one column that scrolls as a whole, two of them, two that scroll alone, the narrow panel
+      await page.setViewportSize({ width, height: 700 })
+      await page.goto('/p/layout/reference?tab=routes')
+      await page.getByRole('button', { name: /^Aik/ }).click()
+      const rows = page.getByRole('list', { name: '12 scripts in reading order' }).getByRole('listitem')
+      await rows.nth(11).getByRole('checkbox').click()
+      await expect(page.getByRole('combobox', { name: 'Move 1 script to' })).toBeInViewport({ ratio: 1 })
+      for (let steps = 0; steps < 33; steps++) { // back up through every row: a box and two arrows each
+        await page.keyboard.press('Shift+Tab')
+        const [text, top, bottom, opacity] = await page.evaluate(() => {
+          const at = document.activeElement!
+          const heading = at.closest('ol')!.previousElementSibling!
+          const arrows = at.closest('li')!.querySelector('button')!.parentElement!.parentElement!
+          return [at.getAttribute('aria-label'), at.getBoundingClientRect().top, heading.getBoundingClientRect().bottom, getComputedStyle(arrows).opacity] as const
+        })
+        expect(top, `${text} at ${width}px`).toBeGreaterThanOrEqual(bottom - 1)
+        if (text) expect(opacity, `${text} is seen at ${width}px`).toBe('1')
+      }
+    }
+  })
 
   test('routes: a script is dragged to another place and saved there', async ({ page }) => {
     const saved = await mockRoutesTab(page, DC5_STORY.slice(0, 3))

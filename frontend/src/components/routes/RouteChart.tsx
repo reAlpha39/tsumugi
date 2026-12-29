@@ -24,6 +24,13 @@ export interface RouteChartProps {
   className?: string
 }
 
+/** The selected one's border is a pixel wider, so its padding is a pixel less. */
+const CARD_LOOK = {
+  selected: 'border-2 border-indigo bg-indigo-tint',
+  earlier: 'border border-indigo bg-paper',
+  other: 'border border-rule bg-paper hover:border-indigo-line',
+}
+
 const at = ([left, top]: Point, width: number) => ({ left, top, width, height: CARD_HEIGHT })
 
 function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, buttonRef }: {
@@ -43,8 +50,7 @@ function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, bu
     if (isSelected) card.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [isSelected])
   const label = routeLabel(route)
-  const look = isSelected ? 'border-2 border-indigo bg-indigo-tint px-[7px] py-1'
-    : `border bg-paper px-2 py-[5px] ${state ? 'border-indigo' : 'border-rule hover:border-indigo-line'}`
+  const look = `${CARD_LOOK[state ?? 'other']} ${isSelected ? 'px-[7px] py-1' : 'px-2 py-[5px]'}`
   return (
     <li ref={card} className={`absolute scroll-m-5 ${isSelected ? 'z-10' : ''}`} style={at(place, width)}>
       <button
@@ -76,7 +82,7 @@ function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, bu
   )
 }
 
-/** The routes as a flowchart in story order, then the scripts in none of them. */
+/** The scripts in no route, then the routes as a flowchart in story order. */
 export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRef, width, isTree, className = '' }: RouteChartProps): JSX.Element {
   const id = useId()
   const linesOf = useMemo(() => new Map(files.map((file) => [file.id, file.lines])), [files])
@@ -88,6 +94,19 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
   const rest = countText(unrouted(draft, files))
   return (
     <Card as="section" aria-label="Route list" className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${className}`}>
+      {/* Outside the scrolled part, so what is still to be sorted stays in view. */}
+      <div className="flex shrink-0 border-b border-rule px-5 py-2.5 max-[720px]:px-4">
+        <button
+          ref={selected === null ? selectedRef : undefined}
+          type="button"
+          aria-current={selected === null ? 'true' : undefined}
+          onClick={() => onSelect(null)}
+          className={`flex min-w-0 flex-wrap items-baseline gap-x-3 rounded-card text-left ${CARD_LOOK[selected === null ? 'selected' : 'other']} ${selected === null ? 'px-[11px] py-[5px]' : 'px-3 py-1.5'}`}
+        >
+          <span className="text-body font-medium">{NOT_IN_A_ROUTE}</span>
+          {rest && <span className="text-meta text-muted">{rest}</span>}
+        </button>
+      </div>
       <ScrollRegion label="Flowchart" className="flex flex-auto overflow-x-auto p-5 max-[720px]:p-4">
         <div className="relative m-auto shrink-0" style={{ width: chart.width, height: chart.height }}>
           <svg aria-hidden="true" width={chart.width} height={chart.height} className="pointer-events-none absolute inset-0 overflow-visible">
@@ -135,16 +154,6 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
           </button>
         </div>
       </ScrollRegion>
-      <button
-        ref={selected === null ? selectedRef : undefined}
-        type="button"
-        aria-current={selected === null ? 'true' : undefined}
-        onClick={() => onSelect(null)}
-        className={`flex shrink-0 items-center justify-between gap-3 border-t border-rule px-5 py-3 text-left max-[720px]:px-4 ${selected === null ? 'bg-indigo-tint' : 'hover:bg-paper'}`}
-      >
-        <span className="text-body font-medium">{NOT_IN_A_ROUTE}</span>
-        {rest && <span className="text-meta text-muted">{rest}</span>}
-      </button>
     </Card>
   )
 }

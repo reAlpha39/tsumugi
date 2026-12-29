@@ -36,7 +36,7 @@ export interface ReadFirstLink {
   why: string
 }
 
-/** A Check reading order. `answers`: calls done so far. `unproven`: named by the runner without a line that shows it, so not added. */
+/** A Link routes check. `answers`: calls done so far. `unproven`: named by the runner without a line that shows it, so not added. */
 export interface OrderCheck {
   done: boolean
   answers: number

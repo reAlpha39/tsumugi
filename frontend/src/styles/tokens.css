@@ -9,6 +9,13 @@
   }
 }
 
+/* A phone's width, or nothing to hover with: what a mouse brings up elsewhere stays in view. */
+@custom-variant touch {
+  @media (width < 720px), (hover: none) {
+    @slot;
+  }
+}
+
 /* "Paper Soft" design system. No shadows except popovers, no gradients, sentence case.
    Monospace only in [[Tn]] chips and the message window. */
 :root {

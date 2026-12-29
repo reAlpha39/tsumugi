@@ -17,7 +17,7 @@ function renderChart(props: Partial<RouteChartProps> = {}) {
 const button = (name: RegExp | string) => screen.getByRole('button', { name })
 const cards = () => screen.getAllByRole('listitem').map((card) => within(card).getAllByRole('button')[0])
 
-test('the routes stand in story order with their lines, and the scripts in no route come last', () => {
+test('the routes stand in story order with their lines, and the scripts in no route stand above them', () => {
   renderChart()
   expect(cards().map((card) => [...card.children].map((part) => part.textContent))).toEqual([
     ['Prologue', '2,692 lines'],
@@ -26,7 +26,7 @@ test('the routes stand in story order with their lines, and the scripts in no ro
     ['Ran A', 'No scripts'],
   ])
   expect(button(/^Not in a route/)).toHaveTextContent('1 script, 40 lines')
-  expect(screen.getAllByRole('button').at(-1)).toBe(button(/^Not in a route/))
+  expect(screen.getAllByRole('button')[0]).toBe(button(/^Not in a route/)) // above the chart, so it stays in view
 })
 
 test('scripts without a line still count', () => {
@@ -57,9 +57,9 @@ test('the plus of the selected card adds a route after it, Add route one that de
   expect(onAdd).toHaveBeenLastCalledWith(null)
 })
 
-test('without routes there is only Add route and the scripts', () => {
+test('without routes there are only the scripts and Add route', () => {
   renderChart({ draft: [] })
-  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Add route', 'Not in a route5 scripts, 3,343 lines'])
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Not in a route5 scripts, 3,343 lines', 'Add route'])
   expect(button(/^Not in a route/)).toHaveAttribute('aria-current', 'true')
 })
 

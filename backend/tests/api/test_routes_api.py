@@ -285,7 +285,7 @@ def test_a_check_whose_own_runner_is_gone_says_so_and_asks_no_other(client, proj
     monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: reference)
     client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"reading_order": "gone"}})
     refused = client.post(f"/api/projects/{project_slug}/routes/order", json={"routes": routes})
-    assert (refused.status_code, refused.json()["detail"]) == (409, "no reading order runner") and reference.asked == []
+    assert (refused.status_code, refused.json()["detail"]) == (409, "no Link routes runner") and reference.asked == []
 
 
 def test_stop_ends_a_check_and_a_new_one_takes_the_place_of_the_last(client, project_slug, db_for, monkeypatch):

@@ -164,7 +164,7 @@ test('isOpenRouter takes openrouter.ai and its subdomains, not look-alikes or ju
 
 test('STAGE_LABELS lists the slots in order', () => {
   expect(STAGE_LABELS.map(([key]) => key)).toEqual(['draft', 'autofix', 'review', 'fluency', 'escalate', 'judge', 'fallback', 'prepare', 'context', 'reading_order', 'extract'])
-  expect(STAGE_LABELS.map(([, label]) => label)).toEqual(['Draft', 'Auto-fix', 'Review', 'Fluency', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Reading order', 'Extract'])
+  expect(STAGE_LABELS.map(([, label]) => label)).toEqual(['Draft', 'Auto-fix', 'Review', 'Fluency', 'Escalate', 'Judge', 'Fallback', 'Reference', 'Context', 'Link routes', 'Extract'])
 })
 
 test('usedBy lists the labels of the slots naming the runner, in label order', () => {

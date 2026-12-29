@@ -1,11 +1,14 @@
-import { useState, type DragEvent, type JSX } from 'react'
+import { Fragment, useId, useState, type DragEvent, type JSX, type ReactNode } from 'react'
 import { GripVertical } from 'lucide-react'
 import type { FileOut } from '../../types'
-import { linesText, scriptBoxId, scriptsText } from './routeText'
+import { linesText, scriptBoxId, scriptsText, sharedStart } from './routeText'
 import { StepButtons } from './StepButtons'
 
+/** A long name breaks between its parts. */
+const breakable = (name: string) => name.split(/(?<=[/_])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
+
 /** The scripts of a route in reading order, or those in no route. */
-export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
+export function RouteScripts({ scripts, names, ticked, onTick, onMove, className, children }: {
   scripts: FileOut[]
   names: Map<number, string>
   ticked: ReadonlySet<number>
@@ -13,7 +16,11 @@ export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
   onTick?: (ticked: ReadonlySet<number>) => void
   /** Gets a script and its new place. Left out for scripts that stand in name order. */
   onMove?: (id: number, to: number) => void
+  className: string
+  /** Stands in the place of the heading while scripts are ticked. */
+  children: ReactNode
 }): JSX.Element {
+  const allId = useId()
   const count = scripts.filter((script) => ticked.has(script.id)).length
   const [dragged, setDragged] = useState<number | null>(null)
   const [gap, setGap] = useState<number | null>(null) // the dragged script would go before the one at this place
@@ -40,30 +47,37 @@ export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
     if (!next.delete(id)) next.add(id)
     onTick?.(next)
   }
+  const all = scriptsText(scripts.length)
+  const heading = onMove && scripts.length > 1 ? `${all} in reading order` : all
+  const shownNames = scripts.map((script) => names.get(script.id) ?? script.relative_path)
+  const shared = sharedStart(shownNames)
+  if (scripts.length === 0) return <p className={`px-4 py-3.5 text-muted ${className}`}>No scripts</p>
   return (
-    <div>
-      {onTick && scripts.length > 0 && (
-        <label className="flex w-fit items-center gap-2 py-2">
+    <div className={className}>
+      <div className="sticky top-0 z-10 flex min-h-[49px] items-center gap-2 border-b border-rule bg-surface px-4 py-2">
+        {onTick && (
           <input
+            id={allId}
             type="checkbox"
-            aria-label={`Select all ${scriptsText(scripts.length)}`}
-            className="accent-indigo-solid"
+            aria-label={`Select all ${all}`}
+            className="shrink-0 accent-indigo-solid"
             checked={count === scripts.length}
             ref={(box) => { if (box) box.indeterminate = count > 0 && count < scripts.length }}
             onChange={() => onTick(new Set(count === scripts.length ? [] : scripts.map((script) => script.id)))}
           />
-          {scriptsText(scripts.length)}
-        </label>
-      )}
+        )}
+        {count > 0 ? children : <h3 className="font-semibold"><label htmlFor={onTick && allId}>{heading}</label></h3>}
+      </div>
       <ol
-        className="-mb-4 pb-4" // the room below the last script is the end of the list, not outside it
+        aria-label={heading}
+        className="px-2 pt-1 pb-3" // the room below the last script is the end of the list, not outside it
         onDragOver={(event) => { if (event.target === event.currentTarget) over(event, scripts.length - 1) }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGap(null) }}
         onDrop={drop}
         onDragEnd={endDrag}
       >
         {scripts.map((script, index) => {
-          const name = names.get(script.id) ?? script.relative_path
+          const name = shownNames[index]
           return (
             <li
               key={script.id}
@@ -74,7 +88,7 @@ export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
                 setDragged(index)
               }}
               onDragOver={(event) => over(event, index)}
-              className={`relative flex min-h-10 items-center gap-x-2 border-t border-rule py-1 ${dragged === index ? 'opacity-50' : ''}`}
+              className={`group relative flex min-h-8 items-center gap-x-2 rounded-control px-2 py-1 ${ticked.has(script.id) ? 'bg-indigo-tint' : 'hover:bg-paper'} ${dragged === index ? 'opacity-50' : ''}`}
             >
               {isMoving && (gap === index || (gap === scripts.length && index === gap - 1)) && (
                 <span data-drop-line aria-hidden="true" className={`absolute inset-x-0 border-t-2 border-indigo ${gap === index ? '-top-px' : '-bottom-px'}`} />
@@ -88,17 +102,26 @@ export function RouteScripts({ scripts, names, ticked, onTick, onMove }: {
                   onChange={() => toggle(script.id)}
                 />
               )}
-              <span className="shrink-0 text-right text-meta text-muted tabular-nums" style={{ minWidth: `${String(scripts.length).length}ch` }}>
-                {index + 1}
-              </span>
-              {/* In the narrow panel the lines stand under the name, which needs the width. */}
-              <div className="flex min-w-0 flex-1 flex-col @min-[620px]:flex-row @min-[620px]:items-center @min-[620px]:gap-2">
-                <label htmlFor={onTick && scriptBoxId(script.id)} className="flex-1 wrap-anywhere">{name}</label>
-                <span className="shrink-0 text-meta text-muted">{linesText(script.lines)}</span>
+              {onMove && (
+                <span className="shrink-0 text-right text-meta text-muted tabular-nums" style={{ minWidth: `${String(scripts.length).length}ch` }}>
+                  {index + 1}
+                </span>
+              )}
+              <div className="flex min-w-0 flex-1 items-center gap-2 touch:flex-col touch:items-start touch:gap-0">
+                <label htmlFor={onTick && scriptBoxId(script.id)} className="min-w-0 flex-1 wrap-anywhere">
+                  {shared && <span className="text-muted">{breakable(shared)}</span>}
+                  {breakable(name.slice(shared.length))}
+                </label>
+                <span className={`min-w-14 shrink-0 text-right text-meta text-muted touch:text-left ${onMove ? 'group-hover:opacity-0 group-has-[button:focus-visible]:opacity-0 touch:opacity-100!' : ''}`}>
+                  {linesText(script.lines)}
+                </span>
               </div>
               {onMove && (
                 <>
-                  <StepButtons name={name} index={index} count={scripts.length} onMove={(to) => onMove(script.id, to)} />
+                  {/* In the place of the lines while the mouse or the focus is here. Never `hidden`: that would take the focus. */}
+                  <span className="absolute inset-y-0 right-[30px] flex items-center opacity-0 group-hover:opacity-100 group-has-[button:focus-visible]:opacity-100 touch:static touch:opacity-100">
+                    <StepButtons name={name} index={index} count={scripts.length} onMove={(to) => onMove(script.id, to)} />
+                  </span>
                   <GripVertical size={14} aria-hidden="true" className="shrink-0 cursor-grab text-muted" />
                 </>
               )}

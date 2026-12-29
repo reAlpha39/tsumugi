@@ -32,5 +32,13 @@ export function scriptNames(files: FileOut[]): Map<number, string> {
   }))
 }
 
+/** What every name begins with, up to its last `/` or `_`; nothing for a single one. */
+export function sharedStart(names: string[]): string {
+  if (names.length < 2) return ''
+  const [first] = names
+  const end = [...first].findIndex((char, i) => names.some((name) => name[i] !== char))
+  return first.slice(0, end < 0 ? first.length : end).replace(/[^/_]*$/, '')
+}
+
 /** The id of a script's tick box, so the focus can be put on it. */
 export const scriptBoxId = (id: number): string => `route-script-${id}`

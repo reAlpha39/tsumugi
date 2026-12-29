@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 
 const BTN = 'rounded-control border px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
 
-/** Delete asks once: the first click turns it into Confirm delete beside Cancel. The parent keys it by the item. */
-export function ConfirmDelete({ onConfirm, disabled }: { onConfirm: () => void; disabled?: boolean }): JSX.Element {
+/** Delete, or the `label` given, asks once: the first click turns it into Confirm delete beside Cancel. The parent keys it by the item. */
+export function ConfirmDelete({ label = 'Delete', onConfirm, disabled }: { label?: string; onConfirm: () => void; disabled?: boolean }): JSX.Element {
   const [asking, setAsking] = useState(false)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
@@ -25,7 +25,7 @@ export function ConfirmDelete({ onConfirm, disabled }: { onConfirm: () => void; 
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [asking])
-  if (!asking) return <button ref={deleteRef} type="button" disabled={disabled} onClick={() => setAsking(true)} className={`${BTN} border-rule`}>Delete</button>
+  if (!asking) return <button ref={deleteRef} type="button" disabled={disabled} onClick={() => setAsking(true)} className={`${BTN} border-rule`}>{label}</button>
   return (
     <>
       <button ref={confirmRef} type="button" disabled={disabled} onClick={onConfirm} className={`${BTN} border-crimson text-crimson`}>Confirm delete</button>
