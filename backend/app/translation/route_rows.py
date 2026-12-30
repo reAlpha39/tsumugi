@@ -82,8 +82,7 @@ def part(scripts: Scripts, start: Place, end: Place) -> Scripts:
 
 
 def start_of(db: Session, project: Project, line_ids: frozenset[int], story: Scripts, *, guard: bool) -> str:
-    """`line_ids` are the lines of all routes of the run: with only its own, two routes that read the same story first
-    would have different starts, and each would pay for its own."""
+    """`line_ids` are the lines of all routes of the run, so every route of it is told of the same characters."""
     fixed = (project.style_guide or "", characters_text(db, line_ids, guard=guard), glossary_text(db, guard=guard))
     left = START_TOKENS - CODEX_TOKENS - tokens(start_text(*fixed, "."))
     return start_text(*fixed, story_text(story, left))
