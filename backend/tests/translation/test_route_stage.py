@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.answer_stages import answer_stages
 from app.db.models import Character, Job, Line, Project
 from app.translation import route_prompt, route_rows
 from app.translation.codex_runner import BASE_ENDING
@@ -177,6 +178,7 @@ def test_the_closing_message_settles_the_lines_in_doubt(world, codex, nana):
         f"{again}Escalate flagged it: agy refused"]
     assert (world.line(failing).translation, world.line(failing).qc_status) == ("Shorter.", "clean")
     assert world.line(flagged).flags == world.line(both).flags == []
+    assert {answer.stage for answer in answer_stages(world.db, nana)} == {"route_review"}  # saved as review and escalate
     assert [flag["note"] for flag in world.line(sent_back).flags] == ["too stiff"]  # the person's own doubt stays
     assert world.answers(reviewed) == [("review", "kept", READ_NOTE)]
     assert world.log("chunk_sent")[-1].startswith("Nana: closing message sent: 5 lines, cx (gpt-6.2-sol)")

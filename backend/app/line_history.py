@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.answer_stages import answer_stages
 from app.db.models import AiResponse, Line, Revision
 
 
@@ -27,6 +28,7 @@ def build_history(db: Session, line: Line, view: Callable[[str], str]) -> list[d
     revs_by_id = {rev.id: rev for rev in revisions}
     referenced_rev_ids = {resp.revision_id for resp in responses if resp.revision_id is not None}
     used_rev_ids: set[int] = set()
+    ran = {answer.id: answer.stage for answer in answer_stages(db, [line.id])}
 
     items: list[tuple[datetime, int, int, dict]] = []
 
@@ -37,7 +39,7 @@ def build_history(db: Session, line: Line, view: Callable[[str], str]) -> list[d
             used_rev_ids.add(rev.id)
         else:
             entry_id = f"a{resp.id}"
-        stage = resp.stage or (rev.stage if rev else "") or ""
+        stage = ran.get(resp.id) or resp.stage or (rev.stage if rev else "") or ""
         author = resp.author or (rev.author if rev else "") or ""
         raw_text = rev.text if rev is not None else None
         entry = {

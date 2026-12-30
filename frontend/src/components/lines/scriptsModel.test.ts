@@ -5,9 +5,9 @@ import { agentNote, isAgentChange, sceneProgress } from './scriptsModel'
 describe('agent notes', () => {
   it.each([
     ['review', 'Review checked'], ['fluency', 'Fluency rewrote'], ['escalate', 'Escalate rewrote'],
-    ['autofix', 'Auto-fix changed it'], ['human', 'You edited'], ['draft', null], [null, null],
+    ['autofix', 'Auto-fix changed it'], ['route_review', 'Read-through rewrote'], ['rereview', 'Re-review changed it'], ['human', 'You edited'], ['draft', null], [null, null],
   ])('maps %s', (stage, note) => expect(agentNote(stage)).toBe(note))
-  it.each(['review', 'fluency', 'escalate', 'autofix'])('recognizes %s as an agent change', (stage) => expect(isAgentChange(stage)).toBe(true))
+  it.each(['review', 'fluency', 'escalate', 'autofix', 'route_review', 'rereview'])('recognizes %s as an agent change', (stage) => expect(isAgentChange(stage)).toBe(true))
   it.each(['human', 'draft', null])('does not count %s as an agent change', (stage) => expect(isAgentChange(stage)).toBe(false))
 })
 

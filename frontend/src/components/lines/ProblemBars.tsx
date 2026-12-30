@@ -1,6 +1,7 @@
 import type { LineOut } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { REASON_BAR } from '../needs/reasons'
+import { stageOf } from '../run/stages'
 import { QcIssueActions } from './QcIssueActions'
 import { isEditable } from './scriptsModel'
 
@@ -16,8 +17,6 @@ interface ProblemBarsProps {
 }
 
 const smallButton = `${secondaryButton} text-meta`
-
-const stageWord = (stage?: string) => (stage ? stage.charAt(0).toUpperCase() + stage.slice(1) : 'Flag')
 
 /** One bar per QC issue and per flag, the way Triage shows its reasons. QC bars carry Auto-fix and the issue's own actions. */
 export function ProblemBars({ slug, line, disabled, disabledReason, onAutofix, onChanged }: ProblemBarsProps) {
@@ -57,7 +56,7 @@ export function ProblemBars({ slug, line, disabled, disabledReason, onAutofix, o
       ))}
       {line.flags.map((flag, i) => (
         <li key={`flag:${i}`} className={`flex flex-col gap-1 rounded-r-control border-l-[3px] px-2.5 py-2 text-body ${REASON_BAR.ochre}`}>
-          <span className="text-meta font-medium">{stageWord(flag.stage)}</span>
+          <span className="text-meta font-medium">{flag.stage ? stageOf(flag.stage).label : 'Flag'}</span>
           <p className="break-words">{flag.note}</p>
         </li>
       ))}

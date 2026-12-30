@@ -6,13 +6,15 @@ export function agentNote(lastStage: string | null): string | null {
     case 'fluency': return 'Fluency rewrote'
     case 'escalate': return 'Escalate rewrote'
     case 'autofix': return 'Auto-fix changed it'
+    case 'route_review': return 'Read-through rewrote'
+    case 'rereview': return 'Re-review changed it'
     case 'human': return 'You edited'
     default: return null
   }
 }
 
 export function isAgentChange(lastStage: string | null): boolean {
-  return lastStage === 'review' || lastStage === 'fluency' || lastStage === 'escalate' || lastStage === 'autofix'
+  return lastStage !== 'human' && agentNote(lastStage) !== null
 }
 
 export function sceneProgress(file: FileOut): { accepted: number; drafted: number; text: string } {
