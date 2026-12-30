@@ -60,7 +60,7 @@ def test_routes_that_do_not_wait_for_each_other_run_side_by_side(world, codex):
     assert sorted(world.asked()) == sorted([ran, nana])
 
 
-def test_routes_with_the_same_start_pay_for_it_once(world):
+def test_routes_with_the_same_start_open_a_session_each(world):
     world.route("Common", world.script("common_01.ks"))
     for name in ("Nana", "Ran"):
         ids = world.script(f"{name}_01.ks", speaker=name)
@@ -68,7 +68,8 @@ def test_routes_with_the_same_start_pay_for_it_once(world):
     world.db.add_all([Character(name_jp=name, name_en=name) for name in ("Nana", "Ran")])
     world.db.commit()
     world.run()
-    assert world.kinds() == ["base", "message", "base", "message", "message"]
+    assert world.kinds() == ["base", "message"] * 3
+    assert world.start(1) == world.start(2)
 
 
 # --- what is saved ---
@@ -78,7 +79,7 @@ def test_every_line_is_saved_as_a_review_with_its_reason(world, codex, nana):
     codex.changes = {nana[0]: rewrite("He left."), nana[1]: rewrite("He has left.", "wording")}
     assert world.run() == "done"
     assert world.kinds() == ["base", "message", "message", "message"]
-    assert [call.session for call in codex.calls] == ["S1", "S2", "S2", "S2"]
+    assert [call.session for call in codex.calls] == ["S1"] * 4
     assert world.asked() == [nana[:90], nana[90:180], nana[180:]]
     assert world.answers(nana[0]) == [("review", "rewrote", NOTE)]
     assert world.answers(nana[1]) == [("review", "kept", f"Wording change not used: {NOTE}")]
@@ -250,7 +251,7 @@ def test_the_next_part_of_a_long_route_has_all_before_it_as_story(world, codex, 
     codex.steps["base"] = [{}, {"during": lambda call: saved.extend(codex.saved)}]
     world.run()
     assert world.kinds() == ["base", "message", "message", "closing", "base", "message", "message"]
-    assert sorted(saved) == ["S1", "S3"]  # the first part's own session went when it ended, its base may serve others
+    assert saved == ["S2"]  # the first part's session went when it ended
     assert world.asked() == [first[:90], first[90:], second[:90], second[90:]]
     assert "nana_01.ks text 179." in world.start(1) and "nana_02.ks" not in world.start(1)
     assert world.accounted(first + second) == []

@@ -1,6 +1,4 @@
-"""The characters and the glossary in the start of a Route review session, read from the database.
-
-Routes with the same start share one base session, so the same data must always give the same text."""
+"""The characters and the glossary in the start of a Route review session, read from the database."""
 
 from collections import Counter
 

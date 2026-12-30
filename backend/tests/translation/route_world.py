@@ -16,7 +16,7 @@ from app.db.models import AiResponse, Job, JobEvent, Line, Project
 from app.translation import route_stage
 from app.translation.codex_runner import CodexRunner
 from app.translation.quota import QuotaGate
-from app.translation.route_session import RouteBases
+from app.translation.route_session import RunSessions
 from app.translation.route_stage import run_route_stage
 from tests.fixtures import SAMPLE_CONFIG
 from tests.repeat_helpers import add_script
@@ -50,7 +50,7 @@ def codex(monkeypatch):
         def communicate(self, input=None, timeout=None):
             if input is None:  # the reaping of a killed process
                 return "", ""
-            how = self.argv[2] if self.argv[2] in ("fork", "resume") else "base"
+            how = "resume" if self.argv[2] == "resume" else "base"
             kind = "base" if how == "base" else "closing" if "The route is done." in input else "message"
             ids = [int(i) for i in re.findall(r"^\[{1,2}(\d+), ", input, re.M)]
             with state.lock:
@@ -84,8 +84,8 @@ def codex(monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", Fake)
     monkeypatch.setattr(proc, "kill_tree", lambda p: None)
-    monkeypatch.setattr(route_stage, "RouteBases",
-                        lambda: RouteBases(delete=lambda session: state.saved.remove(session.session)))
+    monkeypatch.setattr(route_stage, "RunSessions",
+                        lambda: RunSessions(delete=lambda session: state.saved.remove(session.session)))
     yield state
     assert state.saved == set()
 

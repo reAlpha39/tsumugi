@@ -52,7 +52,7 @@ from app.translation.route_prompt import (
 )
 from app.translation.route_rows import START_TOKENS, Loaded, Place, load_rows, part, start_of, why_stopped
 from app.translation.route_select import answered_in_run, guarded_route_lines, route_line_ids, select_route_lines
-from app.translation.route_session import Conversation, RouteBases, RouteSession, SessionStale, StartFailed
+from app.translation.route_session import Conversation, RouteSession, RunSessions, SessionStale, StartFailed
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
 
@@ -93,16 +93,16 @@ class _Asked(NamedTuple):
 class _Stage:
     ctx: ProjectContext
     run: pipeline._Run
-    bases: RouteBases
+    saved: RunSessions
     guard: bool
     routes: list[dict]
     line_ids: frozenset[int]  # every line of the routes, whatever its status
     left: frozenset[int]  # the lines to check
 
 
-def _open_session(runner: Runner, start: str, bases: RouteBases) -> Conversation:
+def _open_session(runner: Runner, start: str, saved: RunSessions) -> Conversation:
     if isinstance(runner, CodexRunner):
-        return RouteSession(runner, start, bases)
+        return RouteSession(runner, start, saved)
     return AgyRouteSession(runner, start) if isinstance(runner, AgyRunner) else ApiRouteSession(runner, start)
 
 
@@ -248,7 +248,7 @@ class _Reader:
             self.db.commit()
 
     def _session(self, start: str, spans: list[_Span]) -> None:
-        session = _open_session(self.run.runner, start, self.stage.bases)
+        session = _open_session(self.run.runner, start, self.stage.saved)
         has_answer = False
         try:
             for number, span in enumerate(spans, 1):
@@ -459,7 +459,7 @@ def _read_routes(stage: _Stage) -> None:
 
 
 def _begin(
-    ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None], bases: RouteBases
+    ctx: ProjectContext, job_id: int, runner: Runner, sleep: Callable[[float], None], saved: RunSessions
 ) -> tuple[_Stage, int]:
     with ctx.Session() as db:
         # Conditional, so a Pause or Stop sent before the worker started is kept.
@@ -498,7 +498,7 @@ def _begin(
         # `route_guard` says which lines the stage has. What goes out obeys the runner's guard too: it may be on by now.
         guard = bool((job.options or {}).get("route_guard", True)) or getattr(runner, "_guard", False)
         left = frozenset(line.id for line in lines)
-        return _Stage(ctx, run, bases, guard, routes, line_ids, left), len(job.log)
+        return _Stage(ctx, run, saved, guard, routes, line_ids, left), len(job.log)
 
 
 def run_route_stage(
@@ -513,14 +513,14 @@ def run_route_stage(
 ) -> pipeline.Outcome:
     """Reads the run's routes. The caller settles the outcome as it does for Review. The fallback is never asked: it
     only tells the quota gate that a run may go on without this runner."""
-    bases = RouteBases()
+    saved = RunSessions()
     try:
-        stage, logged = _begin(ctx, job_id, runner, sleep, bases)
+        stage, logged = _begin(ctx, job_id, runner, sleep, saved)
         run = replace(pipeline._carry_fallback(stage.run, runner, fallback, fallback_gate),
                       quota=quota or pipeline._quota_gate(ctx))
         _read_routes(replace(stage, run=run))
     finally:
-        bases.close()  # after the workers: it does not wait for a call that is still out
+        saved.close()  # after the workers: it does not wait for a call that is still out
     return pipeline._end_stage(ctx, run, STAGE, logged)
 
 

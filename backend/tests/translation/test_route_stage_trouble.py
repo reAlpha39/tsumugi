@@ -2,7 +2,7 @@
 may end unread without a log event, and nothing may land in `job.log`."""
 
 from pathlib import Path
-from threading import Barrier, Event, Semaphore
+from threading import Barrier, Event
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +10,7 @@ import pytest
 from app.core import proc
 from app.db.models import Line, Project
 from app.translation import route_prompt, route_stage
-from app.translation.route_session import RouteBases
+from app.translation.route_session import RunSessions
 from app.translation.route_stage import run_route_stage
 from tests.translation.route_world import (  # noqa: F401  codex, nana and world are fixtures
     BOOM,
@@ -119,7 +119,7 @@ def test_a_message_that_fails_is_tried_once_more_in_the_same_session(world, code
     codex.steps["message"] = [{}, step]
     world.run()
     assert world.asked() == [nana[:90], nana[90:180], nana[90:180], nana[180:]]
-    assert {call.session for call in codex.calls[1:]} == {"S2"}
+    assert {call.session for call in codex.calls[1:]} == {"S1"}
     assert world.accounted(nana) == []
 
 
@@ -156,25 +156,6 @@ def test_a_closing_message_without_an_answer_leaves_its_lines_to_escalate(world,
     assert "Nana: 1 line read but still in doubt: no closing answer" in world.log()
     assert world.line(nana[0]).flags == FLAG
     assert world.accounted(nana) == []
-
-
-def test_eight_routes_that_wait_for_one_failing_start_do_not_stop_the_run(world, codex, monkeypatch):
-    """Counted once for each of them, two failures of the start they share would be sixteen in a row."""
-    all_ids = [world.script(f"r{n}_01.ks") for n in range(8)]
-    for n, ids in enumerate(all_ids):
-        world.route(f"R{n}", ids)
-    arrived, real = Semaphore(0), RouteBases.open
-
-    def opened(bases, runner, start):
-        arrived.release()
-        return real(bases, runner, start)
-
-    def hold(call):
-        assert all(arrived.acquire(timeout=10) for _ in range(8))
-    monkeypatch.setattr(RouteBases, "open", opened)
-    codex.steps["base"] = [{**BOOM, "during": hold}, {**BOOM, "during": hold}]
-    assert world.run(workers=8) == "done"
-    world.accounted([i for ids in all_ids for i in ids])
 
 
 def test_the_log_of_a_route_that_failed_is_true_also_when_the_run_then_halts(world, codex):
@@ -230,7 +211,7 @@ def test_a_wait_for_the_quota_goes_on_in_the_same_session(world, codex, nana):
     codex.steps["message"] = [{}, QUOTA]
     world.run()
     assert world.kinds() == ["base", "message", "message", "message", "message"]
-    assert codex.calls[3].session == "S2" and codex.now >= 10 * MIN
+    assert codex.calls[3].session == "S1" and codex.now >= 10 * MIN
     assert len(world.log("quota")) == 1
     assert world.accounted(nana) == []
 
@@ -266,6 +247,16 @@ def test_a_wait_of_26_minutes_starts_a_new_session_with_what_was_read_as_story(w
     assert "\nHe left.\n" in story and "nana_01.ks text 89." in story and "nana_01.ks text 90." not in story
     assert "from line 91" in codex.calls[4].text and "You are the reviewer" in codex.calls[4].text
     assert "Nana: the session waited more than 25 minutes, so the rest needs a new one" in world.log()
+    assert world.accounted(nana) == []
+
+
+def test_a_first_message_that_waited_26_minutes_gets_its_start_again_and_no_new_plan(world, codex, nana):
+    world.reset_s = 26 * MIN
+    codex.steps["message"] = [QUOTA]
+    world.run()
+    assert world.kinds() == ["base", "message", "base", "message", "message", "message"]
+    assert world.start(0) == world.start(1)
+    assert not any("needs a new one" in m for m in world.log())
     assert world.accounted(nana) == []
 
 
@@ -312,7 +303,7 @@ def test_a_pause_holds_after_the_message_that_is_out(world, codex, nana):
     assert world.run() == "done"
     assert seen == [True, (False, 2)]
     assert [m for m in world.log() if m in ("Paused", "Resumed")] == ["Paused", "Resumed"]
-    assert {call.session for call in codex.calls[1:]} == {"S2"}
+    assert {call.session for call in codex.calls[1:]} == {"S1"}
     assert world.accounted(nana) == []
 
 
@@ -424,7 +415,7 @@ def test_a_save_that_breaks_frees_the_database_before_codex_deletes_the_session(
 
     def save(*args, **kwargs):
         raise ZeroDivisionError("a bug")
-    monkeypatch.setattr(route_stage, "RouteBases", lambda: RouteBases(delete=write_and_delete))
+    monkeypatch.setattr(route_stage, "RunSessions", lambda: RunSessions(delete=write_and_delete))
     monkeypatch.setattr(route_stage.pipeline, "_save_review", save)
     with pytest.raises(ZeroDivisionError):
         world.run()
@@ -433,7 +424,7 @@ def test_a_save_that_breaks_frees_the_database_before_codex_deletes_the_session(
 
 
 def test_a_start_that_breaks_leaves_no_folder(world, codex, nana, monkeypatch):
-    made, real = [], route_stage.RouteBases
+    made, real = [], route_stage.RunSessions
 
     def remembered():
         made.append(real())
@@ -442,11 +433,11 @@ def test_a_start_that_breaks_leaves_no_folder(world, codex, nana, monkeypatch):
     def broken(ctx):
         raise ZeroDivisionError("a bug")
     world.run()
-    monkeypatch.setattr(route_stage, "RouteBases", remembered)
+    monkeypatch.setattr(route_stage, "RunSessions", remembered)
     monkeypatch.setattr(route_stage.pipeline, "_quota_gate", broken)
     with pytest.raises(ZeroDivisionError):
         run_route_stage(world.ctx, world.job.id, world.runner())
-    assert not any(Path(bases.instructions).exists() for bases in made)
+    assert not any(Path(saved.instructions).exists() for saved in made)
 
 
 def test_a_crash_ends_the_other_routes_and_reaches_the_caller(world, codex, monkeypatch):
