@@ -1,6 +1,7 @@
 """Accepting an `identity` proposal: each of the two characters gets a note saying the other is the same person.
 
-The notes are appended, never replacing what the character's notes held, so Roll back can take exactly them away."""
+Each note goes in front of what the character's notes held, because a prompt takes only the first NOTES_CUT characters
+of them and a VNDB description alone can fill that. Nothing is replaced, so Roll back can take exactly the note away."""
 
 from collections.abc import Mapping
 from typing import Any
@@ -32,25 +33,18 @@ def _notes(payload: Mapping[str, Any], edits: Mapping[str, Any] | None) -> tuple
         note = " ".join((payload[field] if raw is None else raw).split())
         if not note:
             raise ProposalInvalid(f"{field} must not be empty")
+        if len(note) > NOTES_CUT:
+            raise ProposalInvalid(f"{field} is over {NOTES_CUT} characters, more than a prompt takes")
         picked.append(note)
     return picked[0], picked[1]
-
-
-def _appended(c: Character, note: str) -> str:
-    from app.proposals import ProposalConflict
-
-    joined = f"{(c.notes or '').strip()} {note}".strip()
-    if len(joined) > NOTES_CUT:
-        raise ProposalConflict(f'the notes of "{c.name_jp}" would pass {NOTES_CUT} characters')
-    return joined
 
 
 def accept_identity(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     a, b = _characters(db, payload)
     note_a, note_b = _notes(payload, edits)
-    new_a, new_b = _appended(a, note_a), _appended(b, note_b)  # both checked before either is written
-    a.notes, b.notes = new_a, new_b
+    for c, note in ((a, note_a), (b, note_b)):
+        c.notes = f"{note} {(c.notes or '').strip()}".strip()
     return {"note_a": note_a, "note_b": note_b}
 
 
@@ -60,7 +54,7 @@ def _without(c: Character, note: str) -> str:
     notes = c.notes or ""
     if note not in notes:
         raise ProposalConflict(f'the notes of "{c.name_jp}" changed since it was accepted')
-    joined = f" {note}"  # as Accept appended it, after the notes it found
+    joined = f" {note}"  # behind other notes: an older Accept put it last, a later Accept put its own in front
     return (notes.replace(joined, "", 1) if joined in notes else notes.replace(note, "", 1)).strip()
 
 

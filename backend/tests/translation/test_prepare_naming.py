@@ -1,5 +1,6 @@
 from app.characters import resolve_speakers
-from app.db.models import Character, GlossaryEntry, JobEvent
+from app.db.models import Character, GlossaryEntry, JobEvent, Project, Proposal
+from app.proposals import accept
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import (
@@ -187,3 +188,72 @@ def test_a_failed_later_batch_keeps_the_earlier_ones_and_the_scan_goes_on(projec
     assert job.status == "done" and runner.calls == 2 and len(characters(project_ctx)) == 40
     assert naming_log(project_ctx, job.id)[-1].startswith("Could not name 40 speakers (HTTP 500: down)")
     assert proposals(project_ctx, "glossary")
+
+
+# --- names an earlier run or this one gave by itself
+
+
+def siglus_cast(db):
+    db.query(Project).one().engine = "siglus"
+    add_character(db, "珠莉", name_en="Juri", given_en="Juri")
+    add_character(db, "珠莉／少女", name_en="Juri/Girl", given_en="Juri/Girl", auto_named=True)
+    add_character(db, "珠莉さん", name_en="Juri", given_en="Juri", auto_named=True)
+    for tag in ("珠莉", "珠莉／少女", "珠莉さん"):
+        add_speaker_lines(db, tag, 3)
+    resolve_speakers(db)
+
+
+def test_a_rerun_puts_the_app_s_own_names_right(project_ctx):
+    runner = scan_runner(names={1: "Girl"})
+    job = run_prepare_job(project_ctx, [], runner, setup=siglus_cast)
+
+    made = characters(project_ctx)
+    assert (made["珠莉／少女"].given_en, made["珠莉／少女"].speaker_en) == ("Juri", "Girl")
+    assert made["珠莉さん"].name_en == "Juri-san"
+    [request] = runner.naming_requests
+    assert "1. 少女" in request.user and "珠莉／少女" not in request.user.partition("Labels to name")[2]
+    messages = [e.message for e in events(project_ctx, job.id)]
+    assert "Set the name box of 1 speaker: 珠莉／少女 → Girl" in messages
+
+    run_prepare_job(project_ctx, [], runner)
+    assert len(runner.naming_requests) == 1  # nothing is left to ask
+
+
+def test_a_failed_box_call_keeps_the_names_and_the_run_going(project_ctx):
+    runner = scan_runner(naming_error=RunnerError("HTTP 500: down", reason="500"))
+    job = run_prepare_job(project_ctx, rows_for(2), runner, setup=siglus_cast)
+
+    assert job.status == "done" and characters(project_ctx)["珠莉／少女"].speaker_en == ""
+    assert any("Could not name the box of 1 speaker" in e.message for e in events(project_ctx, job.id) if e.kind == "warning")
+
+
+def test_a_stop_during_the_box_call_writes_no_box(project_ctx):
+    class StoppedWhileNaming(PrepareRunner):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            stop_running(project_ctx)
+            return result
+
+    runner = StoppedWhileNaming(by_kind(), names={1: "Girl"})
+    job = run_prepare_job(project_ctx, rows_for(2), runner, setup=siglus_cast)
+
+    assert job.status == "cancelled" and runner.requests == []
+    assert characters(project_ctx)["珠莉／少女"].speaker_en == ""
+
+
+def test_the_scan_asks_the_phrase_and_a_rerun_renames_the_judge_s_entry(project_ctx):
+    phrase = [("a.ks", f"星の大塔へ{i}", None) for i in range(24)]
+    runner = scan_runner()
+    run_prepare_job(project_ctx, phrase, runner)
+    assert set(proposals(project_ctx, "glossary")) == {"星の大塔"}
+
+    with project_ctx.Session() as db:  # as a run before this rule left it
+        prop = db.query(Proposal).filter_by(kind="glossary").one()
+        prop.key, prop.payload = "大塔", {**prop.payload, "judged": {"verdict": "accept"}}
+        accept(db, prop)
+        db.commit()
+    job = run_prepare_job(project_ctx, [], runner)
+    with project_ctx.Session() as db:
+        assert [e.source_term for e in db.query(GlossaryEntry)] == ["星の大塔"]
+    assert set(proposals(project_ctx, "glossary")) == {"星の大塔"}
+    assert any('"大塔" is now "星の大塔"' in e.message for e in events(project_ctx, job.id))

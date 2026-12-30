@@ -24,6 +24,7 @@ from app.projects import ProjectContext, parser_config
 from app.proposals import AUDIT_KIND, CATEGORIES, CONTEXT_KIND, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
 from app.style_guide_text import context_span, with_context
+from app.translation.auto_names import ask_boxes, keep_honorifics, merge_twins, name_boxes, open_boxes
 from app.translation.call_owner import link_call_owners
 from app.translation.candidates import (
     Candidate,
@@ -44,6 +45,7 @@ from app.translation.events import (
 )
 from app.translation.family_detect import propose_family_names
 from app.translation.identity_detect import IDENTITY_BATCH, IDENTITY_KIND, IdentityPair, collect_identity, find_identity_pairs, identity_request
+from app.translation.long_phrases import lengthen_entries
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
 from app.translation.pipeline import (
@@ -966,6 +968,17 @@ def _put_step(job: Job, kind: str, runner: str, count: int | None = None) -> Non
     job.summary = {**job.summary, "step": {"kind": kind, "runner": runner, "count": count}}
 
 
+def _lengthen_entries(ctx: ProjectContext, job_id: int) -> None:
+    """The judge's own entries take the phrase their term nearly always stands in, before the Scan reads the glossary."""
+    with ctx.Session() as db:
+        changed = lengthen_entries(db, parser_config(db.get(Project, ctx.slug)))
+        for term, phrase in changed:
+            message = f'Glossary entry "{term}" is now "{phrase}", the phrase it nearly always stands in.'
+            record(db, job_id, PREPARE_STAGE, "judged", message)
+        recheck_terms(db, [term for pair in changed for term in pair], "glossary entry")
+        db.commit()
+
+
 def _plan(
     ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
 ) -> tuple[_Env, list[_Batch], list[_Batch], list[_Batch]]:
@@ -991,7 +1004,7 @@ def _plan(
         # Glossary batches
         skip = _skipped_terms(db, entries, include_declined=include_declined)
         candidates, total_candidates = find_candidates(
-            lines, config, name_term_filter(characters), skip, settled=settled_keys(db, entries)
+            lines, config, name_term_filter(characters), skip, settled=settled_keys(db, entries), lengthen=True
         )
         glossary_batches = [
             _Batch("glossary", tuple(candidates[i : i + BATCH]))
@@ -1677,6 +1690,54 @@ def _name_batch(
     return False, naming
 
 
+def _record_boxes(db: Session, job_id: int, boxes: Sequence[tuple[str, str]]) -> None:
+    if boxes:
+        pairs = ", ".join(f"{tag} → {name}" for tag, name in boxes)
+        record(db, job_id, PREPARE_STAGE, "info", f"Set the name box of {_speakers(len(boxes))}: {pairs}")
+
+
+def _fix_auto_names(ctx: ProjectContext, job_id: int, runner: Runner) -> bool:
+    """Puts right the names this or an earlier run gave speaker tags (`auto_names`); the owner's names stay. Best
+    effort, as the naming before it: after a runner error the name boxes left are asked about in the next run.
+    False when a Stop landed; the call it landed in is rolled back."""
+    with ctx.Session() as db:
+        project = db.get(Project, ctx.slug)
+        config, engine = parser_config(project), project.engine
+        for old, tag in merge_twins(db):
+            record(db, job_id, PREPARE_STAGE, "info", f'Joined "{old}" (VNDB) with the speaker "{tag}": the same full name')
+        for tag, name in keep_honorifics(db):
+            record(db, job_id, PREPARE_STAGE, "info", f"Named {tag} {name}, with its honorific")
+        _record_boxes(db, job_id, name_boxes(db, engine, {}))
+        db.commit()
+        asked: set[str] = set()
+        while boxes := {shown: c_id for shown, c_id in open_boxes(db, engine).items() if shown not in asked}:
+            if _locked_job(db, job_id).status == "cancelled":
+                db.rollback()
+                return False
+            boxes = dict(list(boxes.items())[:MAX_SPEAKERS])
+            _put_step(db.get(Job, job_id), "naming", runner.name)
+            db.commit()  # visible while the runner works
+            naming, error = None, None
+            try:
+                with procs.owned_by((ctx.slug, job_id)):  # Stop kills the call's child process too
+                    naming = ask_boxes(db, runner, project, config, boxes, _retry_hook(db, job_id, PREPARE_STAGE, runner))
+            except RunnerError as e:
+                error = str(e)[:ERROR_CUT]
+            if _locked_job(db, job_id).status == "cancelled":
+                db.rollback()
+                return False
+            if naming is None:
+                message = f"Could not name the box of {_speakers(len(boxes))} ({error}). The Reference run goes on."
+                record(db, job_id, PREPARE_STAGE, "warning", message)
+                db.commit()
+                break
+            _record_boxes(db, job_id, name_boxes(db, engine, naming.named))
+            record_naming_reply(db, job_id, PREPARE_STAGE, naming)
+            db.commit()
+            asked.update(boxes)
+    return True
+
+
 def run_prepare(
     ctx: ProjectContext,
     job_id: int,
@@ -1695,6 +1756,9 @@ def run_prepare(
             return
         if not _name_speakers_first(ctx, job_id, runner):
             return _finish(ctx, job_id, False)
+        if not _fix_auto_names(ctx, job_id, runner):
+            return _finish(ctx, job_id, False)
+        _lengthen_entries(ctx, job_id)
         env, context_batches, style_batches, batches = _plan(ctx, job_id, runner, base_style)
         if chosen := _fallback_for(runner, fallback):
             env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
