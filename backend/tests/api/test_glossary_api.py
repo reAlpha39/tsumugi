@@ -1,6 +1,6 @@
 import pytest
 
-from app.db.models import Character, Line, Project
+from app.db.models import Character, GlossaryEntry, Line, Project
 
 
 def _url(slug, tail=""):
@@ -618,3 +618,34 @@ def test_new_character_from_a_row_clears_its_you_lines(client, project_slug, db_
     assert response.status_code == 201
     with db_for(project_slug) as db:
         assert db.get(Line, line_id).qc_status == "clean"
+
+
+def _settled(db_for, slug, entry_id):
+    with db_for(slug) as db:
+        return db.get(GlossaryEntry, entry_id).link_settled
+
+
+def test_only_a_changed_link_settles_whose_name_it_is(client, project_slug, db_for):
+    ichito = client.post(f"/api/projects/{project_slug}/characters", json={"name_jp": "一登", "name_en": "Ichito"}).json()
+    entry = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun"}).json()
+    url = _url(project_slug, f"/{entry['id']}")
+    assert client.patch(url, json={"target_term": "Ikkun!", "category": "other", "character_id": None}).status_code == 200
+    assert _settled(db_for, project_slug, entry["id"]) is False
+    assert client.patch(url, json={"category": "person", "character_id": ichito["id"]}).status_code == 200
+    assert client.patch(url, json={"character_id": None}).json()["character_id"] is None
+    assert _settled(db_for, project_slug, entry["id"]) is True
+
+
+def test_deleting_the_character_opens_its_entries_again(client, project_slug, db_for):
+    ichito = client.post(f"/api/projects/{project_slug}/characters", json={"name_jp": "一登", "name_en": "Ichito"}).json()
+    entry = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun", "category": "person"}).json()
+    assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"character_id": ichito["id"]}).status_code == 200
+    assert client.delete(f"/api/projects/{project_slug}/characters/{ichito['id']}").status_code == 204
+    assert _settled(db_for, project_slug, entry["id"]) is False
+
+
+@pytest.mark.parametrize("before, after, settled", [("concept", "person", False), ("other", "person", False), ("person", "other", True)])
+def test_filing_a_term_as_a_person_leaves_its_owner_open(client, project_slug, db_for, before, after, settled):
+    entry = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun", "category": before}).json()
+    assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": after}).status_code == 200
+    assert _settled(db_for, project_slug, entry["id"]) is settled

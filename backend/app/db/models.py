@@ -167,6 +167,8 @@ class GlossaryEntry(Base):
     source_exclusions: Mapped[list] = mapped_column(JsonList, default=list, server_default="[]")
     # The character a person-name row belongs to; only a `person` row has one.
     character_id: Mapped[int | None] = mapped_column(ForeignKey("character.id"), index=True, default=None)
+    # Whose name it is was decided, by app.translation.call_owner or by the owner: the step leaves the row alone.
+    link_settled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class GlossaryForm(Base):

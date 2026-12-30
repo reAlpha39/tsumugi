@@ -143,7 +143,8 @@ def _edits(payload: Mapping[str, object], extra: Mapping[str, object]) -> Mappin
     if (kind := extra.get("kind")) in KINDS and kind != payload.get("kind"):
         edits["kind"] = kind
     if (category := extra.get("category")) in CATEGORIES and category != payload.get("category"):
-        edits["category"] = category
+        if "character_id" not in payload:  # the script shows whose name it is (call_owner); the judge reads single lines
+            edits["category"] = category
     if isinstance(note := extra.get("entry_note"), str) and (note := note.strip()[:NOTE_CUT]) != payload.get("entry_note"):
         edits["entry_note"] = note
     return edits

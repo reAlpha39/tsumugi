@@ -92,7 +92,11 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
         # settled: Accept wrote nothing, so a rollback must leave the entry alone.
         return {"english": held.target_term, "category": held.category, "entry_note": held.notes or "", "kind": held.kind, "settled": True}
 
-    entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note, kind=kind)
+    linked = payload.get("character_id")  # app.translation.call_owner found whose name it is
+    owner = db.get(Character, linked) if linked and category == "person" else None
+    entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note, kind=kind,
+                          character_id=owner.id if owner else None,
+                          link_settled=bool(linked) and (owner is not None or category != "person"))
     try:
         with db.begin_nested():  # a Settings POST of the same term can land after the check above
             db.add(entry)
@@ -374,7 +378,7 @@ def _rollback_character(db: Session, proposal: Proposal) -> None:
         return
     if c.name_en != payload.get("name"):
         raise _changed_since_accepted(f'the name of "{proposal.key}"')
-    db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None))
+    db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == c.id).values(character_id=None, link_settled=False))
     db.delete(c)
     db.flush()
     resolve_speakers(db, recheck=False)  # its lines go back to null
