@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ApiError, approveLine, autofixLine, editLine, getLineDetail, getLineHistory, retranslateLine } from '../../services/api'
 import { dropRead, historyKey, primeRead } from '../../services/primedReads'
 import type { LineDetail, LineOut, NeedsTerm } from '../../types'
+import { dialogOpen } from '../common/dialogOpen'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -211,7 +212,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const latest = latestRef.current
-      if (!latest.data) return
+      if (!latest.data || dialogOpen()) return
       const idle = () => busyRef.current?.scope !== latest.scope
 
       if (e.ctrlKey && e.code === 'Enter') {

@@ -1,6 +1,9 @@
 import { useEffect, useState, type JSX } from 'react'
+import { Link } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import { BusyButton } from '../components/common/BusyButton'
+import { Card } from '../components/common/Card'
+import { EmptyState } from '../components/common/EmptyState'
 import { PageWait } from '../components/common/PageWait'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
@@ -15,6 +18,12 @@ import type { LineOut, SpotCounts, SpotItem, SpotSample, SpotVerdict } from '../
 import { showError, showInfo, showSuccess } from '../components/common/toast'
 
 type FilterKey = 'to_check' | 'good' | 'back'
+
+const EMPTY_TEXT: Record<FilterKey, string> = {
+  to_check: 'Nothing left to check.',
+  good: 'No lines marked good.',
+  back: 'No lines sent back.',
+}
 
 interface SpotState {
   pool: number
@@ -233,28 +242,25 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element {
   if (!state) return <PageWait title="Spot-check" error={failed && 'Could not load the spot-check.'} />
 
   if (!state.sample) {
-    if (state.pool === 0) {
-      return (
-        <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
-          <h1 className="whitespace-nowrap text-page font-semibold">Spot-check</h1>
-          <p className="text-muted">Nothing to spot-check yet.</p>
-        </div>
-      )
-    }
-
     return (
-      <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
+      <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
         <h1 className="whitespace-nowrap text-page font-semibold">Spot-check</h1>
-        <p className="text-muted">
-          {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
-        </p>
-        <BusyButton
-          className={`self-start ${primaryButton}`}
-          onClick={() => handleStartSample()}
-          disabled={busy}
-        >
-          Start a sample
-        </BusyButton>
+        <Card className="flex-1">
+          {state.pool === 0 ? (
+            <EmptyState title="Nothing to spot-check yet">
+              <Link to={`/p/${slug}/pipeline`} className={secondaryButton}>Go to Pipeline</Link>
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="No sample yet"
+              note={`${state.pool.toLocaleString('en-US')} ${state.pool === 1 ? 'line' : 'lines'} waiting to be sampled`}
+            >
+              <BusyButton className={primaryButton} onClick={() => handleStartSample()} disabled={busy}>
+                Start a sample
+              </BusyButton>
+            </EmptyState>
+          )}
+        </Card>
       </div>
     )
   }
@@ -323,6 +329,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element {
           filter={state.filter}
           onFilter={handleFilterChange}
           filterLabel="Filter by verdict"
+          emptyText={EMPTY_TEXT[state.filter]}
           badge={badge}
           footer={
             <div className="flex justify-between border-t border-rule px-4 py-2.5 text-meta text-muted">
@@ -339,7 +346,9 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element {
             busy={busy}
             onVerdict={handleVerdict}
           />
-        ) : null}
+        ) : (
+          <Card className="flex items-center justify-center p-6 text-meta text-muted">No line selected.</Card>
+        )}
       />
     </div>
   )

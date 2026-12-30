@@ -1,9 +1,10 @@
-import { useState, type ButtonHTMLAttributes } from 'react'
+import { useState, type ButtonHTMLAttributes, type Ref } from 'react'
 import { ButtonSpinner } from './ButtonSpinner'
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'type'> & {
   /** A returned promise keeps the spinner on until it settles. */
   onClick: () => unknown
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** A button that spins while the request its own click started is out. */
