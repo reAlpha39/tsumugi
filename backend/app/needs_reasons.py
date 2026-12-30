@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 import re
 
 SENT_BACK_STAGE = "spot-check"
+GLOSSARY_GROUP = "glossary"
 
 REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("flag", "Flag"),
@@ -19,7 +20,7 @@ REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("japanese-left", "Japanese left"),
     ("punctuation", "Punctuation"),
     ("too-long", "Too long for box"),
-    ("glossary", "Glossary"),
+    (GLOSSARY_GROUP, "Glossary"),
     ("empty-translation", "Empty translation"),
     ("orphaned", "Orphaned"),
     ("reimport-needed", "Re-import needed"),

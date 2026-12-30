@@ -50,8 +50,9 @@ def _status(env, args):
         if not str(exc).startswith('404:'):
             raise
         latest = 'no run yet'
+    waiting = call_route(lines.needs_you_counts, ctx=env.ctx)
     return {'project': {k: project[k] for k in ('id', 'title', 'progress', 'pending_proposals')},
-            'needs_you': call_route(lines.needs_you_counts, ctx=env.ctx), 'latest_run': latest if isinstance(latest, str) else _run_fields(latest)}
+            'needs_you': {k: waiting[k] for k in ('total', 'groups')}, 'latest_run': latest if isinstance(latest, str) else _run_fields(latest)}
 
 
 def _run_fields(job):

@@ -2,7 +2,7 @@
 The session requirement is added where main_app includes the router."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -12,16 +12,16 @@ from sqlalchemy.orm import Session
 from app.api.line_scope import latest_stage_subquery, scope_query
 from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
-from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
+from app.db.models import AiResponse, GlossaryEntry, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask_for_line, mask_translation, unmask
 from app.engines.nscripter2 import english
 from app.importer import ORPHANED
 from app.line_history import build_history
-from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
+from app.needs_reasons import GLOSSARY_GROUP, GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
 from app.patching import adapter_for, speaker_names
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
+from app.qc.rules import EMPTY_TRANSLATION, GLOSSARY_CONSISTENCY, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
 from app.translation.semantic_policy import capture_policy, policy_matches
 from app.translation.autofix import apply_fix, build_autofix_request
@@ -124,6 +124,26 @@ def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
 def queue_reasons(db: Session) -> dict[int, list[str]]:
     failures = _failures(db)
     return {line.id: [r["label"] for r in _reasons(line, failures)] for line in db.query(Line).filter(needs_you_filter(db))}
+
+
+def queue_terms(db: Session) -> dict[int, set[str]]:
+    """The glossary terms (source side) each queue line breaks."""
+    return {
+        line_id: {i["key"] for i in issues if i["rule"] == GLOSSARY_CONSISTENCY and i.get("key")}
+        for line_id, issues in db.query(Line.id, Line.qc_issues).filter(needs_you_filter(db))
+    }
+
+
+def _term_counts(db: Session) -> list[dict]:
+    """The queue's glossary terms, the one holding the most lines back first, with the entry that decides them."""
+    counts = Counter(term for terms in queue_terms(db).values() for term in terms)
+    entries = {e.source_term: e for e in db.query(GlossaryEntry)}
+    out = []
+    for term, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+        entry = entries.get(term)
+        out.append({"term": term, "count": count, "entry_id": entry.id if entry else None,
+                    "target": entry.target_term if entry else None, "category": entry.category if entry else None})
+    return out
 
 
 def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bool = False) -> list[dict]:
@@ -239,6 +259,7 @@ def window(
     source: str | None = None,
     needs_you: bool = False,
     reason: str | None = None,
+    term: str | None = None,
     ids: str | None = None,
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
@@ -248,6 +269,8 @@ def window(
             raise HTTPException(status_code=422, detail="reason needs needs_you")
         if reason not in GROUP_LABELS:
             raise HTTPException(status_code=422, detail="unknown reason")
+    if term is not None and reason != GLOSSARY_GROUP:
+        raise HTTPException(status_code=422, detail="term needs the glossary reason")
     with ctx.Session() as db:
         project = _project(db, ctx)
         if needs_you:
@@ -256,6 +279,8 @@ def window(
             if reason is not None:
                 matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
                 query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
+            if term is not None:
+                query = query.filter(line_id_in([id for id, terms in queue_terms(db).items() if term in terms], "term_line_ids"))
         else:
             query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent,
                                 character_id=character_id, source=source)
@@ -283,7 +308,7 @@ def line_counts(file_id: int | None = None, q: str | None = None,
 def needs_you_counts(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         by_line = queue_reasons(db)
-        return {"total": len(by_line), "groups": group_counts(by_line)}
+        return {"total": len(by_line), "groups": group_counts(by_line), "terms": _term_counts(db)}
 
 
 @router.get("/lines/{line_id}/detail")

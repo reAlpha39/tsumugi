@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { ApiError, approveLine, autofixLine, editLine, getLineDetail, getLineHistory, retranslateLine } from '../../services/api'
 import { dropRead, historyKey, primeRead } from '../../services/primedReads'
-import type { LineDetail, LineOut } from '../../types'
+import type { LineDetail, LineOut, NeedsTerm } from '../../types'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -34,6 +35,19 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 text-pane font-semibold">{children}</h3>
 }
 
+/** From a glossary reason to the entry that decides it; nothing when that entry is gone. */
+function EntryLink({ slug, reason, terms }: { slug: string; reason: LineDetail['reasons'][number]; terms: NeedsTerm[] }) {
+  const entry = reason.rule === 'GLOSSARY_CONSISTENCY' ? terms.find((t) => t.term === reason.key) : undefined
+  if (!entry?.entry_id) return null
+  // The Glossary tab leaves out a person's name; Characters opens it, under the character it belongs to.
+  const [label, tab] = entry.category === 'person' ? ['Open in Characters', 'tab=characters&'] : ['Open in Glossary', '']
+  return (
+    <Link to={`/p/${slug}/reference?${tab}item=e${entry.entry_id}`} aria-label={`${label}: ${reason.key}`} className="text-meta text-indigo hover:underline">
+      {label}
+    </Link>
+  )
+}
+
 interface NeedsDetailProps {
   slug: string
   lineId: number
@@ -43,10 +57,12 @@ interface NeedsDetailProps {
   onRetranslated?: () => void
   draft: string | null
   onDraft: (text: string | null) => void
+  /** The queue's glossary terms, for the link from a glossary reason to its entry. */
+  terms?: NeedsTerm[]
 }
 
 /** One queue line in full: context, the message window, why it is here, and what to do about it. */
-export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDraft }: NeedsDetailProps) {
+export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDraft, terms = [] }: NeedsDetailProps) {
   // The last detail that arrived stays on screen, inert, while the next line loads; `ready` says it is the asked-for line.
   const [loaded, setLoaded] = useState<{ slug: string; detail: LineDetail } | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -278,22 +294,25 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                   {reason.label}: <MaskedText text={withoutLabel(reason.message, reason.label)} />
                 </div>
                 {reason.kind === 'qc' && reason.rule && !orphaned && (
-                  <QcIssueActions
-                    slug={loaded.slug}
-                    lineId={line.id}
-                    rule={reason.rule}
-                    issueKey={reason.key}
-                    message={reason.message}
-                    severity={reason.severity ?? 'warning'}
-                    fixDisabled={edited || working}
-                    dismissDisabled={edited || working}
-                    heldTitle={edited ? HELD : undefined}
-                    onBusy={(isBusy) => setQcCalls((n) => n + (isBusy ? 1 : -1))}
-                    onChanged={() => {
-                      setReads((n) => n + 1)
-                      onRetranslated?.()
-                    }}
-                  />
+                  <div className="ml-auto flex items-center gap-3">
+                    <EntryLink slug={loaded.slug} reason={reason} terms={terms} />
+                    <QcIssueActions
+                      slug={loaded.slug}
+                      lineId={line.id}
+                      rule={reason.rule}
+                      issueKey={reason.key}
+                      message={reason.message}
+                      severity={reason.severity ?? 'warning'}
+                      fixDisabled={edited || working}
+                      dismissDisabled={edited || working}
+                      heldTitle={edited ? HELD : undefined}
+                      onBusy={(isBusy) => setQcCalls((n) => n + (isBusy ? 1 : -1))}
+                      onChanged={() => {
+                        setReads((n) => n + 1)
+                        onRetranslated?.()
+                      }}
+                    />
+                  </div>
                 )}
               </li>
             ))}

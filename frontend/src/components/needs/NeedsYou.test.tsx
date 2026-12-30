@@ -9,13 +9,13 @@ import type { LastRun, ProjectOut } from '../../types'
 import { findToast, mountToaster, toastTone } from '../../test/toast'
 
 /** The page under a data router, which its leave guard needs. `/other` is a page to leave to; `/t` is another project. */
-const page = () => {
+const page = (at = '/s/triage') => {
   const router = createMemoryRouter(
     [
       { path: '/:slug/triage', Component: () => <NeedsYouPage slug={useParams().slug!} /> },
       { path: '/other', element: <p>Other page</p> },
     ],
-    { initialEntries: ['/s/triage'] },
+    { initialEntries: [at] },
   )
   return { ...render(<RouterProvider router={router} />), router }
 }
@@ -563,6 +563,74 @@ test('the counts are read again after a re-translate', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
   expect(await screen.findByRole('button', { name: 'Flag 8' })).toBeInTheDocument()
   expect(countsSpy).toHaveBeenCalledTimes(2)
+})
+
+describe('glossary lines by term', () => {
+  const glossary = { key: 'glossary', label: 'Glossary', count: 3 }
+  const nii = { term: '兄さん', count: 2, entry_id: 7, target: 'Nii-san', category: 'person' as const }
+  const engawa = { term: '縁側', count: 1, entry_id: null, target: null, category: null }
+  const fiance = { term: '許嫁', count: 1, entry_id: 8, target: 'fiancé', category: 'concept' as const }
+  const term = () => screen.getByRole('combobox', { name: 'Term' })
+  const show = (at?: string) => {
+    vi.spyOn(api, 'getNeedsCounts').mockResolvedValue({ ...needsCounts(4, [glossary, { key: 'flag', label: 'Flag', count: 1 }]), terms: [nii, engawa, fiance] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const getLines = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    return { ...page(at), getLines }
+  }
+
+  test('the Glossary chip offers its terms, the biggest first, and the other chips do not', async () => {
+    show()
+    await screen.findByRole('button', { name: 'Glossary 3' })
+    expect(screen.queryByRole('combobox', { name: 'Term' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Glossary 3' }))
+    expect(within(term()).getAllByRole('option').map((o) => o.textContent)).toEqual(['All terms', '2 兄さん: Nii-san', '1 縁側', '1 許嫁: fiancé'])
+    await userEvent.click(screen.getByRole('button', { name: 'Flag 1' }))
+    expect(screen.queryByRole('combobox', { name: 'Term' })).not.toBeInTheDocument()
+  })
+
+  test('a term asks for its lines only and stands in the address; All terms and another chip let it go', async () => {
+    const { getLines, router } = show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Glossary 3' }))
+    await userEvent.selectOptions(term(), '兄さん')
+    expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true, reason: 'glossary', term: '兄さん' })
+    expect(new URLSearchParams(router.state.location.search).get('term')).toBe('兄さん')
+    await userEvent.selectOptions(term(), 'All terms')
+    expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true, reason: 'glossary' })
+    await userEvent.selectOptions(term(), '兄さん')
+    await userEvent.click(screen.getByRole('button', { name: 'Flag 1' }))
+    expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true, reason: 'flag' })
+    expect(router.state.location.search).toBe('?reason=flag')
+  })
+
+  test('the address opens the page on its term, so Back from the glossary keeps the place', async () => {
+    const { getLines } = show('/s/triage?reason=glossary&term=兄さん')
+    await waitFor(() => expect(term()).toHaveValue('兄さん'))
+    expect(getLines.mock.calls.every(([, params]) => params.term === '兄さん')).toBe(true)
+  })
+
+  test('a term whose lines are done falls back to all terms, still under Glossary', async () => {
+    const { getLines } = show('/s/triage?reason=glossary&term=昔')
+    await waitFor(() => expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true, reason: 'glossary' }))
+    expect(term()).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Glossary 3' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('a reason the address got wrong falls back to All, though its lines cannot be read', async () => {
+    const { getLines } = show('/s/triage?reason=nope')
+    getLines.mockImplementation((_slug, params) =>
+      params.reason ? Promise.reject(new api.ApiError(422, 'unknown reason')) : Promise.resolve({ total: 1, items: [line(1)] }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'All 4' })).toHaveAttribute('aria-pressed', 'true'))
+    expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true })
+  })
+
+  test('a glossary reason links to its entry on the tab that lists it, and one with no entry does not', async () => {
+    show()
+    const reason = (key: string) => ({ kind: 'qc' as const, label: 'Glossary', message: `Glossary: ${key} should be X`, rule: 'GLOSSARY_CONSISTENCY', key, severity: 'warning' as const })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id, { reasons: [reason('兄さん'), reason('縁側'), reason('許嫁')] }))
+    expect(await screen.findByRole('link', { name: 'Open in Glossary: 許嫁' })).toHaveAttribute('href', '/p/s/reference?item=e8')
+    expect(screen.getByRole('link', { name: 'Open in Characters: 兄さん' })).toHaveAttribute('href', '/p/s/reference?tab=characters&item=e7')
+    expect(screen.queryByRole('link', { name: /縁側/ })).not.toBeInTheDocument()
+  })
 })
 
 test('a group that empties falls back to All, and stays there', async () => {
