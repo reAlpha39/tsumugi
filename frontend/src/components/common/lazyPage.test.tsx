@@ -33,6 +33,50 @@ test('loads the page when it is first shown and hands it its props', async () =>
   expect(reload).not.toHaveBeenCalled()
 })
 
+test('the page of the open address loads with the app and shows with no placeholder first', async () => {
+  vi.stubGlobal('location', { reload, pathname: '/p/s/triage' })
+  const load = vi.fn(async () => () => <h1>Triage</h1>)
+  const Page = lazyPage(load, '/p/:slug/triage')
+  expect(load).toHaveBeenCalledTimes(1)
+  await load.mock.results[0].value
+  const waiting = vi.fn(() => null)
+  const Waiting = waiting
+  render(<Suspense fallback={<Waiting />}><Page /></Suspense>)
+  expect(screen.getByRole('heading', { name: 'Triage' })).toBeInTheDocument() // in the first paint: React holds a page back 300 ms after a placeholder
+  expect(waiting).not.toHaveBeenCalled()
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+test('a page of another address waits until it is opened', async () => {
+  vi.stubGlobal('location', { reload, pathname: '/p/s/triage' })
+  const load = vi.fn(async () => () => <h1>Logs</h1>)
+  const Page = lazyPage(load, '/p/:slug/logs')
+  expect(load).not.toHaveBeenCalled()
+  render(<Suspense><Page /></Suspense>)
+  expect(await screen.findByRole('heading', { name: 'Logs' })).toBeInTheDocument()
+})
+
+test('a page still loading when it is shown is not asked for twice', async () => {
+  vi.stubGlobal('location', { reload, pathname: '/' })
+  let arrive: (page: ComponentType) => void = () => undefined
+  const load = vi.fn(() => new Promise<ComponentType>((resolve) => (arrive = resolve)))
+  const Page = lazyPage(load, '/')
+  render(<Suspense fallback={<p>waiting</p>}><Page /></Suspense>)
+  expect(screen.getByText('waiting')).toBeInTheDocument()
+  arrive(() => <h1>Projects</h1>)
+  expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+test('a missing file of the open address reloads the app only once the page is shown', async () => {
+  vi.stubGlobal('location', { reload, pathname: '/' })
+  const Page = lazyPage(gone, '/')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(reload).not.toHaveBeenCalled()
+  render(<Suspense fallback={<p>waiting</p>}><Page slug="s" /></Suspense>)
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+})
+
 test('a page whose file is gone after an update reloads the app, with no error in between', async () => {
   show(gone)
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))

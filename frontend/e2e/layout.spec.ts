@@ -1323,6 +1323,38 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('the code of every page is asked for with the app, not after the session has answered', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    for (const { path: address, name } of PAGES) {
+      await page.goto(address)
+      await expect(page.locator('h1').first()).toBeVisible()
+      const late = await page.evaluate(() => {
+        const files = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+        const session = files.find(file => file.name.endsWith('/api/session'))!
+        return files.filter(file => /\/assets\/.*\.js$/.test(file.name) && file.startTime > session.responseEnd).map(file => file.name)
+      })
+      expect(late, `${name}: its address belongs in its lazyPage call`).toEqual([])
+    }
+  })
+
+  test('Projects shows as soon as its code is there, also when that comes after the session', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route(/\/assets\/ProjectsPage-.*\.js$/, async route => { await new Promise(done => setTimeout(done, 60)); await route.continue() })
+    await page.addInitScript(() => {
+      new MutationObserver((_, seen) => { if (document.querySelector('h1')) { performance.mark('page shown'); seen.disconnect() } }).observe(document, { childList: true, subtree: true })
+    })
+    const waits: number[] = []
+    for (let load = 0; load < 4; load++) {
+      await page.goto('/')
+      await expect(page.locator('h1').first()).toBeVisible()
+      waits.push(await page.evaluate(() => {
+        const code = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find(file => file.name.includes('/assets/ProjectsPage-'))!
+        return performance.getEntriesByName('page shown')[0].startTime - code.responseEnd
+      }))
+    }
+    expect(Math.min(...waits), 'React holds a page back up to 300 ms after a placeholder').toBeLessThan(150) // the quickest of four, so a busy machine does not fail it
+  })
+
   test('Reference Characters list and detail fit in both themes at 896 and 1440', async ({ page }) => {
     await mockCharactersTab(page)
     for (const theme of ['light', 'dark']) {

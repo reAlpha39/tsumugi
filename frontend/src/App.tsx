@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ComponentType } from 'react'
+import { startTransition, useEffect, useState, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { HostActionsContext, IsHostContext } from './context'
@@ -9,17 +9,18 @@ import { lazyPage } from './components/common/lazyPage'
 import { NoticeBox } from './components/common/NoticeBox'
 import { Toaster } from './components/common/Toaster'
 
-const AllLinesPage = lazyPage(() => import('./pages/AllLinesPage').then((m) => m.AllLinesPage))
-const LogsPage = lazyPage(() => import('./pages/LogsPage').then((m) => m.LogsPage))
-const OverviewPage = lazyPage(() => import('./pages/OverviewPage').then((m) => m.OverviewPage))
-const PatchPage = lazyPage(() => import('./pages/PatchPage').then((m) => m.PatchPage))
-const ProjectsPage = lazyPage(() => import('./pages/ProjectsPage').then((m) => m.ProjectsPage))
-const RunPage = lazyPage(() => import('./pages/RunPage').then((m) => m.RunPage))
-const HostSettingsPage = lazyPage(() => import('./pages/HostSettingsPage').then((m) => m.HostSettingsPage))
-const NewProjectPage = lazyPage(() => import('./pages/NewProjectPage').then((m) => m.NewProjectPage))
-const NeedsYouPage = lazyPage(() => import('./pages/NeedsYouPage').then((m) => m.NeedsYouPage))
-const ReferencePage = lazyPage(() => import('./pages/ReferencePage').then((m) => m.ReferencePage))
-const SpotCheckPage = lazyPage(() => import('./pages/SpotCheckPage').then((m) => m.SpotCheckPage))
+// The addresses are those of the routes below; Overview also loads on Projects, where it is the next page.
+const AllLinesPage = lazyPage(() => import('./pages/AllLinesPage').then((m) => m.AllLinesPage), '/p/:slug/lines')
+const LogsPage = lazyPage(() => import('./pages/LogsPage').then((m) => m.LogsPage), '/p/:slug/logs')
+const OverviewPage = lazyPage(() => import('./pages/OverviewPage').then((m) => m.OverviewPage), '/', '/p/:slug', '/p/:slug/overview')
+const PatchPage = lazyPage(() => import('./pages/PatchPage').then((m) => m.PatchPage), '/p/:slug/patch')
+const ProjectsPage = lazyPage(() => import('./pages/ProjectsPage').then((m) => m.ProjectsPage), '/')
+const RunPage = lazyPage(() => import('./pages/RunPage').then((m) => m.RunPage), '/p/:slug/pipeline')
+const HostSettingsPage = lazyPage(() => import('./pages/HostSettingsPage').then((m) => m.HostSettingsPage), '/settings/access')
+const NewProjectPage = lazyPage(() => import('./pages/NewProjectPage').then((m) => m.NewProjectPage), '/new')
+const NeedsYouPage = lazyPage(() => import('./pages/NeedsYouPage').then((m) => m.NeedsYouPage), '/p/:slug/triage')
+const ReferencePage = lazyPage(() => import('./pages/ReferencePage').then((m) => m.ReferencePage), '/p/:slug/reference')
+const SpotCheckPage = lazyPage(() => import('./pages/SpotCheckPage').then((m) => m.SpotCheckPage), '/p/:slug/spot-check')
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
 export function WithSlug({ page: Page }: { page: ComponentType<{ slug: string }> }) {
@@ -36,7 +37,8 @@ export default function App() {
 
   useEffect(() => {
     primeProjectFromUrl(location.pathname, location.search) // before bootstrapSession strips ?token=
-    bootstrapSession().then(setSession, () => setFailed(true))
+    // A transition: a page whose code is still on the way is waited for, with no placeholder first (see lazyPage).
+    bootstrapSession().then((answer) => startTransition(() => setSession(answer)), () => setFailed(true))
   }, [])
 
   // bootstrapSession strips ?token= with history.replaceState, which the router never sees; without this,
@@ -61,7 +63,6 @@ export default function App() {
   return (
     <IsHostContext.Provider value={session.isHost}>
       <HostActionsContext.Provider value={session.hostActions}>
-      <Suspense>
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/new" element={<NewProjectPage />} />
@@ -79,7 +80,6 @@ export default function App() {
           {settingsRoute}
         </Route>
       </Routes>
-      </Suspense>
       <Toaster />
       </HostActionsContext.Provider>
     </IsHostContext.Provider>
