@@ -25,7 +25,7 @@ describe('NeedsDetail Auto-fix', () => {
   test('wraps the detail title and header', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { file_path: 'scenario/longfilename.ks' }) }))
     renderDetail()
-    const title = await screen.findByRole('heading', { level: 3, name: /scenario\/longfilename.ks/ })
+    const title = await screen.findByRole('heading', { level: 2, name: /scenario\/longfilename.ks/ })
     expect(title).toHaveClass('wrap-anywhere')
     expect(title).not.toHaveClass('truncate')
     expect(title.parentElement?.parentElement).toHaveClass('flex-wrap')
@@ -572,7 +572,7 @@ describe('NeedsDetail switching lines', () => {
     const retranslate = vi.spyOn(api, 'retranslateLine')
     const autofix = vi.spyOn(api, 'autofixLine')
     const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
-    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+    await screen.findByRole('heading', { level: 2, name: 'a.ks, line 1' })
 
     rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
     fireEvent.keyDown(window, { code: 'Enter', ctrlKey: true })
@@ -584,7 +584,7 @@ describe('NeedsDetail switching lines', () => {
 
     approve.mockResolvedValue(line(2, { status: 'approved' }))
     await act(async () => next.resolve(draw(2, 'b.ks')))
-    await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })
+    await screen.findByRole('heading', { level: 2, name: 'b.ks, line 2' })
     fireEvent.keyDown(window, { code: 'Enter', ctrlKey: true })
     await waitFor(() => expect(approve).toHaveBeenCalledWith('s', 2))
     expect(approve).not.toHaveBeenCalledWith('s', 1)
@@ -596,18 +596,18 @@ describe('NeedsDetail switching lines', () => {
       id === 1 ? Promise.resolve(draw(1, 'a.ks')) : next.promise,
     )
     const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
-    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+    await screen.findByRole('heading', { level: 2, name: 'a.ks, line 1' })
 
     rerender(<NeedsDetail {...props} lineId={2} draft="typed for two" />)
     const pane = screen.getByRole('region', { name: 'Line detail' })
-    expect(screen.getByRole('heading', { level: 3, name: 'a.ks, line 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'a.ks, line 1' })).toBeInTheDocument()
     expect(pane).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hi 1')
     expect(screen.getByRole('button', { name: 'Approve and next' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Re-translate' })).toBeDisabled()
 
     await act(async () => next.resolve(draw(2, 'b.ks')))
-    expect(await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'b.ks, line 2' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'false')
     expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('typed for two')
     expect(screen.getByRole('button', { name: 'Approve and next' })).toBeEnabled()
@@ -621,7 +621,7 @@ describe('NeedsDetail switching lines', () => {
     expect(await findToast()).toBeInTheDocument()
 
     rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
-    await screen.findByRole('heading', { level: 3, name: 'f2.ks, line 2' })
+    await screen.findByRole('heading', { level: 2, name: 'f2.ks, line 2' })
     expect(screen.getAllByRole('alert')).toHaveLength(1) // only the toast, nothing in the new line's detail
   })
 
@@ -630,9 +630,72 @@ describe('NeedsDetail switching lines', () => {
       id === 1 ? Promise.resolve(draw(1, 'a.ks')) : Promise.reject(new Error('nope')),
     )
     const { rerender } = render(<NeedsDetail {...props} lineId={1} draft={null} />)
-    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+    await screen.findByRole('heading', { level: 2, name: 'a.ks, line 1' })
     rerender(<NeedsDetail {...props} lineId={2} draft={null} />)
     expect(await screen.findByText('Could not load the line.')).toBeInTheDocument()
+  })
+})
+
+describe('NeedsDetail keeps the keyboard in the line', () => {
+  const body = () => screen.getByRole('region', { name: 'Detail body' })
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  beforeEach(() => {
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id, { line: line(id, { translation: `Hi ${id}`, qc_status: 'clean' }) }))
+    vi.spyOn(api, 'approveLine').mockResolvedValue(line(1, { status: 'approved' }))
+  })
+
+  /** Moves to line 2 when line 1 is done, as the page does. */
+  function Queue() {
+    const [id, setId] = useState(1)
+    return (
+      <>
+        <button type="button" onClick={() => setId(2)}>Other line</button>
+        <NeedsDetail slug="s" lineId={id} onDone={() => setId(2)} draft={null} onDraft={vi.fn()} />
+      </>
+    )
+  }
+
+  test('Approve and next lands on the next line, not on its Approve button, so a held Enter approves one line', async () => {
+    render(<Queue />)
+    ;(await button('Approve and next')).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hi 2'))
+    expect(body()).toHaveFocus()
+  })
+
+  test('Ctrl+Enter from the editor stays in the editor', async () => {
+    render(<Queue />)
+    const box = await screen.findByRole('textbox', { name: 'Translation' })
+    await userEvent.click(box)
+    fireEvent.keyDown(box, { code: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(box).toHaveValue('Hi 2'))
+    expect(box).toHaveFocus()
+  })
+
+  test('a line picked elsewhere leaves the focus where it was', async () => {
+    render(<Queue />)
+    await button('Approve and next')
+    await userEvent.click(screen.getByRole('button', { name: 'Other line' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hi 2'))
+    expect(screen.getByRole('button', { name: 'Other line' })).toHaveFocus()
+  })
+
+  test('the first line does not take the focus', async () => {
+    render(<Queue />)
+    await button('Approve and next')
+    expect(document.body).toHaveFocus()
+  })
+
+  test('a failed Approve gives the button back', async () => {
+    vi.spyOn(api, 'approveLine').mockRejectedValue(new Error('boom'))
+    render(<Queue />)
+    const approve = await button('Approve and next')
+    approve.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(approve).toBeEnabled())
+    expect(approve).toHaveFocus()
   })
 })
 

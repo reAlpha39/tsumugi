@@ -239,7 +239,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     if (state.pool === 0) {
       return (
         <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
-          <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
+          <h1 className="whitespace-nowrap text-page font-semibold">Spot-check</h1>
           <p className="text-muted">Nothing to spot-check yet.</p>
         </div>
       )
@@ -247,7 +247,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
 
     return (
       <div className="flex flex-col gap-3.5 p-5 text-body max-[720px]:p-4">
-        <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
+        <h1 className="whitespace-nowrap text-page font-semibold">Spot-check</h1>
         <p className="text-muted">
           {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
         </p>
@@ -293,7 +293,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
       <div className={`flex items-start justify-between gap-4 ${open ? 'max-[720px]:hidden' : ''}`}>
         <div>
-          <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
+          <h1 className="whitespace-nowrap text-page font-semibold">Spot-check</h1>
           <p className="text-body text-muted">Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.</p>
         </div>
         <BusyButton

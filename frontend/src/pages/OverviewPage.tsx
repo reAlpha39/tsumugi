@@ -12,7 +12,7 @@ function OverviewScreen({ slug }: { slug: string }) {
   if (!data && !failed) return null
   return (
     <div className="@container flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4">
-      <h2 className="whitespace-nowrap text-page font-semibold">Overview</h2>
+      <h1 className="whitespace-nowrap text-page font-semibold">Overview</h1>
       {data ? (
         <>
           <ProgressCard progress={data.progress} />

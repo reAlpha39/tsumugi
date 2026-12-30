@@ -122,7 +122,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onComposerKey}
           placeholder="Ask about this project"
-          className="w-full resize-none rounded-control border border-rule bg-paper px-2 py-1.5 text-body text-ink disabled:opacity-50"
+          className="w-full resize-none rounded-control border border-field bg-paper px-2 py-1.5 text-body text-ink disabled:opacity-50"
         />
         <div className="flex items-center gap-2">
           {chat.card && <p className="flex-1 text-meta text-muted">Sending declines the waiting card.</p>}

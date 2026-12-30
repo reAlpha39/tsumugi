@@ -32,7 +32,7 @@ describe('SpotCheckDetail', () => {
     )
 
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    expect(within(pane).getByRole('heading', { level: 3, name: 'scenario/first.ks, line 42' })).toBeInTheDocument()
+    expect(within(pane).getByRole('heading', { level: 2, name: 'scenario/first.ks, line 42' })).toBeInTheDocument()
     expect(within(pane).getByText('Dialogue, Kotori')).toBeInTheDocument()
     expect(within(pane).getByText('To check')).toBeInTheDocument()
 
@@ -63,7 +63,7 @@ describe('SpotCheckDetail', () => {
   it('wraps the detail title and header', async () => {
     render(<SpotCheckDetail slug="dc5" item={spotItem(1)} busy={false} onVerdict={vi.fn()} />)
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    const title = within(pane).getAllByRole('heading', { level: 3 })[0]
+    const title = within(pane).getAllByRole('heading', { level: 2 })[0]
     expect(title).toHaveClass('wrap-anywhere')
     expect(title).not.toHaveClass('truncate')
     expect(title.parentElement?.parentElement).toHaveClass('flex-wrap')

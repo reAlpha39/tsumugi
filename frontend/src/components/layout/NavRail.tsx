@@ -23,6 +23,7 @@ import { QuotaDialog } from './QuotaDialog'
 import { AgyUsage } from './AgyUsage'
 import { NavDrawer } from './NavDrawer'
 import { ThemeSwitch } from './ThemeSwitch'
+import { usePageTitle } from './usePageTitle'
 import { useRunStatus } from './useRunStatus'
 
 interface Item {
@@ -86,6 +87,8 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },
   ]
 
+  usePageTitle(items.find(({ to }) => pathname.startsWith(to))?.label ?? 'Settings', project.title)
+
   const showRunCard = !pathname.startsWith(`/p/${slug}/pipeline`)
 
   return (
@@ -99,7 +102,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
       />
     <nav aria-label="Project" data-rail-collapsed={collapsed ? '' : undefined} className="flex w-14 wide:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
       <div className="px-4 py-4">
-        <h1 className="hidden wide:block text-pane font-semibold">{project.title}</h1>
+        <p className="hidden wide:block text-pane font-semibold">{project.title}</p>
       </div>
       <div className="flex flex-col gap-0.5 px-2">
         {items.map(({ to, label, icon: Icon, count, runMark }) => (

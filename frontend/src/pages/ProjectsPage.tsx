@@ -5,6 +5,7 @@ import { NoticeBox } from '../components/common/NoticeBox'
 import { primaryButton } from '../components/common/buttons'
 import { LAN_HINT } from '../components/common/hostActions'
 import { AppHeader } from '../components/layout/AppHeader'
+import { usePageTitle } from '../components/layout/usePageTitle'
 import { DeleteDialog } from '../components/projects/DeleteDialog'
 import { ProjectsTable } from '../components/projects/ProjectsTable'
 import { ProjectsToolbar } from '../components/projects/ProjectsToolbar'
@@ -20,6 +21,7 @@ import { listProjects } from '../services/api'
 import type { ProjectOut } from '../types'
 
 export function ProjectsPage() {
+  usePageTitle('Projects')
   const [projects, setProjects] = useState<ProjectOut[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [deleting, setDeleting] = useState<ProjectOut | null>(null)

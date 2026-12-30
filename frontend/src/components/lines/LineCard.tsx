@@ -229,7 +229,7 @@ export function LineCard({
                 void approveAndNext()
               }
             }}
-            className="min-h-[92px] w-full resize-y rounded-control border border-rule bg-input px-2.5 py-2 text-body hover:border-indigo-line focus-visible:border-indigo focus-visible:outline-none read-only:bg-paper"
+            className="min-h-[92px] w-full resize-y rounded-control border border-field bg-input px-2.5 py-2 text-body hover:border-muted focus-visible:border-indigo focus-visible:outline-none read-only:bg-paper"
           />
           {dirty && <UnsavedEdit onDiscard={() => onDraft(null)} />}
           {line.status === 'orphaned' && line.translation !== null && (

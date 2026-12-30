@@ -9,6 +9,7 @@ export const EXPECTED_VARIABLES = [
   '--ink',
   '--muted',
   '--rule',
+  '--field',
   '--indigo',
   '--indigo-solid',
   '--indigo-tint',
@@ -70,6 +71,19 @@ export function parseCssBlocks(css: string): {
   };
 }
 
+/** WCAG contrast of two `#rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const c = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 describe('tokens.css', () => {
   const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
   const { lightVars, darkVars, themeInlineBlock, themeBlock, darkBlock } = parseCssBlocks(tokensCss);
@@ -89,6 +103,14 @@ describe('tokens.css', () => {
       const colorName = varName.replace(/^--/, '');
       const expectedLine = `--color-${colorName}: var(${varName});`;
       expect(themeInlineBlock).toContain(expectedLine);
+    }
+  });
+
+  it.each([['light', lightVars], ['dark', darkVars]])('a field border and its hover stand out 3 to 1 on every ground a field sits on in %s', (_theme, vars) => {
+    for (const border of ['--field', '--muted']) {
+      for (const ground of ['--paper', '--surface', '--input', '--indigo-tint']) {
+        expect(contrast(vars[border], vars[ground]), `${border} on ${ground}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 

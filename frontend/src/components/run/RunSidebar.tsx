@@ -29,7 +29,7 @@ export function RunSidebar({ job, progress, className = '' }: { job: JobOut | nu
   const rows: Row[] = [
     ['Lines processed', stats?.lines_processed],
     ['Accepted so far', stats?.accepted, 'text-moss'],
-    ['In triage', progress?.needs_you, 'text-ochre-ink'],
+    ['In Triage', progress?.needs_you, 'text-ochre-ink'],
     ['Retries', stats?.retries],
     ...fallbackRows(job),
     ['Tokens', stats && <TokenFigures key="tokens" stats={stats} empty={DASH} />],

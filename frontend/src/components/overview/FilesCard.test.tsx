@@ -71,7 +71,7 @@ test('a long file name truncates with the path in its title', () => {
 
 test('no files reads No script files yet', () => {
   render(<FilesCard files={[]} />)
-  expect(screen.getByRole('heading', { level: 3, name: 'Files' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Files' })).toBeInTheDocument()
   expect(screen.getByText('No script files yet.')).toBeInTheDocument()
   expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
 })

@@ -50,7 +50,7 @@ function NewFormBox({ slug, form, number, focused, busy, whenNote, onWhenNote, o
             value={whenNote}
             onChange={(e) => onWhenNote(e.target.value)}
             rows={2}
-            className="mt-1 block w-full rounded-control border border-rule bg-input px-2.5 py-1.5 text-body text-ink"
+            className="mt-1 block w-full rounded-control border border-field bg-input px-2.5 py-1.5 text-body text-ink"
           />
         </label>
       </div>

@@ -7,9 +7,9 @@ export function QcErrorsCard({ slug, readiness }: { slug: string; readiness: Rea
   const { errors, error_lines } = readiness
   return (
     <Card as="section" aria-labelledby="patch-errors" className="px-5 py-3.5">
-      <h3 id="patch-errors" className="mb-1 text-pane font-semibold">
+      <h2 id="patch-errors" className="mb-1 text-pane font-semibold">
         QC errors
-      </h3>
+      </h2>
       <ul>
         {error_lines.map(({ id, file, label }) => (
           <li

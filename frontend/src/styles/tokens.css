@@ -26,6 +26,7 @@
   --ink: #1d2433;
   --muted: #5e6878;
   --rule: #d6dce4;
+  --field: #7d8797; /* the edge of a field you fill in: 3 to 1 on every ground, unlike a card's rule */
   --indigo: #2f4a86;
   --indigo-solid: #2f4a86;
   --indigo-tint: #e6ebf5;
@@ -62,6 +63,7 @@
   --ink: #e7eaf0;
   --muted: #98a3b6;
   --rule: #2a3344;
+  --field: #6f7b92;
   --indigo: #9db4ec;
   --indigo-solid: #3f5ea6;
   --indigo-tint: #202b47;
@@ -97,6 +99,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-rule: var(--rule);
+  --color-field: var(--field);
   --color-indigo: var(--indigo);
   --color-indigo-solid: var(--indigo-solid);
   --color-indigo-tint: var(--indigo-tint);
@@ -174,12 +177,12 @@
 
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea) {
     color: var(--ink);
-    border-color: var(--rule);
+    border-color: var(--field);
     transition: border-color 120ms ease, background-color 120ms ease;
   }
 
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea):hover:not(:disabled):not(:is(input, textarea):read-only) {
-    border-color: var(--indigo-line);
+    border-color: var(--muted);
   }
 
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea):not(:disabled):focus-visible {

@@ -55,6 +55,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const [qcCalls, setQcCalls] = useState(0) // Fix and Dismiss calls in flight, which hold Approve and Re-translate too
   const busyRef = useRef<{ scope: string; name: string } | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const pressed = useRef<{ button: HTMLButtonElement; lineId: number | undefined } | null>(null) // the focused button, and its line
   const textareaId = useId()
 
   // A failed read of the previous line does not belong to the next one.
@@ -224,6 +225,17 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     if (bodyRef.current) bodyRef.current.scrollTop = 0
   }, [shownId])
 
+  // Every button is off while a call or the next line is out, and a button that goes off drops the keyboard to the top of
+  // the page. The same line gives the button back; another line starts at its text, so a held Enter cannot approve it too.
+  useEffect(() => {
+    const last = pressed.current
+    if (!last || !ready || working) return
+    const sameLine = last.lineId === shownId
+    if (document.activeElement !== document.body && (sameLine || document.activeElement !== last.button)) return
+    const target = sameLine && last.button.isConnected && !last.button.disabled ? last.button : bodyRef.current
+    target?.focus({ preventScroll: true })
+  }, [ready, working, data, shownId])
+
   if (loadFailed && !ready) return <div className="p-6"><NoticeBox tone="error">Could not load the line.</NoticeBox></div>
   if (!loaded) return null
   const { line, before, after, reasons } = loaded.detail
@@ -238,10 +250,16 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       aria-label="Line detail"
       aria-busy={!ready}
       className={`flex min-h-0 flex-col overflow-hidden${ready ? '' : ' opacity-60'}`}
+      onFocus={(e) => { pressed.current = e.target instanceof HTMLButtonElement ? { button: e.target, lineId: shownId } : null }}
+      onBlur={(e) => {
+        const wentOff = e.target instanceof HTMLButtonElement && e.target.disabled // else the person moved on
+        if (!wentOff) pressed.current = null
+      }}
+      onKeyDown={(e) => { if (e.repeat && e.key === 'Enter' && e.target instanceof HTMLButtonElement) e.preventDefault() }} // a held key is one press
     >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
+          <h2 className="wrap-anywhere text-pane font-semibold">{title}</h2>
           <p className="wrap-anywhere text-meta text-muted">{subtitle}</p>
         </div>
         {firstReason && <Pill tone={reasonTone(firstReason.label)}>{firstReason.label}</Pill>}
@@ -297,7 +315,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
               <textarea
                 id={textareaId}
                 rows={4}
-                className="w-full rounded-control border border-rule bg-input p-2 text-body"
+                className="w-full rounded-control border border-field bg-input p-2 text-body"
                 value={shownText}
                 readOnly={!ready || working}
                 onChange={(e) => onDraft(e.target.value === savedText ? null : e.target.value)}

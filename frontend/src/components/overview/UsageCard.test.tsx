@@ -33,7 +33,7 @@ test('rows show runner label, stages, calls, tokens and cost; the Earlier runs r
     row({ stages: ['draft', 'autofix'] }),
     row({ id: 'earlier', label: 'Earlier runs (runner not recorded)', kind: null, stages: [], calls: null, tokens_in: 100, tokens_out: 50, cost: null, cost_label: 'not_reported' }),
   ])
-  expect(screen.getByRole('heading', { level: 3, name: 'Usage' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Usage' })).toBeInTheDocument()
   const first = within(rowOf('index'))
   expect(first.getByText('Draft, Auto-fix')).toBeInTheDocument()
   expect(first.getByText('42 calls')).toBeInTheDocument()

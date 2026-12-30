@@ -8,7 +8,7 @@ export type StatusFilter = 'all' | ProjectStatus
 
 export const STATUS_TABS: { key: StatusFilter; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'waiting', label: 'Waiting on you' },
+  { key: 'waiting', label: 'Waiting for you' },
   { key: 'running', label: 'Running' },
   { key: 'progress', label: 'In progress' },
   { key: 'new', label: 'Not started' },

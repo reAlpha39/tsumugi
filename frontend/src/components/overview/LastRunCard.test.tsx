@@ -27,7 +27,7 @@ const renderCard = (r: OverviewRun | null, ref = reference()) =>
 
 test('last run shows its number, status pill, duration, lines and tokens', () => {
   renderCard(run())
-  expect(screen.getByRole('heading', { level: 3, name: 'Last run' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Last run' })).toBeInTheDocument()
   expect(screen.getByText('Run 12')).toBeInTheDocument()
   expect(screen.getByText('Finished')).toBeInTheDocument()
   expect(screen.getByText(/2 min 5 s/)).toBeInTheDocument()
@@ -55,7 +55,7 @@ test('no run reads No runs yet and still shows Reference', () => {
   renderCard(null, reference({ characters: 4, glossary: 9, style_guide_chars: 120 }))
   expect(screen.getByText('No runs yet.')).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 4, name: 'Reference' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: 'Reference' })).toBeInTheDocument()
   expect(screen.getByText('4 characters')).toBeInTheDocument()
   expect(screen.getByText('9 glossary entries')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Reference' })).toHaveAttribute('href', '/p/s/reference')

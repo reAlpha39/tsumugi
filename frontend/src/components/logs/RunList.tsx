@@ -86,7 +86,7 @@ export function RunList({
         {onKind && (
           <select
             aria-label="Filter by kind"
-            className="mt-2 w-full rounded-control border border-rule bg-surface px-2.5 py-2 text-body text-ink"
+            className="mt-2 w-full rounded-control border border-field bg-surface px-2.5 py-2 text-body text-ink"
             value={kind}
             onChange={(event) => onKind(event.target.value as KindFilter)}
           >

@@ -410,6 +410,134 @@ test.describe('layout sweep', () => {
     }
   })
 
+  // These go from the page title straight to level 3. So do the Glossary and Audit lists once they have rows; here they are empty.
+  const SKIPS_A_LEVEL = ['host and access outside a project', 'reference characters', 'reference routes']
+
+  test('every page has one main heading, skips no level, and names its browser tab', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    for (const { path, name } of PAGES) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const levels = await page.locator('h1, h2, h3, h4').evaluateAll(els => els.filter(el => (el as HTMLElement).offsetParent).map(el => Number(el.tagName[1])))
+      expect(levels.filter(level => level === 1), `${name}: main headings`).toHaveLength(1)
+      if (!SKIPS_A_LEVEL.includes(name)) expect(levels.filter((level, i) => level > (levels[i - 1] ?? 0) + 1), `${name}: skipped levels in ${levels}`).toEqual([])
+      const heading = await page.getByRole('heading', { level: 1 }).innerText()
+      await expect(page, name).toHaveTitle(`${heading} · ${path.startsWith('/p/') ? 'Layout' : 'Game Translator'}`)
+    }
+  })
+
+  for (const theme of ['light', 'dark']) {
+    test(`every field's border stands out 3 to 1 from what is around it, at rest and under the pointer, in ${theme}`, async ({ page }) => {
+      test.slow()
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      let checked = 0
+      for (const { path, name } of PAGES) {
+        await page.goto(path)
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.waitForLoadState('networkidle')
+        if (name === 'lines') await page.locator('[data-index="1"]').click()
+        const fields = page.locator(':is(input:not([type=checkbox], [type=radio]), select, textarea):visible:enabled')
+        for (const field of await fields.all()) {
+          for (const hover of [false, true]) {
+            if (hover) await field.hover()
+            else await page.mouse.move(0, 0)
+            const seen = () => field.evaluate((el) => {
+              const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+              const luminance = (colour: string) => { // the canvas turns any CSS colour into plain bytes
+                context.fillStyle = colour
+                context.fillRect(0, 0, 1, 1)
+                const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((byte) => {
+                  const c = byte / 255
+                  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+                })
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b
+              }
+              let around = el.parentElement
+              while (around && getComputedStyle(around).backgroundColor === 'rgba(0, 0, 0, 0)') around = around.parentElement
+              const [low, high] = [getComputedStyle(el).borderTopColor, getComputedStyle(around ?? document.body).backgroundColor].map(luminance).sort((a, b) => a - b)
+              return (high + 0.05) / (low + 0.05)
+            })
+            await expect.poll(seen, { message: `${name}: ${await field.evaluate(el => el.outerHTML.slice(0, 160))}${hover ? ' (hover)' : ''}`, timeout: 2000 }).toBeGreaterThanOrEqual(3)
+            checked += 1
+          }
+        }
+      }
+      expect(checked, 'fields found').toBeGreaterThan(40)
+    })
+  }
+
+  test.describe('the keyboard in Triage', () => {
+    /** Three lines to triage, made from the seeded one; an approval takes 150 ms and changes nothing on the server. */
+    const threeLines = async (page: PwPage) => {
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      const real = (await (await page.request.get('/api/projects/layout/lines?limit=1')).json()).items[0]
+      const made = (id: number) => ({ ...real, id, ordinal: id, translation: `English ${id}`, status: 'drafted', needs_you: true, qc_status: 'clean', qc_issues: [], reasons: ['Flag'] })
+      const base = '**/api/projects/layout/lines'
+      const approved: number[] = []
+      const retranslated: number[] = []
+      await page.route(`${base}?*`, route => route.fulfill({ json: { total: 3, items: [901, 902, 903].map(made) } }))
+      await page.route(new RegExp('/lines/90\\d/detail$'), route => route.fulfill({ json: {
+        line: made(Number(route.request().url().match(/90\d/)![0])), before: [], after: [], reasons: [{ kind: 'flag', label: 'Flag', message: 'Check this' }],
+      } }))
+      await page.route(new RegExp('/lines/90\\d/history$'), route => route.fulfill({ json: { entries: [] } }))
+      await page.route(new RegExp('/lines/90\\d/(approve|retranslate)$'), async route => {
+        const id = Number(route.request().url().match(/90\d/)![0])
+        ;(route.request().url().endsWith('approve') ? approved : retranslated).push(id)
+        await new Promise(resolve => setTimeout(resolve, 150))
+        await route.fulfill({ json: made(id) })
+      })
+      await page.goto('/p/layout/triage')
+      const box = page.getByRole('textbox', { name: 'Translation' })
+      await expect(box).toHaveValue('English 901')
+      return { approved, retranslated, box, body: page.getByRole('region', { name: 'Detail body' }) }
+    }
+
+    /** 600 ms, four times what a call takes. */
+    const holdEnter = async (page: PwPage) => {
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.down('Enter') // a second press without a release is the key repeating
+        await page.waitForTimeout(30)
+      }
+      await page.keyboard.up('Enter')
+    }
+
+    test('approving with a held Enter approves one line and lands on the next', async ({ page }) => {
+      const { approved, box, body } = await threeLines(page)
+      await page.getByRole('button', { name: 'Approve and next' }).focus()
+      await holdEnter(page)
+      await expect(box).toHaveValue('English 902')
+      await expect(body).toBeFocused()
+      expect(approved).toEqual([901])
+      await page.keyboard.press('j')
+      await expect(box, 'J still moves on, and is not typed').toHaveValue('English 903')
+      await page.keyboard.press('Control+Enter')
+      await expect(box).toHaveValue('English 902')
+      expect(approved).toEqual([901, 903])
+    })
+
+    test('a click on Approve draws no focus ring on the next line', async ({ page }) => {
+      const { box, body } = await threeLines(page)
+      await page.getByRole('button', { name: 'Approve and next' }).click()
+      await expect(box).toHaveValue('English 902')
+      await expect(body).toBeFocused()
+      expect(await body.evaluate(el => el.matches(':focus-visible'))).toBe(false)
+    })
+
+    test('Re-translate gives its button back, and a held Enter does not pay for a second call', async ({ page }) => {
+      const { retranslated } = await threeLines(page)
+      const button = page.getByRole('button', { name: 'Re-translate' })
+      await button.focus()
+      await holdEnter(page)
+      await expect(button).toBeEnabled()
+      await expect(button).toBeFocused()
+      expect(retranslated).toEqual([901])
+      await page.keyboard.press('Enter')
+      await expect.poll(() => retranslated, 'a new press is a new call').toEqual([901, 901])
+    })
+  })
+
   test('runner table and popup fit', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     for (const theme of ['light', 'dark']) {
@@ -528,17 +656,17 @@ test.describe('layout sweep', () => {
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
   })
 
-  test('Projects: the Waiting on you panel stays inside the screen at 390, 896 and 1440 in both themes', async ({ page }) => {
+  test('Projects: the Waiting for you panel stays inside the screen at 390, 896 and 1440 in both themes', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.goto('/')
-    const button = page.getByRole('button', { name: /^Waiting on you/ })
+    const button = page.getByRole('button', { name: /^Waiting for you/ })
     await expect(button).toBeVisible()
     for (const theme of ['light', 'dark']) {
       await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
       for (const width of [390, 896, 1440]) {
         await page.setViewportSize({ width, height: 844 })
         await button.click()
-        const panel = page.getByRole('region', { name: 'Waiting on you' })
+        const panel = page.getByRole('region', { name: 'Waiting for you' })
         await expect(panel).toBeVisible()
         const box = await panel.evaluate(el => {
           const r = el.getBoundingClientRect()
@@ -595,7 +723,7 @@ test.describe('layout sweep', () => {
     }
   })
 
-  test('Projects: with 100 waiting, the Waiting on you heading and column heads stay put while the rows scroll', async ({ page }) => {
+  test('Projects: with 100 waiting, the Waiting for you heading and column heads stay put while the rows scroll', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.route('**/api/projects', async route => {
       const [base] = (await (await route.fetch()).json()) as { progress: object }[]
@@ -604,8 +732,8 @@ test.describe('layout sweep', () => {
     await page.goto('/')
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 })
-      await page.getByRole('button', { name: 'Waiting on you, 100 projects' }).click()
-      const panel = page.getByRole('region', { name: 'Waiting on you' })
+      await page.getByRole('button', { name: 'Waiting for you, 100 projects' }).click()
+      const panel = page.getByRole('region', { name: 'Waiting for you' })
       await panel.getByRole('link', { name: 'Project 100', exact: true }).scrollIntoViewIfNeeded()
       const spots = await panel.evaluate(el => {
         const top = (q: Element) => q.getBoundingClientRect().top

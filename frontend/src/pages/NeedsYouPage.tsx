@@ -204,7 +204,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
       <div className={empty ? 'flex flex-col gap-3.5' : `flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
-        <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
+        <h1 className="whitespace-nowrap text-page font-semibold">Triage</h1>
         {empty ? (
           <p className="text-body">
             {accepted === null

@@ -25,9 +25,9 @@ function describe(item: WaitingItem): { text: string; page: string } {
 export function WaitingCard({ slug, items }: { slug: string; items: WaitingItem[] }) {
   return (
     <Card as="section" aria-labelledby="overview-waiting" className="px-5 py-4">
-      <h3 id="overview-waiting" className="text-pane font-semibold">
+      <h2 id="overview-waiting" className="text-pane font-semibold">
         Waiting for you
-      </h3>
+      </h2>
       {items.length === 0 ? (
         <p className="mt-2 text-body text-muted">Nothing is waiting for you.</p>
       ) : (

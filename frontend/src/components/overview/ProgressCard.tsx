@@ -17,9 +17,9 @@ const SEGMENTS: { key: SegmentKey; label: string; color: string }[] = [
 export function ProgressCard({ progress }: { progress: OverviewProgress }) {
   return (
     <Card as="section" aria-labelledby="overview-progress" className="px-5 py-4">
-      <h3 id="overview-progress" className="text-pane font-semibold">
+      <h2 id="overview-progress" className="text-pane font-semibold">
         Progress
-      </h3>
+      </h2>
       <p className="mt-1 text-body">{`${progress.done} of ${progress.total} lines`}</p>
       <SegmentBar segments={SEGMENTS.map((segment) => ({ ...segment, count: progress[segment.key] }))} total={progress.total} />
     </Card>

@@ -35,9 +35,9 @@ export function FilesCard({ files }: { files: OverviewFile[] }) {
   const shown = expanded ? files : files.slice(0, FILES_SHOWN)
   return (
     <Card as="section" aria-labelledby="overview-files" className="px-5 py-4">
-      <h3 id="overview-files" className="text-pane font-semibold">
+      <h2 id="overview-files" className="text-pane font-semibold">
         Files
-      </h3>
+      </h2>
       {files.length === 0 ? (
         <p className="mt-2 text-body text-muted">No script files yet.</p>
       ) : (

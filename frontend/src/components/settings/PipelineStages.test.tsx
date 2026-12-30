@@ -796,7 +796,7 @@ test('the Review select is marked while the banner is up and not after', () => {
       runners={[local]}
     />
   )
-  expect(screen.getByLabelText('Review runner')).toHaveClass('border-rule')
+  expect(screen.getByLabelText('Review runner')).toHaveClass('border-field')
 })
 
 test('descriptions state what each stage does, and the honorifics box sits on its own line', () => {

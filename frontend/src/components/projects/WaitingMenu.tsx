@@ -9,7 +9,7 @@ const HEAD = 'px-2 pb-1.5 text-right text-meta font-normal text-muted'
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function buttonName(count: number): string {
-  return count === 0 ? 'Waiting on you' : `Waiting on you, ${plural(count, 'project', 'projects')}`
+  return count === 0 ? 'Waiting for you' : `Waiting for you, ${plural(count, 'project', 'projects')}`
 }
 
 function Count({ n, to, label, onFollow, edge = '' }: { n: number; to: string; label: string; onFollow: () => void; edge?: string }): JSX.Element {
@@ -43,7 +43,7 @@ function WaitingRow({ item, onFollow }: { item: WaitingProject; onFollow: () => 
   )
 }
 
-/** The Projects page's "Waiting on you": a header button that opens one row per project waiting on the owner. */
+/** The Projects page's "Waiting for you": a header button that opens one row per project waiting on the owner. */
 export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.Element {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -102,7 +102,7 @@ export function WaitingMenu({ projects }: { projects: WaitingProject[] }): JSX.E
           className="absolute right-0 top-full z-20 mt-4 flex max-h-[70vh] w-[420px] flex-col overflow-hidden rounded-card border border-rule bg-surface shadow-md max-[720px]:fixed max-[720px]:inset-x-2 max-[720px]:top-14 max-[720px]:w-auto"
         >
           <div className="flex shrink-0 items-baseline justify-between px-4 pb-2 pt-3">
-            <h2 id={headingId} className="text-pane font-semibold">Waiting on you</h2>
+            <h2 id={headingId} className="text-pane font-semibold">Waiting for you</h2>
             {count > 0 && <span className="text-meta text-muted">{plural(count, 'project', 'projects')}</span>}
           </div>
           {count === 0 ? (

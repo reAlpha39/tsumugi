@@ -11,7 +11,7 @@ export function SettingsNav({ slug }: { slug: string }): JSX.Element {
     <nav aria-label="Settings sections">
       <select
         aria-label="Settings section"
-        className="w-full rounded-control border border-rule bg-surface px-2.5 py-2 text-body text-ink xl:hidden"
+        className="w-full rounded-control border border-field bg-surface px-2.5 py-2 text-body text-ink xl:hidden"
         value={section}
         onChange={(event) => navigate(`/p/${slug}/settings/${event.target.value}`)}
       >
