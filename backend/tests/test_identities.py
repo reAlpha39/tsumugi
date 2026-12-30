@@ -3,6 +3,7 @@ import pytest
 from app.db.models import Proposal
 from app.proposals import ProposalConflict, ProposalInvalid, accept, rollback
 from app.translation.identity_detect import IDENTITY_KIND, pair_key
+from app.translation.names import NOTES_CUT, _character_line
 from tests.prepare_helpers import add_character
 
 
@@ -20,10 +21,10 @@ def _setup(db, notes_a="", notes_b=""):
     return a, b, prop
 
 
-def test_accept_appends_each_note_and_keeps_the_old_text(db):
+def test_accept_puts_each_note_first_and_keeps_the_old_text(db):
     a, b, prop = _setup(db, notes_a="Calm.")
     accept(db, prop)
-    assert a.notes == "Calm. Real name is 由岐子." and b.notes == "Same person as 瑞花."
+    assert a.notes == "Real name is 由岐子. Calm." and b.notes == "Same person as 瑞花."
     assert prop.status == "accepted"
 
 
@@ -49,14 +50,31 @@ def test_a_gone_character_is_refused(db):
     assert prop.status == "pending"
 
 
-def test_notes_past_the_cut_are_refused(db):
-    _, b, prop = _setup(db, notes_b="x" * 290)
-    with pytest.raises(ProposalConflict):
-        accept(db, prop)
+def test_long_notes_keep_the_new_sentence_in_the_prompt(db):
+    _, b, prop = _setup(db, notes_b="x" * 290)  # as long as many VNDB descriptions
+    accept(db, prop)
+    assert b.notes == "Same person as 瑞花. " + "x" * 290
+    assert "Same person as 瑞花." in _character_line(b)  # a prompt takes only the start of the notes
+    rollback(db, prop)
     assert b.notes == "x" * 290
 
 
-def test_rollback_removes_only_the_appended_sentences(db):
+def test_a_note_longer_than_a_prompt_takes_is_refused(db):
+    a, b, prop = _setup(db, notes_a="Calm.")
+    with pytest.raises(ProposalInvalid):
+        accept(db, prop, {"note_b": "x" * (NOTES_CUT + 1)})
+    assert a.notes == "Calm." and b.notes == ""
+
+
+def test_rollback_removes_a_note_accepted_when_it_went_last(db):
+    a, _, prop = _setup(db, notes_a="Calm.")
+    accept(db, prop)
+    a.notes = "Calm. Real name is 由岐子."  # as Accept wrote it before 2026-12-30
+    rollback(db, prop)
+    assert a.notes == "Calm."
+
+
+def test_rollback_removes_only_the_added_sentences(db):
     a, b, prop = _setup(db, notes_a="Calm.")
     accept(db, prop)
     rollback(db, prop)
