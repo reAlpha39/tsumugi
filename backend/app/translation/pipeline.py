@@ -1789,12 +1789,14 @@ def _stage_files(
 ) -> dict:
     """The stage's lines per file, and the last answer before it, so the Pipeline page's Files list counts each
     file's progress through the stage that is running (the stages run one after another). `stage_starts` keeps
-    every stage's start, so the strip can tell Re-review's answers (saved as `review`) from first Review's."""
+    every stage's start, so the strip can tell Re-review's answers (saved as `review`) from first Review's.
+    `stage_order` starts empty, which is story order; `_save_order` fills it."""
     after = continued.start if continued else db.query(func.max(AiResponse.id)).scalar() or 0
     answered = continued.answered.values() if continued else ()
     return {
         "stage_files": dict(Counter(paths[file_id] for file_id in (*answered, *(line.file_id for line in lines)))),
         "stage_after": after,
+        "stage_order": [],
         "stage_starts": {**job.summary.get("stage_starts", {}), key: after},
     }
 
@@ -2222,6 +2224,22 @@ def _record_stage_summary(
     db.commit()
 
 
+def _longest_first(by_file: list[FileChunks]) -> list[FileChunks]:
+    """The files by the lines they still have to do, so no long one is left to a single worker at the end. Files of
+    equal size keep their order."""
+    return sorted(by_file, key=lambda chunks: sum(len(lines) for _, lines in chunks), reverse=True)
+
+
+def _save_order(ctx: ProjectContext, run: _Run, by_file: list[FileChunks]) -> None:
+    """The files in the order the stage hands them out, for the Pipeline page's Files list. It goes by every line,
+    because an Auto-fix call also holds lines of files that start no call."""
+    order = dict.fromkeys(run.paths[line.file_id] for chunks in by_file for _, lines in chunks for line in lines)
+    with ctx.Session() as db:
+        job = db.get(Job, run.job_id)
+        job.summary = {**job.summary, "stage_order": list(order)}
+        db.commit()
+
+
 def _run(
     ctx: ProjectContext,
     job_id: int,
@@ -2262,6 +2280,9 @@ def _run(
     if is_batch_runner(runner) and batch_stage(stage, repairs_only):  # the other stages make normal calls
         run_batch_stage(ctx, run, by_file, runner.batch_client(), sleep=sleep)
     else:
+        if by_file and runner.max_concurrency > 1:  # one worker gains no time: story order
+            by_file = _longest_first(by_file)
+            _save_order(ctx, run, by_file)
         with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
             list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     return _end_stage(ctx, run, stage, logged)

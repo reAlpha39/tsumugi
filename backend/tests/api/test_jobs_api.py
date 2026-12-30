@@ -828,6 +828,24 @@ def test_files_follow_the_current_stage(client, project_slug, db_for):
     ]
 
 
+@pytest.mark.parametrize(("status", "order"), [
+    ("running", ["c.ks", "d.ks", "b.ks", "a.ks"]),  # done before a Stop, as handed out, nothing to do in the stage
+    ("cancelled", ["c.ks", "d.ks", "b.ks", "a.ks"]),
+    ("done", ["a.ks", "b.ks", "c.ks", "d.ks"]),
+])
+def test_files_are_listed_in_the_order_the_stage_hands_them_out(client, project_slug, db_for, status, order):
+    with db_for(project_slug) as db:
+        job = Job(stage="draft", status=status, runner={"name": "fake"}, scope={}, options={"pipeline": True}, log=[],
+                  summary={"files": {"a.ks": 4, "b.ks": 5, "c.ks": 2, "d.ks": 9}, "stage": "fluency",
+                           "stage_files": {"b.ks": 5, "c.ks": 2, "d.ks": 9}, "stage_after": 0,
+                           "stage_order": ["d.ks", "b.ks"]})
+        db.add(job)
+        db.commit()
+        jid = job.id
+    files = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["files"]
+    assert [file["path"] for file in files] == order
+
+
 def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, project_slug, monkeypatch):
     draft_runner, autofix_runner = FakeRunner(), FakeRunner()
     runners = {"draft": draft_runner, "autofix": autofix_runner}

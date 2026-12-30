@@ -87,7 +87,8 @@ def _stats(db: Session, job_id: int) -> dict:
 
 def _files(db: Session, job: Job) -> list[dict]:
     """Each file of the run with its progress through the stage running now, or the stage a stopped or failed run
-    ended in. A finished run, and a job from before `stage_files`, counts the lines with any answer in the job."""
+    ended in, in the order that stage hands them out. A finished run, and a job from before `stage_files`, counts the
+    lines with any answer in the job, in story order."""
     summary = job.summary or {}
     totals = summary.get("files", {})
     stage_files = summary.get("stage_files")
@@ -110,6 +111,9 @@ def _files(db: Session, job: Job) -> list[dict]:
     for path in totals:
         total = stage_files.get(path, 0)
         out.append({"path": path, "total": total, "processed": min(processed.get(path, 0), total)})
+    if place := {path: n for n, path in enumerate(summary.get("stage_order") or [])}:
+        # first the files the stage finished before a Stop, last those with nothing to do in it
+        out.sort(key=lambda file: place.get(file["path"], -1 if file["total"] else len(place)))
     return out
 
 
