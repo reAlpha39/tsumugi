@@ -97,6 +97,7 @@ class World:
         self.ctx, self.db, self.codex = ctx, db, codex
         self.routes, self.job, self.on_sleep, self.reset_s = [], None, None, None
         self.action = "ask"
+        self.scope, self.before_stage = {}, lambda job: None
 
     def script(self, path, count=100, **fields):
         """A script of drafted lines, each with its own English."""
@@ -122,19 +123,22 @@ class World:
             self.on_sleep()
         assert self.codex.now < 100_000, "a wait that never ends"
 
-    def run(self, *, workers=1, fallback=None, **options):
+    def run(self, *, workers=1, fallback=None, judge=None, **options):
         """The outcome of the stage in a new run, or in the same one after a Stop."""
         guard = options.get("route_guard", True)
         if self.job is None:
-            self.job = Job(stage="draft", scope={}, options={"route_guard": True, "routes": self.routes, **options})
+            self.job = Job(stage="draft", scope=self.scope, options={"route_guard": True, "routes": self.routes, **options})
             self.db.add(self.job)
+            self.db.flush()
+            self.before_stage(self.job)
         else:
             self.job.summary = {**self.job.summary, "continue_from": "route_review"}
         self.job.status = "queued"
         self.db.commit()
         clock = lambda: datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=self.codex.now)
         outcome = run_route_stage(self.ctx, self.job.id, self.runner(workers, guard), sleep=self.sleep,
-                                  fallback=fallback, fallback_gate=None, quota=QuotaGate(self.action, 60 * MIN, clock))
+                                  fallback=fallback, fallback_gate=None, judge=judge,
+                                  quota=QuotaGate(self.action, 60 * MIN, clock))
         self.db.expire_all()
         return outcome
 
