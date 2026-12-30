@@ -24,6 +24,7 @@ from app.projects import ProjectContext, parser_config
 from app.proposals import AUDIT_KIND, CATEGORIES, CONTEXT_KIND, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
 from app.style_guide_text import context_span, with_context
+from app.translation.call_owner import link_call_owners
 from app.translation.candidates import (
     Candidate,
     SAMPLES_BLOCKED,
@@ -503,6 +504,17 @@ def _propose_family_names(env: _Env) -> None:
             shared.proposed += len(props)
             job = db.get(Job, env.job_id)
             job.summary = {**job.summary, "proposed": shared.proposed}
+        db.commit()
+
+
+def _link_call_owners(env: _Env) -> None:
+    """The entries and waiting proposals of a form of address get the character who answers to it."""
+    with env.ctx.Session() as db:
+        links = link_call_owners(db, env.config)
+        for link in links:
+            message = f'Linked "{link.term}" to {link.name}, who answers {link.answers} of {link.calls} calls.'
+            record(db, env.job_id, PREPARE_STAGE, "judged", message)
+        recheck_terms(db, [link.term for link in links], "glossary entry")  # the holder decides whether "you" is right
         db.commit()
 
 
@@ -1717,6 +1729,7 @@ def run_prepare(
             _align_proposals(env)
             _flag_name_conflicts(env)
             _propose_family_names(env)
+            _link_call_owners(env)
             if not _is_stopped(env):
                 hit_failed_limit = _ask_identities(env)
         if not hit_failed_limit and not _is_stopped(env):

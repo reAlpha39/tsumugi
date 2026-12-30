@@ -204,7 +204,7 @@ def rename_preview(character_id: int, body: RenameBody, ctx: ProjectContext = De
 def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with ctx.Session() as db:
         character = _character(db, character_id)
-        db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None))
+        db.execute(update(GlossaryEntry).where(GlossaryEntry.character_id == character.id).values(character_id=None, link_settled=False))
         db.delete(character)
         resolve_speakers(db, recheck=False)  # its lines go back to null
         recheck_address_terms(db, "Character deleted")  # and the terms it held are no longer held

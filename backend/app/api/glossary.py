@@ -187,8 +187,11 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
             changes["character_id"] = _owner(db, category, changes["character_id"])
         elif category != "person":  # a row that stops being a person leaves its character
             changes["character_id"] = None
+        was_person, linked = entry.category == "person", entry.character_id
         for field, value in changes.items():
             setattr(entry, field, value)
+        if entry.character_id != linked or (was_person and entry.category != "person"):
+            entry.link_settled = True  # the owner's word on whose name it is: call_owner leaves the row alone
         entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
         if changes.keys() - {"character_id"} or category == "person":  # the link alone changes no English, but a person row's holder decides "you"
