@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, JobEvent, Line, Proposal
 from app.translation.runners import RunnerError
@@ -209,6 +211,31 @@ def test_a_known_name_split_on_hyphens_and_a_truncated_nickname_pass_the_gate():
     assert unknown_name("Says Ic-chan.", known, []) == "Ic-chan"
 
 
+FAMILY = [Character(name_jp="花", name_en="Hana Mori", family_en="Mori", given_en="Hana"), Character(name_jp="健太", name_en="Kenta")]
+SISTERS = [GlossaryEntry(source_term="おねーちゃん", target_term="Onee-chan"), GlossaryEntry(source_term="ゆず姉", target_term="Yuzu-nee"),
+           GlossaryEntry(source_term="たまちゃん", target_term="Tama-chan")]
+
+
+@pytest.mark.parametrize("form", [
+    "Hana-onee-chan", "Kenta-onii-chan", "Kenta-nii-chan", "Mori-nee-san", "HANA-ONEE-CHAN", "Hana-chan-sensei", "Hana-nee-sensei",
+    "Hana-senpai-san", "Yuzu-nee-san", "Anee-chan", "Anee-chan-sensei",
+])
+def test_a_known_name_before_a_sibling_word_or_two_suffixes_passes_the_gate(form):
+    assert unknown_name(f"Calls out {form}!", FAMILY, SISTERS) is None
+
+
+@pytest.mark.parametrize("form", ["Kazuto-onii-chan", "Kazuto-chan-sensei", "Hana-Kazuto-chan", "Kazuto-nii-Hana-chan"])
+def test_an_unknown_name_before_a_sibling_word_or_two_suffixes_is_refused(form):
+    assert unknown_name(f"Calls out {form}!", FAMILY, SISTERS) == form
+
+
+def test_an_edit_that_puts_a_sibling_word_on_a_known_name_is_kept(project_ctx):
+    style = 'Calls out "Arisu-onee-chan" before every request.'
+    go(project_ctx, judge_of({ARISU: {"text": "'Arisu-nee' is too short.", "verdict": "edit", "style": style}}))
+    p = proposals(project_ctx, "character")[ARISU]
+    assert p.status == "accepted" and p.payload["judged"]["verdict"] == "edit" and style_of(project_ctx)[0] == style
+
+
 def test_the_style_request_lists_the_glossary_english(project_ctx):
     def setup(db):
         db.add(GlossaryEntry(source_term="あたしちゃん様", target_term="Atashi-chan-sama"))
@@ -329,6 +356,27 @@ def test_is_known_is_whole_name_only(db):
     cleaning = GlossaryEntry(source_term="クリーニング・フェアリー", target_term="Cleaning Fairy")
     assert is_known("Cleaning Fairy-san", chars, [fairy, cleaning])
     assert not is_known("Okura", chars, [fairy])
+
+
+def test_is_known_reads_through_sibling_words_and_two_suffixes():
+    for name in ("Hana-onee-chan", "Hana-nee", "Hana-chan-sensei", "Kenta-onii-chan"):
+        assert is_known(name, FAMILY, SISTERS), name
+    for name in ("Kazuto-nee", "Kazuto-onii-chan", "Hana-Kazuto-chan", "-chan", ""):
+        assert not is_known(name, FAMILY, SISTERS), name
+
+
+def test_is_known_finds_english_that_itself_ends_in_a_suffix():
+    for name in ("Yuzu-nee", "Yuzu-nee-san", "Tama-chan", "Onee-chan"):
+        assert is_known(name, FAMILY, SISTERS), name
+
+
+def test_a_name_that_is_known_always_passes_the_gate():
+    """Else a flag that waits for it is asked in every run and refused again."""
+    names = ["Hana", "Mori", "Kenta", "Kazuto", "Yuzu", "Yuzu-nee", "Tama", "Tama-chan", "Onee", "Onee-chan", "Ken"]
+    endings = ["", "-chan", "-nee", "-nee-san", "-onii-chan", "-chan-sama", "-anee-sensei"]
+    known = [n + e for n in names for e in endings if is_known(n + e, FAMILY, SISTERS)]
+    assert len(known) > 30
+    assert [name for name in known if unknown_name(f"Says {name}.", FAMILY, SISTERS)] == []
 
 
 def test_a_flag_records_the_names_it_waits_for(project_ctx):

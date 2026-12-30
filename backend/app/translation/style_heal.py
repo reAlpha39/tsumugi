@@ -52,11 +52,11 @@ def decline_walk_on_styles(db: Session) -> list[tuple[Proposal, str]]:
 
 
 def waited_names(judged: Mapping) -> list[str]:
-    """The names a judge flag waits for: the recorded `waiting`, or, for a flag written before it was recorded, the
-    gate's name and the names the reason quotes."""
-    if "waiting" in judged:
-        return list(judged["waiting"])
-    return [n for n in (gate_name(judged.get("gate", "")), *quoted_names(judged.get("reason", ""))) if n]
+    """The names a judge flag waits for: the one the gate refused (the reason then speaks for the style, and what it
+    quotes holds nothing up), else the recorded `waiting`, or the names the reason quotes in a flag older than that."""
+    if name := gate_name(judged.get("gate", "")):
+        return [name]
+    return list(judged["waiting"]) if "waiting" in judged else quoted_names(judged.get("reason", ""))
 
 
 def _mixed_samples(prop: Proposal, holder: Character, sample_lines: Mapping[int, Line]) -> bool:

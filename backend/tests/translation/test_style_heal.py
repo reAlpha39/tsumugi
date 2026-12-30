@@ -251,6 +251,50 @@ def test_an_old_gate_flag_is_asked_once_the_name_is_known(project_ctx):
     assert len(style_requests(judge)) == 1
 
 
+def gated(name, *quoted):
+    return {**OKURA_FLAG, "reason": "Too short.", "gate": f"{UNKNOWN_NAME}: {name}", "gate_name": name, "waiting": [name, *quoted]}
+
+
+def test_a_gate_flag_on_a_known_name_with_a_sibling_word_is_asked_once(project_ctx):
+    style = 'Calls out "Arisu-onee-chan".'
+    judge = judge_of({BIG: {"text": "Keeps the full form.", "verdict": "edit", "style": style}})
+    heal(project_ctx, judge, judged=gated("Arisu-onee-chan", "Arisu-nee"))
+    assert len(style_requests(judge)) == 1
+    assert prop_of(project_ctx).status == "accepted" and holds(project_ctx) == style
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_gate_flag_waits_only_for_the_name_the_gate_refused(project_ctx):
+    judge = judge_of()
+    heal(project_ctx, judge, judged=gated("Arisu-onee-chan", "Kazuto-kun", "his"))
+    assert len(style_requests(judge)) == 1 and prop_of(project_ctx).status == "accepted"
+
+
+def test_a_re_ask_that_names_an_unknown_brother_stays_flagged_and_is_not_asked_again(project_ctx):
+    edit = {"text": "x", "verdict": "edit", "style": "Calls out Kazuto-onii-chan."}
+    heal(project_ctx, judge_of({BIG: edit}), judged=gated("Arisu-onee-chan"))
+    p = prop_of(project_ctx)
+    assert p.status == "flagged" and p.payload["judged"]["waiting"] == ["Kazuto-onii-chan"]
+    second = judge_of()
+    again(project_ctx, second)
+    assert style_requests(second) == []
+
+
+def test_a_flag_waiting_for_a_nickname_is_asked_once_the_glossary_has_it_whole(project_ctx):
+    flag = {**OKURA_FLAG, "reason": "Uses 'Tama-chan'.", "waiting": ["Tama-chan"]}
+    judge = judge_of()
+    heal(project_ctx, judge, judged=flag)
+    assert style_requests(judge) == []
+    with project_ctx.Session() as db:
+        db.add(GlossaryEntry(source_term="たまちゃん", target_term="Tama-chan"))
+        db.commit()
+    second = judge_of()
+    again(project_ctx, second)
+    assert len(style_requests(second)) == 1
+
+
 def test_an_old_flag_with_no_names_is_not_asked_for_names(project_ctx):
     old = {"verdict": "flag", "reason": "doubt", "runner": "judge", "labeled": True}
     judge = judge_of()
@@ -654,6 +698,8 @@ def test_known_names_only_edges():
     assert known_names_only("She calls him 'Arisu-chan.' Also 'Sagisawa-san' is absent.", arisu, []) == []
     assert known_names_only("She uses 'Arisu-chan', which is not in the character's register.", arisu, []) == []
     assert known_names_only("'Arisu-chan' is not in the known names.", arisu, []) == ["Arisu-chan"]
+    assert known_names_only("Uses 'Arisu-nee', which is not in Known characters or Glossary.", arisu, []) == ["Arisu-nee"]
+    assert known_names_only("Uses 'Kazuto-nee', which is not in Known characters or Glossary.", arisu, []) == []
     assert known_names_only("\u2018Arisu-chan\u2019 is absent from Known characters.", arisu, []) == ["Arisu-chan"]
     assert known_names_only("'Arisu-chan' isn\u2019t listed.", arisu, []) == ["Arisu-chan"]
     assert known_names_only("'Arisu-chan' is absent", arisu, []) == ["Arisu-chan"]

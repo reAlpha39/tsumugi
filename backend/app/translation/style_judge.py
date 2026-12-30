@@ -34,13 +34,12 @@ Write no other text.
 Example reply: {"1": {"text": "Matches the teasing in the samples.", "verdict": "accept"}, "2": {"text": "Reads formal; the samples are casual.", "verdict": "edit", "style": "Casual and curt, drops pronouns."}, "3": {"text": "The samples show no distinct voice.", "verdict": "flag"}}"""
 
 _HONORIFIC = re.compile(r"[A-Za-z][\w']*(?:-[A-Za-z][\w']*)*-(?:kun|san|chan|sama|senpai|sensei|dono|tan)\b", re.IGNORECASE)
-_SUFFIX = re.compile(r"-[A-Za-z]+$")
 QUOTED_NAME = re.compile(r"(?<!\w)'([^']{1,40})'(?!\w)")
-ADDRESS_SUFFIX = re.compile(r"-(?:kun|san|chan|sama|senpai|sensei|dono|tan)$", re.IGNORECASE)
+KINSHIP = "onii onee anee oni nii nee ani ane oji oba ojii obaa jii baa okaa otou kaa tou imouto otouto"
+ADDRESS_SUFFIX = re.compile(rf"-(?:kun|san|chan|sama|senpai|sensei|dono|tan|{'|'.join(KINSHIP.split())})$", re.IGNORECASE)
 MIN_NICKNAME = 3  # letters of a truncated known name (`Ichi-chan` for Ichito) that still count as it
 GENERIC_ADDRESS = frozenset(
-    # kinship
-    "onii onee oni nii nee ani ane oji oba ojii obaa jii baa okaa otou kaa tou imouto otouto "
+    f"{KINSHIP} "
     # role
     "ojou ojo bocchan senpai sempai kouhai sensei danna goshujin oku hime kami "
     # self-reference
@@ -110,25 +109,32 @@ def _english_words(character: Character) -> list[str]:
     return [w for text in (character.name_en, character.family_en, character.given_en, character.speaker_en) for w in (text or "").split()]
 
 
-def _known_english(characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> tuple[set[str], set[str]]:
-    """The words of every known English name and glossary English (whole, and split on hyphens), and every glossary
-    English whole, all plain-cased."""
-    terms = [e.target_term for e in glossary]
-    words = [w for c in characters for w in _english_words(c)] + [w for t in terms for w in (t or "").split()]
-    return {p for w in words for p in (_plain(w), *_plain(w).split("-")) if p}, {_plain(t.strip()) for t in terms}
+def _known_words(characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> set[str]:
+    """The words of every known English name and glossary English, whole and split on hyphens, plain-cased."""
+    words = [w for c in characters for w in _english_words(c)] + [w for e in glossary for w in (e.target_term or "").split()]
+    return {p for w in words for p in (_plain(w), *_plain(w).split("-")) if p}
+
+
+def _address_forms(name: str) -> list[str]:
+    """`name` plain-cased, then less each address suffix or kinship word at its end: hana-onee-chan, hana-onee, hana.
+    The gate and `is_known` both read a name through this: a name only one of them knew would be asked in every run."""
+    forms = [_plain(name.strip())]
+    while (shorter := ADDRESS_SUFFIX.sub("", forms[-1])) != forms[-1]:
+        forms.append(shorter)
+    return forms
 
 
 def unknown_name(style: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> str | None:
     """The first honorific name in `style` that is no generic address form and that no character or glossary English
     backs (a base of MIN_NICKNAME letters or more that starts a known word counts), or None."""
-    words, terms = _known_english(characters, glossary)
+    words = _known_words(characters, glossary)
 
     def known(token: str) -> bool:
-        base = _plain(_SUFFIX.sub("", token))
+        forms = _address_forms(token)
+        base = forms[-1]
         return (
-            _plain(token) in terms
-            or base.split("-")[0] in GENERIC_ADDRESS
-            or base in words
+            base.split("-")[0] in GENERIC_ADDRESS
+            or any(form in words for form in forms)
             or (len(base) >= MIN_NICKNAME and any(w.startswith(base) for w in words))
         )
 
@@ -136,12 +142,12 @@ def unknown_name(style: str, characters: Sequence[Character], glossary: Sequence
 
 
 def is_known(name: str, characters: Sequence[Character], glossary: Sequence[GlossaryEntry]) -> bool:
-    """Whether `name`, less one address suffix, is a whole known English name: a character's name, given, family or
-    speaker English, or a glossary English. No prefix matching."""
-    wanted = _plain(ADDRESS_SUFFIX.sub("", name.strip()))
-    known = [t for c in characters for t in (c.name_en, c.given_en, c.family_en, c.speaker_en)]
-    known += [e.target_term for e in glossary]
-    return bool(wanted) and any(wanted == _plain(t.strip()) for t in known if (t or "").strip())
+    """Whether `name`, as written or less the address suffixes and kinship words at its end, is a whole known English
+    name: a character's name, given, family or speaker English, or a glossary English. No prefix matching."""
+    english = [t for c in characters for t in (c.name_en, c.given_en, c.family_en, c.speaker_en)]
+    english += [e.target_term for e in glossary]
+    known = {_plain(t.strip()) for t in english if (t or "").strip()}
+    return any(form in known for form in _address_forms(name))
 
 
 def gate_name(gate: str) -> str:
@@ -160,7 +166,7 @@ def quoted_names(reason: str) -> list[str]:
 
 NOT_LISTED = re.compile(
     r"\b(?:absent|missing from|unlisted|not listed|isn't listed|not known"
-    r"|not (?:in|among|on) the (?:\w+ )?(?:list|glossary|names|characters))\b",
+    r"|not (?:in|among|on) (?:the )?(?:\w+ )?(?:list|glossary|names|characters))\b",
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r"[.;!?]+")
