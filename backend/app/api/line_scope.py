@@ -15,7 +15,7 @@ HASH_ID = re.compile(r"#([0-9]{1,15})")  # 15 digits keep the id inside SQLite's
 
 def latest_stage_subquery(db: Session):
     latest = db.query(Revision.line_id, func.max(Revision.id).label("id")).group_by(Revision.line_id).subquery()
-    return db.query(Revision.line_id, Revision.stage).join(latest, Revision.id == latest.c.id).subquery()
+    return db.query(Revision.id, Revision.line_id, Revision.stage).join(latest, Revision.id == latest.c.id).subquery()
 
 
 def scope_query(db: Session, *, file_id: int | None = None, speaker: str | None = None,

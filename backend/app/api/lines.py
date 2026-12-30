@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, update
 from sqlalchemy.orm import Session
 
+from app.answer_stages import answer_stages
 from app.api.line_scope import latest_stage_subquery, scope_query
 from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
@@ -157,7 +158,11 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
     notes = dict(responses.order_by(AiResponse.id))  # dict() keeps the last, so the latest non-empty note
     names = speaker_names(db)
     latest = latest_stage_subquery(db)
-    stages = dict(db.query(latest.c.line_id, latest.c.stage).filter(latest.c.line_id.in_(line_ids)))
+    answers = answer_stages(db, line_ids)
+    wrote = {answer.revision_id: answer.stage for answer in answers}
+    stages = {line_id: wrote.get(revision_id, stage)
+              for revision_id, line_id, stage in db.query(latest).filter(latest.c.line_id.in_(line_ids))}
+    raised = {(answer.line_id, answer.saved_stage, answer.note): answer.stage for answer in answers}
     failures = _failures(db) if with_reasons else {}
     out = []
     for line in lines:
@@ -177,7 +182,8 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
             "status": line.status,
             "qc_status": line.qc_status,
             "qc_issues": line.qc_issues,
-            "flags": line.flags,
+            "flags": [{**flag, "stage": raised.get((line.id, flag.get("stage"), flag.get("note")), flag.get("stage"))}
+                      for flag in line.flags or []],
             "note": notes.get(line.id),
             "reasons": [r["label"] for r in _reasons(line, failures)] if with_reasons else [],
             "preview": _preview(line.translation, project, config, line.font_size, line.line_type),

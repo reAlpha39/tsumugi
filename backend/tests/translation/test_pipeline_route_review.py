@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app.answer_stages import answer_stages
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, GlossaryEntry, Job, JobEvent, Line, Project, ScriptFile
 from app.db.session import _fail_interrupted_jobs
@@ -357,6 +358,10 @@ def test_another_review_runner_reads_the_route_and_its_lines_are_accepted(run, k
         assert db.get(Line, nana[5]).translation == "Three."
     play.assert_all_done(jid)
     assert play.strip(jid)["route_review"] == (270, 270)
+    with play.ctx.Session() as db:
+        named = {stage: {a.line_id for a in answer_stages(db, [*plain, *nana]) if a.stage == stage}
+                 for stage in ("review", "route_review")}
+    assert named == {"review": set(plain), "route_review": set(nana)}
 
 
 def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, codex):  # noqa: F811
@@ -367,6 +372,10 @@ def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, 
     assert play.asked("review") == [*play.plain, *play.nana]
     assert play.strip(jid)["route_review"] == (0, 40) and play.strip(jid)["rereview"] == (40, 40)
     play.assert_all_done(jid)
+    with play.ctx.Session() as db:  # as History and Scripts name them
+        ran = {(answer.line_id, answer.stage) for answer in answer_stages(db, [*play.plain, *play.nana])}
+    assert {(i, "review") for i in play.plain} | {(i, "rereview") for i in play.nana} == {
+        (i, stage) for i, stage in ran if stage != "escalate"}
 
 
 def test_a_rereview_with_unread_lines_does_not_send_what_stands_around_a_copied_scene_as_one(run, codex):  # noqa: F811

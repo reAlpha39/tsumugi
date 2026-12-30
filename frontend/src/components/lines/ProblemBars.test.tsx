@@ -32,3 +32,9 @@ test('nothing to show renders nothing', () => {
   const { container } = render(<ProblemBars slug="s" line={line(1)} disabled={false} onAutofix={() => {}} onChanged={() => {}} />)
   expect(container).toBeEmptyDOMElement()
 })
+
+test.each([['route_review', 'Read-through'], ['rereview', 'Re-review'], ['autofix', 'Auto-fix'], ['spot-check', 'Spot-check'], [undefined, 'Flag']])(
+  'a flag of %s is headed %s', (stage, label) => {
+    render(<ProblemBars slug="s" line={line(1, { flags: [{ stage, note: 'Check the name' }] })} disabled={false} onAutofix={() => {}} onChanged={() => {}} />)
+    expect(screen.getByRole('listitem')).toHaveTextContent(`${label}Check the name`)
+  })
