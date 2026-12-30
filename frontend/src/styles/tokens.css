@@ -249,13 +249,13 @@
   }
 }
 
-/* What stands in for data that is not here yet: nothing for 0.3 s, so a quick load never flashes it. */
+/* What stands in for data that is not here yet: nothing for 0.5 s, so a quick load never flashes it. */
 @keyframes shown-late {
   from { visibility: hidden; }
 }
 
 .shown-late {
-  animation: shown-late 0s 300ms backwards;
+  animation: shown-late 0s 500ms backwards;
 }
 
 .ja-name {

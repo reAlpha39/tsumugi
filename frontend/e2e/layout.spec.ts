@@ -479,7 +479,7 @@ test.describe('layout sweep', () => {
     }
   })
 
-  test('a long wait shows grey bars after 0.3 s, and nothing runs off the screen', async ({ page }) => {
+  test('a long wait shows grey bars after 0.5 s, and nothing runs off the screen', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const reads = { '/': '**/api/projects', '/p/layout/overview': '**/api/projects/layout/overview', '/p/layout/patch': '**/api/projects/layout/patch/readiness' }
     for (const read of Object.values(reads)) await page.route(read, () => {}) // never answered
@@ -489,7 +489,7 @@ test.describe('layout sweep', () => {
         await page.goto(path)
         const bars = page.locator('.shown-late').first()
         await expect(bars, `${path} at ${width}px`).toBeVisible()
-        expect(await bars.evaluate(el => getComputedStyle(el).animationDelay)).toBe('0.3s')
+        expect(await bars.evaluate(el => getComputedStyle(el).animationDelay)).toBe('0.5s')
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} at ${width}px`).toBeLessThanOrEqual(0)
       }
     }
