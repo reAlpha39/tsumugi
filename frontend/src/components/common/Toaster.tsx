@@ -10,8 +10,9 @@ const TONES = {
 }
 
 /**
- * The app's one stack of toasts, which answer the buttons: top-right, below the page's own header buttons and left of
- * the open line's Close button. A toast is as wide as its text, so on a phone a short one leaves "Back to list" free.
+ * The app's one stack of toasts, which answer the buttons: top-right, below the page's own header buttons and on the
+ * page's right edge. Beside a button marked `data-toast-beside` (an open line's Close) it steps left to leave it free.
+ * A toast is as wide as its text, so on a phone a short one leaves "Back to list" free.
  */
 export function Toaster() {
   const toasts = useToasts()
@@ -37,7 +38,7 @@ function Stack({ toasts }: { toasts: readonly Toast[] }) {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) update({ ...over.current, focus: false })
       }}
-      className="fixed top-16 right-18 z-[60] flex max-w-[360px] flex-col items-end gap-2 max-[720px]:top-14 max-[720px]:right-2 max-[720px]:max-w-[calc(100vw-1rem)]"
+      className="fixed top-16 right-5 min-[721px]:[body:has([data-toast-beside])_&]:right-18 z-[60] flex max-w-[360px] flex-col items-end gap-2 max-[720px]:top-14 max-[720px]:right-2 max-[720px]:max-w-[calc(100vw-1rem)]"
     >
       {toasts.map((t) => {
         const { role, Icon, border, icon } = TONES[t.tone]

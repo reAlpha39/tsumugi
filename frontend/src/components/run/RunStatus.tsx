@@ -43,7 +43,7 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
           <Check size={16} className="text-moss" aria-label="done" />
           {`All ${stages.length} stages done`}
         </span>
-        <span className="text-muted">{`${fmt(lines)} lines`}</span>
+        <span className="text-muted">{`${fmt(lines)} ${lines === 1 ? 'line' : 'lines'}`}</span>
       </>
     )
     bar = <Bar label="All stages" done={1} total={1} fill="bg-moss" />

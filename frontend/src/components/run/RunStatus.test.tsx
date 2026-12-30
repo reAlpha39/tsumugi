@@ -42,6 +42,12 @@ test('a finished run says every stage is done', () => {
   expect(screen.getByText('1,500 lines')).toBeInTheDocument()
 })
 
+test('a finished run of one line says 1 line', () => {
+  const done = stages('done').map((s) => ({ ...s, state: 'done' as const }))
+  render(<RunStatus job={job({ status: 'done', stages: done, files: [{ path: 'a.ks', total: 1, processed: 1 }] })} />)
+  expect(screen.getByText('1 line')).toBeInTheDocument()
+})
+
 test('a stopped run shows the stage it stopped in without a check', () => {
   render(<RunStatus job={job({ status: 'cancelled', finished_at: '2026-11-24T10:00:00Z', stages: stages() })} />)
   expect(screen.getByText('Review')).toHaveClass('text-ink')

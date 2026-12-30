@@ -307,6 +307,17 @@ def test_build_stale_source_is_409(client, project_slug, db_for):
     assert (r.status_code, r.json()) == (409, {"detail": "stale", "file": "scenario/first.ks"})
 
 
+def test_a_build_without_its_script_names_the_file_plainly(client, project_slug, monkeypatch):
+    path = r"C:\ws\probe\source\a.bgi"
+
+    def gone(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", path)
+
+    monkeypatch.setattr("app.patching.build", gone)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert r.status_code == 422 and r.json()["detail"] == f"No such file or directory: {path}"
+
+
 def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slug, monkeypatch, fake_tools):
     def refuses(s, n, a, cwd=None):
         raise subprocess.CalledProcessError(1, n, "", "no files")

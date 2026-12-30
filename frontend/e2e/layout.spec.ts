@@ -241,6 +241,7 @@ test.describe('layout sweep', () => {
         const said = await region.boundingBox()
         expect(said!.y).toBe(box!.y)
         expect(said!.width, 'as wide as its text').toBeLessThan(box!.width)
+        expect(width - said!.x - said!.width, 'on the right edge of the page').toBe(width === 390 ? 8 : 20)
       })
     }
   }
