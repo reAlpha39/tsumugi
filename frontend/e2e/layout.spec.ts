@@ -1,5 +1,5 @@
 import { expect, test, type Route } from '@playwright/test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sweep } from './layoutSweep.js'
@@ -44,24 +44,6 @@ test('proposal rows allow their separate title and subtitle but catch a wrapped 
   expect(problems.some(p => p.includes('wrapped proposal title'))).toBe(true)
 })
 
-test('partial seed and unsuccessful pipeline are rejected', () => {
-  expect(() => assertSeedState(true, false)).toThrow()
-  expect(() => assertSeedState(false, true)).toThrow()
-  expect(() => assertSeedState(true, true)).not.toThrow()
-  expect(() => assertSeedState(false, false)).not.toThrow()
-  expect(() => assertPipelineSuccess('failed')).toThrow()
-  expect(() => assertPipelineSuccess('cancelled')).toThrow()
-  expect(() => assertPipelineSuccess('done')).not.toThrow()
-})
-
-function assertSeedState(projectExists: boolean, ready: boolean): void {
-  if (projectExists !== ready) throw new Error('Incomplete layout seed; rerun e2e to reset the fixture')
-}
-function assertPipelineSuccess(status: string): void {
-  if (status !== 'done') throw new Error(`Layout pipeline ended with ${status}`)
-}
-const readyFile = join(tmpdir(), 'gt-e2e', 'layout-ready')
-
 test('sweep detects overflow and wrapped text while allowing the message floor', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 900 })
   await page.setContent(`<div style="width:600px">wide</div>
@@ -101,50 +83,8 @@ test('layout sweep includes Projects and all required widths', () => {
 })
 
 test.describe('layout sweep', () => {
-  test.beforeAll(async ({ browser }) => {
-    const page = await browser.newPage()
-    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    const projectExists = (await page.request.get('/api/projects/layout')).ok()
-    const ready = existsSync(readyFile)
-    assertSeedState(projectExists, ready)
-    if (ready) {
-      await page.close()
-      return
-    }
-    await page.goto('/new')
-    await page.getByLabel(/title/i).fill('Layout')
-    await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
-    await page.getByLabel('Game exe').fill('game.exe')
-    await page.getByText('More options').click()
-    await page.getByLabel('Raw scripts folder').fill(process.env.GT_FIXTURE_SCRIPTS!)
-    await page.getByRole('button', { name: 'Create project' }).click()
-    await page.getByRole('link', { name: 'Open project' }).click()
-    await expect(page).toHaveURL(/\/p\/layout\/overview$/)
-    const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
-    expect(boxSize.ok()).toBeTruthy()
-    await page.goto('/p/layout/settings/pipeline')
-    await Promise.all([
-      page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
-      page.getByLabel(/draft runner/i).selectOption('fake'),
-    ])
-    const start = await page.request.post('/api/projects/layout/pipeline', { headers: { origin: 'http://127.0.0.1:8765' }, data: { scope: {}, options: {} } })
-    expect(start.ok(), await start.text()).toBeTruthy()
-    const { id } = await start.json()
-    let status = ''
-    await expect.poll(async () => {
-      const response = await page.request.get(`/api/projects/layout/jobs/${id}`)
-      expect(response.ok()).toBeTruthy()
-      status = (await response.json()).status
-      return status
-    }, { timeout: 60000 }).not.toMatch(/^(queued|running|paused)$/)
-    assertPipelineSuccess(status)
-    const sample = await page.request.post('/api/projects/layout/spot-check/sample', { headers: { origin: 'http://127.0.0.1:8765' } })
-    expect(sample.ok()).toBeTruthy()
-    const character = await page.request.post('/api/projects/layout/characters', { headers: { origin: 'http://127.0.0.1:8765' }, data: { name_jp: '可子' } })
-    expect(character.ok()).toBeTruthy()
-    writeFileSync(readyFile, 'ready')
-    await page.close()
-  })
+  // A test can end while a faked answer still waits for the real one; its error would fail the worker's next test.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
   for (const theme of ['light', 'dark']) {
     for (const width of [896, 1440]) {
@@ -1533,6 +1473,7 @@ test.describe('layout sweep', () => {
       await page.setViewportSize({ width, height: 844 })
       await page.goto('/p/layout/reference?tab=characters')
       await setTheme(page, theme)
+      await expect(page.getByRole('link', { name: 'VNDB v17' })).toBeVisible() // the popup searches on opening only for a game it knows by then
       await page.getByRole('region', { name: 'Characters list' }).getByRole('button', { name: 'Import from VNDB' }).click()
       const dialog = page.getByRole('dialog', { name: 'Import from VNDB' })
       await expect(dialog.getByRole('radio')).toHaveCount(2)
@@ -2190,6 +2131,11 @@ test.describe('layout sweep', () => {
 
   test('the Review warning tint remains visible on its select', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout', async (route) => { // only the page sees Fluency on
+      if (route.request().method() !== 'PATCH') return route.continue()
+      const project = await (await page.request.get('/api/projects/layout')).json()
+      await route.fulfill({ json: { ...project, ...route.request().postDataJSON() } })
+    })
     await page.goto('/p/layout/settings/pipeline')
     await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
@@ -2291,46 +2237,35 @@ test.describe('layout sweep', () => {
   test('parser blocks and the add setting menu fit at both widths and themes', async ({ page }) => {
     const headers = { origin: 'http://127.0.0.1:8765' }
     await page.request.post('/api/session', { headers, data: { token: 'e2e-token' } })
-    const original = await page.request.get('/api/projects/layout')
-    expect(original.ok()).toBeTruthy()
-    const oldConfig = (await original.json()).parser_config
     const config = { speaker_tag: 'Talk.name', speaker_tag_export: false, speaker_tag_shown_after_slash: true, speaker_tag_keep: ['心の声', '女子生徒Ａ・Ｂ'], hibiki_row_cap: 61 }
-    // The layout project is Kirikiri, which refuses a macro mapping; the page sees it as Hibiki with two tags (page.request is not routed).
+    // The layout project is Kirikiri, which refuses a macro mapping; only the page sees this one, as Hibiki with two tags.
     await page.route('**/api/projects/layout', async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
       const response = await route.fetch()
       const body = await response.json()
-      await route.fulfill({ response, json: { ...body, engine: 'hibiki', parser_config: { ...body.parser_config, semantic_macros: { 一人称: 'first_person', 自分の呼び方: 'first_person' } } } })
+      await route.fulfill({ response, json: { ...body, engine: 'hibiki', parser_config: { ...config, semantic_macros: { 一人称: 'first_person', 自分の呼び方: 'first_person' } } } })
     })
-    try {
-      const saved = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: config } })
-      expect(saved.ok(), await saved.text()).toBeTruthy()
-      for (const theme of ['light', 'dark']) {
-        for (const width of [896, 1440]) {
-          await page.setViewportSize({ width, height: 900 })
-          await page.goto('/p/layout/settings/text-box')
-          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(6)
-          await expect(page.getByTestId('parser-block-semantic_macros').getByRole('textbox', { name: 'Tag 2' })).toHaveValue('自分の呼び方')
-          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
-          await page.getByRole('button', { name: '+ Add setting' }).click()
-          const menu = page.getByRole('menu', { name: 'Add a parser setting' })
-          await expect(menu).toBeVisible()
-          const bounds = await menu.evaluate((el) => {
-            const { left, right, top, bottom } = el.getBoundingClientRect()
-            return { left, right, top, bottom, width: window.innerWidth, height: window.innerHeight }
-          })
-          expect(bounds.left, `menu left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
-          expect(bounds.right, `menu right at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.width)
-          expect(bounds.top, `menu top at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
-          expect(bounds.bottom, `menu bottom at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.height)
-          await page.screenshot({ path: `/tmp/task4-parser-${theme}-${width}.png`, fullPage: true })
-        }
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/settings/text-box')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(6)
+        await expect(page.getByTestId('parser-block-semantic_macros').getByRole('textbox', { name: 'Tag 2' })).toHaveValue('自分の呼び方')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.getByRole('button', { name: '+ Add setting' }).click()
+        const menu = page.getByRole('menu', { name: 'Add a parser setting' })
+        await expect(menu).toBeVisible()
+        const bounds = await menu.evaluate((el) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          return { left, right, top, bottom, width: window.innerWidth, height: window.innerHeight }
+        })
+        expect(bounds.left, `menu left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(bounds.right, `menu right at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.width)
+        expect(bounds.top, `menu top at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(bounds.bottom, `menu bottom at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.height)
+        await page.screenshot({ path: `/tmp/task4-parser-${theme}-${width}.png`, fullPage: true })
       }
-    } finally {
-      await page.unroute('**/api/projects/layout')
-      const restored = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: oldConfig } })
-      expect(restored.ok(), await restored.text()).toBeTruthy()
     }
   })
 

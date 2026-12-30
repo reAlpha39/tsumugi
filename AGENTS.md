@@ -53,8 +53,7 @@ cd frontend && npm ci
 ```
 
 ```
-cd backend && .venv/bin/python -m pytest          # backend tests
-cd backend && .venv/bin/python -m pytest -n auto  # backend tests in parallel (1 to 2 minutes); see known-limits for the two timing-sensitive tests
+cd backend && .venv/bin/python -m pytest -n auto  # all backend tests, about 3 minutes (7 without -n auto); see known-limits for the two timing-sensitive tests
 cd frontend && npm test                           # vitest
 cd frontend && npm run build                      # tsc -b + vite build
 cd frontend && npm run lint                       # oxlint

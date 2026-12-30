@@ -11,6 +11,10 @@ process.env.GT_FIXTURE_SCRIPTS = path.join(E2E_DIR, 'scripts')
 
 export default defineConfig({
   testDir: 'e2e',
+  fullyParallel: true, // nearly every test is in one file, which would otherwise run on one worker
+  // Twice and three times the defaults: with the backend tests running beside it, pages took over 5 s to show their data.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   webServer: [
     { command: `${PY} e2e/fake_openai.py`, url: 'http://127.0.0.1:8799/health' },
     {
@@ -25,5 +29,8 @@ export default defineConfig({
     },
   ],
   use: { baseURL: 'http://127.0.0.1:8765' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'setup', testMatch: /\.setup\.ts$/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', dependencies: ['setup'], use: { ...devices['Desktop Chrome'] } },
+  ],
 })
