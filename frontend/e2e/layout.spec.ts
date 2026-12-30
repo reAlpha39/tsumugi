@@ -402,10 +402,43 @@ test.describe('layout sweep', () => {
       await page.setViewportSize({ width, height: 900 })
       for (const id of ['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs', 'settings/runners']) {
         await page.goto(`/p/layout/${id}`)
+        await page.waitForLoadState('networkidle') // the title of a page that still waits is replaced when its data lands
         const title = page.locator('.text-page').first()
         await expect(title).toBeVisible()
         const box = await title.evaluate(el => ({ left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top }))
         expect(box, `${id} at ${width}px`).toEqual({ left, top })
+      }
+    }
+  })
+
+  test('a page that still waits for its first read has its title in that place too', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const reads = { overview: 'overview', pipeline: 'jobs/latest', triage: 'lines?needs_you=true*', 'spot-check': 'spot-check', patch: 'patch/readiness' }
+    for (const read of Object.values(reads)) await page.route(`**/api/projects/layout/${read}`, () => {}) // never answered
+    for (const [width, left, top] of [[1440, 208 + 20, 20], [390, 16, 48 + 16]]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const id of Object.keys(reads)) {
+        await page.goto(`/p/layout/${id}`)
+        const title = page.locator('[aria-busy="true"] > .text-page')
+        await expect(title, id).toBeVisible()
+        const box = await title.evaluate(el => ({ left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top }))
+        expect(box, `${id} at ${width}px`).toEqual({ left, top })
+      }
+    }
+  })
+
+  test('a long wait shows grey bars after 0.3 s, and nothing runs off the screen', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const reads = { '/': '**/api/projects', '/p/layout/overview': '**/api/projects/layout/overview', '/p/layout/patch': '**/api/projects/layout/patch/readiness' }
+    for (const read of Object.values(reads)) await page.route(read, () => {}) // never answered
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const path of Object.keys(reads)) {
+        await page.goto(path)
+        const bars = page.locator('.shown-late').first()
+        await expect(bars, `${path} at ${width}px`).toBeVisible()
+        expect(await bars.evaluate(el => getComputedStyle(el).animationDelay)).toBe('0.3s')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} at ${width}px`).toBeLessThanOrEqual(0)
       }
     }
   })

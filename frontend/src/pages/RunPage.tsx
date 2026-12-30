@@ -11,7 +11,7 @@ import { useRunStream } from '../components/run/useRunStream'
 import { RUN_POLL_MS, useShellRefresh } from '../context'
 import { getProject } from '../services/api'
 import type { Progress, ProjectOut } from '../types'
-import { NoticeBox } from '../components/common/NoticeBox'
+import { PageWait } from '../components/common/PageWait'
 
 /** Whether the project names a runner for the stage (a blank name counts as none). */
 function hasRunner(project: ProjectOut, stage: string): boolean {
@@ -80,8 +80,7 @@ export function RunPage({ slug }: { slug: string }) {
 
   const failed = run.events.filter((e) => e.kind === 'failed').length
 
-  if (run.failed) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the run.</NoticeBox></div>
-  if (!run.loaded) return null
+  if (run.failed || !run.loaded) return <PageWait title="Pipeline" error={run.failed && 'Could not load the run.'} />
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:gap-3 max-[720px]:p-4">
       <RunHeader

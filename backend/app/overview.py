@@ -1,8 +1,9 @@
 """The Overview page's progress, waiting, last run, reference and files sections (read-only)."""
 
+from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
@@ -16,27 +17,27 @@ from app.translation.events import event_figures
 _LIVE = Line.status != ORPHANED
 
 
-def _segments(db: Session) -> tuple[ColumnElement[bool], dict[str, ColumnElement[bool]]]:
-    """Mutually exclusive line sets: a line in triage is in triage only, whatever its status."""
-    triage = needs_you_filter(db)
-    not_triage = triage.is_not(True)  # NULL-safe
-    sets = {
-        "triage": triage,
-        "accepted": (Line.status == "accepted") & not_triage,
-        "approved": (Line.status == "approved") & not_triage,
-        "edited": (Line.status == "reviewed") & not_triage,
-        "drafted": (Line.status == "drafted") & not_triage,
-        "untranslated": (Line.status == "untranslated") & not_triage,
-    }
-    return triage, sets
+# The status behind each segment; a line in triage is in triage only, whatever its status.
+_STATUS = {"accepted": "accepted", "approved": "approved", "edited": "reviewed", "drafted": "drafted",
+           "untranslated": "untranslated"}
+
+
+def _segment(db: Session) -> ColumnElement[str | None]:
+    """The one segment a line counts in; group by its name, "segment". A CASE asks the Triage rule once per line, but a
+    filter for each status, or the CASE itself in GROUP BY, asks it again, which took SQLite 3.50 ten times as long."""
+    by_status = [(Line.status == status, name) for name, status in _STATUS.items()]
+    return case((needs_you_filter(db), "triage"), *by_status).label("segment")
+
+
+def _done(counts: dict[str | None, int]) -> int:
+    return sum(counts.get(name, 0) for name in ("accepted", "approved", "edited"))
 
 
 def progress_segments(db: Session) -> dict[str, int]:
-    _, sets = _segments(db)
-    columns = [func.count(Line.id)] + [func.count().filter(cond) for cond in sets.values()]
-    row = db.execute(select(*columns).where(_LIVE)).one()
-    result = {"total": row[0], **dict(zip(sets, row[1:]))}
-    return {**result, "done": result["accepted"] + result["approved"] + result["edited"]}
+    query = select(_segment(db), func.count()).select_from(Line).where(_LIVE).group_by("segment")
+    counts = {name: n for name, n in db.execute(query)}
+    shown = {name: counts.get(name, 0) for name in ("triage", *_STATUS)}
+    return {"total": sum(counts.values()), **shown, "done": _done(counts)}
 
 
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
@@ -88,20 +89,14 @@ def reference(db: Session) -> dict:
 
 
 def file_rows(db: Session) -> list[dict]:
-    triage, sets = _segments(db)
-    done = sets["accepted"] | sets["approved"] | sets["edited"]
-    query = (
-        select(
-            ScriptFile.id, ScriptFile.relative_path,
-            func.count(Line.id), func.count().filter(Line.id.is_not(None), done),
-            func.count().filter(Line.id.is_not(None), triage),
-        )
-        .outerjoin(Line, (Line.file_id == ScriptFile.id) & _LIVE)
-        .group_by(ScriptFile.id)
-    )
+    query = select(Line.file_id, _segment(db), func.count()).where(_LIVE).group_by(Line.file_id, "segment")
+    by_file: defaultdict[int, dict[str | None, int]] = defaultdict(dict)
+    for file_id, name, n in db.execute(query):
+        by_file[file_id][name] = n
     rows = [
-        {"id": fid, "path": path, "lines": lines, "done": n_done, "triage": n_triage}
-        for fid, path, lines, n_done, n_triage in db.execute(query)
+        {"id": fid, "path": path, "lines": sum(by_file[fid].values()), "done": _done(by_file[fid]),
+         "triage": by_file[fid].get("triage", 0)}
+        for fid, path in db.execute(select(ScriptFile.id, ScriptFile.relative_path))
     ]
     return sorted(rows, key=lambda r: (r["triage"] == 0, r["path"]))
 

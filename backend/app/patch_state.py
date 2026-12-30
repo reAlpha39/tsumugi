@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.build_policy import (build_policy_matches, is_building, project_policy, read_errors_left_out,
@@ -52,11 +52,10 @@ def ships(db: Session) -> dict[str, int]:
         "edited": Line.status == "reviewed",
         "drafted": Line.status == "drafted",
     }
-    columns, earlier = [], []
-    for rule in rules.values():
-        columns.append(func.count().filter(rule, *earlier))
-        earlier.append(rule.is_not(True))  # NULL-safe
-    counts = dict(zip(rules, db.execute(select(*columns).select_from(Line).where(Line.status != ORPHANED)).one()))
+    first = case(*((rule, name) for name, rule in rules.items())).label("first")  # asks each rule once per line
+    query = select(first, func.count()).select_from(Line).where(Line.status != ORPHANED).group_by("first")
+    found = {name: n for name, n in db.execute(query)}
+    counts = {name: found.get(name, 0) for name in rules}
     return counts | {"english": sum(n for key, n in counts.items() if key not in ("errors", "untranslated"))}
 
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import { BusyButton } from '../components/common/BusyButton'
-import { NoticeBox } from '../components/common/NoticeBox'
+import { PageWait } from '../components/common/PageWait'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { ListDetail } from '../components/common/ListDetail'
@@ -60,7 +60,7 @@ function nextSelection(
   return nextItem?.line.id ?? null
 }
 
-export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
+export function SpotCheckPage({ slug }: { slug: string }): JSX.Element {
   const refreshRail = useShellRefresh()
   const [state, setState] = useState<SpotState | null>(null)
   const [reading, setReading] = useState(false) // on a phone: the picked line shows, not the sample
@@ -230,10 +230,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     )
   }
 
-  if (failed && !state) {
-    return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the spot-check.</NoticeBox></div>
-  }
-  if (!state) return null
+  if (!state) return <PageWait title="Spot-check" error={failed && 'Could not load the spot-check.'} />
 
   if (!state.sample) {
     if (state.pool === 0) {

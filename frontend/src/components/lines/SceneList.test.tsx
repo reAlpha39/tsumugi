@@ -16,6 +16,11 @@ test('shows progress and Triage count', () => {
   expect(screen.getByTitle('3 in Triage')).toHaveTextContent('3')
 })
 
+test('says it is loading only when the wait is long', () => {
+  render(<SceneList {...props} files={null} />)
+  expect(screen.getByText('Loading scenes…')).toHaveClass('shown-late')
+})
+
 test('find a scene filters paths case-insensitively', () => {
   render(<SceneList {...props} />)
   fireEvent.change(screen.getByPlaceholderText('Find a scene'), { target: { value: 'FIRST' } })

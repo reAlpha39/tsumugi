@@ -51,6 +51,7 @@ export function ProjectsPage() {
   const waiting = useMemo(() => waitingProjects(projects ?? []), [projects])
 
   const total = projects?.length ?? 0
+  const loading = !projects && !failed
   const [size, setSize] = usePageSize('tsumugi.projects.pageSize')
   const paged = pageOf(shown, filters.page, size)
 
@@ -67,14 +68,14 @@ export function ProjectsPage() {
         {isHost && (failed || projects?.length === 0) && (  // Settings is inside a project, and there is none to open
           <Link to="/settings/access" className="self-start text-indigo hover:underline">Host and access</Link>
         )}
-        {projects && total > 0 && (
+        {(loading || total > 0) && (
           <>
-            <Card as="section" aria-labelledby="all-projects">
+            <Card as="section" aria-labelledby="all-projects" aria-busy={loading}>
               <h2 id="all-projects" className="sr-only">All projects</h2>
-              <ProjectsToolbar counts={counts} filters={filters} searchRef={searchRef} />
-              {shown.length > 0 ? (
+              <ProjectsToolbar counts={loading ? null : counts} filters={filters} searchRef={searchRef} />
+              {loading || shown.length > 0 ? (
                 <ProjectsTable
-                  projects={paged.rows}
+                  projects={loading ? null : paged.rows}
                   query={q}
                   canDelete={hostActions}
                   onDelete={setDeleting}
@@ -110,7 +111,7 @@ export function ProjectsPage() {
                 />
               )}
             </Card>
-            {!hostActions && <NoticeBox onPage>Deleting a project works only on the machine that runs the server. {LAN_HINT}</NoticeBox>}
+            {!loading && !hostActions && <NoticeBox onPage>Deleting a project works only on the machine that runs the server. {LAN_HINT}</NoticeBox>}
           </>
         )}
       </main>

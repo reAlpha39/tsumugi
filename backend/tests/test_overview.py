@@ -2,9 +2,13 @@ import os
 from pathlib import Path
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from sqlalchemy import event
+
 from app.db.models import Character, GlossaryEntry, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
 from app.importer import ORPHANED
 from app.overview import file_rows, last_run, progress_segments, reference, waiting
+from app.patch_state import ships
 
 T = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -39,6 +43,33 @@ def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
     s = progress_segments(db)
     assert (s["triage"], s["drafted"], s["accepted"], s["done"], s["untranslated"]) == (1, 0, 1, 1, 5)
     assert s["total"] == 7
+
+
+@pytest.mark.parametrize("count", [progress_segments, file_rows, ships])
+def test_a_count_asks_the_triage_rule_once_per_line(count, db, imported_lines):
+    """Asked again for every status, it made each of these queries ten times slower on SQLite 3.50."""
+    asked = []
+
+    def note(_conn, _cursor, sql, *_rest):
+        asked.append(sql.count("json_array_length"))
+
+    event.listen(db.get_bind(), "before_cursor_execute", note)
+    try:
+        count(db)
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", note)
+    assert sum(asked) == 1
+
+
+def test_a_line_of_no_known_status_still_counts_in_the_totals(db, imported_lines):
+    line = imported_lines[0]
+    before = progress_segments(db)
+    line.status = "other"
+    db.flush()
+    after = progress_segments(db)
+    assert after == before | {"untranslated": before["untranslated"] - 1}
+    row = next(r for r in file_rows(db) if r["id"] == line.file_id)
+    assert (row["lines"], row["done"], row["triage"]) == (len([x for x in imported_lines if x.file_id == line.file_id]), 0, 0)
 
 
 def test_a_translation_only_on_an_orphaned_line_has_no_patch_item(db, imported_lines, tmp_path):

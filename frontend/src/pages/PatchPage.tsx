@@ -9,7 +9,9 @@ import { useLatestReply } from '../components/reference/useLatestReply'
 import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
+import { Card } from '../components/common/Card'
 import { NoticeBox } from '../components/common/NoticeBox'
+import { WaitBars } from '../components/common/WaitBars'
 import { showError, showSuccess } from '../components/common/toast'
 
 type Action = 'build' | 'install' | 'uninstall' | 'launch'
@@ -17,6 +19,28 @@ type Failure = PatchFailure & { action: Action }
 
 const DONE: Record<Action, string> = { build: 'Patch built.', install: 'Patch installed.', uninstall: 'Patch uninstalled.', launch: 'Game started.' }
 const FAILED: Record<Action, string> = { build: 'The build failed.', install: 'The install failed.', uninstall: 'The uninstall failed.', launch: 'The game did not start.' }
+
+const PAGE = 'flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4'
+const TITLE = <h1 className="whitespace-nowrap text-page font-semibold">Patch</h1>
+const PAIR = 'grid grid-cols-1 gap-3.5 @min-[760px]:grid-cols-2'
+const CARD_WAIT = 'flex min-h-[242px] min-w-0 flex-col gap-4 px-5 py-[18px]' // the height both cards usually get
+
+/** The two cards before their data. No buttons: which of them apply is part of the data. */
+function CardsWait() {
+  return (
+    <div className="@container">
+      <div className={PAIR}>
+        <Card as="section" className={CARD_WAIT}>
+          <WaitBars rows={4} className="mt-2" />
+        </Card>
+        <Card as="section" className={CARD_WAIT}>
+          <h2 className="text-[18px] font-semibold leading-[26px]">Game</h2>
+          <WaitBars rows={4} />
+        </Card>
+      </div>
+    </div>
+  )
+}
 
 function PatchScreen({ slug }: { slug: string }) {
   const engine = useContext(EngineContext)
@@ -76,8 +100,14 @@ function PatchScreen({ slug }: { slug: string }) {
     setBusy(false)
   }
 
-  if (loadFailed && !readiness) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the patch readiness.</NoticeBox></div>
-  if (!readiness) return null
+  if (!readiness) {
+    return (
+      <div aria-busy={!loadFailed} className={PAGE}>
+        {TITLE}
+        {loadFailed ? <NoticeBox tone="error">Could not load the patch readiness.</NoticeBox> : <CardsWait />}
+      </div>
+    )
+  }
 
   const { build, install, errors } = readiness
   const buildFailed = failure?.action === 'build' ? failure : null
@@ -91,10 +121,10 @@ function PatchScreen({ slug }: { slug: string }) {
   const filled: Step | null = buildFailed ? (buildFailed.fix ? null : 'build') : allowed[next] ? next : null
 
   return (
-    <div className="flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4">
-      <h1 className="whitespace-nowrap text-page font-semibold">Patch</h1>
+    <div className={PAGE}>
+      {TITLE}
       <div className="@container flex flex-col gap-3.5">
-        <div className="grid grid-cols-1 gap-3.5 @min-[760px]:grid-cols-2">
+        <div className={PAIR}>
           <BuildCard
             slug={slug}
             readiness={readiness}

@@ -1,4 +1,5 @@
 import hashlib
+import threading
 
 import pytest
 
@@ -146,6 +147,22 @@ def test_project_out_and_list(client, project_slug):
     assert "installed_patch_sha256" not in listed and listed["installed_patch_name"] is None
     assert "dump_state" not in listed
     assert client.get("/api/projects/nope").status_code == 404
+
+
+def test_the_list_counts_several_projects_at_once_and_keeps_their_order(client, sample_game, monkeypatch):
+    """In a row, 54 projects took half a second, and every new one added to it."""
+    for title in ("Beta", "Alpha", "Gamma"):
+        body = {"title": title, "game_path": str(sample_game), "game_exe": "game.exe"}
+        assert client.post("/api/projects", json=body).status_code == 201
+    together = threading.Barrier(3, timeout=10)  # breaks unless three counts are under way at the same time
+    count = projects_api.project_out
+
+    def counted(*args, **kwargs):
+        together.wait()
+        return count(*args, **kwargs)
+
+    monkeypatch.setattr(projects_api, "project_out", counted)
+    assert [p["id"] for p in client.get("/api/projects").json()] == ["alpha", "beta", "gamma"]
 
 
 def test_create_records_the_detected_engine(client, sample_game):

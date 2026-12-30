@@ -5,7 +5,8 @@ import type { UseListFilters } from './useListFilters'
 import { SELECT } from '../common/controls'
 
 interface ProjectsToolbarProps {
-  counts: Record<StatusFilter, number>
+  /** Null while the list loads: the filters stand without a count. */
+  counts: Record<StatusFilter, number> | null
   filters: UseListFilters
   searchRef: RefObject<HTMLInputElement | null>
 }
@@ -35,8 +36,8 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
       </div>
       <div className="ml-auto grid w-[min(100%,23rem)] grid-cols-2 gap-2 max-[720px]:ml-0 max-[720px]:w-full max-[720px]:grid-cols-3">
         <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} w-full min-w-0`}>
-          {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
-            <option key={t.key} value={t.key}>{t.label} {counts[t.key]}</option>
+          {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || (counts?.[t.key] ?? 0) > 0).map((t) => (
+            <option key={t.key} value={t.key}>{counts ? `${t.label} ${counts[t.key]}` : t.label}</option>
           ))}
         </select>
         <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} w-full min-w-0`}>
