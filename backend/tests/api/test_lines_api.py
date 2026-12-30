@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from app.db.models import AiResponse, Job, Line, Revision, ScriptFile
+from app.db.models import AiResponse, GlossaryEntry, Job, Line, Revision, ScriptFile
 from app.qc.rules import reimport_message
 from app.queries import fluency_failed_line_ids, line_id_in, review_failed_line_ids
 from tests.fakes import FakeRunner
@@ -607,6 +607,7 @@ def test_needs_you_counts_count_each_group_once_per_line(client, project_slug, d
             {"key": "orphaned", "label": "Orphaned", "count": 1},
             {"key": "reimport-needed", "label": "Re-import needed", "count": 1},
         ],
+        "terms": [],
     }
 
 
@@ -648,7 +649,7 @@ def test_counts_agree_with_the_filter_and_the_project_progress(client, project_s
 
 def test_counts_of_an_empty_queue(client, project_slug):
     counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
-    assert counts == {"total": 0, "groups": []}
+    assert counts == {"total": 0, "groups": [], "terms": []}
     filtered = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "flag"}).json()
     assert filtered == {"total": 0, "items": []}
 
@@ -730,6 +731,49 @@ def test_qc_warnings_have_labels_and_groups(client, project_slug, db_for):
 
     too_long = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "too-long"}).json()
     assert [i["id"] for i in too_long["items"]] == [items[2]["id"]]
+
+
+def seed_terms(client, project_slug, db_for):
+    """Lines 0 to 2 wait on 兄さん, line 2 on 縁側 too, line 3 on a term with no entry any more; line 4 is approved."""
+    ids = [i["id"] for i in client.get(f"/api/projects/{project_slug}/lines").json()["items"]]
+    keys = {0: ["兄さん"], 1: ["兄さん"], 2: ["縁側", "兄さん"], 3: ["昔"], 4: ["縁側"]}
+    with db_for(project_slug) as db:
+        entries = [GlossaryEntry(source_term="縁側", target_term="veranda"), GlossaryEntry(source_term="兄さん", target_term="Nii-san", category="person")]
+        db.add_all(entries)
+        for at, terms in keys.items():
+            line = db.get(Line, ids[at])
+            line.status, line.translation, line.qc_status = "approved" if at == 4 else "drafted", "x", "warning"
+            line.qc_issues = [{"rule": "GLOSSARY_CONSISTENCY", "message": f"Glossary: {t} should be Y", "severity": "warning", "key": t}
+                              for t in terms]
+        other = db.get(Line, ids[5])  # another rule's key is not a term
+        other.status, other.translation, other.qc_status = "drafted", "x", "warning"
+        other.qc_issues = [{"rule": "BOX_OVERFLOW", "message": "Wraps", "severity": "warning", "key": "兄さん"}]
+        db.commit()
+        return ids, {e.source_term: e.id for e in entries}
+
+
+def test_counts_list_the_glossary_terms_that_hold_lines_back(client, project_slug, db_for):
+    _, entry_ids = seed_terms(client, project_slug, db_for)
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
+    assert counts["terms"] == [
+        {"term": "兄さん", "count": 3, "entry_id": entry_ids["兄さん"], "target": "Nii-san", "category": "person"},
+        {"term": "昔", "count": 1, "entry_id": None, "target": None, "category": None},
+        {"term": "縁側", "count": 1, "entry_id": entry_ids["縁側"], "target": "veranda", "category": "other"},
+    ]
+
+
+def test_a_term_lists_the_lines_it_holds_back(client, project_slug, db_for):
+    ids, _ = seed_terms(client, project_slug, db_for)
+    for term, expected in {"兄さん": ids[:3], "縁側": [ids[2]], "昔": [ids[3]], "無": []}.items():
+        params = {"needs_you": "true", "reason": "glossary", "term": term}
+        body = client.get(f"/api/projects/{project_slug}/lines", params=params).json()
+        assert ([i["id"] for i in body["items"]], body["total"]) == (expected, len(expected)), term
+
+
+def test_a_term_needs_the_glossary_reason(client, project_slug):
+    for params in ({"term": "兄さん"}, {"term": "兄さん", "needs_you": "true"}, {"term": "兄さん", "needs_you": "true", "reason": "flag"}):
+        res = client.get(f"/api/projects/{project_slug}/lines", params=params)
+        assert (res.status_code, res.json()["detail"]) == (422, "term needs the glossary reason")
 
 
 def test_edit_clears_qc_ignored(client, project_slug, db_for):

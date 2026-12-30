@@ -194,3 +194,15 @@ def test_matching_stays_strict_by_default():
 
 def test_a_target_of_only_hyphens_does_not_match_everything_when_hyphens_are_optional():
     assert not target_mentioned("thanks, oneesan", "-", hyphen_optional=True)
+
+
+def test_a_suffix_target_matches_after_the_name_it_hangs_on():
+    for text in ("touko-nee-san, it's been a while", "-nee-san", "touko neesan"):
+        assert target_mentioned(text, "-nee-san", hyphen_optional=True), text
+    assert target_mentioned("menoa-chan", "-chan")
+
+
+def test_a_suffix_target_still_ends_where_it_ends_and_its_joined_spelling_is_a_whole_word():
+    assert not target_mentioned("touko-nee-sandal", "-nee-san", hyphen_optional=True)
+    assert not target_mentioned("thanks, oneesan", "-nee-san", hyphen_optional=True)
+    assert not target_mentioned("touko-nee", "-nee-san", hyphen_optional=True)

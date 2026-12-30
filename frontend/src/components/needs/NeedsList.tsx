@@ -67,6 +67,8 @@ export interface NeedsListProps {
   filter: string
   onFilter: (key: string) => void
   chipsNote?: string
+  /** A second, narrower filter under the chips. */
+  subFilter?: ReactNode
   badge?: (line: LineOut) => { label: string; tone: PillTone } | null
   footer?: ReactNode
   filterLabel?: string
@@ -82,6 +84,7 @@ export function NeedsList({
   filter,
   onFilter,
   chipsNote,
+  subFilter,
   badge = defaultBadge,
   footer,
   filterLabel = 'Filter by reason',
@@ -90,6 +93,7 @@ export function NeedsList({
     <Card className="flex min-h-0 flex-col overflow-hidden">
       <div className="border-b border-rule p-3">
         <FilterChips label={filterLabel} chips={chips} active={filter} onChange={onFilter} />
+        {subFilter}
         {chipsNote && <p className="mt-2 text-meta text-muted">{chipsNote}</p>}
       </div>
       <ScrollRegion label="Queue" className="flex-1">

@@ -468,6 +468,53 @@ test.describe('layout sweep', () => {
     })
   }
 
+  test('Triage lists glossary lines by term, opens the entry on the tab that holds it, and Back returns to the term', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const real = (await (await page.request.get('/api/projects/layout/lines?limit=1')).json()).items[0]
+    const long = '秤事'.repeat(10)
+    const terms = [
+      { term: long, count: 2, entry_id: 1, target: 'Hakarigoto '.repeat(6).trim(), category: 'concept' },
+      { term: '兄さん', count: 1, entry_id: 2, target: 'Nii-san', category: 'person' },
+    ]
+    const entries = terms.map((t) => ({ id: t.entry_id, source_term: t.term, target_term: t.target, category: t.category, notes: '', kind: 'fixed', source_exclusions: [], note_count: 0, forms: [], owner_ids: [], name_kind: null }))
+    await page.route('**/api/projects/layout/glossary', route => route.fulfill({ json: entries }))
+    const made = (id: number) => ({ ...real, id, ordinal: id, translation: `English ${id}`, status: 'drafted', qc_status: 'warning', qc_issues: [], reasons: ['Glossary'] })
+    const asked: (string | null)[] = []
+    await page.route('**/api/projects/layout/triage/counts', route => route.fulfill({ json: { total: 3, groups: [{ key: 'glossary', label: 'Glossary', count: 3 }], terms } }))
+    await page.route('**/api/projects/layout/lines?*', route => {
+      const term = new URL(route.request().url()).searchParams.get('term')
+      asked.push(term)
+      const ids = term === long ? [901, 902] : term ? [903] : [901, 902, 903]
+      return route.fulfill({ json: { total: ids.length, items: ids.map(made) } })
+    })
+    await page.route(/\/lines\/90\d\/detail$/, route => {
+      const id = Number(route.request().url().match(/90\d/)![0])
+      const key = id === 903 ? '兄さん' : long
+      return route.fulfill({ json: { line: made(id), before: [], after: [], reasons: [{ kind: 'qc', label: 'Glossary', message: `Glossary: ${key} should be X`, rule: 'GLOSSARY_CONSISTENCY', key, severity: 'warning' }] } })
+    })
+    await page.route(/\/lines\/90\d\/history$/, route => route.fulfill({ json: { entries: [] } }))
+    for (const width of [390, 896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/p/layout/triage')
+      await page.getByRole('button', { name: 'Glossary 3' }).click()
+      const select = page.getByRole('combobox', { name: 'Term' })
+      for (const [term, lines, tab] of [[long, 2, 'Glossary'], ['兄さん', 1, 'Characters']] as const) {
+        await select.selectOption(term)
+        await expect(page.getByText(`${lines} waiting`)).toBeVisible()
+        expect(asked.at(-1)).toBe(term)
+        if (width === 390) await page.getByRole('region', { name: 'Queue' }).getByRole('button').first().click()
+        const link = page.getByRole('link', { name: `Open in ${tab}: ${term}` })
+        await expect(link).toBeVisible()
+        expect(await sweep(page), `${width} ${tab}`).toEqual([])
+        await link.click()
+        await expect(page.getByRole('region', { name: `${tab} detail` }).getByText(term).first()).toBeVisible()
+        await page.goBack()
+        await expect(select).toHaveValue(term)
+        expect(asked.at(-1)).toBe(term)
+      }
+    }
+  })
+
   test.describe('the keyboard in Triage', () => {
     /** Three lines to triage, made from the seeded one; an approval takes 150 ms and changes nothing on the server. */
     const threeLines = async (page: PwPage) => {

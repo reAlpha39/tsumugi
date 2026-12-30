@@ -158,7 +158,7 @@ export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDet
 }
 
 export function needsCounts(total: number, groups: NeedsGroup[] = []): NeedsCounts {
-  return { total, groups }
+  return { total, groups, terms: [] }
 }
 
 let historyCounter = 1

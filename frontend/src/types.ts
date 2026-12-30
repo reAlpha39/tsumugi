@@ -230,6 +230,7 @@ export interface LinesParams {
   needs_you?: boolean
   agent?: boolean
   reason?: string
+  term?: string
   source?: string
   character_id?: number
   /** Comma-joined line ids. */
@@ -250,9 +251,19 @@ export interface NeedsGroup {
   count: number
 }
 
+/** A glossary term that holds queue lines back. A term whose entry is gone has none of the last three. */
+export interface NeedsTerm {
+  term: string
+  count: number
+  entry_id: number | null
+  target: string | null
+  category: GlossaryCategory | null
+}
+
 export interface NeedsCounts {
   total: number
   groups: NeedsGroup[]
+  terms: NeedsTerm[]
 }
 
 export interface FileOut {

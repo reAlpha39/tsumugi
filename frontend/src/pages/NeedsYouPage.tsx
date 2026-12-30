@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { Chip } from '../components/common/FilterChips'
 import { LeaveGuard } from '../components/common/LeaveGuard'
 import { ListDetail } from '../components/common/ListDetail'
 import { NoticeBox } from '../components/common/NoticeBox'
+import { SELECT } from '../components/common/controls'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
 import { QcRecheck } from '../components/needs/QcRecheck'
 import { RUN_POLL_MS, useShellRefresh } from '../context'
 import { getLines, getNeedsCounts, getProject } from '../services/api'
-import type { LineOut, LinesParams, NeedsCounts, ProjectOut } from '../types'
+import type { LineOut, NeedsCounts, ProjectOut } from '../types'
+
+const GLOSSARY = 'glossary'
 
 // The list and the selection live in one value, so every update (a load, a key, a finished action) is one
 // functional step on the latest state and overlapping actions cannot overwrite each other.
@@ -45,12 +48,17 @@ function without(queue: Queue | null, lineId: number): Queue | null {
 /** The queue of lines the agents left for the person, and the one selected, side by side. */
 export function NeedsYouPage({ slug }: { slug: string }) {
   const refreshRail = useShellRefresh()
+  // The filter stands in the address, so Back from a glossary entry returns to it.
+  const [params, setParams] = useSearchParams()
+  const picked = params.get('reason') ?? 'all'
+  const term = (picked === GLOSSARY && params.get('term')) || ''
+  const filterBy = (reason: string, byTerm = '') =>
+    setParams({ ...(reason !== 'all' && { reason }), ...(byTerm && { term: byTerm }) }, { replace: true })
   const [queue, setQueue] = useState<Queue | null>(null)
   const [reading, setReading] = useState(false) // on a phone: the picked line shows, not the queue
   const [failed, setFailed] = useState(false)
   const [reads, setReads] = useState(0)
   const [accepted, setAccepted] = useState<number | null>(null)
-  const [picked, setPicked] = useState('all')
   const [counts, setCounts] = useState<NeedsCounts | null>(null)
   const [countsFailed, setCountsFailed] = useState(false)
   const [countReads, setCountReads] = useState(0)
@@ -70,8 +78,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
 
   useEffect(() => {
     let current = true
-    const params: LinesParams = picked === 'all' ? { needs_you: true } : { needs_you: true, reason: picked }
-    getLines(slug, params).then(
+    getLines(slug, { needs_you: true, ...(picked !== 'all' && { reason: picked }), ...(term && { term }) }).then(
       (page) => {
         if (!current) return
         setQueue((prev) => loaded(prev, page.items, page.total))
@@ -82,7 +89,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     return () => {
       current = false
     }
-  }, [slug, reads, picked])
+  }, [slug, reads, picked, term])
 
   useEffect(() => {
     let current = true
@@ -91,11 +98,6 @@ export function NeedsYouPage({ slug }: { slug: string }) {
         if (!current) return
         setCounts(data)
         setCountsFailed(false)
-        setPicked((prev) => {
-          if (prev === 'all') return prev
-          const hasGroup = data.groups.some((g) => g.key === prev && g.count > 0)
-          return hasGroup ? prev : 'all'
-        })
       },
       () => {
         if (!current) return
@@ -106,6 +108,14 @@ export function NeedsYouPage({ slug }: { slug: string }) {
       current = false
     }
   }, [slug, countReads])
+
+  // A group or a term with no line left gives way to the wider list, for good: the address drops it.
+  const groupGone = counts !== null && picked !== 'all' && !counts.groups.some((g) => g.key === picked && g.count > 0)
+  const termGone = counts !== null && term !== '' && !counts.terms.some((t) => t.term === term)
+  useEffect(() => {
+    if (groupGone) setParams({}, { replace: true })
+    else if (termGone) setParams({ reason: GLOSSARY }, { replace: true })
+  }, [groupGone, termGone, setParams])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- reads the next window when the loaded one is used up
@@ -229,8 +239,16 @@ export function NeedsYouPage({ slug }: { slug: string }) {
             onSelect={select}
             chips={chips}
             filter={picked}
-            onFilter={setPicked}
+            onFilter={filterBy}
             chipsNote={chipsNote}
+            subFilter={picked === GLOSSARY && counts && counts.terms.length > 0 && (
+              <select aria-label="Term" className={`${SELECT} mt-2 w-full`} value={term} onChange={(e) => filterBy(GLOSSARY, e.target.value)}>
+                <option value="">All terms</option>
+                {counts.terms.map((t) => (
+                  <option key={t.term} value={t.term}>{`${t.count} ${t.term}${t.target ? `: ${t.target}` : ''}`}</option>
+                ))}
+              </select>
+            )}
           />}
           detail={queue.selected !== null ? (
             <NeedsDetail
@@ -240,6 +258,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
               onDraft={(text) => handleDraft(queue.selected!, text)}
               onDone={leaveQueue}
               onRetranslated={retranslated}
+              terms={counts?.terms}
             />
           ) : null}
         />
