@@ -235,8 +235,12 @@ def tag_person_rows(db: Session) -> tuple[int, int]:
 def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
     """A function that says whether a scan term is covered as a name (True: drop it). A name with one owner, an
     address form and anything holding a name key are covered; a surname two characters share, and a family compound
-    such as 常坂家 (a family part and no name after it), stay candidates."""
+    such as 常坂家 (a family part and no name after it), stay candidates. A role tag (`is_description`) covers its own
+    word only: a fawn that speaks as 子鹿 must not hide the shop 子鹿商店."""
+    from app.translation.name_conflicts import is_description  # here: name_conflicts -> proposals -> person_names cycles
+
     keys = name_keys(characters)
+    person_keys = name_keys([c for c in characters if not is_description(c)])
     starts: set[str] = set()
     for character in characters:
         parts = _parts(character.name_jp)
@@ -247,7 +251,7 @@ def name_term_filter(characters: Sequence[Character]) -> Callable[[str], bool]:
         found = owners(term, characters)
         if found:
             return bool(strip_honorifics(term)[1]) or len(found) == 1
-        if not any(key in term for key in keys):
+        if not any(key in term for key in person_keys):
             return False
         if not _ALL_KANJI.fullmatch(term):
             return True
