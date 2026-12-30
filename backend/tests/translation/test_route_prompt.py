@@ -252,7 +252,7 @@ def test_a_story_over_the_limit_loses_its_furthest_scripts_first():
 # --- the answers ---
 
 
-READ = Reply("", "Read with the route", {"action": "keep"})
+READ = Reply("", "Read-through: nothing to change.", {"action": "keep"})
 
 
 def change(kind="meaning", text="She left.", note="wrong person"):
@@ -270,18 +270,18 @@ def test_a_change_is_a_rewrite_and_the_rest_was_read():
     assert parse_answer(reply, (1, 2, 3, 4)) == {1: rewrite, 2: rewrite, 3: rewrite, 4: READ}
 
 
-@pytest.mark.parametrize("text", ["She left.", ""])
-def test_a_wording_change_is_not_used(text):
+@pytest.mark.parametrize("text, shown", [(" She left.", " Suggested: She left."), ("", ""), (None, "")])
+def test_a_wording_change_is_not_used(text, shown):
     reply = json.dumps({"1": change(kind="wording", text=text, note="closer to the Japanese")})
     assert parse_answer(reply, (1,)) == {
-        1: Reply("", "Wording change not used: closer to the Japanese", {"action": "keep"})
-    }
+        1: Reply("", f"Read-through: style suggestion, not used. closer to the Japanese.{shown}", {"action": "keep"})}
 
 
 @pytest.mark.parametrize("entry", [change(text=" "), change(text=None), {"kind": "meaning"}, {}, None, "Hm", ["x"]])
 def test_an_entry_without_a_text_is_a_flag_with_a_note(entry):
     reply = parse_answer(json.dumps({"1": entry}), (1,))[1]
-    assert reply.extra == {"action": "flag"} and reply.note
+    assert reply.extra == {"action": "flag"}
+    assert reply.note.startswith("Read-through wanted a change but gave no new text.")
 
 
 def test_a_flag_keeps_the_reason():
@@ -291,8 +291,8 @@ def test_a_flag_keeps_the_reason():
 @pytest.mark.parametrize("note", ["", " ", None, 3])
 def test_a_change_without_a_reason_says_so(note):
     replies = parse_answer(json.dumps({"1": change(note=note), "2": change(kind="wording", note=note)}), (1, 2))
-    assert replies[1].text == "She left." and "no reason" in replies[1].note
-    assert replies[2].note.startswith("Wording change not used: ") and "no reason" in replies[2].note
+    assert (replies[1].text, replies[1].note) == ("She left.", "Read-through gave no reason.")
+    assert replies[2].note == "Read-through: style suggestion, not used. Suggested: She left."
 
 
 def test_ids_of_other_messages_are_ignored_beside_one_of_this_message():

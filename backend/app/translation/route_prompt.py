@@ -78,10 +78,10 @@ TERMS_NOTE = """\
 (A flexible entry gives the usual word; its note says when another wording is right. Both are correct English here, \
 so neither is a reason to change a line that follows the note.)"""
 
-READ_NOTE = "Read with the route"
-WORDING_NOTE = "Wording change not used: "
-NO_REASON = "The session gave no reason."
-NO_TEXT = "The session wanted a change but gave no text."
+READ_NOTE = "Read-through: nothing to change."
+WORDING_NOTE = "Read-through: style suggestion, not used."
+NO_REASON = "Read-through gave no reason."
+NO_TEXT = "Read-through wanted a change but gave no new text."
 
 
 class Row(NamedTuple):
@@ -265,12 +265,14 @@ def _changed(value: object) -> Reply:
         return _reply("keep", READ_NOTE)
     entry = value if isinstance(value, dict) else {}
     text, note = entry.get("text"), entry.get("note")
-    reason = note.strip() if isinstance(note, str) and note.strip() else NO_REASON
+    reason = note.strip() if isinstance(note, str) else ""
+    why = f" {reason.rstrip('.')}." if reason else ""
+    has_text = isinstance(text, str) and bool(text.strip())
     if str(entry.get("kind")).strip().lower() == "wording":
-        return _reply("keep", f"{WORDING_NOTE}{reason}")
-    if not isinstance(text, str) or not text.strip():
-        return _reply("flag", f"{NO_TEXT} {reason}")
-    return _reply("rewrite", reason, text)
+        return _reply("keep", f"{WORDING_NOTE}{why}" + (f" Suggested: {text.strip()}" if has_text else ""))
+    if not has_text:
+        return _reply("flag", f"{NO_TEXT}{why}")
+    return _reply("rewrite", reason or NO_REASON, text)
 
 
 def parse_answer(reply: str, ids: tuple[int, ...]) -> dict[int, Reply]:

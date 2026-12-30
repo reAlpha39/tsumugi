@@ -1,6 +1,7 @@
 """What a Route review session hears about a script's lines, read from the database: the rows, the start with the story
 so far, and what stopped a line. Nothing the content guard keeps from Codex is in any of it."""
 
+import re
 from collections import defaultdict
 from collections.abc import Collection
 from typing import NamedTuple
@@ -20,6 +21,10 @@ from app.translation.explicit import GuardRow, is_sexual, kept_out
 from app.translation.route_prompt import CODEX_TOKENS, Row, Scripts, start_text, story_text, tokens
 from app.translation.route_start import characters_text, glossary_text
 
+FLAGGED_BY = {"draft": "Draft", "review": "Review", "fluency": "Fluency", "autofix": "Auto-fix", "escalate": "Escalate",
+              "spot-check": "Your spot check"}
+_REFUSED = re.compile(r"(?:Dropped (?P<lost>.+?)|New form refused: (?P<form>.+?)); proposed: (?P<text>.*)", re.DOTALL)
+_LOST = re.compile(r"(?:^|, )(?:glossary term|standalone honorific|honorific|placeholder) ")
 START_TOKENS = 100_000  # the longest start a session gets, Codex's own part included (tested: 99,519)
 DOUBT = "an earlier step was not sure of this line"
 
@@ -89,7 +94,26 @@ def start_of(db: Session, project: Project, line_ids: frozenset[int], story: Scr
 
 
 def why_stopped(line: Line, *, guard: bool) -> str:
-    """The line's QC issues and what its flags say. A note can quote English, so the guard judges each text."""
+    """For the session: the line's QC issues and what its flags say, in the words the closing message was tested with.
+    A note can quote English, so the guard judges each text. A person reads `earlier_problem`."""
     texts = [issue.get("message") or qc_label(issue) for issue in line.qc_issues or []]
     texts += [flag.get("note") or DOUBT for flag in line.flags or [] if flag.get("kind") != BLOCKED_KIND]
     return "; ".join(dict.fromkeys(DOUBT if guard and is_sexual(text) else text for text in texts)) or DOUBT
+
+
+def _flag_text(flag: dict) -> str:
+    note, name = flag.get("note"), FLAGGED_BY.get(flag.get("stage"))
+    if not note:
+        return DOUBT
+    if refused := _REFUSED.fullmatch(note):  # what `apply_fluency` writes when its guard stops a rewrite
+        lost = " and ".join(f'"{word}"' for word in dict.fromkeys(_LOST.split(refused["lost"] or "")) if word)
+        what = f"dropped {lost}, so it was refused" if lost else f"was refused ({refused['form']})"
+        return f"Fluency's new English {what}: {refused['text']}"
+    return note if name is None or note.startswith("Read-through") else f"{name} flagged it: {note}"
+
+
+def earlier_problem(line: Line) -> str:
+    """For a person: what stopped the line before Read-through looked at it again, and which step that was."""
+    texts = [issue.get("message") or qc_label(issue) for issue in line.qc_issues or []]
+    texts = [f"{text.removeprefix('Glossary: ')} (glossary)" if text.startswith("Glossary: ") else text for text in texts]
+    return "; ".join(dict.fromkeys([*texts, *map(_flag_text, line.flags or [])])) or DOUBT
