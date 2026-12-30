@@ -30,7 +30,7 @@ describe('constants', () => {
     expect(STATUS_TABS.map((t) => t.key)).toEqual(['all', 'waiting', 'running', 'progress', 'new', 'done'])
     expect(STATUS_TABS.map((t) => t.label)).toEqual([
       'All',
-      'Waiting on you',
+      'Waiting for you',
       'Running',
       'In progress',
       'Not started',

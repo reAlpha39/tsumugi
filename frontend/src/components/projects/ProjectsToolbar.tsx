@@ -29,7 +29,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
               set({ q: '' })
             }
           }}
-          className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-8 text-body text-ink [&::-webkit-search-cancel-button]:appearance-none"
+          className="h-8 w-full rounded-control border border-field bg-input pl-7.5 pr-8 text-body text-ink [&::-webkit-search-cancel-button]:appearance-none"
         />
         {q ? <button type="button" aria-label="Clear search" onClick={() => { set({ q: '' }); searchRef.current?.focus() }} className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-ink"><X size={16} aria-hidden="true" /></button> : <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>

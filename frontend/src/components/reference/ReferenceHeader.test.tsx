@@ -64,6 +64,21 @@ test('Accept all waiting is disabled when nothing can be accepted, and every but
   expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
 })
 
+test.each([
+  ['Reference runs', stateOf({ job: job({ status: 'running' }) }), 'Reference is running'],
+  ['only entries wait that it leaves alone', stateOf({ accept_all: 0 }), 'What is waiting must be decided one by one'],
+  ['nothing waits', stateOf({ accept_all: 0, tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 0 } }), 'Nothing is waiting'],
+])('Accept all waiting says why it is off when %s', (_when, state, title) => {
+  setup(state)
+  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toHaveAttribute('title', title)
+})
+
+test('Accept all waiting has no tooltip while it can be pressed', () => {
+  setup(stateOf())
+  expect(screen.getByRole('button', { name: 'Accept all waiting' })).not.toHaveAttribute('title')
+})
+
 test('the More menu shows both counts, focuses its first enabled item and closes on Escape back to More', async () => {
   const user = userEvent.setup()
   const props = setup(stateOf())

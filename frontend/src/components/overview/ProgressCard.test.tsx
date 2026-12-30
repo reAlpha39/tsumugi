@@ -7,7 +7,7 @@ const progress = (over: Partial<OverviewProgress> = {}): OverviewProgress => ({ 
 
 test('shows done of total, every legend count and bar widths that follow the counts', () => {
   const { container } = render(<ProgressCard progress={progress()} />)
-  expect(screen.getByRole('heading', { level: 3, name: 'Progress' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Progress' })).toBeInTheDocument()
   expect(screen.getByText('8 of 10 lines')).toBeInTheDocument()
   const legend = screen.getByRole('list')
   for (const [label, count] of [['Accepted', '5'], ['Approved', '2'], ['Edited', '1'], ['In Triage', '1'], ['Drafted', '1'], ['Untranslated', '0']]) {

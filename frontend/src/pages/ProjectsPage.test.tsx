@@ -123,24 +123,24 @@ test('the list is on a card and the theme switch is in the header', async () => 
   expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
 })
 
-test('the header button opens Waiting on you with a row per project', async () => {
+test('the header button opens Waiting for you with a row per project', async () => {
   const user = userEvent.setup()
   const running = named('a', 'Runner')
   running.last_run = { id: 1, status: 'running', created_at: '2026-11-03T14:02:00', finished_at: null }
   const triage = named('b', 'Triager', {}, { needs_you: 2 })
   mount([running, triage])
-  const button = await screen.findByRole('button', { name: 'Waiting on you, 2 projects' })
-  expect(screen.queryByRole('region', { name: 'Waiting on you' })).not.toBeInTheDocument()
+  const button = await screen.findByRole('button', { name: 'Waiting for you, 2 projects' })
+  expect(screen.queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument()
   await user.click(button)
-  const waiting = screen.getByRole('region', { name: 'Waiting on you' })
+  const waiting = screen.getByRole('region', { name: 'Waiting for you' })
   expect(within(waiting).getByRole('link', { name: 'Running 14:02' })).toHaveAttribute('href', '/p/a/pipeline')
   expect(within(waiting).getByRole('link', { name: '2 in Triage' })).toHaveAttribute('href', '/p/b/triage')
 })
 
-test('no Waiting on you button without projects', async () => {
+test('no Waiting for you button without projects', async () => {
   mount([])
   await screen.findByText('No projects yet.')
-  expect(screen.queryByRole('button', { name: /Waiting on you/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Waiting for you/ })).not.toBeInTheDocument()
 })
 
 test('search matches the folder and shows it under the title', async () => {
@@ -170,7 +170,7 @@ test('status dropdown counts after the search, hides empty options, and filters 
   await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'alpha')
   expect(within(status).getByRole('option', { name: 'All 2' })).toBeInTheDocument()
   expect(within(status).getByRole('option', { name: 'Not started 1' })).toBeInTheDocument()
-  expect(within(status).getByRole('option', { name: 'Waiting on you 1' })).toBeInTheDocument()
+  expect(within(status).getByRole('option', { name: 'Waiting for you 1' })).toBeInTheDocument()
   await user.selectOptions(status, 'waiting')
   expect(rowTitles()).toEqual(['Alpha two'])
   expect(status).toHaveValue('waiting')

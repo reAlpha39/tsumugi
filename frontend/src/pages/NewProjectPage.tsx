@@ -1,9 +1,11 @@
 import type { JSX } from 'react'
 import { Link } from 'react-router'
 import { AppHeader } from '../components/layout/AppHeader'
+import { usePageTitle } from '../components/layout/usePageTitle'
 import { NewProjectFlow } from '../components/projects/NewProjectFlow'
 
 export function NewProjectPage(): JSX.Element {
+  usePageTitle('New project')
   return (
     <>
       <AppHeader />

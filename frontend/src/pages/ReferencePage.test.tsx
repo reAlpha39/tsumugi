@@ -84,12 +84,12 @@ describe('ReferencePage', () => {
     vi.useRealTimers()
   })
 
-  test('renders the five tabs with their counts; a count above 0 is ochre, and Routes has none', async () => {
+  test('a tab shows how many wait on it in ochre, and nothing when none do', async () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
     renderPage()
     const glossary = await screen.findByRole('tab', { name: /Glossary/ })
     expect(within(glossary).getByText('4')).toHaveClass('bg-ochre-tint')
-    expect(within(screen.getByRole('tab', { name: /Characters/ })).getByText('0')).not.toHaveClass('bg-ochre-tint')
+    expect(screen.getByRole('tab', { name: 'Characters' })).toHaveTextContent(/^Characters$/)
     expect(within(screen.getByRole('tab', { name: /Style guide/ })).getByText('1')).toHaveClass('bg-ochre-tint')
     expect(within(screen.getByRole('tab', { name: /Audit/ })).getByText('3')).toHaveClass('bg-ochre-tint')
     expect(screen.getByRole('tab', { name: 'Routes' })).toHaveTextContent(/^Routes$/)

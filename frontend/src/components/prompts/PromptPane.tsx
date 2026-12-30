@@ -82,7 +82,7 @@ export function PromptPane({
         <input
           id="prompt-line"
           aria-label="Line for the prompt"
-          className="w-28 rounded-control border border-rule bg-surface px-2 font-mono"
+          className="w-28 rounded-control border border-field bg-surface px-2 font-mono"
           placeholder="Pick a line"
           value={lineId}
           onChange={(e) => onLineId(e.target.value)}

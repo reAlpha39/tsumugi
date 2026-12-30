@@ -120,7 +120,7 @@ export function RefList({
             placeholder={placeholder}
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            className="min-w-0 flex-1 rounded-control border border-rule px-3 py-1.5 text-body"
+            className="min-w-0 flex-1 rounded-control border border-field px-3 py-1.5 text-body"
           />
           {action}
         </div>

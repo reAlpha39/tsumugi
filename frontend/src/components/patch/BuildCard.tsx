@@ -68,9 +68,9 @@ export function BuildCard({ slug, readiness, failure, busy, filled, onBuild }: P
     <Card as="section" aria-labelledby="patch-build" className="flex min-w-0 flex-col gap-4 px-5 py-[18px]">
       <div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 id="patch-build" className="text-[18px] font-semibold leading-[26px]">
+          <h2 id="patch-build" className="text-[18px] font-semibold leading-[26px]">
             {`${ships.english.toLocaleString('en-US')} ${ships.english === 1 ? 'line' : 'lines'} in English`}
-          </h3>
+          </h2>
           <span role="status" className="ml-auto">
             <Pill tone={tone}>{state}</Pill>
           </span>

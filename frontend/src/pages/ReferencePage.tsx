@@ -189,8 +189,8 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
               onKeyDown={(e) => handleTabKeyDown(e, index)}
             >
               <span>{label}</span>
-              {count && (
-                <span className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${waiting > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'}`}>
+              {waiting > 0 && (
+                <span className="min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">
                   {waiting}
                 </span>
               )}

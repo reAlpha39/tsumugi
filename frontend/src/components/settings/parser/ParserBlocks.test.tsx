@@ -97,7 +97,7 @@ describe('ParserBlocks', () => {
     for (const name of ['Tag', 'Attribute']) {
       const field = screen.getByRole('textbox', { name })
       expect(field).toHaveClass('h-8', 'border-crimson')
-      expect(field).not.toHaveClass('border-rule') // it comes later in the built CSS and would win
+      expect(field).not.toHaveClass('border-field') // it comes later in the built CSS and would win
     }
   })
 

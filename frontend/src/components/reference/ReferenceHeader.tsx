@@ -18,6 +18,13 @@ export interface ReferenceHeaderProps {
   onRejectAll: () => void
 }
 
+/** Why Accept all waiting is off; nothing while it can be pressed. It leaves names, flagged entries and the style guide alone. */
+function acceptAllHeld(state: ReferenceState, running: boolean): string | undefined {
+  if (running) return 'Reference is running'
+  if (state.accept_all > 0) return undefined
+  return Object.values(state.tabs).some((n) => n > 0) ? 'What is waiting must be decided one by one' : 'Nothing is waiting'
+}
+
 export function ReferenceHeader({ slug, state, busy, onRun, onStop, onAudit, onStopAudit, onAcceptAll, onRejectAll }: ReferenceHeaderProps): JSX.Element {
   const running = isActive(state?.job ?? null)
   const auditing = isActive(state?.audit_job ?? null)
@@ -32,7 +39,7 @@ export function ReferenceHeader({ slug, state, busy, onRun, onStop, onAudit, onS
         ) : (
           <BusyButton className={secondaryButton} disabled={busy || running} onClick={onAudit}>Audit terms</BusyButton>
         )}
-        <BusyButton className={secondaryButton} disabled={busy || running || !state?.accept_all} onClick={onAcceptAll}>
+        <BusyButton className={secondaryButton} disabled={busy || running || !state?.accept_all} title={state ? acceptAllHeld(state, running) : undefined} onClick={onAcceptAll}>
           Accept all waiting
         </BusyButton>
         {running ? (

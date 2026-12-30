@@ -45,9 +45,9 @@ export function GameCard({ slug, readiness, failure, busy, filled, onInstall, on
   return (
     <Card as="section" aria-labelledby="patch-game" className="flex min-w-0 flex-col gap-4 px-5 py-[18px]">
       <div className="flex flex-wrap items-center gap-2.5">
-        <h3 id="patch-game" className="text-[18px] font-semibold leading-[26px]">
+        <h2 id="patch-game" className="text-[18px] font-semibold leading-[26px]">
           Game
-        </h3>
+        </h2>
         <span role="status" className="ml-auto">
           <Pill tone={tone}>{state}</Pill>
         </span>

@@ -99,7 +99,7 @@ export function SpotCheckDetail({
     <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
+          <h2 className="wrap-anywhere text-pane font-semibold">{title}</h2>
           <p className="wrap-anywhere text-meta text-muted">{subtitle}</p>
         </div>
         <Pill tone={pill.tone}>{pill.label}</Pill>
@@ -128,7 +128,7 @@ export function SpotCheckDetail({
             type="text"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body"
+            className="w-full rounded-control border border-field bg-input px-3 py-1.5 text-body"
           />
         </div>
         <div className="flex items-center justify-between gap-2">

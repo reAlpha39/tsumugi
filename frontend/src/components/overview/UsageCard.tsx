@@ -36,9 +36,9 @@ export function UsageCard({ usage }: { usage: OverviewData['usage'] }) {
   const { totals, rows } = usage
   return (
     <Card as="section" aria-labelledby="overview-usage" className="px-5 py-4">
-      <h3 id="overview-usage" className="text-pane font-semibold">
+      <h2 id="overview-usage" className="text-pane font-semibold">
         Usage
-      </h3>
+      </h2>
       <p className="mt-2 text-body">
         {`${plural(totals.runs, 'run', 'runs')}, ${formatElapsed(totals.run_seconds * 1000)}, `}
         <TokenFigures stats={totals} empty={DASH} />

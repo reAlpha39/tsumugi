@@ -704,7 +704,7 @@ describe('the detail card', () => {
     )
     const { unmount } = page()
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    expect(within(pane).getByRole('heading', { level: 3, name: 'scenario/first.ks, line 1' })).toBeInTheDocument()
+    expect(within(pane).getByRole('heading', { level: 2, name: 'scenario/first.ks, line 1' })).toBeInTheDocument()
     expect(within(pane).getByText('Narration')).toBeInTheDocument()
     const headerPill = within(pane).getByText('Flag')
     expect(headerPill).toBeInTheDocument()
@@ -731,7 +731,7 @@ describe('the detail card', () => {
     )
     page()
     const pane3 = await screen.findByRole('region', { name: 'Line detail' })
-    expect(within(pane3).getByRole('heading', { level: 3, name: 'scenario/orphan.ks' })).toBeInTheDocument()
+    expect(within(pane3).getByRole('heading', { level: 2, name: 'scenario/orphan.ks' })).toBeInTheDocument()
   })
 
   test('body region has tabindex="0", class @container, contains headings/groups, not buttons, and a failure shows as a toast outside the pane', async () => {
@@ -1362,15 +1362,15 @@ describe('switching without a blink', () => {
         : new Promise((resolve) => (finish = resolve)),
     )
     page()
-    await screen.findByRole('heading', { level: 3, name: 'a.ks, line 1' })
+    await screen.findByRole('heading', { level: 2, name: 'a.ks, line 1' })
 
     await userEvent.keyboard('j')
     await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
-    expect(screen.getByRole('heading', { level: 3, name: 'a.ks, line 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'a.ks, line 1' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'true')
 
     await act(async () => finish(detail(2, { line: line(2, { file_path: 'b.ks' }) })))
-    expect(await screen.findByRole('heading', { level: 3, name: 'b.ks, line 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'b.ks, line 2' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Line detail' })).toHaveAttribute('aria-busy', 'false')
   })
 

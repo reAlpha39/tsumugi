@@ -46,7 +46,7 @@ export function ProjectSearch({ value, onCommit, className = '' }: ProjectSearch
           setText('')
           if (value) onCommit('')
         }}
-        className="h-8 w-full rounded-control border border-rule bg-input pl-8 pr-8 text-body hover:border-indigo-line focus-visible:border-indigo focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="h-8 w-full rounded-control border border-field bg-input pl-8 pr-8 text-body hover:border-muted focus-visible:border-indigo focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {!text && (
         <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1.5 rounded-[4px] border border-rule px-1.5 text-meta text-muted">/</span>

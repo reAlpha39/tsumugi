@@ -48,8 +48,19 @@ describe('NavRail', () => {
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'wide:not-sr-only')
     }
-    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('hidden', 'wide:block')
+    expect(screen.queryByRole('heading')).toBeNull() // the page's own title is the heading
+    expect(screen.getByText('Sample', { selector: 'nav > div > p' })).toHaveClass('hidden', 'wide:block')
     expect(screen.getByText('29')).toBeInTheDocument()
+  })
+
+  test.each([
+    ['/p/s/overview', 'Overview · Sample'],
+    ['/p/s/lines', 'Scripts · Sample'],
+    ['/p/s/logs', 'Logs · Sample'],
+    ['/p/s/settings/runners', 'Settings · Sample'],
+  ])('at %s the browser tab says %s', async (path, title) => {
+    await renderRail(<MemoryRouter initialEntries={[path]}><NavRail slug="s" project={project()} /></MemoryRouter>)
+    expect(document.title).toBe(title)
   })
 
   test('an idle project is read again when the shell shows a new last run, not on a timer', async () => {

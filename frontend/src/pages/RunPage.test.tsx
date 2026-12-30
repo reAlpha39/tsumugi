@@ -17,8 +17,8 @@ async function findOption(name: string): Promise<HTMLElement> {
   return option(name)!
 }
 
-/** The In triage figure on the This run card (the strip no longer shows project totals). */
-const inTriage = () => screen.getByText('In triage').nextElementSibling?.textContent
+/** The In Triage figure on the This run card (the strip no longer shows project totals). */
+const inTriage = () => screen.getByText('In Triage').nextElementSibling?.textContent
 
 test('renders live log, files, and independent scroll regions for a running job', async () => {
   vi.spyOn(api, 'getProject').mockResolvedValue(project())

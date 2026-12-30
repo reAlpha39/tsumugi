@@ -411,7 +411,7 @@ test('the page title is outside the cards', async () => {
   await open()
   expect(gameCard()).toHaveClass('rounded-card')
   expect(buildCard()).toHaveClass('rounded-card')
-  expect(screen.getByRole('heading', { name: 'Patch', level: 2 }).closest('.rounded-card')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Patch', level: 1 }).closest('.rounded-card')).toBeNull()
 })
 
 test('an assistant build shows without a reload', async () => {

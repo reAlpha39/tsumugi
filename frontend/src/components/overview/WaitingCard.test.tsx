@@ -17,7 +17,7 @@ test('lists only the waiting items it is given, each linking to its page', () =>
     { kind: 'spot_check', count: 5, reason: null },
     { kind: 'patch', count: null, reason: 'not_built' },
   ])
-  expect(screen.getByRole('heading', { level: 3, name: 'Waiting for you' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Waiting for you' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '3 lines in Triage' })).toHaveAttribute('href', '/p/s/triage')
   expect(screen.getByRole('link', { name: '2 Reference proposals to review' })).toHaveAttribute('href', '/p/s/reference')
   expect(screen.getByRole('link', { name: '5 lines left to check in the Spot-check sample' })).toHaveAttribute('href', '/p/s/spot-check')

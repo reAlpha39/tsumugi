@@ -46,11 +46,11 @@ export function LastRunCard({ slug, run, reference }: { slug: string; run: Overv
   const named = reference.auto_named > 0 ? ` (${reference.auto_named} named automatically)` : ''
   return (
     <Card as="section" aria-labelledby="overview-last-run" className="px-5 py-4">
-      <h3 id="overview-last-run" className="text-pane font-semibold">
+      <h2 id="overview-last-run" className="text-pane font-semibold">
         Last run
-      </h3>
+      </h2>
       {run ? <RunSummary slug={slug} run={run} /> : <p className="mt-2 text-body text-muted">No runs yet.</p>}
-      <h4 className="mt-4 text-body font-semibold">Reference</h4>
+      <h3 className="mt-4 text-body font-semibold">Reference</h3>
       <div className="mt-1 flex flex-col gap-1 text-body">
         <span>{`${plural(reference.characters, 'character', 'characters')}${named}`}</span>
         <span>{plural(reference.glossary, 'glossary entry', 'glossary entries')}</span>

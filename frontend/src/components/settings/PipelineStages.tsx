@@ -69,7 +69,7 @@ function StageRunnerSelect({
           className={[
             'h-8 w-full rounded-control border px-2 text-body disabled:opacity-50',
             type ? TAGGED_SELECT : '',
-            marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-input',
+            marked ? 'border-ochre bg-ochre-tint' : 'border-field bg-input',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -356,7 +356,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
                 Escalate lines per call
                 <select
-                  className="rounded-control border border-rule bg-surface py-0.5 pl-1.5"
+                  className="rounded-control border border-field bg-surface py-0.5 pl-1.5"
                   disabled={busy || escalate === ''}
                   value={groupSize}
                   onChange={(e) => void chooseGroupSize(Number(e.target.value))}
@@ -434,7 +434,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
               max={360}
               aria-label="Wait at most"
               aria-describedby={waitError ? 'quota-wait-error' : undefined}
-              className="h-8 w-20 rounded-control border border-rule bg-input px-2 text-body"
+              className="h-8 w-20 rounded-control border border-field bg-input px-2 text-body"
               value={waitMinutes}
               disabled={busy || waitSaving}
               onChange={(e) => setWaitMinutes(e.target.value)}

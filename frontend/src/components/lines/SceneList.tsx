@@ -34,7 +34,7 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
       <header className="border-b border-rule px-5 py-[18px] max-[720px]:px-4">
         <div className="relative">
           <Search aria-hidden="true" size={16} className="absolute left-2 top-2 text-muted" />
-          <input aria-label="Find a scene" placeholder="Find a scene" value={find} onChange={event => setFind(event.target.value)} className="h-8 w-full rounded-control border border-rule bg-input pl-7 pr-2 text-body hover:border-indigo-line" />
+          <input aria-label="Find a scene" placeholder="Find a scene" value={find} onChange={event => setFind(event.target.value)} className="h-8 w-full rounded-control border border-field bg-input pl-7 pr-2 text-body hover:border-muted" />
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto py-[6px]">

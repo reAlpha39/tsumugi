@@ -92,7 +92,7 @@ function PatchScreen({ slug }: { slug: string }) {
 
   return (
     <div className="flex min-h-full flex-col gap-3.5 bg-paper p-5 max-[720px]:p-4">
-      <h2 className="whitespace-nowrap text-page font-semibold">Patch</h2>
+      <h1 className="whitespace-nowrap text-page font-semibold">Patch</h1>
       <div className="@container flex flex-col gap-3.5">
         <div className="grid grid-cols-1 gap-3.5 @min-[760px]:grid-cols-2">
           <BuildCard

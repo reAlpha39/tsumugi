@@ -7,7 +7,7 @@ import { NoticeBox } from '../common/NoticeBox'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { showError, showSuccess } from '../common/toast'
 
-const inputClass = 'h-8 w-full max-w-lg rounded-control border border-rule bg-surface px-2 text-body'
+const inputClass = 'h-8 w-full max-w-lg rounded-control border border-field bg-surface px-2 text-body'
 
 function Field({
   id,
