@@ -357,6 +357,58 @@ test.describe('layout sweep', () => {
     expect(await sweep(page)).toEqual([])
   })
 
+  test('a log of over 500 rows stays on its newest row: on opening, in every view, and while rows pour in', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    // Tall and short rows in turns of 25, so what is dropped at the top is now taller, now shorter than what is added.
+    const row = (id: number) => ({
+      id, created_at: '2026-10-30T00:00:00Z', stage: id % 3 ? 'draft' : 'qc', kind: 'kept', decision: id % 2 === 0,
+      message: `Entry ${id} ` + 'and more words '.repeat([1, 40, 3, 80, 10, 60, 1][Math.floor(id / 25) % 7]), line_ids: [], data: {},
+    })
+    await page.route('**/api/projects/layout/jobs/latest', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), status: 'running', finished_at: null } })
+    })
+    await page.route('**/api/projects/layout/jobs/*/log*', route => {
+      const after = Number(new URL(route.request().url()).searchParams.get('after'))
+      return route.fulfill({ json: Array.from({ length: Math.min(500, 1200 - after) }, (_, i) => row(after + i + 1)) })
+    })
+    await page.addInitScript(() => {
+      const target = new EventTarget()
+      ;(window as unknown as { stream: EventTarget }).stream = target
+      window.EventSource = class { addEventListener = target.addEventListener.bind(target); close() {} } as unknown as typeof EventSource
+    })
+    await page.goto('/p/layout/pipeline')
+    const log = page.getByRole('region', { name: 'Live log entries' })
+    const newest = () => log.evaluate(el => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+    await expect(log.getByText('Entry 1200 ')).toBeVisible()
+    await expect.poll(newest).toBe(0)
+    for (const name of ['Verbose', 'Decisions', 'QC', 'All', 'Verbose']) {
+      await page.getByRole('button', { name, exact: true }).click()
+      await expect.poll(newest, name).toBe(0)
+    }
+
+    // A notice above the log, or a smaller window, takes height from it.
+    const { width, height } = page.viewportSize()!
+    await page.setViewportSize({ width, height: height - 120 })
+    await expect.poll(newest, 'smaller window').toBe(0)
+
+    await page.evaluate(async rows => {
+      const { stream } = window as unknown as { stream: EventTarget }
+      while (rows.length) {
+        for (const event of rows.splice(0, 25)) stream.dispatchEvent(new MessageEvent('log', { data: JSON.stringify(event) }))
+        await new Promise(done => setTimeout(done, 12))
+      }
+    }, Array.from({ length: 3000 }, (_, i) => row(1201 + i)))
+    await expect(page.getByRole('switch', { name: 'Auto-scroll' })).toBeChecked()
+    await expect(log.getByText('Entry 4200 ')).toBeVisible()
+    expect(await newest()).toBe(0)
+
+    // The owner can still leave the newest row.
+    await log.hover()
+    await page.mouse.wheel(0, -600)
+    await expect(page.getByRole('switch', { name: 'Auto-scroll' })).not.toBeChecked()
+  })
+
   test('quota card and pipeline setting fit in both themes at 896 and 1440', async ({ page }) => {
     const quota = {
       runner: 'agy-gemini-medium',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
@@ -34,11 +34,25 @@ export function ActivityLog({ events, view, onViewChange, running = false, loadi
     (event) => (view === 'verbose' || (view === 'errors' ? event.kind === 'failed' : event.decision)) && (stage === 'all' || event.stage === stage),
   )
 
-  useEffect(() => {
+  // Before the paint: past EVENT_STEP rows the list drops rows at the top, the browser then scrolls the shorter log up,
+  // and onScroll would take that for the owner scrolling up and turn Auto-scroll off.
+  useLayoutEffect(() => {
     // Only the log scrolls: scrollIntoView would also scroll the page around a log that sits in a scrolling page.
     const el = region.current
     if (follow && el) el.scrollTop = el.scrollHeight
-  }, [events, follow])
+  }, [events, follow, view, stage, running])
+
+  useEffect(() => {
+    // A notice above the log or a smaller window hides the newest row. Only the log's own box is watched, not its
+    // content: opening a row's details must not scroll them away.
+    const el = region.current
+    if (!follow || !el || !window.ResizeObserver) return // jsdom has none
+    const observer = new ResizeObserver(() => {
+      el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [follow])
 
   useEffect(() => {
     // A hidden log has no height to scroll: showing it follows the newest row, or puts a reader who scrolled up back.

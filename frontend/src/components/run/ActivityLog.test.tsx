@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -214,6 +215,74 @@ test('only the entries scroll', () => {
   expect(region.contains(screen.getByRole('button', { name: 'Verbose' }))).toBe(false)
   expect(region.contains(screen.getByRole('button', { name: 'All' }))).toBe(false)
   expect(region.contains(screen.getByRole('switch', { name: 'Auto-scroll' }))).toBe(false)
+})
+
+test('another view or stage opens at its newest row while Auto-scroll is on', async () => {
+  const events = [ev({ id: 1, stage: 'draft', decision: true }), ev({ id: 2, stage: 'qc', decision: true })]
+  const { rerender } = render(<ActivityLog events={events} view="decisions" onViewChange={() => {}} />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
+  expect(region.scrollTop).toBe(1000)
+  region.scrollTop = 0
+  await userEvent.click(screen.getByRole('button', { name: 'QC' }))
+  expect(region.scrollTop).toBe(1000)
+})
+
+test('another view stays where it was scrolled while Auto-scroll is off', async () => {
+  const events = [ev({ id: 1, decision: true })]
+  const { rerender } = render(<ActivityLog events={events} view="decisions" onViewChange={() => {}} />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  await userEvent.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
+  region.scrollTop = 120
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
+  expect(region.scrollTop).toBe(120)
+})
+
+test('a page refresh without new rows leaves the log where it is, so opened details stay in view', () => {
+  const events = [ev({ id: 1 })]
+  const { rerender } = render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} running />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  region.scrollTop = 600
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} running />)
+  expect(region.scrollTop).toBe(600)
+})
+
+test('a log whose own height changes goes back to its newest row, only while Auto-scroll is on', async () => {
+  let resized = () => {}
+  const observed: Element[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe(el: Element) { observed.push(el) }
+    disconnect() { resized = () => {} }
+  })
+  render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  const region = log()
+  expect(observed).toEqual([region]) // not its content: opening a row's details must not scroll
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  resized()
+  expect(region.scrollTop).toBe(1000)
+  await userEvent.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
+  region.scrollTop = 120
+  resized()
+  expect(region.scrollTop).toBe(120)
+})
+
+test('the log follows new rows before the browser paints them', () => {
+  // Later than that, the browser's own scroll event for rows dropped at the top reads as the owner scrolling up.
+  const seen: number[] = []
+  function Page({ count }: { count: number }) {
+    useLayoutEffect(() => {
+      seen.push(log().scrollTop)
+    })
+    return <ActivityLog events={Array.from({ length: count }, (_, i) => ev({ id: i + 1 }))} view="verbose" onViewChange={() => {}} />
+  }
+  const { rerender } = render(<Page count={1} />)
+  Object.defineProperty(log(), 'scrollHeight', { configurable: true, value: 1000 })
+  rerender(<Page count={2} />)
+  expect(seen.at(-1)).toBe(1000)
 })
 
 test('scrolling up 40px keeps Auto-scroll on, 41px turns it off', () => {
