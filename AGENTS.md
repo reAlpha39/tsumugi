@@ -14,13 +14,13 @@ Read this first when you resume work: what the project is, the owner's rules, ho
 
 ## What this is
 
-Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri, BGI/Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD, Hibiki, CatSystem2, NScripter2 and TyranoScript engines) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the Triage exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the browser tab outside a project still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri, BGI/Ethornell, Yu-ris, Artemis, SiglusEngine, AdvHD, Hibiki, CatSystem2, NScripter2 and TyranoScript engines) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the Triage exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
 
 - Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (see `tools/README.md`).
 - Windows only. The server binds to the LAN behind an access token. The first test game is D.C.5 (protected Kirikiri Z with `.scn` scenes), project `dc5`.
 - The GitHub repo is public. Commit nothing private.
 - **Runners** are of type `api`, `agy` or `codex`. agy no longer serves Gemini 3.8 Flash: use `gemini-4-hydrogen-medium` for agy work (owner, 2026-12-01). Notes from before 2026-11-24 use older runner names.
-- **Runner map of every project (owner, 2026-12-01):** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Some projects have changed since (`one-night-after` runs on Codex), so read the project's settings. On 2026-12-22 agy no longer listed any Neon model; whether calls to it still work is untested.
+- **Runner map of every project (owner, 2026-12-01):** Draft, Review, Fluency and Auto-fix `gemini-4-hydrogen-medium`; Escalate and Judge `gemini-4-neon-medium`; Reference `gemini-4-neon-high`; Fallback `vertex-deepseek-4.1-flash`. Some projects have changed since (`one-night-after` and `dc5t4lm` run on Codex), so read the project's settings. agy refuses `gemini-4-neon-medium` since at least 2026-12-30 ("invalid model selection"): a Reference run or Judge set to it goes to the fallback, and Escalate has none.
 
 ## Owner's standing rules
 
@@ -76,10 +76,10 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS): backend 10,140 passed, 9 failed, 17 skipped; frontend 2,916 passed (both 2026-12-29), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 302 passed; a test that changes the project's own answer (Characters tab, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS): backend 10,341 passed, 9 failed (the nine below), 17 skipped (2026-12-30); frontend 3,005 passed (2026-12-30), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 321 passed (2026-12-30); a test that changes the project's own answer (Characters tab, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
-- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_eight_routes_that_wait_for_one_failing_start_do_not_stop_the_run`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
+- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
 
 ## Code conventions that matter here
 
@@ -108,7 +108,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 - **Pipeline:** `app/translation/pipeline.py` `run_pipeline`; one builder and one save function per stage, `route_stage.py` for Route review; `ladder.py` for failures, `quota.py` for quota hits, `app/qc/` decides what can be accepted. Every write is a `Revision`, every model answer an `AiResponse`.
 - **Runners:** `app/translation/runners.py` (API), `agy_runner.py`, `codex_runner.py` with `codex_sessions.py`.
 - **Reference and assistant:** `prepare*.py` make `Proposal` rows; `app/assistant/` is the tool-calling chat.
-- **Frontend:** `App.tsx` declares the routes, all HTTP goes through `services/api.ts`, pages are in `src/pages/`. Add every new page to `PAGES` or `SECTION_GROUPS` in `e2e/layout.spec.ts`. A notice that stays uses `NoticeBox.tsx`; a failed action the owner started is a toast.
+- **Frontend:** `App.tsx` declares the routes, all HTTP goes through `services/api.ts`, pages are in `src/pages/` and load on demand (`lazyPage`, which also takes the page's address). A page never waits blank: it shows its title and what does not depend on the data, and `WaitBars` for the rest. Add every new page to `PAGES` or `SECTION_GROUPS` in `e2e/layout.spec.ts`. A notice that stays uses `NoticeBox.tsx`; the answer to a button (success, warning, error, info) is a toast (`components/common/toast.ts`). A page that holds unsaved edits renders `LeaveGuard.tsx`.
 
 ## Data model and behaviour worth knowing before you edit
 
@@ -168,7 +168,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `05287b63` (2026-12-29). No experiment is scheduled; next are the checks below.
+- The Windows server runs `4b1c8a27` (2026-12-30). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
@@ -199,6 +199,8 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
+- **The stage list names Review and Read-through only when they have lines**: a run with every script on a route shows no Review from Draft on.
+- **Read-through asks the Judge**: the next run with Read-through and the Judge on; read each `Judge allowed` row of the log and the new wording on Reference, Glossary.
 - **Route review on API and agy runners**: one route without h-scenes on the server with an agy runner and agy's content guard on, with the weekly limit read before and after.
 - **Group scripts, Link routes and a clearer route panel**: the panel on the server; its arrows and "Move" on a real phone or tablet.
 - **Check reading order** (the button is now Link routes): a press on the page itself with whole routes, then on a game with a harem or epilogue route.
@@ -215,6 +217,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **Address candidates led by the word before**, **Kinship addresses and shortened names**: a Rescan of `one-night-after`.
 - **Name reading checks**, **Suggestions for older flags**, **Judge suggestion on a flag**: a Rescan of a `dc5t4lm` copy with the Judge on.
 - **One person under two names**: a Reference run on a `dc5fl` copy.
+- **A Reference run corrects the names and terms the app chose itself**: a run on a Siglus project with split tags; the name box in the game.
 - **Global Reference discovery**, **Base style guide**: a Reference run on a project with an empty guide.
 - **Import from VNDB in a popup**, **Reference fit fixes**: the popup; a new character from the form and from an unnamed tag; the Scripts speaker link.
 - **Glossary notes layer**, **Glossary judge**: a second form on entry 46 of `dc5`, then Keep and Roll back; a judge question in a run.
@@ -230,8 +233,11 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Screens, Light and Dark at 896 and 1440 px**
 
-- **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**.
-- On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**.
+- **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC is left).
+- **Empty Triage and Spot-check pages, and Re-check QC in a popup**: Re-check QC on a real project; press Cancel, then Move.
+- **The open page's code loads with the app**: reload Projects and a few project pages.
+- **The Live log stays on its newest row past 500 rows**: a real live run (a replayed one passed).
+- On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**, **Every button answers with a toast** (whether one is in the way).
 
 ## Keeping this file true
 
