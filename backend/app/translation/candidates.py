@@ -38,6 +38,9 @@ _KINSHIP_ADDRESS = re.compile(rf"(?:[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})(?:{
 _KINDS = ("katakana", "kanji", "address")
 _KANJI_CHAR = re.compile(r"[一-鿿々]")
 _POLITE_PREFIXES = "おご"
+_LED_BY = re.compile(r"([一-鿿々]{1,4})の$")  # what stands right before a term: 星の in 星の大塔
+MIN_PHRASE_LINES = 20
+MIN_PHRASE_SHARE = 0.75  # of the term's lines
 
 
 def _polite_form_of(term: str, known: Callable[[str], bool]) -> bool:
@@ -175,6 +178,37 @@ def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dic
     return by_kind
 
 
+def long_phrases(
+    lines: Sequence[Line], config: ParserConfig, is_name: Callable[[str], bool], terms: AbstractSet[str] | None = None
+) -> dict[str, tuple[str, list[int]]]:
+    """Each kanji term that nearly always stands inside one longer phrase (大塔 in 星の大塔), with the phrase and the
+    lines that hold it. An entry for the short term would also be asked of the lines that mean something else by it.
+    A person's name before the term (桜井の両親) makes no phrase. `terms` limits the answer to those terms."""
+    held: dict[str, set[int]] = defaultdict(set)
+    led: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for line in lines:
+        if line.status == ORPHANED or line.line_type == "choice":
+            continue
+        if terms is not None and not any(term in (line.source_raw or "") for term in terms):
+            continue
+        try:
+            text = plain_text(line, config)
+        except ParseError:
+            continue
+        for m in _KANJI.finditer(text):
+            if terms is not None and m[0] not in terms:
+                continue
+            held[m[0]].add(line.id)
+            if (lead := _LED_BY.search(text, 0, m.start())) and led[m[0]][lead[1]][-1:] != [line.id]:
+                led[m[0]][lead[1]].append(line.id)
+    found = {}
+    for term, by_lead in led.items():
+        lead, ids = max(by_lead.items(), key=lambda item: len(item[1]))
+        if len(ids) >= max(MIN_PHRASE_LINES, MIN_PHRASE_SHARE * len(held[term])) and not is_name(lead):
+            found[term] = (f"{lead}の{term}", ids)
+    return found
+
+
 def find_candidates(
     lines: Sequence[Line],
     config: ParserConfig,
@@ -185,18 +219,25 @@ def find_candidates(
     min_lines_for: Callable[[str, tuple[str, ...]], int] | None = None,
     skip_if: Callable[[str], bool] | None = None,
     settled: AbstractSet[str] = frozenset(),
+    lengthen: bool = False,
 ) -> tuple[list[Candidate], int]:
     """Finds glossary candidates appearing in at least MIN_LINES lines, capped at cap (None keeps every one).
 
     `is_name(term)` drops a term a character's name covers (`person_names.name_term_filter`).
     `min_lines_for(term, kinds)` replaces MIN_LINES per term; `skip_if(term)` drops terms beside `skip`.
     `settled` holds the keys the project already decided: a お/ご + kanji address whose bare form is there is dropped.
+    `lengthen` asks about the phrase in place of a term that nearly always stands inside it (`long_phrases`).
     Returns (capped_candidates, total_before_cap).
     """
     position = {line.id: i for i, line in enumerate(lines)}
     ids_by_term: dict[str, list[int]] = {}
     kinds_by_term: dict[str, set[str]] = defaultdict(set)
-    for kind, by_term in _collect_terms(lines, config).items():
+    by_kind = _collect_terms(lines, config)
+    if lengthen:
+        phrases = long_phrases(lines, config, is_name)
+        kept = {term: ids for term, ids in by_kind["kanji"].items() if term not in phrases}
+        by_kind = {**by_kind, "kanji": {**kept, **dict(phrases.values())}}
+    for kind, by_term in by_kind.items():
         for term, ids in by_term.items():
             kinds_by_term[term].add(kind)
             union = set(ids_by_term.get(term, ())) | set(ids)
