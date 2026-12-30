@@ -480,7 +480,7 @@ test('Add tag from a spaced tag row sends the trimmed tag, plays the leave motio
   expect(listRow()).toHaveClass('ref-leaving')
   await act(async () => release({ ...ken, aliases: ['店長', '客'] }))
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c2'))
-  expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.queryByLabelText('Japanese name')).not.toBeInTheDocument()) // the address changes just before the redraw
 })
 
 // Part C task 8: the empty state and a blank Add character form.
