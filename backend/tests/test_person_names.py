@@ -276,6 +276,25 @@ def _described(id: int, name_jp: str) -> Character:
                      user_edited_fields=[], family_en="")
 
 
+def test_a_role_tag_covers_its_own_word_and_no_longer_one():
+    drop = name_term_filter([AKARI, _described(20, "子鹿"), _described(21, "イブ")])
+    assert not drop("子鹿商店")  # a shop, not the fawn that speaks
+    assert not drop("ダイブ")
+    assert drop("子鹿") and drop("子鹿さん") and drop("イブさん")
+    assert drop("灯莉達")  # a person's name still covers the words that hold it
+
+
+def test_a_tag_the_owner_edited_is_a_name_again():
+    fawn = _described(20, "子鹿")
+    fawn.user_edited_fields = ["name_en"]
+    assert name_term_filter([fawn])("子鹿商店")
+
+
+def test_a_family_part_before_a_role_tag_is_still_a_name():
+    drop = name_term_filter([NINO, _described(20, "一登")])  # 一登 was named from a one-word tag
+    assert drop("常坂一登") and not drop("常坂家")
+
+
 def test_kinship_suffixes_strip():
     assert strip_honorifics("月ねえ") == ("月", "ねえ")
     assert strip_honorifics("月ねえちゃん") == ("月", "ねえちゃん")
