@@ -87,7 +87,9 @@ def _target_regex(target: str, hyphen_optional: bool = False) -> re.Pattern[str]
     pattern = [_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts)]
     if len(parts) >= 5 and parts[-3].isspace():
         pattern[-3] = f"(?:{pattern[-3]}|{_COORDINATION})"
-    body = "".join(pattern)
+    whole = r"(?<!\w)"
+    # A suffix ("-nee-san") hangs on the name before it, so only a target that opens with a letter needs a word start.
+    body = (whole if re.match(r"\w", target) else "") + "".join(pattern)
     if hyphen_optional and "-" in target and target.replace("-", "").strip():  # not an empty joined spelling
-        body = f"(?:{body}|{re.escape(target.casefold().replace('-', ''))})"
-    return re.compile(rf"(?<!\w){body}(?!\w)")
+        body = f"(?:{body}|{whole}{re.escape(target.casefold().replace('-', ''))})"
+    return re.compile(rf"{body}(?!\w)")
