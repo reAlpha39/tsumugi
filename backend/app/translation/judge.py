@@ -25,6 +25,7 @@ MAX_OPTIONS = 2
 LETTERS = ("A", "B")
 UNUSABLE = "Judge answer unusable"
 NO_REASON = "no reason given"
+TALLY_KEYS = ("asked", "picked", "added", "made_flexible", "suggested", "flagged", "baseline", "failed")
 TOO_LONG = "Judge request too long"
 ASKING_STAGES = ("review", "fluency", "escalate")
 EVIDENCE_CUT = "(evidence left out: the request would be too long)"
@@ -271,7 +272,7 @@ def apply_verdicts(
     asked = [ask.line_id for ask in judged.asks]
     now = {row.id: row for row in db.execute(select(Line.id, Line.status, Line.translation).where(Line.id.in_(asked)))}
     swaps: dict[int, Reply] = {}
-    tally = dict.fromkeys(("asked", "picked", "added", "made_flexible", "suggested", "flagged", "baseline", "failed"), 0)
+    tally = dict.fromkeys(TALLY_KEYS, 0)
     events: list[tuple[int, str]] = []
     for ask in judged.asks:
         tally["asked"] += 1

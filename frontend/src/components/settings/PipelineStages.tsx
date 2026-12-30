@@ -380,7 +380,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
         </StageRow>
         <StageRow
           name="Judge"
-          description="Rules once on term questions from Review, Fluency and Escalate, and on Reference proposals. A failed call goes once to the Fallback."
+          description="Rules once on term questions from Review, Fluency, Read-through and Escalate, and on Reference proposals. A failed call goes once to the Fallback, but not for Read-through."
         >
           <StageRunnerSelect
             label="Judge runner"

@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from app.core.config import RunnerConfig
-from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
+from app.db.models import AiResponse, GlossaryEntry, Job, JobEvent, Line, Project, ScriptFile
 from app.db.session import _fail_interrupted_jobs
 from app.translation import ladder, route_agy_session
 from app.translation.agy_runner import AgyRunner
@@ -21,6 +21,7 @@ from app.translation.runners import ApiRunner, Reply, RunnerError
 from tests.api.test_continue_run import Draft, Escalate, Fluency, Review, run  # noqa: F401  `run` is a fixture
 from tests.repeat_helpers import SCENE, add_script
 from tests.translation.route_world import NOTE, codex, rewrite  # noqa: F401  `codex` is a fixture
+from tests.translation.test_route_judge import Judge
 from tests.translation.test_route_select import BROKEN
 
 FLAG = {"action": "flag", "note": "Who speaks?"}
@@ -297,6 +298,22 @@ def test_a_route_is_read_after_autofix_and_every_other_line_keeps_its_order(play
         "draft": (277, 277), "review": (7, 7), "fluency": (276, 276), "qc": (277, None), "autofix": (1, 1),
         "route_review": (270, 270), "rereview": (1, 1), "escalate": (2, 2),
     }
+
+
+def test_a_run_accepts_the_route_lines_whose_wording_the_judge_allows(play, codex):  # noqa: F811
+    with play.ctx.Session() as db:
+        db.add(GlossaryEntry(source_term="夜学", target_term="night school", category="concept", kind="fixed"))
+        for line_id in play.nana[:2]:
+            db.get(Line, line_id).source_raw = "夜学は今日からだ。"
+        project = db.query(Project).one()
+        project.stage_runners = {**project.stage_runners, "judge": "judge"}
+        db.commit()
+    lessons = Fluency({line_id: polish("Night classes start today.") for line_id in play.nana[:2]})
+    judge = Judge({"wording": "night classes", "when": "the lessons", "text": "Not the place."})
+    jid = play.use(fluency=lessons, judge=judge).run.start()
+    assert len(judge.requests) == 1 and play.read("closing") == play.nana[:2]
+    assert not set(play.asked("escalate")) & set(play.nana)
+    play.assert_all_done(jid)
 
 
 class ApiReview(Review, ApiRunner):

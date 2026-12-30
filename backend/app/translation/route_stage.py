@@ -33,6 +33,7 @@ from app.translation.events import record
 from app.translation.quota import QuotaGate
 from app.translation.route_agy_session import AgyRouteSession
 from app.translation.route_api_session import ApiRouteSession
+from app.translation.route_judge import ask_about_wordings
 from app.translation.route_prompt import (
     CODEX_TOKENS,
     MESSAGE_ROWS,
@@ -509,10 +510,12 @@ def run_route_stage(
     sleep: Callable[[float], None] = time.sleep,
     fallback: Runner | None = None,
     fallback_gate: Semaphore | None = None,
+    judge: Runner | None = None,
     quota: QuotaGate | None = None,
 ) -> pipeline.Outcome:
-    """Reads the run's routes. The caller settles the outcome as it does for Review. The fallback is never asked: it
-    only tells the quota gate that a run may go on without this runner."""
+    """Reads the run's routes, then asks the Judge about the glossary entries that still stop lines. The caller settles
+    the outcome as it does for Review. The fallback is never asked: it only tells the quota gate that a run may go on
+    without this runner."""
     saved = RunSessions()
     try:
         stage, logged = _begin(ctx, job_id, runner, sleep, saved)
@@ -521,6 +524,8 @@ def run_route_stage(
         _read_routes(replace(stage, run=run))
     finally:
         saved.close()  # after the workers: it does not wait for a call that is still out
+    if judge is not None:
+        ask_about_wordings(ctx, replace(run, judge=judge), stage.line_ids)
     return pipeline._end_stage(ctx, run, STAGE, logged)
 
 

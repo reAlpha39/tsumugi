@@ -347,7 +347,7 @@ class _Run:
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
     fallback: Runner | None = None  # the project's fallback runner, None when the stage's own runner is it
     fallback_gate: threading.Semaphore | None = None  # one per run, shared by every stage
-    judge: Runner | None = None  # the project's glossary judge; only review, fluency and escalate runs carry it
+    judge: Runner | None = None  # the project's glossary judge; only review, fluency, escalate and Read-through runs carry it
     judge_fallback: Runner | None = None  # asked once when a judge call fails; shares the run's fallback gate
     judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
     quota: QuotaGate | None = None  # one per pipeline run, shared by every stage's run
@@ -2705,7 +2705,7 @@ def run_pipeline(
         "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
         "quota": _quota_gate(ctx),  # one gate for every stage of the run
     }
-    jb = {  # only the stages that ask get it: review, fluency, the re-review and escalate
+    jb = {  # only the stages that ask line by line get it: review, fluency, the re-review and escalate
         "judge": judge_runner,
         "judge_gate": threading.Semaphore(judge_runner.max_concurrency) if judge_runner else None,
     }
@@ -2860,7 +2860,7 @@ def run_pipeline(
             if not options.get("route_review"):
                 tell_switched_off(ctx, job_id)
             elif review_runner is not None:  # else no route is in scope: the start was not refused
-                stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, **fb)
+                stage_outcome = run_route_stage(ctx, job_id, review_runner, sleep=sleep, judge=judge_runner, **fb)
                 stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
                 if stopped:
                     return
