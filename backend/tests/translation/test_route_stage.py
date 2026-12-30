@@ -82,7 +82,8 @@ def test_every_line_is_saved_as_a_review_with_its_reason(world, codex, nana):
     assert [call.session for call in codex.calls] == ["S1"] * 4
     assert world.asked() == [nana[:90], nana[90:180], nana[180:]]
     assert world.answers(nana[0]) == [("review", "rewrote", NOTE)]
-    assert world.answers(nana[1]) == [("review", "kept", f"Wording change not used: {NOTE}")]
+    assert world.answers(nana[1]) == [("review", "kept", 
+        f"Read-through: style suggestion, not used. {NOTE} Suggested: He has left.")]
     assert {tuple(world.answers(i)) for i in nana[2:]} == {(("review", "kept", READ_NOTE),)}
     assert [world.line(i).translation for i in nana[:3]] == ["He left.", "nana_01.ks text 1.", "nana_01.ks text 2."]
     assert "You are the reviewer" in codex.calls[1].text and "You are the reviewer" not in codex.calls[2].text
@@ -144,7 +145,9 @@ def test_the_text_of_another_changed_line_becomes_a_flag_that_names_it(world, co
     assert (world.line(nana[6]).translation, world.line(nana[7]).translation) == ("Same.", "Same.")  # alike in Japanese
     line = world.line(nana[100])
     assert line.translation == "nana_01.ks text 100."
-    assert len(line.flags) == 1 and f"#{nana[5]}" in line.flags[0]["note"]
+    assert [flag["note"] for flag in line.flags] == [
+        f"Read-through: new English not used, it is the same as that of #{nana[5]}, whose Japanese says something else: "
+        "The dog barks."]
     assert f"#{nana[5]}" in codex.calls[-1].text  # the closing message says what was wrong
 
 
@@ -168,7 +171,10 @@ def test_the_closing_message_settles_the_lines_in_doubt(world, codex, nana):
         assert re.search(rf'^\[?\[{line_id}, .*, "{re.escape(why)}"\]', closing.text, re.M)
     assert [world.answers(i)[1][:2] for i in nana[:4]] == [
         ("escalate", "kept"), ("escalate", "rewrote"), ("escalate", "kept"), ("escalate", "kept")]
-    assert "who is he?" in world.answers(flagged)[1][2] and "Too long" in world.answers(failing)[1][2]
+    again = "Read-through, second look. Earlier problem: "
+    assert [world.answers(i)[1][2] for i in (flagged, failing, both, blocked)] == [
+        f"{again}Review flagged it: who is he?", f"{again}Too long", f"{again}Too long; Fluency flagged it: her or him?",
+        f"{again}Escalate flagged it: agy refused"]
     assert (world.line(failing).translation, world.line(failing).qc_status) == ("Shorter.", "clean")
     assert world.line(flagged).flags == world.line(both).flags == []
     assert [flag["note"] for flag in world.line(sent_back).flags] == ["too stiff"]  # the person's own doubt stays

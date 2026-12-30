@@ -51,13 +51,14 @@ from app.translation.route_prompt import (
     tokens,
     worth_it,
 )
-from app.translation.route_rows import START_TOKENS, Loaded, Place, load_rows, part, start_of, why_stopped
+from app.translation.route_rows import START_TOKENS, Loaded, Place, earlier_problem, load_rows, part, start_of, why_stopped
 from app.translation.route_select import answered_in_run, guarded_route_lines, route_line_ids, select_route_lines
 from app.translation.route_session import Conversation, RouteSession, RunSessions, SessionStale, StartFailed
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.semantic_policy import PolicyStamp, capture_policy, policy_matches
 
 STAGE = "route_review"
+AGAIN_NOTE = "Read-through, second look. Earlier problem:"
 UNREAD = "not read with the route"  # not who reads it instead: the run may halt, and Escalate can be off
 
 
@@ -408,7 +409,8 @@ class _Reader:
             other = self.same.clash(line_id, reply.text, asked.sources[line_id])
             if other is None:
                 return reply
-            note = f"Not used: the new English is that of #{other}, whose Japanese says something else: {reply.text}"
+            note = (f"Read-through: new English not used, it is the same as that of #{other}, whose Japanese says "
+                    f"something else: {reply.text}")
             return Reply("", note, {"action": "flag"})
 
         return {line_id: checked(line_id, reply) for line_id, reply in result.replies.items()
@@ -425,9 +427,9 @@ class _Reader:
 
     def _save_closing(self, run: pipeline._Run, asked: _Asked, result: RunnerResult) -> None:
         """The session gives no reasons here, and a reply without one would be saved as a flag."""
-        why = {line.id: why_stopped(line, guard=False) for line in asked.lines}
+        problems = {line.id: earlier_problem(line) for line in asked.lines}
         replies = {
-            line_id: replace(reply, note=reply.note or f"Looked at again with the route read: {why[line_id]}")
+            line_id: replace(reply, note=reply.note or f"{AGAIN_NOTE} {problems[line_id]}")
             for line_id, reply in self._usable(asked, result).items()
         }
         pipeline._save_escalate(self.db, run, self.job, asked.lines, asked.config, [replace(result, replies=replies)])
