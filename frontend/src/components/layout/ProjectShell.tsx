@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
 import { EngineContext, type ShellContext } from '../../context'
 import { ApiError, getProject } from '../../services/api'
@@ -63,7 +63,9 @@ export function ProjectShell() {
         <div className="flex h-dvh max-[720px]:flex-col">
           <NavRail slug={slug} project={project} />
           <main className="min-w-0 flex-1 overflow-auto bg-paper">
-            <Outlet context={context} />
+            <Suspense>
+              <Outlet context={context} />
+            </Suspense>
           </main>
           <AssistantPanel key={slug} slug={slug} />
         </div>

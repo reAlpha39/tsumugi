@@ -6,6 +6,8 @@ import { renderWithDataRouter } from '../../test/dataRouter'
 import { project } from '../../test/factories'
 import type { HostSettings, RunnerView } from '../../types'
 import { settingsRoute } from './settingsRoute'
+// Loaded with the test file: an on-demand import inside a test can outlast findBy on a busy machine.
+import './RunnersPage'
 
 const make = (name: string): RunnerView => ({
   name, type: 'api', base_url: 'http://x/v1', model: `m-${name}`, json_mode: true, structured_output: false,

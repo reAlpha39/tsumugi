@@ -9,6 +9,15 @@ import { renderWithDataRouter } from '../test/dataRouter'
 import { settingsRoute } from './settings/settingsRoute'
 import type { SectionId } from '../components/settings/sections'
 import { findToast, mountToaster, toast } from '../test/toast'
+// Loaded with the test file: an on-demand import inside a test can outlast findBy on a busy machine.
+import './settings/AccessPage'
+import './settings/AssistantPage'
+import './settings/BaseStyleGuidePage'
+import './settings/GamePage'
+import './settings/PipelinePage'
+import './settings/PromptsPage'
+import './settings/RunnersPage'
+import './settings/TextBoxPage'
 
 const settings = {
   runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }],

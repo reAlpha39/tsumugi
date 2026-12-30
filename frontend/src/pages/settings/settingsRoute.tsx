@@ -1,15 +1,17 @@
 import { Route } from 'react-router'
+import { lazyPage } from '../../components/common/lazyPage'
 import { SettingsPage } from '../SettingsPage'
-import { AccessPage } from './AccessPage'
-import { AssistantPage } from './AssistantPage'
-import { BaseStyleGuidePage } from './BaseStyleGuidePage'
-import { GamePage } from './GamePage'
 import { MovedToReference } from './MovedToReference'
-import { PromptsPage } from './PromptsPage'
-import { PipelinePage } from './PipelinePage'
-import { RunnersPage } from './RunnersPage'
 import { SettingsIndex } from './SettingsIndex'
-import { TextBoxPage } from './TextBoxPage'
+
+const AccessPage = lazyPage(() => import('./AccessPage').then((m) => m.AccessPage))
+const AssistantPage = lazyPage(() => import('./AssistantPage').then((m) => m.AssistantPage))
+const BaseStyleGuidePage = lazyPage(() => import('./BaseStyleGuidePage').then((m) => m.BaseStyleGuidePage))
+const GamePage = lazyPage(() => import('./GamePage').then((m) => m.GamePage))
+const PromptsPage = lazyPage(() => import('./PromptsPage').then((m) => m.PromptsPage))
+const PipelinePage = lazyPage(() => import('./PipelinePage').then((m) => m.PipelinePage))
+const RunnersPage = lazyPage(() => import('./RunnersPage').then((m) => m.RunnersPage))
+const TextBoxPage = lazyPage(() => import('./TextBoxPage').then((m) => m.TextBoxPage))
 
 export const settingsRoute = (
   <Route path="settings" element={<SettingsPage />}>
