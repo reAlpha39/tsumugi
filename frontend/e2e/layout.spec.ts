@@ -515,6 +515,20 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('a page whose file an update removed reloads the app and opens', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/overview')
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+    let documents = 0
+    page.on('request', request => { if (request.isNavigationRequest()) documents++ })
+    // Until the reload the server is asked for a file it does not have, as an old tab would after an update.
+    await page.route('**/assets/ReferencePage-*.js', route => route.continue(documents ? {} : { url: 'http://127.0.0.1:8765/assets/ReferencePage-gone.js' }))
+    await page.locator('nav').getByRole('link', { name: /^Reference/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Reference' })).toBeVisible()
+    await expect(page).toHaveURL(/\/p\/layout\/reference$/)
+    expect(documents).toBe(1)
+  })
+
   test.describe('the keyboard in Triage', () => {
     /** Three lines to triage, made from the seeded one; an approval takes 150 ms and changes nothing on the server. */
     const threeLines = async (page: PwPage) => {

@@ -7,12 +7,15 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: { proxy: { '/api': 'http://127.0.0.1:8765' } },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            return 'vendor'
-          }
+        // Each screen is its own file (lazyPage). The libraries change rarely, so browsers keep their copy, and what
+        // two screens or more use is one file instead of forty small ones.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor', test: /[\\/]node_modules[\\/]/, priority: 1 },
+            { name: 'shared', minShareCount: 2 },
+          ],
         },
       },
     },

@@ -4,6 +4,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import * as api from './services/api'
 import * as session from './services/session'
 import { appRoutes } from './router'
+// Loaded with the test file: an on-demand import inside a test can outlast findBy on a busy machine.
+import './pages/OverviewPage'
+import './pages/ProjectsPage'
 
 test('shows the Projects page at / under a data router', async () => {
   vi.spyOn(session, 'bootstrapSession').mockResolvedValue({ ok: true, isHost: false, hostActions: false })
