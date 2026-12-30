@@ -15,6 +15,7 @@ from app.translation.route_select import (
     select_route_lines,
     settled_in_run,
     unread_route_lines,
+    stages_with_lines,
 )
 from tests.fakes import FakeReviewRunner
 from tests.fixtures import SAMPLE_CONFIG
@@ -318,3 +319,69 @@ def test_a_refusal_or_an_answer_of_another_run_settles_nothing(db):
     answer(db, refused, "escalate", "blocked", job=job)
     answer(db, before, "escalate", "kept", job=earlier)
     assert settled_in_run(db, job) == frozenset()
+
+
+# --- which stages the run will list ---
+
+
+@pytest.mark.parametrize("other, options, stages", [
+    ({"status": "untranslated"}, {}, ["review", "route_review"]),
+    ({"status": "drafted", "translation": "Text."}, {}, ["review", "route_review"]),
+    ({"status": "accepted", "translation": "Text."}, {}, ["route_review"]),
+    ({"status": "accepted", "translation": "Text."}, {"review_accepted": True}, ["review", "route_review"]),
+    ({"status": "accepted", "translation": "Text."}, {"include_drafted": True}, ["review", "route_review"]),
+    ({"status": ORPHANED}, {}, ["route_review"]),
+])
+def test_review_has_lines_only_when_the_run_works_on_one_outside_its_routes(db, other, options, stages):
+    route = add_script(db, "route.ks", ["雨。"], status="untranslated")
+    add_script(db, "other.ks", ["雪。"], **other)
+    assert stages_with_lines(db, start(db, route, **options)) == stages
+
+
+def test_review_has_the_lines_the_guard_keeps_out_of_a_route(db):
+    route = add_script(db, "route.ks", ["雨。", "イク。"], status="untranslated")
+    assert stages_with_lines(db, start(db, route)) == ["review"]  # the row beside an explicit one stays out too
+    assert stages_with_lines(db, start(db, route, route_guard=False)) == ["route_review"]
+
+
+def test_a_source_with_no_text_gives_no_stage_a_line(db):
+    route = add_script(db, "route.ks", ["雨。"], status="untranslated")
+    add_script(db, "other.ks", ["　"], status="untranslated")
+    assert stages_with_lines(db, start(db, route)) == ["route_review"]
+
+
+def test_a_copy_of_a_repeated_scene_gives_no_stage_a_line(db):
+    route = add_script(db, "route.ks", SCENE, status="untranslated")
+    add_script(db, "replay.ks", SCENE, status="untranslated")  # gets the first copy's English when the run ends
+    assert stages_with_lines(db, start(db, route)) == ["route_review"]
+
+
+@pytest.mark.parametrize("broken, stages", [("other.ks", ["route_review"]), ("route.ks", ["review"])])
+@pytest.mark.parametrize("state", [{"status": "untranslated"}, {"status": "drafted", "translation": "Text."}])
+def test_a_source_that_no_longer_parses_gives_no_stage_a_line(ctx, db, broken, stages, state):
+    ids = {path: add_script(db, path, ["雨。"], **state) for path in ("route.ks", "other.ks")}
+    change(db, ids[broken][0], source_raw=BROKEN)
+    assert stages_with_lines(db, start(db, ids["route.ks"])) == stages
+
+
+def test_read_through_has_a_reviewed_line_that_still_fails_qc(db):
+    route = drafted(db, "route.ks", count=1)
+    answer(db, route[0], "review")
+    job = start(db, route)
+    assert stages_with_lines(db, job) == []
+    change(db, route[0], **FAILING)
+    assert stages_with_lines(db, job) == ["route_review"]
+
+
+def test_the_stages_named_at_the_start_are_those_that_find_lines_after_draft(ctx, db):
+    route = add_script(db, "route.ks", ["雨。", "風。"], status="untranslated")
+    other = add_script(db, "other.ks", ["雪。"], status="untranslated")
+    for scripts, stages in (([route], ["review", "route_review"]), ([route, other], ["route_review"])):
+        for line_id in (*route, *other):
+            change(db, line_id, status="untranslated", translation=None)
+        job = start(db, *scripts)
+        assert stages_with_lines(db, job) == stages
+        for line_id in (*route, *other):
+            change(db, line_id, status="drafted", translation="Text.")
+        assert bool(sent(ctx, job, "review")) is ("review" in stages)
+        assert bool(select_route_lines(db, job)[0]) is ("route_review" in stages)

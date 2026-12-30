@@ -58,13 +58,19 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     else:  # an older job: Draft shows if it drafted, or no later stage ran (draft-only, or failed early)
         include_draft = stage_counts.get("draft", 0) > 0 or not any(key in summary for key in _PIPELINE_ORDER[1:])
 
-    include_review = bool(options.get("review") or ("review" in summary)) and not _selected_nothing(summary, "review")
+    # A run with routes says at its start which of Review and Route review has lines (`route_select.stages_with_lines`).
+    # Without this the one with none stood in the list as waiting, and left it when its turn came.
+    lines_for = options.get("lines_for", ("review", "route_review"))
+    will_review = options.get("review") and "review" in lines_for
+    include_review = bool(will_review or "review" in summary) and not _selected_nothing(summary, "review")
     include_fluency = bool(options.get("fluency") or ("fluency" in summary)) and not _selected_nothing(
         summary, "fluency"
     )
     include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
     # Known when the run starts, like Review and Fluency: it runs on the Review runner over the routes the run saved
-    will_route_review = options.get("review") and options.get("route_review") and options.get("routes")
+    will_route_review = (
+        options.get("review") and options.get("route_review") and options.get("routes") and "route_review" in lines_for
+    )
     include_route_review = bool(will_route_review or "route_review" in summary) and not _selected_nothing(
         summary, "route_review"
     )

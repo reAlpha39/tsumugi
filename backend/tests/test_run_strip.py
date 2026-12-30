@@ -967,5 +967,34 @@ def test_route_review_in_options_that_selected_zero_lines_has_no_item(db):
     assert "route_review" not in [s["key"] for s in strip_stages(db, job)]
 
 
+@pytest.mark.parametrize("lines_for, waiting", [
+    (["route_review"], ["fluency", "route_review"]),  # every line is on a route: Read-through reads it, not Review
+    (["review"], ["review", "fluency"]),
+    (["review", "route_review"], ["review", "fluency", "route_review"]),
+    ([], ["fluency"]),
+])
+def test_review_and_read_through_wait_in_the_list_only_when_the_run_has_lines_for_them(db, lines_for, waiting):
+    options = {**_ROUTE_OPTIONS, "fluency": True, "lines_for": lines_for}
+    job = Job(stage="draft", status="running", options=options, summary={"draft": {"selected": 5}, "stage": "draft"})
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job) if s["key"] not in ("draft", "qc")] == waiting
+    # Fluency's turn: Review has looked and found none, and the list stays as it was
+    job.summary = {**job.summary, "review": {"selected": 3 if "review" in lines_for else 0},
+                   "fluency": {"selected": 5}, "stage": "fluency"}
+    assert [s["key"] for s in strip_stages(db, job) if s["key"] not in ("draft", "qc")] == waiting
+
+
+def test_a_stage_that_found_lines_after_all_is_listed(db):
+    options = {**_ROUTE_OPTIONS, "lines_for": ["route_review"]}
+    job = Job(stage="draft", status="running", options=options,
+              summary={"draft": {"selected": 5}, "review": {"selected": 2}, "stage": "review"})
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["draft", "review", "qc", "route_review"]
+
+
 def test_the_strip_and_the_run_have_the_stages_in_the_same_order():
     assert tuple(run_strip._PIPELINE_ORDER) == PIPELINE_ORDER

@@ -29,6 +29,7 @@ from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
 from app.translation.pipeline import is_guarded, run_job, run_pipeline, runner_for
+from app.translation.route_select import stages_with_lines
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -288,6 +289,8 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             if pipeline:
                 options |= _pipeline_options(project, runners) | _route_options(settings, project, runners["review"])
                 _refuse_routes_without_review(options, scope, runners["review"])
+                if options.get("routes"):
+                    options["lines_for"] = stages_with_lines(db, Job(scope=scope, options=options))
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},

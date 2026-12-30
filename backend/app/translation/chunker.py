@@ -49,19 +49,24 @@ def _parses(line: Line, config: ParserConfig) -> bool:
     return True
 
 
+def draft_statuses(options: dict) -> list[str]:
+    """The statuses of the lines Draft takes."""
+    statuses = ["untranslated"]
+    if options.get("include_drafted"):
+        statuses += ["drafted", "accepted"]
+    if options.get("overwrite_reviewed"):
+        statuses += ["reviewed", "approved"]
+    return statuses
+
+
 def select_lines(db: Session, job: Job) -> tuple[list[Line], int]:
     """The lines a draft job still has to do (the only stage in M1), in file and ordinal order, and how many
     were skipped: a line whose source no longer parses with the project's config is left out rather than
     failing the job."""
     if job.stage != "draft":
         raise ValueError(f"unsupported stage: {job.stage}")
-    statuses = ["untranslated"]
-    if job.options.get("include_drafted"):
-        statuses += ["drafted", "accepted"]
-    if job.options.get("overwrite_reviewed"):
-        statuses += ["reviewed", "approved"]
     done = db.query(AiResponse.line_id).filter(AiResponse.job_id == job.id)
-    query = db.query(Line).filter(Line.status.in_(statuses), Line.id.not_in(done))
+    query = db.query(Line).filter(Line.status.in_(draft_statuses(job.options)), Line.id.not_in(done))
     if (file_ids := job.scope.get("file_ids")) is not None:
         query = query.filter(Line.file_id.in_(file_ids))
     config = parser_config(db.query(Project).one())
