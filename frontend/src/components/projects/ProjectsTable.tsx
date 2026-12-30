@@ -78,11 +78,34 @@ const FULL = 'max-[720px]:col-span-full'
 // Shown only when the table stacks, where the column headings are gone.
 const Prefix = ({ children }: { children: string }) => <span className="text-muted min-[720px]:hidden">{children}: </span>
 
+const ROW = 'max-[720px]:grid max-[720px]:grid-cols-[1fr_auto] max-[720px]:border-b max-[720px]:border-rule max-[720px]:px-4 max-[720px]:py-3 max-[720px]:last:border-b-0 min-[720px]:last:[&>td]:border-b-0'
+
+const WAIT_ROWS = 10
+// About as wide as what each column usually holds, so the headings hardly move when the list lands. Stacked, three are enough.
+const WAIT_CELLS = ['w-40', 'w-35', 'w-11 max-[720px]:hidden', 'w-5 max-[720px]:hidden', 'w-50', 'w-8 max-[720px]:hidden']
+
+/** The rows before the list lands: one grey bar a cell, shown only when the wait is long (`shown-late`). */
+function WaitRows(): JSX.Element {
+  return (
+    <tbody aria-hidden="true">
+      {Array.from({ length: WAIT_ROWS }, (_, row) => (
+        <tr key={row} className={`${ROW} min-[720px]:h-[61px]`}>
+          {WAIT_CELLS.map((cell, i) => (
+            <td key={cell} className={`${CELL} ${FULL} ${i === 0 ? 'pl-5 max-[720px]:pl-0.5' : ''}`}>
+              <span className={`shown-late block h-2.5 rounded-full bg-rule max-[720px]:my-2 ${cell}`} />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  )
+}
+
 function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; query: string; canDelete: boolean; onDelete: () => void }): JSX.Element {
   const needs = project.progress.needs_you
   const engine = ENGINE_LABELS[project.engine] ?? project.engine
   return (
-    <tr className="max-[720px]:grid max-[720px]:grid-cols-[1fr_auto] max-[720px]:border-b max-[720px]:border-rule max-[720px]:px-4 max-[720px]:py-3 max-[720px]:last:border-b-0 min-[720px]:last:[&>td]:border-b-0">
+    <tr className={ROW}>
       <td className={`${CELL} pl-5 max-[720px]:pl-0.5`}>
         <Link to={`/p/${project.id}/overview`} className="text-pane font-medium text-indigo hover:underline">
           <Highlight text={project.title} query={query} />
@@ -111,7 +134,8 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
 const HEAD = 'border-b border-rule px-3 py-2.5 text-left text-meta font-medium text-muted'
 
 interface ProjectsTableProps {
-  projects: ProjectOut[]
+  /** Null while the list loads. */
+  projects: ProjectOut[] | null
   query: string
   canDelete: boolean
   onDelete: (project: ProjectOut) => void
@@ -134,11 +158,15 @@ export function ProjectsTable({ projects, query, canDelete, onDelete, sort, dir,
           <th className={HEAD}><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
-      <tbody>
-        {projects.map((p) => (
-          <Row key={p.id} project={p} query={query} canDelete={canDelete} onDelete={() => onDelete(p)} />
-        ))}
-      </tbody>
+      {projects ? (
+        <tbody>
+          {projects.map((p) => (
+            <Row key={p.id} project={p} query={query} canDelete={canDelete} onDelete={() => onDelete(p)} />
+          ))}
+        </tbody>
+      ) : (
+        <WaitRows />
+      )}
     </table>
   )
 }

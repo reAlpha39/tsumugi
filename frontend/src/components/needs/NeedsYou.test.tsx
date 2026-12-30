@@ -741,7 +741,8 @@ test('the header counts the whole queue while a chip filters', async () => {
   countsSpy.mockResolvedValue(needsCounts(1))
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
   page()
-  expect(await screen.findByRole('heading', { name: 'Triage' })).toBeInTheDocument()
+  expect(await screen.findByText('1 waiting')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Triage' })).toBeInTheDocument()
   expect(screen.queryByText(/the agents could not settle/)).toBeNull()
 })
 

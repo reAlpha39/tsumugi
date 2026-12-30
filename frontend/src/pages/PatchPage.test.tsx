@@ -45,7 +45,7 @@ const STALE: Partial<PatchBuild> = { state: 'stale', changed_lines: 41 }
 async function open(state: Readiness = readiness(), isHost = true, hostActions = isHost, engine = 'kirikiri') {
   const get = vi.spyOn(api, 'getReadiness').mockResolvedValue(state)
   const assistantChange = renderPatch(isHost, hostActions, engine)
-  await screen.findByRole('heading', { name: 'Game' })
+  await screen.findByRole('region', { name: 'Game' })
   return Object.assign(get, { assistantChange })
 }
 

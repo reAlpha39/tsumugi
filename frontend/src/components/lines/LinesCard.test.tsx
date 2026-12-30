@@ -25,6 +25,14 @@ test('counts, combined filters, toggle, and actual filtered total', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Drafted 3' }))
   expect(screen.getByTestId('filters')).not.toHaveTextContent('drafted')
 })
+test('says it is loading only when the wait is long, and a count shows at once', async () => {
+  render(card())
+  expect(screen.getByText('Loading filter counts…')).toHaveClass('shown-late')
+  expect(screen.getByText('Loading line count…')).toHaveClass('shown-late')
+  await screen.findByRole('button', { name: 'Drafted 3' })
+  fireEvent.click(screen.getByText('Report one'))
+  expect(screen.getByText('Showing 1 of 10 lines')).not.toHaveClass('shown-late')
+})
 test('orphan count, search, and scope reset', async () => {
   const { rerender } = render(card())
   fireEvent.click(await screen.findByRole('button', { name: 'Orphaned 2' }))

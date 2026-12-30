@@ -249,6 +249,15 @@
   }
 }
 
+/* What stands in for data that is not here yet: nothing for 0.3 s, so a quick load never flashes it. */
+@keyframes shown-late {
+  from { visibility: hidden; }
+}
+
+.shown-late {
+  animation: shown-late 0s 300ms backwards;
+}
+
 .ja-name {
   word-break: keep-all;
   overflow-wrap: anywhere;

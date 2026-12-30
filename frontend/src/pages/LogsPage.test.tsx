@@ -149,6 +149,13 @@ describe('LogsPage', () => {
     expect(buttons[0]).not.toHaveAttribute('aria-current')
   })
 
+  it('says it is loading the first run only when the wait is long', async () => {
+    mockRuns([runItem({ id: 7, status: 'done' })])
+    vi.spyOn(api, 'getJob').mockReturnValue(deferred<JobOut>().promise)
+    renderPage()
+    expect(await screen.findByText('Loading the run.')).toHaveClass('shown-late')
+  })
+
   it('picking another run keeps the shown run, busy, until the next one has loaded', async () => {
     mockRuns([runItem({ id: 7, status: 'done' }), runItem({ id: 6, status: 'done' })])
     const slow = deferred<JobOut>()

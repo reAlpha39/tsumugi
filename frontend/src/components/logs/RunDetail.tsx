@@ -78,7 +78,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
     return (
       <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
-        <p className="p-4 text-meta text-muted">Loading the run.</p>
+        <p className="shown-late p-4 text-meta text-muted">Loading the run.</p>
       </Card>
     )
   }

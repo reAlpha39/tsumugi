@@ -4,7 +4,7 @@ import { useAssistantChanges, useAssistantFocus } from '../components/assistant/
 import type { Chip } from '../components/common/FilterChips'
 import { LeaveGuard } from '../components/common/LeaveGuard'
 import { ListDetail } from '../components/common/ListDetail'
-import { NoticeBox } from '../components/common/NoticeBox'
+import { PageWait } from '../components/common/PageWait'
 import { SELECT } from '../components/common/controls'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
@@ -191,8 +191,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     setProjectReads((n) => n + 1)
   }
 
-  if (failed && !queue) return <div className="p-5 max-[720px]:p-4"><NoticeBox tone="error">Could not load the queue.</NoticeBox></div>
-  if (!queue) return null
+  if (!queue) return <PageWait title="Triage" error={failed && 'Could not load the queue.'} />
   const select = (id: number) => {
     setQueue((prev) => prev && { ...prev, selected: id })
     setReading(true)

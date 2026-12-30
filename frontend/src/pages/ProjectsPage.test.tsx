@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router'
@@ -31,6 +31,9 @@ const named = (id: string, title: string, extra: Partial<ProjectOut> = {}, progr
   title,
   ...extra,
 })
+
+/** The search, the filters and the table heads stand before the list lands; a row's menu does not. */
+const listLanded = () => screen.findAllByRole('button', { name: /^More for / })
 
 const rowTitles = () =>
   within(screen.getAllByRole('table')[0])
@@ -118,7 +121,8 @@ test('a last run that finished with errors says so, with the warning shape', asy
 
 test('the list is on a card and the theme switch is in the header', async () => {
   mount([project()])
-  const section = await screen.findByRole('region', { name: 'All projects' })
+  await listLanded()
+  const section = screen.getByRole('region', { name: 'All projects' })
   expect(section).toHaveClass('rounded-card')
   expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
 })
@@ -149,7 +153,8 @@ test('search matches the folder and shows it under the title', async () => {
     named('a', 'Alpha', { game_path: 'E:/Sharing/alpha' }),
     named('b', 'Beta', { game_path: 'E:/other/beta' }),
   ])
-  await user.type(await screen.findByRole('searchbox', { name: 'Search projects' }), 'sharing')
+  await listLanded()
+  await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'sharing')
   expect(rowTitles()).toEqual(['Alpha'])
   const mark = screen.getByText('Sharing', { selector: 'mark' })
   expect(mark.parentElement).toHaveTextContent('E:/Sharing/alpha')
@@ -163,7 +168,8 @@ test('status dropdown counts after the search, hides empty options, and filters 
     named('b', 'Alpha two', {}, { needs_you: 1 }),
     named('c', 'Beta', {}, { translated: 0, accepted: 0 }),
   ])
-  const status = await screen.findByRole('combobox', { name: 'Status' })
+  await listLanded()
+  const status = screen.getByRole('combobox', { name: 'Status' })
   expect(within(status).getByRole('option', { name: 'All 3' })).toBeInTheDocument()
   expect(within(status).getByRole('option', { name: 'Not started 2' })).toBeInTheDocument()
   expect(within(status).queryByRole('option', { name: /^Done/ })).not.toBeInTheDocument()
@@ -204,7 +210,8 @@ test('an unknown engine in the URL falls back to all engines', async () => {
 test('no match offers to clear the search and filters', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha'), named('b', 'Beta')])
-  const box = await screen.findByRole('searchbox', { name: 'Search projects' })
+  await listLanded()
+  const box = screen.getByRole('searchbox', { name: 'Search projects' })
   await user.type(box, 'zzz')
   expect(screen.getByText('No project matches "zzz".')).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
@@ -222,14 +229,15 @@ test('filters alone with no match say No project here', async () => {
 
 test('shows the slash shortcut hint', async () => {
   mount([named('a', 'Alpha')])
-  await screen.findByRole('searchbox', { name: 'Search projects' })
+  await listLanded()
   expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
 })
 
 test('clear search replaces the shortcut hint and returns focus', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])
-  const box = await screen.findByRole('searchbox', { name: 'Search projects' })
+  await listLanded()
+  const box = screen.getByRole('searchbox', { name: 'Search projects' })
   await user.type(box, 'alp')
   expect(screen.queryByText('/', { selector: 'kbd' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Clear search' }))
@@ -241,7 +249,8 @@ test('clear search replaces the shortcut hint and returns focus', async () => {
 test('slash focuses the search, Escape clears it', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])
-  const box = await screen.findByRole('searchbox', { name: 'Search projects' })
+  await listLanded()
+  const box = screen.getByRole('searchbox', { name: 'Search projects' })
   await user.keyboard('/')
   expect(box).toHaveFocus()
   expect(box).toHaveValue('')
@@ -249,6 +258,36 @@ test('slash focuses the search, Escape clears it', async () => {
   expect(box).toHaveValue('alp')
   await user.keyboard('{Escape}')
   expect(box).toHaveValue('')
+})
+
+test('while the list loads, the search and the table heads stand and nothing is counted yet', async () => {
+  let land!: (list: ProjectOut[]) => void
+  vi.spyOn(api, 'listProjects').mockReturnValue(new Promise((resolve) => { land = resolve }))
+  const user = userEvent.setup()
+  const { container } = render(<MemoryRouter><ProjectsPage /></MemoryRouter>)
+
+  const box = screen.getByRole('searchbox')
+  const heads = screen.getAllByRole('columnheader').map((h) => h.textContent)
+  expect(heads).toEqual(['Game', 'Progress', 'Lines', 'Triage', 'Last run', 'Actions'])
+  expect(within(screen.getByRole('combobox', { name: 'Status' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['All'])
+  expect(container.querySelectorAll('.shown-late').length).toBeGreaterThan(0)
+  expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument()
+  expect(screen.queryByText(/No project/)).toBeNull()
+  await user.type(box, 'oth')
+
+  await act(async () => land([project(), named('b', 'Other')]))
+  expect(rowTitles()).toEqual(['Other']) // what was typed while waiting already counts
+  expect(screen.getByRole('searchbox')).toBe(box)
+  expect(box).toHaveFocus()
+  expect(container.querySelector('.shown-late')).toBeNull()
+  expect(container.querySelector('[aria-busy="true"]')).toBeNull()
+})
+
+test('a list that cannot be read shows the error and no table', async () => {
+  vi.spyOn(api, 'listProjects').mockRejectedValue(new api.ApiError(500, {}))
+  render(<MemoryRouter><ProjectsPage /></MemoryRouter>)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the projects.')
+  expect(screen.queryByRole('table')).toBeNull()
 })
 
 test('no projects shows only No projects yet and New project', async () => {
@@ -369,7 +408,8 @@ test('a page past the end shows the last page', async () => {
 test('no match shows no range and no page buttons', async () => {
   const user = userEvent.setup()
   mount(thirty())
-  await user.type(await screen.findByRole('searchbox', { name: 'Search projects' }), 'zzz')
+  await listLanded()
+  await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'zzz')
   expect(screen.getByText(/No project matches/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Rows' })).not.toBeInTheDocument()
