@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.importer import ORPHANED
 from app.projects import parser_config
+from app.qc.rules import blank_source
 from app.queries import line_id_in
-from app.translation.chunker import _parses
+from app.translation.chunker import _parses, draft_statuses
 from app.translation.escalate import escalate_candidates
 from app.translation.explicit import GuardRow, kept_out
+from app.translation.repeats import held_lines
 from app.translation.review import review_candidates, select_review_lines
 
 
@@ -97,6 +99,26 @@ def unread_route_lines(db: Session, job: Job) -> list[Line]:
         return []
     lines, _ = select_review_lines(db, job.scope or {}, job.options or {})
     return [line for line in lines if line.id in ids]
+
+
+def stages_with_lines(db: Session, job: Job) -> list[str]:
+    """Which of Review and Route review will have lines, asked before the run starts: the lines Draft is about to
+    translate and those already waiting. So the list of stages names no stage that then has nothing to do."""
+    scope, options = job.scope or {}, job.options or {}
+    drafts = db.query(Line.id, Line.source_raw).filter(Line.status.in_(draft_statuses(options)))
+    if (file_ids := scope.get("file_ids")) is not None:
+        drafts = drafts.filter(Line.file_id.in_(file_ids))
+    held = held_lines(db, scope)
+    to_review = {row.id: row for row in drafts if row.id not in held and not blank_source(row.source_raw)}
+    to_review |= {line.id: line for line in review_candidates(db, scope, options)}
+    to_read = to_review | {line.id: line for line in escalate_candidates(db, scope, options)}
+    in_routes = route_line_ids(db, job)
+    found = {
+        "review": (line for line_id, line in to_review.items() if line_id not in in_routes),
+        "route_review": (line for line_id, line in to_read.items() if line_id in in_routes),
+    }
+    config = parser_config(db.query(Project).one())
+    return [stage for stage, lines in found.items() if any(_parses(line, config) for line in lines)]
 
 
 def settled_in_run(db: Session, job: Job) -> frozenset[int]:

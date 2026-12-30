@@ -1082,12 +1082,26 @@ def test_the_guard_of_a_run_s_routes_is_that_of_the_cli_that_reads_them(
         assert db.get(Job, jid).options["route_guard"] is is_on
 
 
+@pytest.mark.parametrize("how, lines_for", [
+    ({}, ["review", "route_review"]),
+    ({"scope": ["route"]}, ["route_review"]),
+    ({"scope": ["other"]}, ["review"]),
+    ({"routes": ("route", "other")}, ["route_review"]),
+])
+def test_a_run_writes_down_whether_review_and_read_through_have_lines(routed, project_slug, db_for, client, how, lines_for):
+    jid = routed(**how).json()["id"]
+    with db_for(project_slug) as db:
+        assert db.get(Job, jid).options["lines_for"] == lines_for
+    listed = [stage["key"] for stage in client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stages"]]
+    assert [key for key in listed if key in ("review", "route_review")] == lines_for
+
+
 @pytest.mark.parametrize("how, is_on", [({"switch": False}, False), ({"routes": None}, True)])
 def test_without_the_switch_or_without_routes_a_run_holds_no_routes(routed, project_slug, db_for, how, is_on):
     jid = routed(**how).json()["id"]
     with db_for(project_slug) as db:
         options = db.get(Job, jid).options
-        assert options["route_review"] is is_on and options.keys().isdisjoint({"routes", "route_guard"})
+        assert options["route_review"] is is_on and options.keys().isdisjoint({"routes", "route_guard", "lines_for"})
 
 
 def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project_slug, ctx_for):
