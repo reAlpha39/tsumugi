@@ -171,7 +171,7 @@ export function LineCard({
             )}
           </p>
         </div>
-        <button type="button" aria-label="Close line (Esc)" title="Close (Esc)" onClick={onClose} className="rounded-control p-1 text-muted hover:text-ink max-[720px]:hidden">
+        <button type="button" data-toast-beside aria-label="Close line (Esc)" title="Close (Esc)" onClick={onClose} className="rounded-control p-1 text-muted hover:text-ink max-[720px]:hidden">
           <X aria-hidden="true" className="size-4" />
         </button>
       </header>

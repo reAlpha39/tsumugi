@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import patching
-from app.api.projects import _project_lock, project_ctx
+from app.api.projects import _project_lock, file_error, project_ctx
 from app.build_policy import read_errors_left_out, read_font_lowered
 from app.core.config import Settings
 from app.core.security import require_host, require_host_action
@@ -45,7 +45,7 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
             return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
         raise HTTPException(status_code=409 if isinstance(e, ValueError) else 424, detail=str(e)) from None
     except OSError as e:  # the workspace could not be read or written
-        raise HTTPException(status_code=422, detail=str(e)) from None
+        raise HTTPException(status_code=422, detail=file_error(e)) from None
     reply = {"patch": str(patch), "readiness": _readiness(ctx, request.app.state.settings)}
     font_lowered = read_font_lowered(ctx.dir / "build")
     return reply if font_lowered is None else reply | {"font_lowered": font_lowered}
@@ -61,7 +61,7 @@ def _host_action(action: Callable[[ProjectContext, Settings], Any], ctx: Project
     except ToolMissing as e:
         raise HTTPException(status_code=424, detail=str(e)) from None
     except OSError as e:  # a read-only game folder, a missing Locale Emulator
-        raise HTTPException(status_code=422, detail=str(e)) from None
+        raise HTTPException(status_code=422, detail=file_error(e)) from None
 
 
 @router.post("/patch/install", dependencies=[Depends(require_host_action)])

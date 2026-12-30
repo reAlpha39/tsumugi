@@ -477,7 +477,8 @@ def test_file_errors_are_reported_not_500(client, project_slug, monkeypatch):
 
     monkeypatch.setattr(KirikiriAdapter, "import_scripts", denied)
     r = client.post(f"/api/projects/{project_slug}/import", json={})
-    assert r.status_code == 422 and "Permission denied" in r.json()["detail"]
+    assert r.status_code == 422
+    assert r.json()["detail"] == "import could not read or write files: Permission denied: data.xp3"
 
 
 def test_the_project_reports_its_pending_proposals(client, project_slug, db_for):

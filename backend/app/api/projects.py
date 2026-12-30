@@ -443,6 +443,14 @@ def run_import(
         return _import(ctx, settings, encrypted, except_job_id, on_event=on_event, cancelled=cancelled)
 
 
+def file_error(e: OSError) -> str:
+    """What the system said and about which file, without the `[Errno 2]` and doubled backslashes of `str(e)`."""
+    if not e.strerror:
+        return str(e)
+    files = " -> ".join(str(name) for name in (e.filename, e.filename2) if name is not None)
+    return f"{e.strerror}: {files}" if files else e.strerror
+
+
 def import_error_body(e: Exception) -> tuple[int, dict] | None:
     """The status and body the import route answers an import's own failure with; None for any other exception."""
     match e:
@@ -461,7 +469,7 @@ def import_error_body(e: Exception) -> tuple[int, dict] | None:
         case ToolMissing():
             return 424, {"detail": str(e)}
         case OSError():  # unreadable game files, a full disk, a tool that cannot run on this OS
-            return 422, {"detail": f"import could not read or write files: {e}"}
+            return 422, {"detail": f"import could not read or write files: {file_error(e)}"}
     return None
 
 
