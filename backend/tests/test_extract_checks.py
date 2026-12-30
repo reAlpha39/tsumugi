@@ -234,11 +234,14 @@ def test_a_name_the_system_refuses_leaves_the_file_as_it_is(tmp_path, monkeypatc
     assert extract_checks.name_unnamed_scenes(tmp_path) == 0
 
 
-def test_a_small_scene_that_points_at_one_line_a_million_times_is_unreadable(tmp_path):
-    """2.4 KB took 437 MB and 7 seconds, and Stop does not end a read."""
+def test_a_small_scene_that_points_at_one_line_too_many_times_is_unreadable(tmp_path):
+    """A 2.4 KB scene that pointed at one line a million times took 437 MB and 7 seconds, and Stop does not end a read.
+    This one is just over the limit, because writing a million takes the test itself that long."""
+    from app.engines.kirikiri.scn import MAX_LINES
     from tests.helpers.psb import build_psb
     line = ["n", [[None, "text", 4, "text", "text"]], None, 0, {}]
-    (tmp_path / "f0").write_bytes(build_psb({"scenes": [{"texts": [line] * 1000}] * 1000}))
+    scene = {"texts": [line] * 1000}
+    (tmp_path / "f0").write_bytes(build_psb({"scenes": [scene] * (MAX_LINES // 1000 + 1)}))
     assert extract_checks.unnamed_scenes_with_text(tmp_path) == (0, 1)
 
 
