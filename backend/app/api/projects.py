@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -65,6 +66,7 @@ ENCRYPTED_MESSAGE = (
     "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
     "or extract them with GARbro or KrkrExtract and set the extracted folder."
 )
+LIST_THREADS = 4  # eight were hardly faster, and a run may need the processor
 _HIDDEN_COLUMNS = {
     "installed_patch_sha256",
     "installed_files",
@@ -170,11 +172,14 @@ def _checked_adapter(
 @router.get("")
 def list_all(request: Request) -> list[dict]:
     settings = request.app.state.settings
-    out = []
-    for project in list_projects(settings):
+
+    def counted(project: Project) -> dict:
         with open_project(settings, project.id).Session() as db:
-            out.append(project_out(db, project, with_reference=False))
-    return out
+            return project_out(db, project, with_reference=False)
+
+    # Each project is its own database, and SQLite counts outside Python's lock, so threads do help here.
+    with ThreadPoolExecutor(LIST_THREADS) as pool:
+        return list(pool.map(counted, list_projects(settings)))
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_host_action)])

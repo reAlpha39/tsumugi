@@ -77,9 +77,10 @@ def _line_speakers(db: Session) -> dict[int, str]:
 def export_digest(db: Session, project: Project) -> str:
     """A sha256 of everything a build takes from the database: what differs from the record's means out of date."""
     digest = hashlib.sha256()
+    to_json = json.JSONEncoder(ensure_ascii=False, sort_keys=True).encode  # json.dumps would make one for every line
 
     def add(value: object) -> None:  # one JSON document per line, so no two inputs can run together
-        digest.update(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8", "surrogatepass") + b"\n")
+        digest.update(to_json(value).encode("utf-8", "surrogatepass") + b"\n")
 
     add([project.engine, project.chars_per_line, project.lines_per_box, project.parser_config])
     if adapter_for(project.engine).reads_speaker_names():
