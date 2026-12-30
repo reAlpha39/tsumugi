@@ -1,15 +1,17 @@
-import { useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { ApiError, applyQcRecheck, previewQcRecheck } from '../../services/api'
 import type { RecheckPreview, RecheckResult } from '../../types'
 import { BusyButton } from '../common/BusyButton'
-import { primaryButton, secondaryButton } from '../common/buttons'
+import { secondaryButton } from '../common/buttons'
+import { FormDialog } from '../common/FormDialog'
+import { MaskedText } from '../common/MaskedText'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { showError, showInfo, showSuccess } from '../common/toast'
 
-const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
+const count = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`
 
 const sayResult = (res: RecheckResult) =>
-  res.sent_back === 0 ? showInfo(`Re-checked ${lines(res.checked)}: none sent back.`) : showSuccess(`Sent back ${lines(res.sent_back)}.`)
+  res.sent_back === 0 ? showInfo(`Re-checked ${count(res.checked, 'line')}: none moved to Triage.`) : showSuccess(`Moved ${count(res.sent_back, 'line')} to Triage.`)
 
 export interface QcRecheckProps {
   slug: string
@@ -17,7 +19,7 @@ export interface QcRecheckProps {
   onApplied: () => void
 }
 
-/** The Re-check QC trigger and preview for Triage. */
+/** The Re-check QC button at the right end of Triage's header row, and the popup that shows what it would move. */
 export function QcRecheck({
   slug,
   runActive,
@@ -26,6 +28,15 @@ export function QcRecheck({
   const [inFlight, setInFlight] = useState(false)
   const [preview, setPreview] = useState<RecheckPreview | null>(null)
   const inFlightRef = useRef(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // The button was off while the check ran, so it lost the focus before the popup could note where to return it.
+  useEffect(() => {
+    if (!preview) return
+    const button = buttonRef.current
+    return () => button?.focus()
+  }, [preview])
 
   async function handleRecheckClick() {
     if (inFlightRef.current || runActive) return
@@ -68,76 +79,63 @@ export function QcRecheck({
     }
   }
 
-  function handleCancel() {
-    setPreview(null)
-  }
-
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div />
-        <div className="flex items-center gap-3">
-          <BusyButton
-            className={secondaryButton}
-            disabled={runActive || inFlight}
-            title={runActive ? 'A run is in progress' : undefined}
-            onClick={handleRecheckClick}
-          >
-            Re-check QC
-          </BusyButton>
-        </div>
+    <>
+      <BusyButton
+        ref={buttonRef}
+        className={`ml-auto ${secondaryButton}`}
+        disabled={runActive || inFlight}
+        title={runActive ? 'A run is in progress' : undefined}
+        onClick={handleRecheckClick}
+      >
+        Re-check QC
+      </BusyButton>
+
+      {preview && (
+        <FormDialog
+          heading={`${count(preview.would_send_back, 'accepted line')} ${preview.would_send_back === 1 ? 'fails' : 'fail'} QC`}
+          dirty={false}
+          busy={inFlight}
+          saveLabel={`Move ${count(preview.would_send_back, 'line')} to Triage`}
+          saveDisabled={runActive}
+          onSave={handleApply}
+          onClose={() => setPreview(null)}
+          initialFocus={listRef}
+        >
+          <ScrollRegion innerRef={listRef} label="Lines that fail QC" className="-mx-5 -my-4 flex flex-col gap-4.5 px-5 py-4">
+            {Object.entries(preview.by_reason)
+              .sort(([, a], [, b]) => b - a)
+              .map(([reason, total]) => (
+                <FailingLines key={reason} reason={reason} total={total} samples={preview.samples.filter((s) => s.reason === reason)} />
+              ))}
+          </ScrollRegion>
+        </FormDialog>
+      )}
+    </>
+  )
+}
+
+/** One reason, how many lines have it, and the few the server sent as examples. */
+function FailingLines({ reason, total, samples }: { reason: string; total: number; samples: RecheckPreview['samples'] }): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-body font-semibold text-ink">{reason}</h3>
+        <span className="text-meta text-muted">{count(total, 'line')}</span>
       </div>
-
-
-      {preview && preview.would_send_back > 0 ? (
-        <div className="rounded-card border border-rule bg-surface p-4 text-body text-ink">
-          <div className="mb-2 font-semibold">
-            Would send back {lines(preview.would_send_back)}
-          </div>
-          <div className="mb-3 flex flex-wrap gap-3">
-            {Object.entries(preview.by_reason).map(([label, count]) => (
-              <span key={label} className="text-meta text-muted">
-                {label}: {count}
-              </span>
-            ))}
-          </div>
-
-          {preview.samples.length > 0 ? (
-            <ScrollRegion label="Sample lines" className="mb-4 max-h-48 border-t border-rule pt-3">
-              <ul className="space-y-2 text-meta">
-                {preview.samples.map((s) => (
-                  <li key={s.line_id} className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-muted">#{s.line_id}</span>
-                      <span className="font-medium text-ink">{s.label}</span>
-                      <span className="text-muted">— {s.message}</span>
-                    </div>
-                    <p className="truncate text-muted">{s.translation}</p>
-                  </li>
-                ))}
-              </ul>
-            </ScrollRegion>
-          ) : null}
-
-          <div className="flex items-center gap-2">
-            <BusyButton
-              className={primaryButton}
-              disabled={inFlight || runActive}
-              onClick={handleApply}
-            >
-              Send back {lines(preview.would_send_back)}
-            </BusyButton>
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={inFlight}
-              onClick={handleCancel}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {samples.length > 0 && (
+        <ul aria-label={reason} className="divide-y divide-rule rounded-control border border-rule">
+          {samples.map((s) => (
+            <li key={s.line_id} className="flex flex-col gap-0.5 px-3 py-2">
+              <span className="truncate text-body text-ink"><MaskedText text={s.translation} /></span>
+              <span className="text-meta text-muted">{s.message.replace(`${reason}: `, '')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {samples.length > 0 && total > samples.length && (
+        <p className="text-meta text-muted">and {(total - samples.length).toLocaleString('en-US')} more</p>
+      )}
     </div>
   )
 }

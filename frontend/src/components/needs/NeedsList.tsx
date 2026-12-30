@@ -72,6 +72,8 @@ export interface NeedsListProps {
   badge?: (line: LineOut) => { label: string; tone: PillTone } | null
   footer?: ReactNode
   filterLabel?: string
+  /** Shown in place of the rows when there are none. */
+  emptyText?: string
 }
 
 /** The queue: lines the agents could not settle, each with the first reason it is here. */
@@ -88,6 +90,7 @@ export function NeedsList({
   badge = defaultBadge,
   footer,
   filterLabel = 'Filter by reason',
+  emptyText,
 }: NeedsListProps) {
   return (
     <Card className="flex min-h-0 flex-col overflow-hidden">
@@ -97,6 +100,7 @@ export function NeedsList({
         {chipsNote && <p className="mt-2 text-meta text-muted">{chipsNote}</p>}
       </div>
       <ScrollRegion label="Queue" className="flex-1">
+        {items.length === 0 && emptyText && <p className="px-4 py-3 text-body text-muted">{emptyText}</p>}
         <ul>
           {items.map((line) => (
             <Row

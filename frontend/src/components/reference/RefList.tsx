@@ -1,6 +1,7 @@
 import { useEffect, useRef, type JSX, type ReactNode } from 'react'
 import { FilterChips, type Chip } from '../common/FilterChips'
 import { ScrollRegion } from '../common/ScrollRegion'
+import { dialogOpen } from '../common/dialogOpen'
 import { isTyping } from '../common/isTyping'
 import { JaName } from './JaName'
 
@@ -92,8 +93,7 @@ export function RefList({
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
       // Behind a modal dialog, or the list is hidden (a phone showing the detail): the keys are not ours.
-      // A native <dialog> (the phone navigation drawer) blocks them; a non-modal role=dialog (the assistant panel) does not.
-      if (document.querySelector('[role="alertdialog"], [role="dialog"][aria-modal="true"], dialog[open]') || search.current?.checkVisibility?.() === false) return
+      if (dialogOpen() || search.current?.checkVisibility?.() === false) return
       if (e.key === '/') {
         e.preventDefault()
         search.current?.focus()

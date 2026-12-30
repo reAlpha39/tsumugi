@@ -495,6 +495,64 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('empty Triage and Spot-check pages centre their message in both themes and stay on the screen', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    let pool = 0
+    await page.route(/\/api\/projects\/layout\/lines\?/, route => route.fulfill({ json: { items: [], total: 0 } }))
+    await page.route('**/api/projects/layout/spot-check', route => route.fulfill({ json: { pool, sample: null } }))
+    const cases = [['triage', 0, 'Nothing to triage'], ['spot-check', 0, 'Nothing to spot-check yet'], ['spot-check', 38000, 'No sample yet']] as const
+    for (const theme of ['light', 'dark']) {
+      for (const width of [390, 896, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        for (const [path, waiting, title] of cases) {
+          pool = waiting
+          await page.goto(`/p/layout/${path}`)
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          const heading = page.getByRole('heading', { level: 2, name: title })
+          await expect(heading).toBeVisible()
+          const off = await heading.evaluate(el => {
+            const card = el.closest('[data-select-scope]')!.getBoundingClientRect(), box = el.parentElement!.parentElement!.getBoundingClientRect(), own = el.getBoundingClientRect()
+            return { x: Math.abs((own.left + own.right) / 2 - (card.left + card.right) / 2), y: Math.abs((box.top + box.bottom) / 2 - (card.top + card.bottom) / 2), below: card.bottom - window.innerHeight }
+          })
+          expect(off.x, `${title} at ${width}px`).toBeLessThanOrEqual(1)
+          expect(off.y, `${title} at ${width}px`).toBeLessThanOrEqual(1)
+          expect(off.below, `${title} at ${width}px`).toBeLessThanOrEqual(0)
+          expect(await sweep(page), `${title} at ${width}px in ${theme}`).toEqual([])
+        }
+      }
+    }
+  })
+
+  test('the Re-check QC popup fits the screen, keeps its buttons in view and gives the focus back', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const samples = Array.from({ length: 10 }, (_, i) => {
+      const reason = i % 2 ? 'Too long for box' : 'Glossary'
+      return { line_id: i + 1, label: reason, reason, message: i % 2 ? 'Wraps to 4 lines, the box holds 3' : 'Glossary: 体育祭 should be sports festival', translation: 'When the bell rang nobody moved, because every one of us had been waiting for hi' }
+    })
+    await page.route('**/api/projects/layout/qc/recheck/preview', route => route.fulfill({ json: { checked: 38000, would_send_back: 1240, by_reason: { 'Too long for box': 400, Glossary: 840 }, samples } }))
+    for (const theme of ['light', 'dark']) {
+      for (const [width, height] of [[390, 640], [896, 600], [1440, 900]]) {
+        const at = `${width}px in ${theme}`
+        await page.setViewportSize({ width, height })
+        await page.goto('/p/layout/triage')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        const button = page.getByRole('button', { name: 'Re-check QC' })
+        await button.click()
+        const dialog = page.getByRole('dialog', { name: '1,240 accepted lines fail QC' })
+        await expect(dialog.getByRole('listitem')).toHaveCount(10)
+        for (const name of ['Close', 'Cancel', 'Move 1,240 lines to Triage']) await expect(dialog.getByRole('button', { name }), `${name} at ${at}`).toBeInViewport({ ratio: 1 })
+        expect(await sweep(page), at).toEqual([])
+        const list = dialog.getByRole('region', { name: 'Lines that fail QC' })
+        await expect(list).toBeFocused()
+        await page.keyboard.press('End')
+        await expect(dialog.getByText('and 395 more'), `the end of the list is in reach at ${at}`).toBeInViewport({ ratio: 1 })
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+        await expect(button, at).toBeFocused()
+      }
+    }
+  })
+
   // These go from the page title straight to level 3. So do the Glossary and Audit lists once they have rows; here they are empty.
   const SKIPS_A_LEVEL = ['host and access outside a project', 'reference characters', 'reference routes']
 

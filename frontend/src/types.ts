@@ -130,7 +130,8 @@ export interface RecheckPreview {
   checked: number
   would_send_back: number
   by_reason: Record<string, number>
-  samples: { line_id: number; label: string; message: string; translation: string }[]
+  /** `reason` is the `by_reason` key the line is an example of. */
+  samples: { line_id: number; label: string; reason: string; message: string; translation: string }[]
 }
 
 export interface RecheckResult {

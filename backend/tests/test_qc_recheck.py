@@ -61,8 +61,9 @@ def test_preview_writes_nothing(db):
     sample = report.samples[0]
     assert sample["line_id"] == line.id
     assert sample["label"] == "Too long for box"
+    assert sample["reason"] == "Too long for box"
     assert "Wraps to" in sample["message"]
-    assert sample["translation"] == line.translation[:80]
+    assert sample["translation"] == line.translation
 
     # Database objects must be completely untouched
     db.refresh(line)
@@ -266,6 +267,23 @@ def test_samples_are_spread_and_capped(db):
     assert len(report_3.samples) == 3
 
 
+def test_a_sample_names_the_reason_its_count_stands_under(db):
+    project = db.query(Project).one()
+    project.engine = "bgi"
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    _make_line(db, sf.id, 1, source_raw="[b]あ[/b]", translation="Ah")
+    _make_line(db, sf.id, 2, source_raw="あ", translation="Smile \U0001f600")
+
+    report = preview(db)
+
+    assert report.sent_back == 2
+    # A missing tag is grouped as in Triage; Encoding has no Triage group and keeps its own name.
+    assert set(report.by_reason) == {"Tag problem", "Encoding"}
+    assert {s["reason"] for s in report.samples} == set(report.by_reason)
+
+
 def test_empty_project(db):
     report = preview(db)
     assert report.checked == 0
@@ -393,7 +411,7 @@ def test_recheck_terms_skips_a_source_that_no_longer_parses(db):
     assert line.status == "accepted"
 
 
-def test_preview_cuts_a_sample_translation_at_80_characters(db):
+def test_preview_sends_the_whole_translation_of_a_long_sample(db):
     project = db.query(Project).one()
     project.chars_per_line = 10
     project.lines_per_box = 1
@@ -410,8 +428,7 @@ def test_preview_cuts_a_sample_translation_at_80_characters(db):
 
     by_line = {s["line_id"]: s["translation"] for s in report.samples}
     assert len(by_line) == 2
-    assert sorted(by_line.values(), key=len) == [short_text, long_text[:80]]
-    assert len(long_text) > 80
+    assert sorted(by_line.values(), key=len) == [short_text, long_text]
 
 
 def test_semantic_recheck_demotes_only_accepted_and_preserves_owner_text(db):

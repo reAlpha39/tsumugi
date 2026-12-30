@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
+import { Card } from '../components/common/Card'
+import { EmptyState } from '../components/common/EmptyState'
 import type { Chip } from '../components/common/FilterChips'
 import { LeaveGuard } from '../components/common/LeaveGuard'
 import { ListDetail } from '../components/common/ListDetail'
 import { PageWait } from '../components/common/PageWait'
+import { secondaryButton } from '../components/common/buttons'
 import { SELECT } from '../components/common/controls'
+import { dialogOpen } from '../components/common/dialogOpen'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
@@ -153,7 +157,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     if (!listening) return
     const onKey = (e: KeyboardEvent) => {
       const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0
-      if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || dialogOpen()) return
       setQueue((prev) => moved(prev, step))
     }
     window.addEventListener('keydown', onKey)
@@ -212,21 +216,20 @@ export function NeedsYouPage({ slug }: { slug: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
-      <div className={empty ? 'flex flex-col gap-3.5' : `flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
+      <div className={`flex flex-wrap items-start gap-x-4 gap-y-2 ${open ? 'max-[720px]:hidden' : ''}`}>
         <h1 className="whitespace-nowrap text-page font-semibold">Triage</h1>
-        {empty ? (
-          <p className="text-body">
-            {accepted === null
-              ? 'Nothing to triage.'
-              : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
-          </p>
-        ) : null}
-        <div className={empty ? undefined : 'min-w-0 flex-1'}>{recheck}</div>
+        {recheck}
       </div>
       {empty ? (
-        <Link to={`/p/${slug}/pipeline`} className="self-start text-indigo underline">
-          Go to Pipeline
-        </Link>
+        <Card className="flex-1">
+          <EmptyState
+            title="Nothing to triage"
+            // A space keeps the line's room until the project is read, so a count that arrives does not push the title.
+            note={accepted === null ? '\u00a0' : accepted > 0 && `${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted`}
+          >
+            <Link to={`/p/${slug}/pipeline`} className={secondaryButton}>Go to Pipeline</Link>
+          </EmptyState>
+        </Card>
       ) : (
         <ListDetail
           open={open}

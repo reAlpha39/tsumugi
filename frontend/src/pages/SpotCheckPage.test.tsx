@@ -26,8 +26,8 @@ describe('SpotCheckPage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByRole('button', { name: 'Start a sample' })).toBeInTheDocument()
-    expect(screen.getByText(/50 lines waiting to be sampled/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'No sample yet' })).toBeInTheDocument()
+    expect(screen.getByText('50 lines waiting to be sampled')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Start a sample' }))
     expect(start).toHaveBeenCalledWith('s')
@@ -44,8 +44,40 @@ describe('SpotCheckPage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Nothing to spot-check yet.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Nothing to spot-check yet' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /start a sample/i })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Go to Pipeline' })).toHaveAttribute('href', '/p/s/pipeline')
+  })
+
+  it('a filter with no lines says so, and the other side says no line is selected', async () => {
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(spotCheck([spotItem(1, 'good')]))
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    expect(queue).toHaveTextContent('Nothing left to check.')
+    expect(screen.queryByText('No line selected.')).toBeNull() // the judged line stays open
+    await userEvent.click(screen.getByRole('button', { name: /^Sent back/ }))
+    expect(queue).toHaveTextContent('No lines sent back.')
+    expect(screen.getByText('No line selected.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Looks good/ }))
+    expect(within(queue).getAllByRole('listitem')).toHaveLength(1)
+    expect(queue).not.toHaveTextContent('No lines')
+  })
+
+  it('a sample with every line sent back says none looked good', async () => {
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(spotCheck([spotItem(1, 'back')]))
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    await userEvent.click(screen.getByRole('button', { name: /^Looks good \d/ }))
+    expect(queue).toHaveTextContent('No lines marked good.')
   })
 
   it('lists only lines still to check by default; the Looks good chip lists the judged ones', async () => {

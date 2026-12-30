@@ -74,12 +74,23 @@ test('J and K are plain letters while typing in the editor', async () => {
   expect(api.getLineDetail).toHaveBeenCalledTimes(1)
 })
 
-test('empty queue shows the plain message', async () => {
+test('an empty queue says so, with the accepted lines and the way to Pipeline', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
-  vi.spyOn(api, 'getProject').mockResolvedValue(project({ accepted: 6, needs_you: 0 }))
+  vi.spyOn(api, 'getProject').mockResolvedValue(project({ accepted: 1234, needs_you: 0 }))
   page()
-  expect(await screen.findByText('Nothing to triage. 6 lines accepted.')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { level: 2, name: 'Nothing to triage' })).toBeInTheDocument()
+  expect(await screen.findByText('1,234 lines accepted')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Go to Pipeline' })).toHaveAttribute('href', '/p/s/pipeline')
+  expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeInTheDocument()
+})
+
+test('an empty queue of a project with no accepted line shows no zero', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+  const read = vi.spyOn(api, 'getProject').mockResolvedValue(project({ accepted: 0, needs_you: 0 }))
+  page()
+  await screen.findByRole('heading', { level: 2, name: 'Nothing to triage' })
+  await act(async () => { await read.mock.results[0].value })
+  expect(screen.queryByText(/accepted/)).toBeNull()
 })
 
 test('the editor shows the saved translation beside the message window', async () => {
@@ -858,6 +869,27 @@ describe('the detail card', () => {
 })
 
 describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
+  test('the line behind the Re-check QC popup takes no shortcut', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 2, would_send_back: 1, by_reason: { Glossary: 1 }, samples: [] })
+    const approve = vi.spyOn(api, 'approveLine').mockResolvedValue({ ...line(1), status: 'approved' })
+    const retranslate = vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
+    await screen.findByRole('dialog')
+
+    await userEvent.keyboard('j{Control>}{Enter}{/Control}{Alt>}r{/Alt}')
+    expect(approve).not.toHaveBeenCalled()
+    expect(retranslate).not.toHaveBeenCalled()
+    expect(api.getLineDetail).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(approve).toHaveBeenCalledWith('s', 1)
+  })
+
   test('Ctrl+Enter approves the selected line and moves on', async () => {
     vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
     vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
@@ -1122,7 +1154,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
   })
 })
 
-describe('the Re-check QC panel on the page', () => {
+describe('Re-check QC on the page', () => {
   const lastRun = (status: LastRun['status']): LastRun => ({
     id: 1,
     status,
@@ -1254,11 +1286,11 @@ describe('the Re-check QC panel on the page', () => {
     const applySpy = vi.spyOn(api, 'applyQcRecheck')
     const view = page()
     await userEvent.click(await screen.findByRole('button', { name: 'Re-check QC' }))
-    expect(await screen.findByRole('button', { name: 'Send back 2 lines' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Move 2 lines to Triage' })).toBeInTheDocument()
 
     await act(() => view.router.navigate('/t/triage'))
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
-    expect(screen.queryByRole('button', { name: /Send back/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(applySpy).not.toHaveBeenCalled()
   })
 })
@@ -1452,7 +1484,7 @@ describe('switching without a blink', () => {
     page()
     await userEvent.click(await screen.findByRole('button', { name: 'Re-check QC' }))
     expect(await screen.findByText(/Nothing to triage/)).toBeInTheDocument()
-    expect(screen.getByText(/none sent back/)).toBeInTheDocument()
+    expect(screen.getByText(/none moved to Triage/)).toBeInTheDocument()
   })
 })
 

@@ -31,6 +31,12 @@ def translated_lines(db: Session) -> list[Line]:
     return db.query(Line).filter(Line.translation.is_not(None), Line.status != ORPHANED).all()
 
 
+def _reason(label: str) -> str:
+    """The Triage group a label counts under. A label Triage does not group (Encoding) keeps its own name."""
+    group = reason_group(label)
+    return label if group is None else GROUP_LABELS[group]
+
+
 def preview(db: Session) -> RecheckReport:
     """Run QC over all translated lines, returning would_send_back counts and samples without modifying DB."""
     lines = translated_lines(db)
@@ -45,37 +51,34 @@ def preview(db: Session) -> RecheckReport:
     checked = len(lines)
     would_send_back = 0
     by_reason: Counter[str] = Counter()
-    candidates_by_group: dict[str, list[dict]] = defaultdict(list)
+    candidates_by_reason: dict[str, list[dict]] = defaultdict(list)
 
     for line in lines:
         issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env, line_type=line.line_type, font_size=line.font_size, address=addresses.get(line.id))
         if line.status == "accepted" and issues:
             would_send_back += 1
             labels = [qc_label(asdict(iss)) for iss in issues]
-            for grp in line_groups(labels):
-                by_reason[GROUP_LABELS[grp]] += 1
-            for iss in issues:
-                lbl = qc_label(asdict(iss))
-                grp = reason_group(lbl)
-                if grp is not None:
-                    candidates_by_group[grp].append(
-                        {
-                            "line_id": line.id,
-                            "label": lbl,
-                            "message": iss.message,
-                            "translation": (line.translation or "")[:80],
-                        }
-                    )
+            by_reason.update({_reason(label) for label in labels})
+            for iss, label in zip(issues, labels, strict=True):
+                candidates_by_reason[_reason(label)].append(
+                    {
+                        "line_id": line.id,
+                        "label": label,
+                        "reason": _reason(label),
+                        "message": iss.message,
+                        "translation": line.translation,
+                    }
+                )
 
     samples: list[dict] = []
     seen_line_ids: set[int] = set()
-    groups = list(candidates_by_group.keys())
+    groups = list(candidates_by_reason.keys())
     indices = {g: 0 for g in groups}
 
     while len(samples) < SAMPLE_COUNT and groups:
         added = False
         for g in groups:
-            cand_list = candidates_by_group[g]
+            cand_list = candidates_by_reason[g]
             idx = indices[g]
             while idx < len(cand_list):
                 cand = cand_list[idx]
