@@ -68,6 +68,7 @@ export const PAGES: { path: string; name: string }[] = [
   ...['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
+  { path: '/p/layout/reference?tab=glossary', name: 'reference glossary' },
   { path: '/p/layout/reference?tab=characters', name: 'reference characters' },
   { path: '/p/layout/reference?tab=style-guide', name: 'reference style guide' },
   { path: '/p/layout/reference?tab=audit', name: 'reference audit' },
@@ -574,7 +575,7 @@ test.describe('layout sweep', () => {
     })
   }
 
-  test('Triage lists glossary lines by term, opens the entry on the tab that holds it, and Back returns to the term', async ({ page }) => {
+  test('Triage lists glossary lines by term, opens the entry on the page that holds it, and Back returns to the term', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const real = (await (await page.request.get('/api/projects/layout/lines?limit=1')).json()).items[0]
     const long = '秤事'.repeat(10)
@@ -1925,7 +1926,7 @@ test.describe('layout sweep', () => {
         await page.goto('/p/layout/reference?tab=routes')
         await setTheme(page, theme)
         await page.getByRole('button', { name: 'Link routes' }).click()
-        await expect(page.getByRole('status').filter({ hasText: '2 added: Gep. Not proven: Aft after Gep, Side after Ykn' })).toBeVisible()
+        await expect(page.getByRole('status').filter({ hasText: '2 links added: Gep. Not proven: Aft after Gep, Side after Ykn' })).toBeVisible()
         await expect(page.getByRole('link', { name: /^Open line #140/ })).toHaveCount(2)
         expect(await pageOverflow(page), `document overflow at ${width}px`).toBeLessThanOrEqual(2)
         if (width >= 896) expect(await sweep(page), `at ${width}px`).toEqual([])
@@ -1972,15 +1973,131 @@ test.describe('layout sweep', () => {
     expect((saved[0].routes[0] as Story & { scripts: number[] }).scripts).toEqual([12, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11])
   })
 
-  test('reference: the tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
+  /** The Reference page with 4, 2 and 7 waiting. `state` is its run or runs; the sidebar's counts come with the project. */
+  async function mockReferenceHome(page: PwPage, state: { job: object; audit_job: object | null }) {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const base = '**/api/projects/layout'
+    const tabs = { glossary: 4, characters: 2, style_guide: 0, audit: 7 }
+    const inUse = { glossary: 12040, characters: 138, auto_named: 112, style_guide_chars: 9876, style_guide_max: 10000, routes: 24, route_scripts: 1340 }
+    const english = 'Sagisawa Arisa of the third floor music room, who keeps the spare keys and never says where they are'
+    const proposal = (id: number, kind: string, key: string, payload: object) => ({
+      id, kind, key, status: 'pending', note: null, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null, payload,
+    })
+    const glossary = [LONG_NAME, '星見台', '秤事', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
+    const proposals: Record<string, object[]> = {
+      glossary, character: [proposal(11, 'character', '店長の娘さん', { name: english, is_new: true, style: '', held: { name_en: '', gender: '', notes: '' }, line_count: 12, sample_line_ids: [] })],
+    }
+    const [term] = auditFixture().items
+    const terms = Array.from({ length: 7 }, (_, i) => ({ ...term, id: 20 + i, key: `${term.key.slice(0, i ? 4 : 28)}${i}` }))
+    await page.route(base, async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), reference_waiting: tabs } })
+    })
+    await page.route(`${base}/reference/state`, route => route.fulfill({ json: { ...state, tabs, in_use: inUse, accept_all: 3, reject_all: 5, declined: 0 } }))
+    await page.route(`${base}/proposals?*`, route => {
+      const items = proposals[new URL(route.request().url()).searchParams.get('kind')!] ?? []
+      return route.fulfill({ json: { job: null, total: items.length, items } })
+    })
+    await page.route(`${base}/glossary/pending-forms`, route => route.fulfill({ json: [] }))
+    await page.route(`${base}/glossary/flags`, route => route.fulfill({ json: [] }))
+    await page.route(`${base}/speakers`, route => route.fulfill({ json: [{ speaker: '店主', lines: 18 }] }))
+    await page.route(`${base}/characters`, route => route.fulfill({ json: [] }))
+    await page.route(`${base}/audit?*`, route => route.fulfill({
+      json: { job: null, items: new URL(route.request().url()).searchParams.get('status') === 'pending' ? terms : [] },
+    }))
+    return terms.map(t => t.key)
+  }
+
+  const jobAt = (status: string, over: object) => ({
+    id: 7, status, chunks_done: 3, chunks_total: 12, errors: 0, error: null, runner: { name: 'a-runner-with-a-rather-long-name' },
+    started_at: '2026-12-28T10:20:00Z', finished_at: '2026-12-28T10:24:40Z', summary: { proposed: 1234 }, ...over,
+  })
+  const FAILED_RUN = `The runner answered with an error: E:\\very\\long\\path\\without\\spaces\\${'x'.repeat(110)} was not found. Try again.`.padEnd(200, '.')
+  const REFERENCE_CASES = [
+    { name: 'a failed run', says: FAILED_RUN, state: { job: jobAt('failed', { error: FAILED_RUN }), audit_job: null } },
+    {
+      name: 'a live run beside an ended audit', says: 'Proposed so far',
+      state: {
+        job: jobAt('running', { finished_at: null, summary: { proposed: 1234, step: { kind: 'batches', runner: 'a-runner-with-a-rather-long-name', count: null } } }),
+        audit_job: jobAt('done', { id: 6, summary: { audit: { checked: 812 } } }),
+      },
+    },
+  ]
+
+  for (const theme of ['light', 'dark']) {
+    for (const { name, says, state } of REFERENCE_CASES) {
+      test(`Reference with ${name} and work waiting fits from 390 to 1440 px in ${theme}`, async ({ page }) => {
+        const terms = await mockReferenceHome(page, state)
+        for (const width of [390, 896, 1280, 1440]) {
+          const at = `at ${width}px`
+          await page.setViewportSize({ width, height: 900 })
+          await page.goto('/p/layout/reference')
+          await setTheme(page, theme)
+          const main = page.getByRole('main')
+          await expect(main.getByRole('link', { name: '4 more in Audit' })).toBeVisible()
+          await expect(main.getByRole('link', { name: /18 lines/ })).toBeVisible()
+          await expect(main.getByRole('link', { name: /放課後の会/ })).toBeVisible()
+          await expect(main.getByRole('link', { name: /店長の娘さん/ })).toBeVisible()
+          await expect(main.getByText(says)).toBeVisible()
+          // A Japanese name too long for its column wraps on purpose (JaName), so the sweep's one-line rule does not
+          // hold for the two rows made to be that long. What stands beside each name must still be one line.
+          const problems = (await sweep(page)).filter(p => ![LONG_NAME, terms[0].slice(0, 20)].some(name => p.startsWith(`wrapped a "${name}`)))
+          expect(problems, at).toEqual([])
+          const tall = await main.locator('li > a > span:not(:first-child)').evaluateAll(els =>
+            els.filter(el => el.getBoundingClientRect().height >= 1.5 * parseFloat(getComputedStyle(el).lineHeight)).map(el => el.textContent))
+          expect(tall, `beside the name ${at}`).toEqual([])
+          expect(await main.evaluate(el => el.scrollWidth - el.clientWidth), `main sideways scroll ${at}`).toBeLessThanOrEqual(2)
+
+          // A narrow card gives the English the wider share; a wider one keeps the Japanese at 160 px.
+          const [japanese, second] = await main.getByRole('link', { name: /18 lines/ }).evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').map(parseFloat))
+          if (width === 390) expect(second, `the English column ${at}`).toBeGreaterThan(japanese)
+          else expect(japanese, `the Japanese column ${at}`).toBe(160)
+
+          if (width === 896) { // icons only: every count is whole inside the list that holds it
+            const rail = page.getByRole('navigation', { name: 'Project' })
+            for (const [label, count] of [['Glossary', '4'], ['Characters', '2'], ['Audit', '7']]) {
+              const badge = rail.getByRole('link', { name: new RegExp(`^${label}`) }).getByText(count, { exact: true })
+              await expect(badge).toBeInViewport({ ratio: 1 })
+              const cut = await badge.evaluate(el => {
+                const own = el.getBoundingClientRect(), box = el.closest('.overflow-y-auto')!.getBoundingClientRect()
+                return Math.max(box.left - own.left, own.right - box.right, box.top - own.top, own.bottom - box.bottom)
+              })
+              expect(cut, `${label} count cut ${at}`).toBeLessThanOrEqual(0)
+            }
+          }
+          if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reference-${name.replaceAll(' ', '-')}-${theme}-${width}.png` })
+        }
+      })
+    }
+  }
+
+  test('at 1280 x 600 the sidebar shows the current Reference page and keeps Settings in view', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.goto('/p/layout/reference?tab=routes')
+    const rail = page.getByRole('navigation', { name: 'Project' })
+    const routes = rail.getByRole('link', { name: 'Routes' })
+    await expect(routes).toHaveAttribute('aria-current', 'page')
+    await expect(routes).toBeInViewport({ ratio: 0.99 })
+    await expect(rail.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 })
+    expect(await routes.evaluate(el => { const list = el.closest('.overflow-y-auto')!; return list.scrollHeight - list.clientHeight }), 'the list is too long for the window').toBeGreaterThan(0)
+  })
+
+  test('reference: on a 390 px phone the drawer lists the five pages in one height', async ({ page }) => {
     await mockAuditTab(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/p/layout/reference?tab=audit')
-    const tabs = page.getByRole('tablist', { name: 'Reference tabs' })
-    await expect(tabs.getByRole('tab', { name: /Audit/ })).toBeVisible()
-    const heights = await tabs.getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    expect(new Set(heights).size, `tab heights ${heights.join(', ')}`).toBe(1)
-    expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth), 'main sideways scroll').toBeLessThanOrEqual(2)
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit' })).toBeVisible()
+    expect(await page.getByRole('main').evaluate((el) => el.scrollWidth - el.clientWidth), 'main sideways scroll').toBeLessThanOrEqual(2)
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    const pages = page.getByRole('dialog', { name: 'Project navigation' }).getByRole('group', { name: 'Reference pages' }).getByRole('link')
+    await expect(pages).toHaveText([/^Glossary/, /^Characters/, /^Style guide/, /^Audit/, /^Routes/])
+    const heights = await pages.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(new Set(heights).size, `row heights ${heights.join(', ')}`).toBe(1)
+    const current = pages.filter({ hasText: 'Audit' })
+    await expect(current).toHaveAttribute('aria-current', 'page')
+    await expect(current).toBeInViewport({ ratio: 0.99 })
   })
 
   test('prompts: the stage tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
@@ -2503,12 +2620,12 @@ test.describe('layout sweep', () => {
         await page.setViewportSize({ width, height: 844 })
         await page.goto('/p/layout/reference')
         const header = page.locator('header', { has: page.getByRole('heading', { name: 'Reference', level: 1 }) })
-        // Narrow the header so the buttons take two rows beside the title.
+        // A header too narrow for both puts the buttons under the title.
         if (width === 740) await header.evaluate((el) => { el.style.width = '400px' })
         const title = (await header.getByRole('heading').boundingBox())!
         const [first, last] = [(await header.getByRole('button').first().boundingBox())!, (await header.getByRole('button').last().boundingBox())!]
-        if (width < 1440) expect(last.y, 'the buttons wrap').toBeGreaterThan(first.y + 20)
-        if (width === 390) expect(title.y + title.height).toBeLessThanOrEqual(first.y)
+        if (width === 390) expect(last.y, 'the buttons wrap').toBeGreaterThan(first.y + 20)
+        if (width < 1440) expect(title.y + title.height, 'the title stands above the buttons').toBeLessThanOrEqual(first.y)
         else expect(Math.abs(title.y + title.height / 2 - (first.y + first.height / 2)), 'title on the first button row').toBeLessThanOrEqual(1)
       })
     }
@@ -2738,12 +2855,6 @@ test.describe('layout sweep', () => {
         })
       }
     }
-
-    test('a selected Reference tab past the edge is scrolled into view', async ({ page }) => {
-      await session(page)
-      await page.goto('/p/layout/reference?tab=audit')
-      await expect(page.getByRole('tab', { name: /Audit/ })).toBeInViewport({ ratio: 0.99 })
-    })
 
     test('a phone in landscape still shows rows in the lines card', async ({ page }) => {
       await page.setViewportSize({ width: 844, height: 390 })
