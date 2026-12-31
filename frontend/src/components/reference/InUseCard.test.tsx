@@ -26,6 +26,7 @@ test('single and missing things', () => {
 })
 
 test('has its title while the state loads', () => {
-  render(<InUseCard inUse={null} />)
+  const { container } = render(<InUseCard inUse={null} />)
+  expect(container.querySelector('.shown-late')).not.toBeNull()
   expect(screen.getByRole('heading', { name: 'In use now' })).toBeInTheDocument()
 })

@@ -30,6 +30,7 @@ test('before the state has loaded each card has its title and no rows', () => {
   for (const title of ['Last Reference run', 'Last term audit']) {
     expect(rows(title)).toEqual([])
     expect(card(title).queryByText('Not run yet')).toBeNull()
+    expect(screen.getByRole('heading', { name: title }).closest('section')!.querySelector('.shown-late')).not.toBeNull()
   }
 })
 
@@ -88,6 +89,21 @@ test('a stopped run and audit show the batch they stopped at', () => {
   expect(rows('Last Reference run')).toEqual([['Batch', '3 of 12'], ['Runner', 'ref-runner'], ['Proposed', '35']])
   expect(rows('Last term audit').map(([label]) => label)).toEqual(['Started', 'Batch'])
   expect(card('Last term audit').getByText('Stopped')).toBeInTheDocument()
+})
+
+test.each([
+  { status: 'cancelled' },
+  { status: 'cancelled', finished_at: null },
+  { status: 'failed' },
+  live,
+])('an audit that is %o shows no terms checked', (over) => {
+  cards({ audit_job: audit({ ...over, summary: checked }) })
+  expect(screen.queryByText('Terms checked')).toBeNull()
+})
+
+test('an audit that finished with errors shows the terms checked', () => {
+  cards({ audit_job: audit({ status: 'done_with_errors', summary: checked }) })
+  expect(rows('Last term audit')).toContainEqual(['Terms checked', '1,086'])
 })
 
 test('a run stopped outside the batches names no batch and no step', () => {

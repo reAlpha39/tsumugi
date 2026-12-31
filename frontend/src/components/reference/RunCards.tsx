@@ -80,7 +80,7 @@ export function RunCards({ slug, state }: { slug: string; state: ReferenceState 
         })}
       </HomeCard>
       <HomeCard title={auditLive ? 'Term audit' : 'Last term audit'}>
-        {jobCard({ job: audit, withStatus: !auditLive, figure: () => ['Terms checked', audit?.summary.audit?.checked] })}
+        {jobCard({ job: audit, withStatus: !auditLive, figure: () => ['Terms checked', audit?.status === 'done' || audit?.status === 'done_with_errors' ? audit.summary.audit?.checked : undefined] })}
       </HomeCard>
     </>
   )
