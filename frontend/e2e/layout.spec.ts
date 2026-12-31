@@ -82,6 +82,29 @@ test('layout sweep includes Projects and all required widths', () => {
   expect(PAGES.map(page => page.path)).toContain('/')
 })
 
+/** 25 made-up routes: 2 wait, 3 are finished (one has lines to review), and a script is in no route. */
+function runRoutesAnswer() {
+  const scripts: { id: number; left: number; review: number; polish: number; both: number; blocks: boolean }[] = []
+  const route = (name: string, before: string[], left: number, over: { review?: number; polish?: number; both?: number; blocks?: boolean } = {}) => {
+    const id = scripts.length + 1
+    scripts.push({ id, left, review: 0, polish: 0, both: 0, blocks: false, ...over })
+    return { name, before, scripts: [id] }
+  }
+  const routes = [
+    route('Common', [], 0),
+    route('Aki', ['Common'], 123456, { review: 200, polish: 100, both: 250, blocks: true }),
+    route('Haru', ['Common'], 98765, { blocks: true }),
+    route('AkiHaruEpilogueCommonAkiHaruEpilogueCommonAkiHaruEpilogue', [], 654321),
+    ...Array.from({ length: 16 }, (_, i) => route(`Aki and Haru after the common days, part ${i + 1}`, [], 40000 + i)),
+    route('Epilogue', ['Aki', 'Haru'], 2500),
+    route('Epilogue of Aki and Haru, after both of the common days', ['Aki', 'Haru', 'Common'], 1),
+    route('Haru after the Epilogue', [], 0, { review: 1200, both: 1200 }),
+    route('Aki before the common days', [], 0),
+  ]
+  scripts.push({ id: scripts.length + 1, left: 400, review: 0, polish: 0, both: 0, blocks: false })
+  return { routes, route_review: true, scripts }
+}
+
 test.describe('layout sweep', () => {
   // A test can end while a faked answer still waits for the real one; its error would fail the worker's next test.
   test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
@@ -2567,7 +2590,7 @@ test.describe('layout sweep', () => {
         }
       })
 
-      test(`the accepted-lines menu fits the Pipeline header in ${theme}`, async ({ page }) => {
+      test(`the Pipeline header with Resume and the popup of Run pipeline fit in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route(/\/api\/projects\/layout$/, async (route) => {
           const response = await route.fetch()
@@ -2579,21 +2602,61 @@ test.describe('layout sweep', () => {
           const response = await route.fetch()
           await route.fulfill({ response, json: { ...(await response.json()), status: 'cancelled', started_at: '2026-12-23T01:00:00Z', finished_at: '2026-12-23T02:14:12Z' } })
         })
+        await page.route('**/api/projects/layout/pipeline/routes', (route) => route.fulfill({ json: runRoutesAnswer() }))
         for (const width of [360, 896, 1280, 1440]) {
+          const at = `${width}px in ${theme}`
           await page.setViewportSize({ width, height: 844 })
           await page.goto('/p/layout/pipeline')
           await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
-          await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
-          const more = page.getByRole('button', { name: /^More/ })
-          await more.click()
-          await page.getByRole('menuitemcheckbox', { name: 'Polish accepted lines' }).click({ timeout: 5000 })
-          await expect(more).toHaveAccessibleName('More, options on')
-          const [dots, run, menu] = [(await more.boundingBox())!, (await page.getByRole('button', { name: 'Run pipeline' }).boundingBox())!, (await page.getByRole('menu').boundingBox())!]
-          expect([dots.y, dots.height], `level with Run pipeline at ${width}px`).toEqual([run.y, run.height])
-          expect(dots.x, 'after Run pipeline').toBeGreaterThanOrEqual(run.x + run.width)
-          expect(menu.x, 'the menu is on screen').toBeGreaterThanOrEqual(0)
-          expect(menu.x + menu.width, 'the menu is on screen').toBeLessThanOrEqual(width)
-          expect(await sweep(page)).toEqual([])
+          const resume = page.getByRole('button', { name: 'Resume' })
+          const run = page.getByRole('button', { name: 'Run pipeline' })
+          for (const button of [resume, run]) await expect(button, at).toBeInViewport({ ratio: 1 })
+          const [a, b] = [(await resume.boundingBox())!, (await run.boundingBox())!]
+          expect([a.y, a.height], `Resume level with Run pipeline at ${at}`).toEqual([b.y, b.height])
+          expect(await sweep(page), `header at ${at}`).toEqual([])
+          if (width === 1280) continue // the popup is the same from 896 up
+
+          await run.click()
+          const dialog = page.getByRole('dialog', { name: 'Run pipeline' })
+          const list = dialog.getByRole('region', { name: 'Routes' })
+          await expect(list.getByRole('checkbox')).toHaveCount(22) // 21 routes with lines left and the scripts in none
+          if (width === 360) {
+            const box = (await dialog.boundingBox())!
+            for (const [got, want] of [[box.x, 0], [box.y, 0], [box.width, width], [box.height, 844]]) expect(Math.abs(got - want), `fills the phone at ${at}`).toBeLessThanOrEqual(1)
+          }
+          expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), `the list scrolls at ${at}`).toBeGreaterThan(0)
+          const body = dialog.locator('div.overflow-auto')
+          expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), `only the list scrolls at ${at}`).toBeLessThanOrEqual(1)
+          const runButton = dialog.getByRole('button', { name: /^Run( |$)/ })
+          const kept = [
+            dialog.getByRole('checkbox', { name: 'Whole game' }), dialog.getByRole('checkbox', { name: 'Review accepted lines' }),
+            dialog.getByRole('checkbox', { name: 'Polish accepted lines' }), dialog.getByRole('button', { name: 'Cancel' }), runButton,
+          ]
+          for (const end of [0, 100_000]) {
+            await list.evaluate((el, top) => { el.scrollTop = top }, end)
+            for (const control of kept) await expect(control, `${at}, list at ${end}`).toBeInViewport({ ratio: 1 })
+          }
+          expect(await sweep(page), `popup at ${at}`).toEqual([])
+
+          // A route far down the list, that needs two others.
+          await list.evaluate((el) => { el.scrollTop = 0 })
+          const low = list.getByRole('checkbox', { name: 'Epilogue', exact: true })
+          await expect(low).not.toBeInViewport()
+          await low.scrollIntoViewIfNeeded()
+          await low.click()
+          await expect(low).toBeChecked()
+          await expect(runButton).toHaveText('Run 3 routes')
+
+          // The widest footer: every line of the game.
+          for (const name of ['Review accepted lines', 'Polish accepted lines', 'Whole game']) await dialog.getByRole('checkbox', { name }).check()
+          await expect(runButton).toHaveText('Run whole game')
+          const count = dialog.locator('footer > span').first()
+          await expect(count).toHaveText(/^\d,\d{3},\d{3} lines$/)
+          expect((await count.boundingBox())!.height, `the count stays on one line at ${at}`).toBeLessThanOrEqual(24)
+          for (const control of kept) await expect(control, `whole game at ${at}`).toBeInViewport({ ratio: 1 })
+          expect(await sweep(page), `whole game at ${at}`).toEqual([])
+          await page.keyboard.press('Escape') // never Run: other tests read this project
+          await expect(dialog).toBeHidden()
         }
       })
     }
