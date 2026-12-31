@@ -9,7 +9,7 @@ export interface DraftRoute {
 }
 
 /** The routes to edit. Scripts the project no longer has are left out: the server refuses them. */
-export function makeDraft(routes: StoryRoute[], files: FileOut[], keys: number[] = routes.map((_, i) => i)): DraftRoute[] {
+export function makeDraft(routes: StoryRoute[], files: { id: number }[], keys: number[] = routes.map((_, i) => i)): DraftRoute[] {
   const known = new Set(files.map((file) => file.id))
   const keyOf = new Map(routes.map((route, i) => [route.name, keys[i]]))
   return routes.map((route, i) => ({

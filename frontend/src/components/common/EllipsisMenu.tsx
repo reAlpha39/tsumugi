@@ -5,16 +5,12 @@ import { secondaryButton } from './buttons'
 export const MENU_ITEM = 'flex w-full items-center justify-between gap-4 rounded-control px-2.5 py-1.5 text-left text-body hover:bg-paper focus-visible:bg-paper focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent'
 
 export interface EllipsisMenuProps {
-  /** A choice inside the menu is on: the button is tinted, so it shows while the menu is closed. */
-  active?: boolean
-  disabled?: boolean
-  className?: string
-  /** The items. A `menuitem` closes the menu when picked; a `menuitemcheckbox` leaves it open. */
+  /** The `menuitem`s; picking one closes the menu. */
   children: ReactNode
 }
 
 /** The ⋯ button at the end of a page header's buttons, and its menu. */
-export function EllipsisMenu({ active = false, disabled = false, className = '', children }: EllipsisMenuProps): JSX.Element {
+export function EllipsisMenu({ children }: EllipsisMenuProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const menuId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -58,12 +54,11 @@ export function EllipsisMenu({ active = false, disabled = false, className = '',
       <button
         ref={buttonRef}
         type="button"
-        aria-label={active ? 'More, options on' : 'More'}
+        aria-label="More"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        disabled={disabled}
-        className={`${secondaryButton} px-2! ${active ? 'border-indigo-line! bg-indigo-tint! text-indigo!' : ''} ${className}`}
+        className={`${secondaryButton} px-2!`}
         onClick={() => setOpen(!open)}
       >
         <Ellipsis size={16} aria-hidden="true" />

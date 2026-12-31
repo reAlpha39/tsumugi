@@ -1,11 +1,11 @@
-import { Check, Pause, Play, Square, type LucideIcon } from 'lucide-react'
+import { Pause, Play, Square, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
-import type { JobOut } from '../../types'
+import type { AcceptedOptions, JobOut, RunScope } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ButtonSpinner } from '../common/ButtonSpinner'
-import { EllipsisMenu, MENU_ITEM } from '../common/EllipsisMenu'
 import { Pill } from '../common/Pill'
+import { RunDialog } from './RunDialog'
 import { runLook } from './runLook'
 import { LiveTime, StatePill } from './RunState'
 import { batchWait } from './stages'
@@ -32,33 +32,19 @@ function errorMessage(err: unknown): string {
 /** What a press says once the server took it. Calls already out still end, so Pause and Stop are under way, not done. */
 const ANSWER: Record<string, string> = { 'Run pipeline': 'Run started.', Resume: 'Run resumed.', Pause: 'Pausing the run.', Stop: 'Stopping the run.' }
 
-interface CheckItemProps {
-  label: string
-  checked: boolean
-  onChange: (checked: boolean) => void
-}
-
-/** A menu item that is on or off; the menu stays open, so both can be set in one go. */
-function CheckItem({ label, checked, onChange }: CheckItemProps) {
-  return (
-    <button type="button" role="menuitemcheckbox" aria-checked={checked} className={MENU_ITEM} onClick={() => onChange(!checked)}>
-      {label}
-      <Check size={14} aria-hidden="true" className={checked ? 'text-indigo' : 'invisible'} />
-    </button>
-  )
-}
-
 interface RunHeaderProps {
+  slug: string
   job: JobOut | null
   reviewReady: boolean
   fluencyReady: boolean
-  onStart: (options: { review_accepted: boolean; fluency_accepted: boolean }) => Promise<void> | void
+  onStart: (scope: RunScope, options: AcceptedOptions) => Promise<void> | void
   onPause: () => Promise<void> | void
   onResume: () => Promise<void> | void
   onStop: () => Promise<void> | void
 }
 
 export function RunHeader({
+  slug,
   job,
   reviewReady = false,
   fluencyReady = false,
@@ -68,12 +54,8 @@ export function RunHeader({
   onStop,
 }: RunHeaderProps) {
   const [pending, setPending] = useState<string | null>(null) // the label of the button whose request is out
-  const [reviewAccepted, setReviewAccepted] = useState(false)
-  const [fluencyAccepted, setFluencyAccepted] = useState(false)
+  const [picking, setPicking] = useState(false) // the popup; a run that goes live elsewhere leaves it open
   const live = job !== null && job.finished_at === null
-  // Each option applies to one start: it is cleared once a run is live and whenever its runner is gone.
-  if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
-  if (fluencyAccepted && (live || !fluencyReady)) setFluencyAccepted(false)
   const begun = job ? (job.started_at ?? job.created_at) : null
 
   const act = async (label: string, action: () => Promise<void> | void) => {
@@ -81,11 +63,17 @@ export function RunHeader({
     try {
       await action()
       showInfo(ANSWER[label])
+      return true
     } catch (err) {
       showError(errorMessage(err))
+      return false
     } finally {
       setPending(null)
     }
+  }
+
+  const start = async (scope: RunScope, options: AcceptedOptions) => {
+    if (await act('Run pipeline', () => onStart(scope, options))) setPicking(false)
   }
 
   const button = (className: string, Icon: LucideIcon, label: string, action: () => Promise<void> | void) => (
@@ -113,18 +101,16 @@ export function RunHeader({
     buttons = (
       <>
         {canResume && button(primaryButton, Play, 'Resume', onResume)}
-        {button(canResume ? secondaryButton : primaryButton, Play, 'Run pipeline', () =>
-          onStart({
-            review_accepted: reviewReady && reviewAccepted,
-            fluency_accepted: fluencyReady && fluencyAccepted,
-          }),
-        )}
-        {(reviewReady || fluencyReady) && (
-          <EllipsisMenu active={reviewAccepted || fluencyAccepted} disabled={pending !== null} className="max-[720px]:h-10 max-[720px]:px-3!">
-            {reviewReady && <CheckItem label="Review accepted lines" checked={reviewAccepted} onChange={setReviewAccepted} />}
-            {fluencyReady && <CheckItem label="Polish accepted lines" checked={fluencyAccepted} onChange={setFluencyAccepted} />}
-          </EllipsisMenu>
-        )}
+        <button
+          type="button"
+          className={`${canResume ? secondaryButton : primaryButton} ${buttonLayout}`}
+          disabled={pending !== null}
+          aria-busy={pending === 'Run pipeline'}
+          onClick={() => setPicking(true)}
+        >
+          {pending === 'Run pipeline' ? <ButtonSpinner on /> : <Play size={14} aria-hidden="true" />}
+          Run pipeline
+        </button>
       </>
     )
   } else if (job.status === 'running' || job.status === 'queued')
@@ -152,6 +138,16 @@ export function RunHeader({
         {begun && <LiveTime begun={begun} ended={job?.finished_at} className="text-muted max-[720px]:basis-full" />}
         <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full">{buttons}</div>
       </div>
+      {picking && (
+        <RunDialog
+          slug={slug}
+          reviewReady={reviewReady}
+          fluencyReady={fluencyReady}
+          busy={pending !== null}
+          onRun={start}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </header>
   )
 }

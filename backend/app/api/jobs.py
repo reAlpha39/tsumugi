@@ -25,12 +25,13 @@ from app.db.models import AiResponse, Job, JobEvent, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
-from app.routes import reading_order
+from app.routes import reading_order, scope_names
 from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
 from app.translation.pipeline import is_guarded, run_job, run_pipeline, runner_for
 from app.translation.route_select import stages_with_lines
+from app.translation.run_counts import script_counts
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -267,6 +268,12 @@ def _runner_records(runners: dict[str, Runner | None], *, pipeline: bool) -> dic
     return {stage: runner_record(r) for stage, r in named.items() if r is not None}
 
 
+def _scope_record(db: Session, project: Project, scope: dict) -> dict[str, list[str]]:
+    """Worked out once, at Start, so a later rename of a route leaves the run as it was."""
+    names = scope_names(project.routes or [], scope.get("file_ids"), set(db.scalars(select(ScriptFile.id))))
+    return {} if names is None else {"scope_names": names}
+
+
 def _launch(ctx: ProjectContext, job_id: int, runners: dict[str, Runner | None]) -> None:
     others = {f"{stage}_runner": runners[stage] for stage in PIPELINE_SLOTS if stage != "draft"}
     threading.Thread(target=run_pipeline, args=(ctx, job_id, runners["draft"]), kwargs=others, daemon=True).start()
@@ -299,7 +306,8 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},
-                summary={"runners": _runner_records(runners, pipeline=pipeline)},
+                summary={"runners": _runner_records(runners, pipeline=pipeline),
+                         **(_scope_record(db, project, scope) if pipeline else {})},
                 scope=scope,
                 options=options,
                 log=[],
@@ -318,6 +326,18 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
 @router.post("/pipeline", status_code=201)
 def start_pipeline(body: RunIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return _start(request, ctx, body, pipeline=True)
+
+
+@router.get("/pipeline/routes")
+def pipeline_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """What the Run pipeline popup lists. Routes and numbers in one answer, so it never mixes them with older ones."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        return {
+            "routes": project.routes or [],
+            "route_review": project.route_review,
+            "scripts": script_counts(db, project),
+        }
 
 
 @router.post("/jobs", status_code=201)

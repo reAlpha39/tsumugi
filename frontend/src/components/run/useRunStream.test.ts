@@ -38,6 +38,8 @@ async function following(refresh: () => void) {
   return { ...hook, handlers: handlers! }
 }
 
+const NONE = { review_accepted: false, fluency_accepted: false }
+
 test('useRunStream: a stream refused with 401 lets the shell show the start.bat link', async () => {
   const refresh = vi.fn()
   const { result, handlers } = await following(refresh)
@@ -93,15 +95,15 @@ test('useRunStream: no run yet, then start opens the new run and closes on unmou
   await waitFor(() => expect(result.current.loaded).toBe(true))
   expect(result.current.job).toBeNull()
   expect(log).not.toHaveBeenCalled()
-  await act(() => result.current.start())
-  expect(run).toHaveBeenCalledWith('s')
+  await act(() => result.current.start({}, NONE))
+  expect(run).toHaveBeenCalledWith('s', {}, NONE)
   expect(result.current.job?.id).toBe(4)
   expect(open).toHaveBeenCalledWith('s', 4, 0, expect.anything())
   unmount()
   expect(close).toHaveBeenCalled()
 })
 
-test('useRunStream: start forwards both accepted-line options to runPipeline', async () => {
+test('useRunStream: start forwards the scope and both accepted-line options to runPipeline', async () => {
   vi.spyOn(api, 'getLatestJob')
     .mockRejectedValueOnce(new ApiError(404, { detail: 'no run yet' }))
     .mockResolvedValueOnce(job({ id: 4, status: 'queued' }))
@@ -109,8 +111,8 @@ test('useRunStream: start forwards both accepted-line options to runPipeline', a
   vi.spyOn(api, 'openJobStream').mockReturnValue(vi.fn())
   const { result } = renderHook(() => useRunStream('s'))
   await waitFor(() => expect(result.current.loaded).toBe(true))
-  await act(() => result.current.start({ review_accepted: false, fluency_accepted: true }))
-  expect(run).toHaveBeenCalledWith('s', {}, { review_accepted: false, fluency_accepted: true })
+  await act(() => result.current.start({ file_ids: [2] }, { review_accepted: false, fluency_accepted: true }))
+  expect(run).toHaveBeenCalledWith('s', { file_ids: [2] }, { review_accepted: false, fluency_accepted: true })
 })
 
 test('useRunStream: a pause reply never undoes a finished job from the stream', async () => {
@@ -185,7 +187,7 @@ test('useRunStream: a start while the history downloads is not overwritten by th
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   const { result } = renderHook(() => useRunStream('s'))
   await waitFor(() => expect(result.current.loaded).toBe(true))
-  await act(() => result.current.start())
+  await act(() => result.current.start({}, NONE))
   await act(async () => release([ev({ id: 1 })]))
   expect(result.current.events).toEqual([])
   expect(open).toHaveBeenCalledTimes(1)

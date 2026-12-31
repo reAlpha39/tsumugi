@@ -58,3 +58,20 @@ it('a run that never used the fallback shows no fallback row', () => {
   render(<MemoryRouter><RunSidebar job={job()} progress={null} /></MemoryRouter>)
   expect(rowLabels().some((l) => l?.startsWith('Fallback'))).toBe(false)
 })
+
+it('the Routes row comes first and names what the run took', () => {
+  const summary = { scope_names: ['Aki', 'Scripts not in a route'] }
+  render(<MemoryRouter><RunSidebar job={job({ summary })} progress={null} /></MemoryRouter>)
+  expect(rowLabels()[0]).toBe('Routes')
+  expect(screen.getByText('Routes').nextElementSibling).toHaveTextContent('Aki, Scripts not in a route')
+})
+
+it.each([
+  ['no run', null],
+  ['a run without the names', job()],
+  ['names that are not a list', job({ summary: { scope_names: 'Aki' } })],
+  ['a list that is not of strings', job({ summary: { scope_names: [1] } })],
+])('there is no Routes row for %s', (_case, shown) => {
+  render(<MemoryRouter><RunSidebar job={shown} progress={null} /></MemoryRouter>)
+  expect(rowLabels()).not.toContain('Routes')
+})

@@ -37,6 +37,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Pipeline', exact: true }).click()
   await page.getByRole('button', { name: 'Run pipeline' }).click()
+  await page.getByRole('dialog', { name: 'Run pipeline' }).getByRole('button', { name: 'Run whole game' }).click()
   await expect(page.getByRole('heading', { name: 'Live log' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'File list' })).toBeVisible()
   await page.getByRole('button', { name: 'Verbose' }).click()

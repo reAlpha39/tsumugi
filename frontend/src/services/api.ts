@@ -47,6 +47,7 @@ import type {
   RunnerUpdate,
   RunnerView,
   RunListPage,
+  RunRoutes,
   RunScope,
   SettingsOut,
   SpeakerOut,
@@ -168,6 +169,7 @@ export const judgeLine = (slug: string, lineId: number, verdict: SpotVerdict, re
   request<SpotItem>('POST', `${base(slug)}/spot-check/lines/${lineId}/verdict`, { verdict, reason })
 
 // Runs
+export const getRunRoutes = (slug: string) => request<RunRoutes>('GET', `${base(slug)}/pipeline/routes`)
 export const runPipeline = (
   slug: string,
   scope: RunScope = {},
