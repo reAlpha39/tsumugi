@@ -32,8 +32,10 @@ If your antivirus removes `Tsumugi.exe`, use `start.bat` instead. If it removes 
 
 **To update:** quit Tsumugi, unpack the new zip into a new folder and start it. Your projects and settings are kept in:
 
-- Settings: `%APPDATA%\GameTranslator` (change it with `GT_CONFIG_DIR`)
-- Projects: `%LOCALAPPDATA%\GameTranslator\workspace` (change it with `GT_WORKSPACE`)
+- Settings: `%APPDATA%\Tsumugi` (change it with `GT_CONFIG_DIR`)
+- Projects: `%LOCALAPPDATA%\Tsumugi\workspace` (change it with `GT_WORKSPACE`)
+
+Up to v0.1.0 both folders were named `GameTranslator`. The first start of a newer version renames them, and an older version no longer finds your projects after that.
 
 ## Use it from a phone or another computer
 

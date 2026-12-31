@@ -7,7 +7,7 @@ import { ProjectsPage } from '../../pages/ProjectsPage'
 import * as api from '../../services/api'
 
 beforeEach(() => {
-  document.title = 'Game Translator'
+  document.title = 'Tsumugi'
   vi.spyOn(api, 'listProjects').mockResolvedValue([])
   vi.spyOn(api, 'getSettings').mockReturnValue(new Promise(() => {}))
 })
@@ -19,5 +19,5 @@ test.each([
 ])('outside a project the browser tab says %s', async (name, Page) => {
   render(<MemoryRouter><Page /></MemoryRouter>)
   expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument()
-  expect(document.title).toBe(`${name} · Game Translator`)
+  expect(document.title).toBe(`${name} · Tsumugi`)
 })

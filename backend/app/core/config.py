@@ -8,24 +8,36 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 SETTINGS_FILE = "settings.json"
+APP_FOLDER = "Tsumugi"
+OLD_APP_FOLDER = "GameTranslator"  # old_folders.py moves it
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 TOOL_DIR = _REPO_ROOT / "tools"
+
+
+def config_home() -> Path:
+    return Path(os.environ["APPDATA"]) if sys.platform == "win32" else Path.home() / ".config"
+
+
+def data_home() -> Path:
+    return Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.home() / ".local" / "share"
+
+
+def app_folder(home: Path) -> Path:
+    """The app's folder there: the one with the old name for as long as it could not be moved."""
+    old, new = home / OLD_APP_FOLDER, home / APP_FOLDER
+    return old if old.is_dir() and not new.exists() else new
 
 
 def config_dir() -> Path:
     if env := os.environ.get("GT_CONFIG_DIR"):
         return Path(env)
-    if sys.platform == "win32":
-        return Path(os.environ["APPDATA"]) / "GameTranslator"
-    return Path.home() / ".config" / "GameTranslator"
+    return app_folder(config_home())
 
 
 def default_workspace() -> Path:
     if env := os.environ.get("GT_WORKSPACE"):
         return Path(env)
-    if sys.platform == "win32":
-        return Path(os.environ["LOCALAPPDATA"]) / "GameTranslator" / "workspace"
-    return Path.home() / ".local" / "share" / "GameTranslator" / "workspace"
+    return app_folder(data_home()) / "workspace"
 
 
 class RunnerConfig(BaseModel):

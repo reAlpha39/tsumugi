@@ -20,7 +20,8 @@ from app.core.config import SETTINGS_FILE, Settings, config_dir, load_settings
 from app.main_app import create_app
 
 _TOKEN_IN_LOG = re.compile(r"token=[^&\s\"']+")
-_PAGE_TITLE = b"<title>Game Translator</title>"  # frontend/index.html
+# frontend/index.html, and the title of builds until 2026-12-31, one of which may still run
+_PAGE_TITLES = (b"<title>Tsumugi</title>", b"<title>Game Translator</title>")
 # pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
 _TRUSTED_PROXY = "127.0.0.1"
 
@@ -63,7 +64,8 @@ def tsumugi_answers(port: int) -> bool | None:
     try:
         conn.sock.settimeout(5)
         conn.request("GET", "/")
-        return _PAGE_TITLE in conn.getresponse().read()
+        page = conn.getresponse().read()
+        return any(title in page for title in _PAGE_TITLES)
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -225,7 +227,7 @@ def main_in_tray(open_browser: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Game Translator server")
+    parser = argparse.ArgumentParser(description="Tsumugi server")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
     parser.add_argument("--tray", action="store_true", help="Windows: an icon near the clock and a log file instead of a terminal")
     args = parser.parse_args(argv)
@@ -233,9 +235,11 @@ def main(argv: list[str] | None = None) -> None:
         main_in_tray(open_browser=not args.no_browser)
         return
 
+    from app.core.old_folders import move_old_folders
     from app.core.proc import kill_orphans
     from app.db.session import mark_server_process
 
+    move_old_folders()
     s = load_settings()
     local = local_url(s.port, s.access_token)
     if joined_running(s, open_browser=not args.no_browser):

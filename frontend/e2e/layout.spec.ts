@@ -535,7 +535,7 @@ test.describe('layout sweep', () => {
       expect(levels.filter(level => level === 1), `${name}: main headings`).toHaveLength(1)
       if (!SKIPS_A_LEVEL.includes(name)) expect(levels.filter((level, i) => level > (levels[i - 1] ?? 0) + 1), `${name}: skipped levels in ${levels}`).toEqual([])
       const heading = await page.getByRole('heading', { level: 1 }).innerText()
-      await expect(page, name).toHaveTitle(`${heading} · ${path.startsWith('/p/') ? 'Layout' : 'Game Translator'}`)
+      await expect(page, name).toHaveTitle(`${heading} · ${path.startsWith('/p/') ? 'Layout' : 'Tsumugi'}`)
     }
   })
 

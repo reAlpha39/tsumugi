@@ -64,6 +64,18 @@ def test_tsumugi_exe_starts_the_server_program_in_the_python_folder(tmp_path, mo
                         "--tray", "--no-browser"]]
 
 
+def test_the_old_folders_move_before_the_log_is_opened(tmp_path, monkeypatch):
+    """The log lies in one of them, and Windows does not rename a folder with an open file in it."""
+    did = []
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "TsumugiServer.exe").touch()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Tsumugi.exe"))
+    monkeypatch.setattr("app.core.old_folders.move_old_folders", lambda: did.append("move"))
+    monkeypatch.setitem(start.__globals__, "run", lambda command, log, show: did.append("run") or 0)
+    start()
+    assert did == ["move", "run"]
+
+
 def test_a_removed_server_program_is_explained(tmp_path, monkeypatch):
     shown = []
     monkeypatch.setattr(sys, "executable", str(tmp_path / "Tsumugi.exe"))

@@ -14,6 +14,7 @@ import pytest
 import uvicorn
 from uvicorn.logging import AccessFormatter
 
+from app.core.config import load_settings
 from app.core.proc import kill_tree_by_pid
 from app.core.security import SESSION_COOKIE
 from app.db.models import Job
@@ -104,6 +105,15 @@ def test_a_second_start_opens_the_running_server_and_kills_nothing(monkeypatch, 
     assert calls == ["open"] * opened
 
 
+def test_the_old_folders_move_before_the_settings_are_read(monkeypatch):
+    did = []
+    monkeypatch.setattr("app.core.old_folders.move_old_folders", lambda: did.append("move"))
+    monkeypatch.setattr("main.load_settings", lambda: did.append("load") or load_settings())
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: True)
+    main(["--no-browser"])
+    assert did == ["move", "load"]
+
+
 def test_a_port_another_program_holds_stops_the_start(monkeypatch):
     monkeypatch.setattr("main.tsumugi_answers", lambda port: False)
     monkeypatch.setattr("app.core.proc.kill_orphans", lambda: pytest.fail("killed"))
@@ -129,11 +139,13 @@ def _serve(body: bytes):
 def test_tsumugi_answers_tells_our_page_from_another_and_from_nothing():
     page = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_bytes()
     ours, other = _serve(page), _serve(b"<title>Router</title>")
+    older = _serve(b"<title>Game Translator</title>")  # a build from before the new title that still runs
     try:
         assert tsumugi_answers(ours.server_port) is True
+        assert tsumugi_answers(older.server_port) is True
         assert tsumugi_answers(other.server_port) is False
     finally:
-        for server in (ours, other):
+        for server in (ours, older, other):
             server.shutdown()
             server.server_close()
     assert tsumugi_answers(ours.server_port) is None

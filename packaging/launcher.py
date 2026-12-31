@@ -40,6 +40,7 @@ def show_error(text: str) -> None:
 
 def start() -> int:
     from app.core.config import config_dir  # backend/app, on sys.path through python313._pth
+    from app.core.old_folders import move_old_folders
 
     folder = Path(sys.executable).parent
     # a program of its own: Windows gives a hidden console only to one that is not windowless like Tsumugi.exe
@@ -48,6 +49,7 @@ def start() -> int:
         show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then unpack the zip again.")
         return 1
     command = [str(python), str(folder / "backend" / "main.py"), "--tray", *sys.argv[1:]]
+    move_old_folders()  # not in main.py: `run` opens the log in one of them, and Windows moves no folder with an open file
     return run(command, config_dir() / "tsumugi.log", show_error)
 
 
