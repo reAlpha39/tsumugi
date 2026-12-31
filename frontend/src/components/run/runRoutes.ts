@@ -58,7 +58,8 @@ export function runRows(answer: RunRoutes, options: RunOptions): RunRows {
   }
 }
 
-const boxed = ({ ready, waiting }: RunRows) => [...ready, ...waiting]
+/** The rows that have a box. */
+export const boxed = ({ ready, waiting }: RunRows) => [...ready, ...waiting]
 
 export function tick(rows: RunRows, ticked: ReadonlySet<number>, key: number): Set<number> {
   const needs = boxed(rows).find((row) => row.key === key)?.needs ?? []

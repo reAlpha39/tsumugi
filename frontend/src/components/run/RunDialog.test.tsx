@@ -60,8 +60,9 @@ test('the groups, their numbers, and no box for a finished route', async () => {
   for (const n of ['6,100', '5,900', '400', '2,500']) expect(screen.getByText(n)).toBeInTheDocument()
   expect(noBox('Common')).toBeNull()
   expect(screen.getByRole('listitem', { name: 'Common' })).toHaveTextContent(/^Common$/)
-  expect(box('Epilogue')).toHaveAccessibleDescription('Needs Aki, Haru')
-  expect(box('Aki')).toHaveAccessibleDescription('')
+  expect(box('Epilogue')).toHaveAccessibleDescription('Needs Aki, Haru 2,500 lines')
+  expect(box('Aki')).toHaveAccessibleDescription('6,100 lines')
+  expect(box('Whole game')).toHaveAccessibleDescription('14,900 lines')
 })
 
 test('an empty group is not shown', async () => {
@@ -283,7 +284,7 @@ test('Whole game stays ticked when an option changes', async () => {
   expect(box('Whole game')).toBeChecked()
 })
 
-test('an option turned off that leaves every box ticked ticks Whole game', async () => {
+test('an option turned off that leaves every box ticked shows Whole game ticked, and the row comes back unticked', async () => {
   const { user } = show({ reviewReady: true })
   await loaded()
   await user.click(box(REVIEW))
@@ -292,6 +293,52 @@ test('an option turned off that leaves every box ticked ticks Whole game', async
   expect(box('Whole game')).not.toBeChecked()
   await user.click(box(REVIEW))
   expect(box('Whole game')).toBeChecked()
+  expect(button('Run whole game')).toBeEnabled()
+  await user.click(box(REVIEW))
+  expect(box('Common')).not.toBeChecked()
+  expect(box('Whole game')).not.toBeChecked()
+})
+
+/** Aki is the one route left; Common is finished but has accepted lines to review. */
+const ONE_LEFT: RunRoutes = { ...ANSWER, routes: ANSWER.routes.slice(0, 2), scripts: ANSWER.scripts.slice(0, 2) }
+
+test.each([
+  ['the route first', ['Aki', REVIEW]],
+  ['the option first', [REVIEW, 'Aki']],
+])('with one route left, %s: only that route runs', async (_case, presses) => {
+  const { user, props } = show({ reviewReady: true }, ONE_LEFT)
+  await loaded()
+  for (const name of presses) await user.click(box(name))
+  expect(box('Common')).not.toBeChecked()
+  expect(box('Whole game')).not.toBeChecked()
+  await user.click(button('Run 1 route'))
+  expect(props.onRun).toHaveBeenCalledWith({ file_ids: [2] }, { review_accepted: true, fluency_accepted: false })
+})
+
+test('every box ticked one by one is the whole game, and unticking it clears them', async () => {
+  const { user, props } = show({}, ONE_LEFT)
+  await loaded()
+  await user.click(box('Aki'))
+  expect(box('Whole game')).toBeChecked()
+  expect(footer()).toHaveTextContent(/^6,100 lines/)
+  await user.click(button('Run whole game'))
+  expect(props.onRun).toHaveBeenCalledWith({}, NONE)
+  await user.click(box('Whole game'))
+  expect(box('Aki')).not.toBeChecked()
+  expect(button('Run')).toBeDisabled()
+})
+
+test('no box can be changed while a start is under way, and the ticks stay', async () => {
+  const { again, user } = show({ reviewReady: true, fluencyReady: true }, {
+    ...ANSWER, scripts: ANSWER.scripts.map((s) => ({ ...s, review: 1, polish: 1, both: 2 })),
+  })
+  await loaded()
+  await user.click(box('Aki'))
+  again({ busy: true })
+  for (const each of screen.getAllByRole('checkbox')) expect(each).toBeDisabled()
+  again({ busy: false })
+  for (const each of screen.getAllByRole('checkbox')) expect(each).toBeEnabled()
+  expect(box('Aki')).toBeChecked()
 })
 
 test('the run button is off while a start is under way', async () => {

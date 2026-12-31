@@ -6,13 +6,12 @@ import { FormDialog } from '../common/FormDialog'
 import { NoticeBox } from '../common/NoticeBox'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { WaitBars } from '../common/WaitBars'
-import { keepOpen, OTHER, runRows, scopeOf, tick, untick, type RunRow, type RunRows } from './runRoutes'
+import { boxed, keepOpen, OTHER, runRows, scopeOf, tick, untick, type RunRow, type RunRows } from './runRoutes'
 
 const NO_ROWS: RunRows = { ready: [], waiting: [], finished: [], total: 0 }
 const CHOICE = 'flex min-h-8 items-center gap-2 max-[720px]:min-h-10'
 
-const boxKeys = (rows: RunRows) => [...rows.ready, ...rows.waiting].map((row) => row.key)
-const linesOf = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`
+const linesLabel = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`
 
 function runLabel(whole: boolean, ticked: ReadonlySet<number>): string {
   if (whole) return 'Run whole game'
@@ -50,13 +49,14 @@ interface ChoiceProps {
   inputRef?: Ref<HTMLInputElement>
   /** Under the name, and read out with the box. */
   note?: string
-  /** At the right end of the row, outside the box's name. */
+  /** At the right end of the row, outside the box's name, and read out after the note. */
   figure?: ReactNode
 }
 
 /** A checkbox whose whole row is its target. */
 function Choice({ label, checked, onChange, disabled, inputRef, note, figure }: ChoiceProps) {
   const id = useId()
+  const description = [note && `${id}-note`, figure && `${id}-figure`].filter(Boolean).join(' ')
   return (
     <label className={`${CHOICE} ${disabled ? 'opacity-50' : ''}`}>
       <input
@@ -66,14 +66,14 @@ function Choice({ label, checked, onChange, disabled, inputRef, note, figure }: 
         checked={checked}
         disabled={disabled}
         aria-labelledby={`${id}-name`}
-        aria-describedby={note && `${id}-note`}
+        aria-describedby={description || undefined}
         onChange={(e) => onChange(e.target.checked)}
       />
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span id={`${id}-name`}>{label}</span>
         {note && <span id={`${id}-note`} className="block text-meta text-muted">{note}</span>}
       </span>
-      {figure && <span className="shrink-0 text-muted tabular-nums">{figure}</span>}
+      {figure && <span id={`${id}-figure`} className="shrink-0 text-muted tabular-nums">{figure}</span>}
     </label>
   )
 }
@@ -92,22 +92,29 @@ interface RouteListProps {
   rows: RunRows
   ticked: ReadonlySet<number>
   onTick: (key: number, checked: boolean) => void
+  disabled: boolean
 }
 
-function RouteList({ rows, ticked, onTick }: RouteListProps) {
-  const boxed = (row: RunRow) => (
+function RouteList({ rows, ticked, onTick, disabled }: RouteListProps) {
+  const choice = (row: RunRow) => (
     <Choice
       label={row.name}
+      disabled={disabled}
       checked={ticked.has(row.key)}
       onChange={(checked) => onTick(row.key, checked)}
       note={row.needs.length > 0 ? `Needs ${row.needs.map((need) => need.name).join(', ')}` : undefined}
-      figure={row.lines.toLocaleString('en-US')}
+      figure={
+        <>
+          {row.lines.toLocaleString('en-US')}{' '}
+          <span className="sr-only">{row.lines === 1 ? 'line' : 'lines'}</span>
+        </>
+      }
     />
   )
   return (
     <ScrollRegion label="Routes" className="-mx-5 flex flex-col gap-3 px-5">
-      <Group title="Ready to run" rows={rows.ready}>{boxed}</Group>
-      <Group title="Needs another route first" rows={rows.waiting}>{boxed}</Group>
+      <Group title="Ready to run" rows={rows.ready}>{choice}</Group>
+      <Group title="Needs another route first" rows={rows.waiting}>{choice}</Group>
       <Group title="Finished" rows={rows.finished}>
         {(row) => (
           <span className={CHOICE}>
@@ -150,13 +157,14 @@ export function RunDialog({ slug, reviewReady, fluencyReady, busy, onRun, onClos
   const options = { review: review && reviewReady && hasReview, polish: polish && fluencyReady && hasPolish }
   const counted = answer ? runRows(answer, options) : NO_ROWS
   const rows = answer && answer.routes.length > 0 ? counted : { ...NO_ROWS, total: counted.total }
-  const boxes = boxKeys(rows)
+  const boxes = boxed(rows)
   if (answer) {
     const open = keepOpen(rows, ticked)
     if (open.size < ticked.size) setTicked(open)
-    if (!whole && boxes.length > 0 && boxes.every((key) => open.has(key))) setWhole(true)
   }
-  const shown = whole ? new Set(boxes) : ticked
+  // Ticking every box shows as the whole game but is not stored: only a press keeps it when an option adds a box.
+  const isWhole = whole || (boxes.length > 0 && boxes.every((row) => ticked.has(row.key)))
+  const shown = whole ? new Set(boxes.map((row) => row.key)) : ticked
 
   const tickRow = (key: number, checked: boolean) => {
     setTicked(checked ? tick(rows, shown, key) : untick(rows, shown, key))
@@ -166,7 +174,7 @@ export function RunDialog({ slug, reviewReady, fluencyReady, busy, onRun, onClos
     setWhole(checked)
     if (!checked) setTicked(new Set())
   }
-  const lines = whole ? rows.total : [...rows.ready, ...rows.waiting].reduce((sum, row) => sum + (ticked.has(row.key) ? row.lines : 0), 0)
+  const lines = isWhole ? rows.total : boxes.reduce((sum, row) => sum + (ticked.has(row.key) ? row.lines : 0), 0)
 
   return (
     <FormDialog
@@ -174,32 +182,32 @@ export function RunDialog({ slug, reviewReady, fluencyReady, busy, onRun, onClos
       heading="Run pipeline"
       dirty={false}
       busy={busy}
-      saveLabel={runLabel(whole, shown)}
-      saveDisabled={!whole && ticked.size === 0}
+      saveLabel={runLabel(isWhole, shown)}
+      saveDisabled={!isWhole && ticked.size === 0}
       onSave={() =>
-        onRun(answer && !whole ? scopeOf(answer, ticked, false) : {}, {
+        onRun(answer ? scopeOf(answer, ticked, isWhole) : {}, {
           review_accepted: options.review,
           fluency_accepted: options.polish,
         })
       }
       onClose={onClose}
       initialFocus={wholeRef}
-      footerStart={answer && <span className="text-muted tabular-nums">{linesOf(lines)}</span>}
+      footerStart={answer && <span className="text-muted tabular-nums">{linesLabel(lines)}</span>}
       strip={
         (reviewReady || fluencyReady) && (
           <div className="flex flex-wrap gap-x-5">
-            {reviewReady && <Choice label="Review accepted lines" checked={options.review} disabled={!hasReview} onChange={setReview} />}
-            {fluencyReady && <Choice label="Polish accepted lines" checked={options.polish} disabled={!hasPolish} onChange={setPolish} />}
+            {reviewReady && <Choice label="Review accepted lines" checked={options.review} disabled={busy || !hasReview} onChange={setReview} />}
+            {fluencyReady && <Choice label="Polish accepted lines" checked={options.polish} disabled={busy || !hasPolish} onChange={setPolish} />}
           </div>
         )
       }
     >
       <div className="border-b border-rule pb-2 font-semibold">
-        <Choice label="Whole game" inputRef={wholeRef} checked={whole} onChange={tickWhole} figure={answer && linesOf(counted.total)} />
+        <Choice label="Whole game" inputRef={wholeRef} checked={isWhole} disabled={busy} onChange={tickWhole} figure={answer && linesLabel(counted.total)} />
       </div>
       {failed && <NoticeBox tone="error">Could not count the lines.</NoticeBox>}
       {!answer && !failed && <WaitBars rows={4} />}
-      {rows.ready.length + rows.waiting.length + rows.finished.length > 0 && <RouteList rows={rows} ticked={shown} onTick={tickRow} />}
+      {rows.ready.length + rows.waiting.length + rows.finished.length > 0 && <RouteList rows={rows} ticked={shown} onTick={tickRow} disabled={busy} />}
     </FormDialog>
   )
 }
