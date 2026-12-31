@@ -99,7 +99,7 @@ def _build_patch(env, args):
     return ToolResult(f"Built the patch: {data['patch']}", {**data, 'readiness': without_paths(data['readiness'])})
 
 
-_QC_IN_CODE = 'it runs the QC rules in code (Japanese left, Japanese punctuation, too long for the box, glossary), with no agent call'
+_QC_IN_CODE = 'it runs the QC rules in code (Japanese left, Japanese punctuation, missing hearts, too long for the box, glossary), with no agent call'
 _JOB_ID = {'job_id': {'type': 'integer', 'description': 'The run id'}}
 _BASE = '/api/projects/{slug}'
 

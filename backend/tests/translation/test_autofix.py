@@ -742,3 +742,21 @@ def test_autofix_accepts_a_held_you_line(ctx_with_lines):
 
         assert outcome.action == "fixed"
         assert line.translation == '"In your room."' and line.qc_status == "clean"
+
+
+def test_autofix_puts_lost_hearts_back(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.source_raw, line.status, line.translation = "「あぁ……❤　んっ❤」", "accepted", '"Aah... Mm."'
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        assert line.status == "drafted"  # sent back, so Auto-fix takes it
+        assert line.id in {taken.id for taken in select_autofix_lines(db, {})[0]}
+
+        def fix(text):
+            return apply_fix(db, line, Reply(text=text, note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
+
+        assert fix('"Aah...❤ Mm."').action == "kept"  # one of two is still a lost heart
+        fixed = fix('"Aah...❤ Mm❤"')
+        assert (fixed.action, fixed.cleared, line.qc_status) == ("fixed", ["Missing heart"], "clean")

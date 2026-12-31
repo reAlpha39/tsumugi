@@ -1,4 +1,5 @@
-"""QC rules: tag preservation, empty translation, residual Japanese, punctuation, encoding, box overflow, glossary."""
+"""QC rules: tag preservation, empty translation, residual Japanese, punctuation, lost hearts, encoding, box overflow,
+glossary."""
 
 from dataclasses import asdict, dataclass, replace
 import re
@@ -7,7 +8,7 @@ from typing import Literal
 from sqlalchemy.orm import Session, object_session
 
 from app.db.models import Character, GlossaryEntry, Line, Project
-from app.engines.bgi.encoding import unstorable
+from app.engines.bgi.encoding import HEART, unstorable
 from app.engines.nscripter2 import english
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.glossary_matching import source_mentioned, target_mentioned
@@ -25,6 +26,7 @@ TAG_PRESERVATION = "TAG_PRESERVATION"
 EMPTY_TRANSLATION = "EMPTY_TRANSLATION"
 RESIDUAL_JAPANESE = "RESIDUAL_JAPANESE"
 JP_PUNCTUATION = "JP_PUNCTUATION"
+MISSING_HEART = "MISSING_HEART"
 BOX_OVERFLOW = "BOX_OVERFLOW"
 GLOSSARY_CONSISTENCY = "GLOSSARY_CONSISTENCY"
 ENCODING = "ENCODING"
@@ -135,6 +137,20 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
     ]
 
 
+def _heart_issues(source_raw: str, translation: str, env: QcEnv, line_type: str) -> list[Issue]:
+    """Fewer hearts in the English than in the Japanese, any heart counting as one. Not where the build would refuse a
+    heart or leave it out: putting it back would only bring another issue."""
+    want, got = (HEART.findall(visible_text(text)) for text in (source_raw, translation))
+    if len(got) >= len(want):
+        return []
+    if env.overflow_stops_game:  # NScripter2: `english.message` writes hearts, `english.answer` leaves them out
+        kept = line_type != "choice"
+    else:
+        kept = not (env.cp932 and unstorable("".join(want), env.symbols))
+    message = f"Missing {want[0]}: {len(want)} in the Japanese, {len(got)} in the English"
+    return [Issue(MISSING_HEART, message, "warning")] if kept else []
+
+
 def glossary_source(source_raw: str, config: ParserConfig) -> str | None:
     """The source text glossary terms are matched in (the draft prompt's), or None when it no longer parses."""
     try:
@@ -197,6 +213,9 @@ def run_qc(
                     "warning",
                 )
             )
+
+    if MISSING_HEART not in ignored:
+        issues += _heart_issues(source_raw, translation, env, line_type)
 
     width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
     if env.cp932 and ENCODING not in ignored:
@@ -271,6 +290,8 @@ def qc_label(issue: dict) -> str:
         return "Japanese left"
     if rule == JP_PUNCTUATION:
         return "Punctuation"
+    if rule == MISSING_HEART:
+        return "Missing heart"
     if rule == BOX_OVERFLOW:
         return "Too long for box"
     if rule == GLOSSARY_CONSISTENCY:

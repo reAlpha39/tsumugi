@@ -18,6 +18,10 @@ describe('reasonTone', () => {
     expect(reasonTone('Punctuation')).toBe('ochre')
   })
 
+  it('maps Missing heart to ochre', () => {
+    expect(reasonTone('Missing heart')).toBe('ochre')
+  })
+
   it('maps Too long for box to ochre', () => {
     expect(reasonTone('Too long for box')).toBe('ochre')
   })
