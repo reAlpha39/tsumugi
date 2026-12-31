@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { CharacterOut, FamilyNameProposal, ProposalEdit } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { fieldLabel, input } from '../settings/fieldStyles'
+import { useReportDirty } from '../settings/useDirty'
 import { Fact, FactsStrip } from './CharacterFacts'
 import { linesLabel } from './characterRows'
 import { JaName } from './JaName'
@@ -17,13 +18,15 @@ export interface FamilyNameDetailProps {
   onAccept: (edit: ProposalEdit) => void
   onReject: () => void
   onRestore: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
 /** A family name found in a full name: the one field is the English family name Accept sets. The parent keys it by the proposal. */
-export function FamilyNameDetail({ slug, proposal, character, busy, onAccept, onReject, onRestore }: FamilyNameDetailProps): JSX.Element {
+export function FamilyNameDetail({ slug, proposal, character, busy, onAccept, onReject, onRestore, onDirtyChange }: FamilyNameDetailProps): JSX.Element {
   const { payload } = proposal
   const [familyEn, setFamilyEn] = useState(payload.family_en)
   const rejected = proposal.status === 'rejected'
+  useReportDirty(!rejected && familyEn !== payload.family_en, onDirtyChange)
   const english = character?.given_en || character?.name_en
   return (
     <div>

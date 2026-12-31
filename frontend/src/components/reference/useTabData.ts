@@ -130,6 +130,15 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   }
 }
 
+/** The row whose detail holds unsaved text: the tab keeps it open. Leaving the ?item= it was typed on for the list gives the text up; the page has asked. */
+export function useTypedRow(item: string | null): { typedId: string | null; setTypedId: (id: string | null) => void } {
+  const [typed, setTyped] = useState<{ id: string; item: string | null } | null>(null)
+  return {
+    typedId: typed && (item !== null || typed.item === null) ? typed.id : null,
+    setTypedId: (id) => setTyped(id === null ? null : { id, item }),
+  }
+}
+
 /** While `hold` (a re-read is out, or the detail holds unsaved text), an item that no longer resolves keeps the row shown before, not a fallback. */
 export function useHeldRow<R>(linked: R | null, fallback: R | null, hold: boolean): R | null {
   const [held, setHeld] = useState<R | null>(null)

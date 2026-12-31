@@ -4,6 +4,7 @@ import type { CharacterOut, IdentityProposal, ProposalEdit } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { LineLink } from '../common/LineLink'
 import { fieldLabel, textarea } from '../settings/fieldStyles'
+import { useReportDirty } from '../settings/useDirty'
 import { Fact, FactsStrip } from './CharacterFacts'
 import { JaName } from './JaName'
 
@@ -16,15 +17,17 @@ export interface IdentityDetailProps {
   onAccept: (edit: ProposalEdit) => void
   onReject: () => void
   onRestore: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
 const WRAP = '[overflow-wrap:anywhere]'
 
 /** Two characters the script says are one person: Accept appends each note to its character. The parent keys it by the proposal. */
-export function IdentityDetail({ slug, proposal, characters, busy, onAccept, onReject, onRestore }: IdentityDetailProps): JSX.Element {
+export function IdentityDetail({ slug, proposal, characters, busy, onAccept, onReject, onRestore, onDirtyChange }: IdentityDetailProps): JSX.Element {
   const { payload } = proposal
   const [notes, setNotes] = useState<[string, string]>([payload.note_a, payload.note_b])
   const rejected = proposal.status === 'rejected'
+  useReportDirty(!rejected && (notes[0] !== payload.note_a || notes[1] !== payload.note_b), onDirtyChange)
   const ready = notes.every((n) => n.trim())
   const setNote = (i: 0 | 1, text: string) => setNotes((old) => (i === 0 ? [text, old[1]] : [old[0], text]))
   return (

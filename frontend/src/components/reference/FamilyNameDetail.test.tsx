@@ -15,7 +15,7 @@ beforeEach(() => {
 const kazuto = character({ id: 1, name_jp: '一登', name_en: 'Ichito', given_en: 'Ichito' })
 
 function show(proposal: FamilyNameProposal, over: { error?: string | null; busy?: boolean } = {}) {
-  const props = { slug: 's', proposal, character: kazuto, busy: false, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), ...over }
+  const props = { slug: 's', proposal, character: kazuto, busy: false, onAccept: vi.fn(), onReject: vi.fn(), onRestore: vi.fn(), onDirtyChange: vi.fn(), ...over }
   render(<MemoryRouter><FamilyNameDetail {...props} /></MemoryRouter>)
   return props
 }

@@ -20,7 +20,7 @@ import { NewCharacterView } from './NewCharacterView'
 import { SpeakerTagView } from './SpeakerTagView'
 import { useCharacterWrites } from './useCharacterWrites'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
-import { useHeldRow, useTabData } from './useTabData'
+import { useHeldRow, useTabData, useTypedRow } from './useTabData'
 import { VndbImportDialog } from './VndbImportDialog'
 import { VndbLink } from './VndbLink'
 
@@ -74,12 +74,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const url = useReferenceUrl()
   const filter: CharacterFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
-  // The character detail has an unsaved style or name edit: Add character would replace it with a form.
-  const [detailDirty, setDetailDirty] = useState(false)
-  const reportDetailDirty = (dirty: boolean) => {
-    setDetailDirty(dirty)
-    onDirtyChange(dirty)
-  }
+  const { typedId, setTypedId } = useTypedRow(url.item) // a style, a name, or an edited proposal
   // The name popup is open: hold the row, so a re-read cannot swap the detail (and the typed text) from under it.
   const [namesOpen, setNamesOpen] = useState(false)
   // `id` is the character being edited; `item` is the ?item= it was opened on, so moving elsewhere closes it.
@@ -105,10 +100,15 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   const shown = useMemo(() => (rows ? filterCharacterRows(rows, filter, query) : null), [rows, filter, query])
   const mostLines = useMemo(() => Math.max(0, ...(sources?.characters.map((c) => c.lines) ?? [])), [sources])
   // A stale ?item= reads as no item; the URL is left alone.
-  const linkedRow = rows ? findCharacterRow(rows, url.item, sources?.entries) : null
+  const linkedRow = rows ? findCharacterRow(rows, url.item, sources?.entries) ?? findCharacterRow(rows, typedId) : null
   // With no characters the empty state opens, not the first waiting row.
   const fallbackId = sources?.characters.length === 0 ? null : (shown?.waiting[0]?.id ?? shown?.game[0]?.id ?? null)
-  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading || namesOpen)
+  const shownRow = useHeldRow(linkedRow, rows ? findCharacterRow(rows, fallbackId) : null, rereading || namesOpen || typedId !== null)
+  const shownId = shownRow?.id ?? null
+  const reportTyped = (dirty: boolean) => {
+    setTypedId(dirty ? shownId : null)
+    onDirtyChange(dirty)
+  }
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' || shownRow?.kind === 'personProposal' || shownRow?.kind === 'familyName' || shownRow?.kind === 'identity' ? shownRow.proposal.id : undefined })
 
   // The style proposal the detail shows: the row's own, or the open one keyed by a character's name.
@@ -126,7 +126,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     return (waiting[at] ?? waiting[at - 1] ?? shown?.game[0])?.id ?? null
   }
   const { acceptStyle, rejectStyle, restoreStyle, saveCharacter, acceptNew, acceptWithForm, addBlank, addFromTag, addTag, removeCharacter } = useCharacterWrites({
-    slug, act, leave, retry, onChanged, onDirtyChange, setItem: url.setItem, edit, setEdit, setCompose, shownRow, character, nextAfter,
+    slug, act, leave, retry, onChanged, onDirtyChange: reportTyped, setItem: url.setItem, edit, setEdit, setCompose, shownRow, character, nextAfter,
   })
   const editing = edit ? sources?.characters.find((c) => c.id === edit.id) : undefined
   const rereadTab = () => { onChanged(); retry() }
@@ -137,7 +137,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const next = nextAfter(rowId)
     return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
       const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
-      onDirtyChange(false) // before setItem: the page's guard reads this at once
+      reportTyped(false) // before setItem: the page's guard reads this at once
       url.setItem(entryId === undefined ? next : `e${entryId}`)
     })
   }
@@ -145,7 +145,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const rowId = `g${proposal.id}`
     const next = nextAfter(rowId)
     return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
-      onDirtyChange(false)
+      reportTyped(false)
       url.setItem(next)
     })
   }
@@ -154,14 +154,17 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const rowId = `n${proposal.id}`
     const next = nextAfter(rowId)
     return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
-      onDirtyChange(false)
+      reportTyped(false)
       url.setItem(out.kind === 'family_name' ? `c${out.payload.character_id}` : next)
     })
   }
   const rejectFamily = (proposal: FamilyNameProposal) => {
     const rowId = `n${proposal.id}`
     const next = nextAfter(rowId)
-    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+      reportTyped(false)
+      url.setItem(next)
+    })
   }
   const restoreFamily = (proposal: FamilyNameProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`n${back.id}`))
   // Accept adds the notes to both characters; the tab lands on the first.
@@ -169,13 +172,17 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     const rowId = `i${proposal.id}`
     const next = nextAfter(rowId)
     return act('Accepted.', () => leave(rowId, () => acceptProposal(slug, proposal.id, change)), (out) => {
+      reportTyped(false)
       url.setItem(out.kind === 'identity' ? `c${out.payload.character_ids[0]}` : next)
     })
   }
   const rejectIdentity = (proposal: IdentityProposal) => {
     const rowId = `i${proposal.id}`
     const next = nextAfter(rowId)
-    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+      reportTyped(false)
+      url.setItem(next)
+    })
   }
   const restoreIdentity = (proposal: IdentityProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`i${back.id}`))
   const restorePerson = (proposal: GlossaryProposal) => act('Restored.', () => restoreProposal(slug, proposal.id), (back) => url.setItem(`g${back.id}`))
@@ -186,7 +193,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }
   /** Linked by Belongs to: the row now sits under that character. Run through `act` so the detail holds until the re-read. */
   const linked = (characterId: number) => act(null, async () => characterId, (id) => {
-    onDirtyChange(false)
+    reportTyped(false)
     url.setItem(`c${id}`)
   })
 
@@ -224,8 +231,8 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
-            addDisabled={formOpen || detailDirty || detailBusy}
-            footer={<VndbFooter vndbId={vndbId} disabled={formOpen || detailDirty} onImport={() => setImportOpen(true)} />}
+            addDisabled={formOpen || typedId !== null || detailBusy}
+            footer={<VndbFooter vndbId={vndbId} disabled={formOpen || typedId !== null} onImport={() => setImportOpen(true)} />}
           />
         </div>
         <section aria-label="Characters detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
@@ -282,7 +289,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onReject={() => void rejectPerson(shownRow.proposal)}
               onRestore={() => void restorePerson(shownRow.proposal)}
               onOpenEntry={openEntry}
-              onDirtyChange={onDirtyChange}
+              onDirtyChange={reportTyped}
             />
           ) : shownRow?.kind === 'familyName' ? (
             <FamilyNameDetail
@@ -294,6 +301,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onAccept={(change) => void acceptFamily(shownRow.proposal, change)}
               onReject={() => void rejectFamily(shownRow.proposal)}
               onRestore={() => void restoreFamily(shownRow.proposal)}
+              onDirtyChange={reportTyped}
             />
           ) : shownRow?.kind === 'identity' ? (
             <IdentityDetail
@@ -308,6 +316,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onAccept={(change) => void acceptIdentity(shownRow.proposal, change)}
               onReject={() => void rejectIdentity(shownRow.proposal)}
               onRestore={() => void restoreIdentity(shownRow.proposal)}
+              onDirtyChange={reportTyped}
             />
           ) : shownRow?.kind === 'person' ? (
             <PersonDetail
@@ -318,9 +327,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               busy={detailBusy}
               run={act}
               onLinked={(id) => void linked(id)}
-              onDeleted={() => { reportDetailDirty(false); url.setItem(null) }}
+              onDeleted={() => { reportTyped(false); url.setItem(null) }}
               onFormsChanged={rereadTab}
-              onDirtyChange={reportDetailDirty}
+              onDirtyChange={reportTyped}
             />
           ) : shownRow?.kind === 'tag' ? (
             <SpeakerTagView
@@ -344,7 +353,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onRestoreStyle={() => style && restoreStyle(style)}
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}
-              onDirtyChange={reportDetailDirty}
+              onDirtyChange={reportTyped}
               entries={sources.entries}
               characters={sources.characters}
               onNamesChanged={rereadTab}

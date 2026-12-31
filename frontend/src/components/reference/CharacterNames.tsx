@@ -1,9 +1,10 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { createCharacterForEntry, deleteGlossaryEntry, removeGlossaryForm, updateCharacter, updateGlossaryEntry } from '../../services/api'
 import type { CharacterOut, GlossaryOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { control, fieldLabel, input } from '../settings/fieldStyles'
+import { useReportDirty } from '../settings/useDirty'
 import { blankForm } from './characterCompose'
 import { ConfirmDelete } from './ConfirmDelete'
 import { EntryDetail } from './EntryDetail'
@@ -50,11 +51,13 @@ export interface BelongsToProps {
   run: Run
   /** The character the row now belongs to. */
   onLinked?: (characterId: number) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /** Which character a person row belongs to; New character… makes one from two fields and links the row in one write. */
-export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: BelongsToProps): JSX.Element {
+export function BelongsTo({ slug, entry, characters, busy, run, onLinked, onDirtyChange }: BelongsToProps): JSX.Element {
   const [draft, setDraft] = useState<{ name_jp: string; given_en: string } | null>(null)
+  useReportDirty(draft !== null && (draft.name_jp !== entry.source_term || draft.given_en !== entry.target_term), onDirtyChange)
   const owners = characters.filter((c) => !isGroup(c, characters))
   const value = entry.character_id ?? (entry.owner_ids.length === 1 ? entry.owner_ids[0] : '')
   const pick = (picked: string) => {
@@ -101,9 +104,10 @@ interface NameRowProps {
   busy: boolean
   run: Run
   onEdit: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
-function NameRow({ slug, character, entry, characters, busy, run, onEdit }: NameRowProps): JSX.Element {
+function NameRow({ slug, character, entry, characters, busy, run, onEdit, onDirtyChange }: NameRowProps): JSX.Element {
   const part = entry.name_part === 'family' || entry.name_part === 'given' ? entry.name_part : null
   const updateCharacterToo = () =>
     run('Character saved.', () => updateCharacter(slug, character.id, part === 'family' ? { family_en: entry.target_term } : { given_en: entry.target_term }))
@@ -114,7 +118,7 @@ function NameRow({ slug, character, entry, characters, busy, run, onEdit }: Name
       {entry.mismatch && <RefPill label="Mismatch" tone="crimson" />}
       {entry.mismatch && part && <button type="button" disabled={busy} onClick={() => void updateCharacterToo()} className={BTN}>Update the character too</button>}
       <span className="ml-auto flex flex-wrap items-center gap-2">
-        <BelongsTo slug={slug} entry={entry} characters={characters} busy={busy} run={run} />
+        <BelongsTo slug={slug} entry={entry} characters={characters} busy={busy} run={run} onDirtyChange={onDirtyChange} />
         <button type="button" disabled={busy} onClick={onEdit} className={BTN}>Edit</button>
         <ConfirmDelete key={entry.id} disabled={busy} onConfirm={() => void run('Name deleted.', () => deleteGlossaryEntry(slug, entry.id))} />
       </span>
@@ -139,6 +143,12 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
   const { run, busy } = useRun(onChanged)
   const [dialog, setDialog] = useState<{ entry: GlossaryOut | null } | null>(null)
   const dialogOpen = dialog !== null
+  // The popup and each row's New character… fields report apart; the detail hears one flag.
+  const unsaved = useRef<string[]>([])
+  const report = (part: string) => (dirty: boolean) => {
+    unsaved.current = [...unsaved.current.filter((p) => p !== part), ...(dirty ? [part] : [])]
+    onDirtyChange?.(unsaved.current.length > 0)
+  }
   useEffect(() => {
     onDialogChange?.(dialogOpen)
     return () => onDialogChange?.(false)
@@ -154,7 +164,7 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
           <h3 className="pt-2.5 text-meta text-muted">{label}</h3>
           <ul className="min-w-0">
             {rows.map((entry) => (
-              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} run={run} onEdit={() => setDialog({ entry })} />
+              <NameRow key={entry.id} slug={slug} character={character} entry={entry} characters={characters} busy={busy} run={run} onEdit={() => setDialog({ entry })} onDirtyChange={report(`e${entry.id}`)} />
             ))}
           </ul>
         </div>
@@ -173,7 +183,7 @@ export function CharacterNames({ slug, character, entries, characters, onChanged
           onSaved={() => { setDialog(null); onChanged() }}
           onClose={() => setDialog(null)}
           onFormsChanged={onChanged}
-          onDirtyChange={onDirtyChange}
+          onDirtyChange={report('popup')}
         />
       )}
     </section>

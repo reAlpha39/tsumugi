@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, Proposal, ProposalsOut, SpeakerOut } from '../../types'
-import { character, characterProposal, familyProposal, speakerTag } from './characterFixtures'
+import { character, characterProposal, familyProposal, identityProposal, speakerTag } from './characterFixtures'
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
 import { deferred } from '../../test/deferred'
@@ -870,4 +870,59 @@ test('the fields wait while a new character is saved, and a refused save gives t
   await act(async () => answer.reject(new api.ApiError(409, { detail: 'No.' })))
   await vi.waitFor(() => expect(screen.getByLabelText('Notes')).toBeEnabled())
   expect(screen.getByLabelText('Japanese name')).toHaveValue('樹')
+})
+
+// Text typed on a row that opened by itself (no ?item=): whatever moves the list on would drop it.
+const EDIT = 'Edit, then accept'
+const typedCases: { what: string; waiting: Proposal[]; press?: string; field: string | RegExp }[] = [
+  { what: 'a speaking style', waiting: [characterProposal({ id: 7, key: '莉亜' }, { style: 'Warm.' })], press: EDIT, field: 'Speaking style' },
+  { what: 'the English of a person proposal', waiting: [personProposal(31)], press: EDIT, field: 'English' },
+  { what: 'a family name', waiting: [familyProposal({ id: 7 })], field: 'Family name' },
+  { what: 'a note on two characters', waiting: [identityProposal({ id: 3 })], field: /^Note for 由岐子/ },
+  { what: 'a new character on a name row', waiting: [], field: 'Given name' },
+]
+function serveTyped(waiting: Proposal[]) {
+  const names = [personEntry({ id: 20, source_term: 'りあ', target_term: 'Ria', owner_ids: [1], name_kind: 'name' })]
+  mockApi([ria, { ...ken, lines: 10 }], [], [], 'v1', { entries: names, proposals: [] })
+  vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) => ({ items: waiting.filter((p) => p.kind === kind) }) as unknown as ProposalsOut)
+}
+
+test.each(typedCases)('$what stays while a search leaves its row out, and Add character waits', async ({ waiting, press, field }) => {
+  serveTyped(waiting)
+  const dirty = vi.fn()
+  renderWith('/p/s/reference?tab=characters', dirty)
+  const card = await findDetail()
+  if (press) await userEvent.click(await card.findByRole('button', { name: press }))
+  if (waiting.length === 0) await userEvent.selectOptions(await card.findByLabelText('Belongs to'), 'New character…')
+  const box = () => card.getByRole('textbox', { name: field })
+  const before = (box() as HTMLInputElement).value
+  await userEvent.type(box(), 'X')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  expect(screen.getByRole('button', { name: 'Add character' })).toBeDisabled()
+  await userEvent.type(screen.getByRole('searchbox'), 'Ken')
+  expect(screen.queryByRole('button', { name: /莉亜/ })).not.toBeInTheDocument()
+  expect(box()).toHaveValue(`${before}X`)
+  await userEvent.type(box(), '{Backspace}')
+  expect(dirty).toHaveBeenLastCalledWith(false)
+  expect(card.queryByRole('textbox', { name: field })).not.toBeInTheDocument() // nothing unsaved: the first match opens
+})
+
+test.each([
+  ['Accept', familyProposal({ id: 7 }), 'Family name'],
+  ['Reject', familyProposal({ id: 7 }), 'Family name'],
+  ['Accept', identityProposal({ id: 3 }), /^Note for 由岐子/],
+  ['Reject', identityProposal({ id: 3 }), /^Note for 由岐子/],
+] as const)('%s with typed text reports it settled before it moves on (%#)', async (name, waiting, field) => {
+  serveTyped([waiting])
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...waiting, status: 'accepted' })
+  vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...waiting, status: 'rejected' })
+  const calls: string[] = []
+  const router = renderWith('/p/s/reference?tab=characters', (d) => calls.push(`dirty:${d}`))
+  router.subscribe((state) => calls.push(`url:${state.location.search}`))
+  const card = await findDetail()
+  await userEvent.type(await card.findByRole('textbox', { name: field }), 'X')
+  expect(calls.at(-1)).toBe('dirty:true')
+  await userEvent.click(card.getByRole('button', { name }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
+  expect(calls[calls.indexOf('url:?tab=characters&item=c1') - 1]).toBe('dirty:false')
 })
