@@ -12,6 +12,7 @@ from itertools import accumulate
 from typing import NamedTuple
 
 from app.db.models import Project, ScriptFile
+from app.explicit_scripts import scripts_left_out
 from app.projects import ProjectContext
 from app.routes import StoryRoute, read_before
 from app.translation.explicit import is_explicit
@@ -292,7 +293,8 @@ def read_parts(ctx: ProjectContext, routes: Sequence[StoryRoute], *, guard: bool
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
-        loaded = [load_rows(db, project, [(i, paths[i]) for i in route.scripts], guard=guard).scripts for route in routes]
+        skip = scripts_left_out(ctx.dir / "source", project, paths, guard=guard)
+        loaded = [load_rows(db, project, [(i, paths[i]) for i in route.scripts], guard=guard, skip=skip).scripts for route in routes]
     return [Part(route.name, route.before, _guarded(scripts) if guard else scripts) for route, scripts in zip(routes, loaded, strict=True)]
 
 

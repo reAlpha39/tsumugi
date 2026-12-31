@@ -91,8 +91,8 @@ test('getOverview reads the overview route', async () => {
 test('suggestRoutes only reads the suggestion', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ routes: [] }))
   vi.stubGlobal('fetch', fetchMock)
-  await expect(suggestRoutes('s', false)).resolves.toEqual({ routes: [] })
-  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/projects/s/routes/suggest?h_scenes=false', expect.objectContaining({ method: 'GET' }))
+  await expect(suggestRoutes('s')).resolves.toEqual({ routes: [] })
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/projects/s/routes/suggest', expect.objectContaining({ method: 'GET' }))
 })
 
 test('getRunRoutes reads the routes and counts of the run popup', async () => {

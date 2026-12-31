@@ -20,6 +20,8 @@ export function PipelinePage(): JSX.Element {
           quotaAction={data.project.quota_action}
           quotaMaxWaitMin={data.project.quota_max_wait_min}
           routeReview={data.project.route_review}
+          routeExplicit={data.project.route_explicit}
+          contentGuard={data.settings.cli_content_guard}
           routeCount={data.project.routes.length}
           runners={data.settings.runners}
         />

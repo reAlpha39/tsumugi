@@ -74,10 +74,10 @@ def test_a_long_chain_of_routes_is_read_whole():
     assert _story("R1999", *routes) == [f"R{i}" for i in range(1999)]
 
 
-def _suggest(*names, lines=20, h_scenes=False):
+def _suggest(*names, lines=20):
     """The suggestion for these script names as (name, before, script names). It must always be one a save accepts."""
     paths = dict(enumerate(names, 1))
-    routes = suggest_routes([(i, path, lines) for i, path in paths.items()], h_scenes=h_scenes)
+    routes = suggest_routes([(i, path, lines) for i, path in paths.items()])
     check_routes(routes, set(paths))
     return [(r.name, r.before, [paths[i] for i in r.scripts]) for r in routes]
 
@@ -86,7 +86,7 @@ def test_suggest_groups_scripts_by_the_letters_before_their_numbers():
     names = ["prologue_01", "nana_a_01", "nana_a_02", "nana_a_h01", "ran_a_1", "ran_a_10", "ran_a_2"]
     assert _suggest(*(f"data/{n}.ks.scn" for n in names)) == [
         ("Prologue", [], ["data/prologue_01.ks.scn"]),
-        ("Nana A", ["Prologue"], ["data/nana_a_01.ks.scn", "data/nana_a_02.ks.scn"]),
+        ("Nana A", ["Prologue"], ["data/nana_a_01.ks.scn", "data/nana_a_02.ks.scn", "data/nana_a_h01.ks.scn"]),
         ("Ran A", ["Prologue"], ["data/ran_a_1.ks.scn", "data/ran_a_2.ks.scn", "data/ran_a_10.ks.scn"]),
     ]
 
@@ -119,27 +119,19 @@ def test_suggest_lists_opening_groups_in_story_order_and_each_reads_the_earlier_
         ("Common", openings), ("Nana", [*openings, "Common"])]
 
 
-def test_suggest_reads_main_before_the_heroines_and_leaves_out_their_extra_h_scenes():
+def test_suggest_reads_main_before_the_heroines_and_leaves_out_an_extra_h_scene_of_its_own_name():
     names = ["ain_00", "ain_00_1", "ain_03h", "ain_10ed", "ain_EXh", "main_00", "main_09h", "main_10", "vin_01",
              "vin_EX1h"]
     assert _suggest(*(f"Scn/{n}.ws2" for n in names)) == [
-        ("Main", [], ["Scn/main_00.ws2", "Scn/main_10.ws2"]),
-        ("Ain", ["Main"], ["Scn/ain_00.ws2", "Scn/ain_00_1.ws2", "Scn/ain_10ed.ws2"]),
+        ("Main", [], ["Scn/main_00.ws2", "Scn/main_09h.ws2", "Scn/main_10.ws2"]),
+        ("Ain", ["Main"], ["Scn/ain_00.ws2", "Scn/ain_00_1.ws2", "Scn/ain_03h.ws2", "Scn/ain_10ed.ws2"]),
         ("Vin", ["Main"], ["Scn/vin_01.ws2"]),
     ]
 
 
-def test_suggest_puts_the_h_scenes_in_their_routes_when_asked_and_changes_nothing_else():
-    names = ["ain_00", "ain_03h", "ain_10ed", "ain_EXh", "main_00", "main_09h", "main_10"]
-    assert _suggest(*(f"{n}.ws2" for n in names), h_scenes=True) == [
-        ("Main", [], ["main_00.ws2", "main_09h.ws2", "main_10.ws2"]),
-        ("Ain", ["Main"], ["ain_00.ws2", "ain_03h.ws2", "ain_10ed.ws2"]),  # an extra of its own name is no part of it
-    ]
-
-
-def test_suggest_makes_no_route_of_h_scenes_alone_also_when_asked():
+def test_suggest_makes_no_route_of_h_scenes_alone():
     scripts = [(1, "nana_01.ks", 20), (2, "nana_h01.ks", 20), (3, "nana_h02.ks", 0), (4, "ran_01.ks", 10), (5, "ran_h01.ks", 90)]
-    assert suggest_routes(scripts, h_scenes=True) == [StoryRoute(name="Nana", scripts=[1, 2])]
+    assert suggest_routes(scripts) == [StoryRoute(name="Nana", scripts=[1, 2])]
 
 
 def test_suggest_ends_a_route_name_at_the_scene_number():
@@ -195,18 +187,19 @@ def test_suggest_with_names_that_start_with_numbers():
     assert _suggest() == []
 
 
-def test_an_older_database_gains_no_routes_and_the_switch_off(project_ctx):
+def test_an_older_database_gains_no_routes_and_the_switches_off(project_ctx):
     path = project_ctx.dir / "project.db"
     close_db(path)
     with sqlite3.connect(path) as conn:
         conn.execute("ALTER TABLE project DROP COLUMN routes")
         conn.execute("ALTER TABLE project DROP COLUMN route_review")
+        conn.execute("ALTER TABLE project DROP COLUMN route_explicit")
     with open_db(path)() as db:
         project = db.query(Project).one()
-        assert project.routes == [] and project.route_review is False
+        assert (project.routes, project.route_review, project.route_explicit) == ([], False, False)
 
 
-def _flow(*jumps, lines=20, h_scenes=False, **sizes):
+def _flow(*jumps, lines=20, **sizes):
     """The suggestion for a game whose scripts jump as given ("a_01 > a_02"), as (name, before, script names)."""
     pairs = [[name.strip() for name in jump.split(">")] for jump in jumps]
     ids = {name: i for i, name in enumerate(dict.fromkeys(name for pair in pairs for name in pair), 1)}
@@ -214,8 +207,7 @@ def _flow(*jumps, lines=20, h_scenes=False, **sizes):
     links: dict[int, list[int]] = {}
     for one, other in (pair for pair in pairs if len(pair) == 2):
         links.setdefault(ids[one], []).append(ids[other])
-    routes = suggest_routes([(i, f"{name}.ks", sizes.get(name, lines)) for name, i in ids.items()], links,
-                            h_scenes=h_scenes)
+    routes = suggest_routes([(i, f"{name}.ks", sizes.get(name, lines)) for name, i in ids.items()], links)
     check_routes(routes, set(names))
     return [(r.name, r.before, [names[i] for i in r.scripts]) for r in routes]
 
@@ -246,20 +238,21 @@ def test_variants_of_a_scene_that_join_again_stay_in_the_route_in_play_order():
 def test_an_h_scene_a_script_only_calls_stands_right_behind_that_script():
     jumps = ("com_1 > ann_1", "com_1 > bea_1", "ann_1 > ann_2", "ann_2 > ann_3", "ann_1 > ann_h1", "ann_1 > ann_h2",
              "ann_2 > ann_h3", "ann_h3 > ann_h4")
-    com, ann, bea = _flow(*jumps, h_scenes=True)
-    assert ann == ("Ann", ["Com"], ["ann_1", "ann_h1", "ann_h2", "ann_2", "ann_h3", "ann_h4", "ann_3"])
-    assert _flow(*jumps) == [com, ("Ann", ["Com"], ["ann_1", "ann_2", "ann_3"]), bea]
+    assert _flow(*jumps) == [
+        ("Com", [], ["com_1"]),
+        ("Ann", ["Com"], ["ann_1", "ann_h1", "ann_h2", "ann_2", "ann_h3", "ann_h4", "ann_3"]),
+        ("Bea", ["Com"], ["bea_1"])]
 
 
 def test_an_h_scene_stays_on_its_side_of_the_ending_without_a_route():
     jumps = "com_1 > com_2", "com_1 > com_h1", "com_2 > ann_1", "com_2 > bea_1", "com_2 > com_3", "com_3 > com_h2"
-    routes = {name: scripts for name, _, scripts in _flow(*jumps, h_scenes=True)}
+    routes = {name: scripts for name, _, scripts in _flow(*jumps)}
     assert routes["Com"] == ["com_1", "com_h1", "com_2"] and routes["Com End"] == ["com_3", "com_h2"]
 
 
 def test_an_h_scene_alone_is_no_ending_without_a_route():
     jumps = "com_1 > com_2", "com_2 > ann_1", "com_2 > bea_1", "com_2 > com_h1"
-    assert _flow(*jumps, h_scenes=True) == [
+    assert _flow(*jumps) == [
         ("Com", [], ["com_1", "com_2", "com_h1"]), ("Ann", ["Com"], ["ann_1"]), ("Bea", ["Com"], ["bea_1"])]
 
 
@@ -267,7 +260,7 @@ def test_an_h_scene_goes_to_the_ending_with_its_caller_when_the_flow_leaves_it_o
     names = ["com_1", "com_2", "com_3", "com_h1", "ann_1", "bea_1"]
     scripts = [(i, f"{name}.bgi", 20) for i, name in enumerate(names, 1)]
     flow = {1: [2], 2: [5, 6, 3]}
-    routes = {r.name: r.scripts for r in suggest_routes(scripts, {**flow, 3: [4]}, None, flow, h_scenes=True)}
+    routes = {r.name: r.scripts for r in suggest_routes(scripts, {**flow, 3: [4]}, None, flow)}
     assert routes == {"Com": [1, 2], "Com End": [3, 4], "Ann": [5], "Bea": [6]}
 
 

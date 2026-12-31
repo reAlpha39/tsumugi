@@ -23,6 +23,7 @@ from app.core.secrets import get_key
 from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
+from app.explicit_scripts import scripts_left_out
 from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
 from app.routes import reading_order, scope_names
@@ -104,7 +105,7 @@ def _files(db: Session, job: Job) -> list[dict]:
     if job.status in COMPLETED or not isinstance(stage_files, dict):
         processed = dict(answered.group_by(ScriptFile.relative_path))
         routes = (job.options or {}).get("routes") or []
-        paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all()) if routes else {}
+        paths = _paths(db) if routes else {}
         story = [path for path in reading_order(routes, paths) if path in totals]
         return [{"path": path, "total": totals[path], "processed": processed.get(path, 0)}
                 for path in dict.fromkeys([*story, *totals])]
@@ -244,12 +245,19 @@ def _pipeline_options(project: Project, runners: dict[str, Runner | None]) -> di
             "route_review": project.route_review}
 
 
-def _route_options(settings: Settings, project: Project, review: Runner | None) -> dict:
+def _route_options(settings: Settings, ctx: ProjectContext, db: Session, project: Project, review: Runner | None) -> dict:
     """What decides which lines are the routes' own. Set when a run starts and never again, so no line changes sides in
     the middle of it. Not in `summary`, which goes to the browser twice a second."""
     if not project.route_review or not project.routes:
         return {}
-    return {"routes": project.routes, "route_guard": is_guarded(settings, review)}
+    guard = is_guarded(settings, review)
+    scripts = {script for route in project.routes for script in route["scripts"]}
+    skip = scripts_left_out(ctx.dir / "source", project, _paths(db), guard=guard) & scripts
+    return {"routes": project.routes, "route_guard": guard, "route_skip": sorted(skip)}
+
+
+def _paths(db: Session) -> dict[int, str]:
+    return dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
 
 
 def _refuse_routes_without_review(options: dict, scope: dict, review: Runner | None) -> None:
@@ -299,7 +307,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             runner = runners["draft"]
             options, scope = body.options.model_dump(), body.scope.model_dump(exclude_none=True)
             if pipeline:
-                options |= _pipeline_options(project, runners) | _route_options(settings, project, runners["review"])
+                options |= _pipeline_options(project, runners) | _route_options(settings, ctx, db, project, runners["review"])
                 _refuse_routes_without_review(options, scope, runners["review"])
                 if options.get("routes"):
                     options["lines_for"] = stages_with_lines(db, Job(scope=scope, options=options))
@@ -333,10 +341,11 @@ def pipeline_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     """What the Run pipeline popup lists. Routes and numbers in one answer, so it never mixes them with older ones."""
     with ctx.Session() as db:
         project = _project(db, ctx)
+        skip = scripts_left_out(ctx.dir / "source", project, _paths(db), guard=False) if project.route_review else ()
         return {
             "routes": project.routes or [],
             "route_review": project.route_review,
-            "scripts": script_counts(db, project),
+            "scripts": script_counts(db, project, skip),
         }
 
 

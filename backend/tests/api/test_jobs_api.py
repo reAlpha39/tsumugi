@@ -1100,6 +1100,46 @@ def test_the_guard_of_a_run_s_routes_is_that_of_the_cli_that_reads_them(
         assert db.get(Job, jid).options["route_guard"] is is_on
 
 
+@pytest.mark.parametrize("engine, path, listed", [
+    ("kirikiri", "nana_01h.ks", {}), ("yuris", "yst00001.ybn", {"yst00001": "nana_01h.txt"}),
+])
+@pytest.mark.parametrize("included, guard, is_left_out", [
+    (False, False, True), (True, False, False), (False, True, True), (True, True, True),
+])
+def test_a_run_writes_down_the_explicit_scripts_its_routes_leave_out(
+    client, routed, project_slug, db_for, monkeypatch, engine, path, listed, included, guard, is_left_out,
+):
+    monkeypatch.setattr("app.explicit_scripts.script_names", lambda source: listed)
+    assert client.put("/api/settings/cli-content-guard", json={"cli": "codex", "enabled": guard}).is_success
+    with db_for(project_slug) as db:
+        script = db.get(Line, 1).file_id
+        db.query(ScriptFile).filter_by(id=script).update({"relative_path": path})
+        db.query(Project).update({"engine": engine, "route_explicit": included})
+        db.commit()
+    jid = routed(routes=("route", "other")).json()["id"]
+    with db_for(project_slug) as db:
+        options = db.get(Job, jid).options
+        assert options["route_skip"] == ([script] if is_left_out else [])
+        assert options["lines_for"] == (["review", "route_review"] if is_left_out else ["route_review"])
+
+
+def test_the_explicit_scripts_of_a_run_stay_as_they_were_at_its_start(client, routed, project_slug, db_for):
+    with db_for(project_slug) as db:
+        script = db.get(Line, 1).file_id
+        db.query(ScriptFile).filter_by(id=script).update({"relative_path": "nana_01h.ks"})
+        db.commit()
+    jid = routed().json()["id"]
+    assert client.patch(f"/api/projects/{project_slug}", json={"route_explicit": True}).is_success
+    jobs = f"/api/projects/{project_slug}/jobs/{jid}"
+    client.post(f"{jobs}/stop")
+    with db_for(project_slug) as db:  # its worker, absent here, is what ends a stopped run
+        db.get(Job, jid).finished_at = datetime.now(UTC)
+        db.commit()
+    assert client.post(f"{jobs}/continue").is_success
+    with db_for(project_slug) as db:
+        assert db.get(Job, jid).options["route_skip"] == [script]
+
+
 @pytest.mark.parametrize("how, lines_for", [
     ({}, ["review", "route_review"]),
     ({"scope": ["route"]}, ["route_review"]),
@@ -1119,7 +1159,7 @@ def test_without_the_switch_or_without_routes_a_run_holds_no_routes(routed, proj
     jid = routed(**how).json()["id"]
     with db_for(project_slug) as db:
         options = db.get(Job, jid).options
-        assert options["route_review"] is is_on and options.keys().isdisjoint({"routes", "route_guard", "lines_for"})
+        assert options["route_review"] is is_on and options.keys().isdisjoint({"routes", "route_guard", "route_skip", "lines_for"})
 
 
 def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project_slug, ctx_for):
@@ -1128,7 +1168,7 @@ def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project
     jobs = f"/api/projects/{project_slug}/jobs"
     sent = [client.get(f"{jobs}/{jid}").text, client.get(f"{jobs}/latest").text, client.get(jobs).text,
             client.post(f"{jobs}/{jid}/pause").text, next(_events(ctx_for(project_slug), jid, 0, lambda: True))]
-    assert not any("routes" in text or "Nana" in text for text in sent)
+    assert not any("routes" in text or "route_skip" in text or "Nana" in text for text in sent)
 
 
 @pytest.mark.parametrize("switch", [True, False])

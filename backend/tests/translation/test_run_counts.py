@@ -169,6 +169,13 @@ def test_orphaned_lines_count_nowhere_and_do_not_set_or_lift_blocks(db):
     assert counts(db, waiting)["blocks"] is True
 
 
+def test_a_script_read_through_leaves_out_holds_no_later_route_back(db):
+    scene = db.get(Line, script(db, "nana_h01.ks", status="untranslated")[0]).file_id
+    for skip, blocks in ((), True), ({scene}, False):
+        [row] = [row for row in script_counts(db, project(db), skip) if row["id"] == scene]
+        assert (row["blocks"], row["left"]) == (blocks, 1)  # Draft takes its line all the same
+
+
 def test_a_script_blocks_only_with_nothing_in_english_and_a_line_draft_takes(db):
     fresh = script(db, "aki.ks", ["朝の話", "夜の話"], status="untranslated")
     started = script(db, "haru.ks", ["朝の話", "夜の話"], status="untranslated")
@@ -254,3 +261,7 @@ def test_the_counts_are_what_the_stages_select_with_read_through_on_and_escalate
     assert {r["id"]: r["left"] for r in rows if r["left"]} == expected
     ids = {path: file_id for path, file_id in db.query(ScriptFile.relative_path, ScriptFile.id)}
     assert ids["flagged/aki.ks"] in expected and ids["flagged/haru.ks"] not in expected
+    skip = {ids["flagged/aki.ks"]}  # an explicit script Read-through leaves out: with Escalate off nothing takes these
+    rows = script_counts(db, project(db, {"review": "r", "fluency": "f"}, route_review=True, routes=routes), skip)
+    expected = selected(db, {"routes": routes, "route_guard": False, "route_skip": [*skip]})
+    assert {r["id"]: r["left"] for r in rows if r["left"]} == expected and not skip & expected.keys()

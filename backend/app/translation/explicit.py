@@ -42,6 +42,11 @@ def base_name(path: str) -> str:
     return path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
 
+def is_explicit_script(path: str) -> bool:
+    """Also with fullwidth letters, as Group scripts reads the names."""
+    return bool(H_FILE.search(base_name(unicodedata.normalize("NFKC", path))))
+
+
 def is_explicit(text: str) -> bool:
     return bool(HEARTS.search(text) or EXPLICIT.search(text))
 
@@ -54,7 +59,7 @@ def is_sexual(text: str) -> bool:
 def kept_out(script: str, rows: Sequence[GuardRow]) -> frozenset[int]:
     """The ids of a script's rows, given in story order, that a Route review session must not see: all of an h-scene
     script, the rows around an explicit one, and each row with a sexual English word."""
-    if H_FILE.search(base_name(script)):
+    if is_explicit_script(script):
         return frozenset(row.id for row in rows)
     texts = ["\n".join((row.speaker or "", row.source, row.translation or "")) for row in rows]
     around = {

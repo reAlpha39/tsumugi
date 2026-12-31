@@ -132,3 +132,55 @@ test('a failed save shows the error and keeps the old value', async () => {
   expect(toggle()).not.toBeChecked()
   expectBlocked(false)
 })
+
+const box = () => screen.getByRole('checkbox', { name: 'Include explicit scripts' })
+const SENT = 'Read-through will send these scripts to the runner in full. Check that your provider allows explicit content first.'
+const HELD = (cli: string) => `The content guard for ${cli} is on, so these scripts stay out of Read-through.`
+
+test('the box for explicit scripts saves each change and shows its notice only while it is ticked', async () => {
+  const upd = vi
+    .spyOn(api, 'updateProject')
+    .mockResolvedValueOnce(project({}, { route_explicit: true }))
+    .mockResolvedValueOnce(project({}, { route_explicit: false }))
+  renderStages({ routeReview: true })
+  expect(box()).not.toBeChecked()
+  expect(row().queryByRole('note')).not.toBeInTheDocument()
+
+  await userEvent.click(box())
+  expect(upd).toHaveBeenLastCalledWith('s', { route_explicit: true })
+  await waitFor(() => expect(box()).toBeChecked())
+  expect(row().getByRole('note')).toHaveTextContent(SENT)
+  expect(box()).toHaveAccessibleDescription(expect.stringContaining(SENT))
+  expect(row().getByRole('link', { name: 'Runners' })).toHaveAttribute('href', '/p/s/settings/runners')
+
+  await userEvent.click(box())
+  expect(upd).toHaveBeenLastCalledWith('s', { route_explicit: false })
+  await waitFor(() => expect(box()).not.toBeChecked())
+  expect(row().queryByRole('note')).not.toBeInTheDocument()
+  expect(box()).not.toHaveAccessibleDescription()
+})
+
+test('with Read-through off the box keeps its tick, cannot be changed and has no notice', () => {
+  renderStages({ routeReview: false, routeExplicit: true })
+  expect(box()).toBeChecked()
+  expect(box()).toBeDisabled()
+  expect(row().queryByRole('note')).not.toBeInTheDocument()
+})
+
+test.each([
+  ['local', { codex: true, agy: true }, SENT],
+  ['sol', { codex: false, agy: true }, SENT],
+  ['sol', { codex: true }, HELD('Codex')],
+  ['hydrogen', { agy: true }, HELD('agy')],
+])('with %s for Review and the guards %o the notice says what happens to the scripts', (review, contentGuard, notice) => {
+  renderStages({ routeReview: true, routeExplicit: true, stageRunners: { review }, contentGuard })
+  expect(row().getByRole('note')).toHaveTextContent(notice)
+})
+
+test('the notice follows a Review runner chosen on this page', async () => {
+  vi.spyOn(api, 'updateProject').mockResolvedValue(project({}, { stage_runners: { review: 'local' } }))
+  renderStages({ routeReview: true, routeExplicit: true, contentGuard: { codex: true } })
+  expect(row().getByRole('note')).toHaveTextContent(HELD('Codex'))
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
+  await waitFor(() => expect(row().getByRole('note')).toHaveTextContent(SENT))
+})

@@ -32,6 +32,13 @@ def test_routes_and_the_switch_round_trip(client, project_slug):
     assert after["routes"] == routes and after["route_review"] is True
 
 
+def test_the_switch_for_explicit_scripts_is_off_until_it_is_saved(client, project_slug):
+    url = f"/api/projects/{project_slug}"
+    assert client.get(url).json()["route_explicit"] is False
+    assert client.patch(url, json={"route_explicit": True}).json()["route_explicit"] is True
+    assert client.patch(url, json={"route_review": True}).json()["route_explicit"] is True
+
+
 def test_spaces_around_a_route_name_are_not_stored(client, project_slug):
     url = f"/api/projects/{project_slug}"
     routes = [{"name": "Prologue "}, {"name": " Nana", "before": [" Prologue"]}]
@@ -87,13 +94,11 @@ def test_suggest_counts_live_lines_and_saves_nothing(client, project_slug, db_fo
     assert client.get(url).json()["routes"] == []
 
 
-def test_suggest_takes_the_h_scenes_only_when_asked(client, project_slug, db_for):
+def test_suggest_lists_the_explicit_scripts_in_their_route(client, project_slug, db_for):
     with db_for(project_slug) as db:
-        first, scene, second = (_script(db, f"scenario/{name}.ks", live=20) for name in ("nana_01", "nana_02h", "nana_03"))
+        scripts = [_script(db, f"scenario/{name}.ks", live=20) for name in ("nana_01", "nana_02h", "nana_03")]
         db.commit()
-    url = f"/api/projects/{project_slug}/routes/suggest"
-    assert client.get(url).json()["routes"][0]["scripts"] == [first, second]
-    assert client.get(url, params={"h_scenes": "true"}).json()["routes"][0]["scripts"] == [first, scene, second]
+    assert client.get(f"/api/projects/{project_slug}/routes/suggest").json()["routes"][0]["scripts"] == scripts
 
 
 def test_suggest_follows_the_jumps_in_the_source_of_the_project(client, project_slug, db_for):
@@ -131,7 +136,7 @@ def test_suggest_names_a_number_after_the_character_who_leads_it(client, project
 
 def test_suggest_reads_the_script_names_of_a_yuris_game(client, project_slug, db_for, monkeypatch):
     names = {"yst00001": "common_01.txt", "yst00002": "koharu_01.txt"}
-    monkeypatch.setattr("app.api.projects.script_names", lambda source: names)
+    monkeypatch.setattr("app.explicit_scripts.script_names", lambda source: names)
     with db_for(project_slug) as db:
         db.get(Project, project_slug).engine = "yuris"
         common, koharu = _script(db, "ysbin/yst00001.ybn", live=20), _script(db, "ysbin/yst00002.ybn", live=20)
@@ -234,6 +239,29 @@ def test_a_prompt_the_runner_blocks_is_sent_again_without_its_explicit_lines(cli
     monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
     assert len(_checked(client, project_slug, routes)["links"]) == 1
     assert len(runner.asked) == 4  # refused, the first read, the second read twice
+
+
+@pytest.mark.parametrize("engine, path, listed", [
+    ("kirikiri", "scenario/main_02h.ks", {}),
+    ("yuris", "ysbin/yst00002.ybn", {"yst00002": "main_02h.txt"}),  # only the game's own list says what it is
+])
+@pytest.mark.parametrize("included", [False, True])
+def test_link_routes_sees_an_explicit_script_only_with_the_switch_on(
+    client, project_slug, db_for, monkeypatch, engine, path, listed, included,
+):
+    monkeypatch.setattr("app.explicit_scripts.script_names", lambda source: listed)
+    with db_for(project_slug) as db:
+        routes, _ = _story(db)
+        scene = _script(db, path, 1)
+        db.query(Line).filter_by(file_id=scene).one().source_raw = "夜の部屋で二人きり。"
+        db.get(Project, project_slug).engine = engine
+        db.commit()
+    routes[0]["scripts"].append(scene)
+    client.patch(f"/api/projects/{project_slug}", json={"route_explicit": included})
+    runner = OrderRunner(_looks_back)
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: runner)
+    assert len(_checked(client, project_slug, routes)["links"]) == 1
+    assert any("夜の部屋で二人きり。" in request.user for request in runner.asked) is included
 
 
 @pytest.mark.parametrize("said", ["セックスした。", "セック[wait time=100]スした。"])  # the second is whole only without its code

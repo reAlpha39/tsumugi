@@ -4,8 +4,9 @@ import { Link } from 'react-router'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
+import { NoticeBox } from '../common/NoticeBox'
 import { RunnerOptions, RunnerTypeTag } from '../common/RunnerChoices'
-import { TAGGED_SELECT, runnerTypeOf } from '../common/runnerType'
+import { TAGGED_SELECT, runnerTypeOf, type RunnerType } from '../common/runnerType'
 import { PartCard } from './PartCard'
 import { showError, showSuccess } from '../common/toast'
 
@@ -23,6 +24,10 @@ interface PipelineStagesProps {
   quotaMaxWaitMin?: number
   /** The project's saved Route review switch as loaded; the saved answer takes over after a change. */
   routeReview?: boolean
+  /** The project's saved "include explicit scripts" switch as loaded; the saved answer takes over after a change. */
+  routeExplicit?: boolean
+  /** Whether the content guard is on, by CLI runner type. */
+  contentGuard?: Record<string, boolean>
   /** How many routes the project has saved. */
   routeCount?: number
   runners: RunnerView[]
@@ -114,10 +119,26 @@ function StageRow({ name, sub, description, topRule = true, children }: {
   )
 }
 
+/** What becomes of the explicit scripts, which the content guard of the Review runner's CLI decides. */
+function ExplicitScriptsNote({ slug, type, contentGuard }: {
+  slug: string
+  type: RunnerType | null
+  contentGuard: Record<string, boolean>
+}) {
+  const cli = type === 'codex' ? 'Codex' : type === 'agy' ? 'agy' : null // an API runner has no content guard
+  return (
+    <NoticeBox className="mt-2" action={<Link to={`/p/${slug}/settings/runners`} className="text-indigo hover:underline">Runners</Link>}>
+      {cli && type && contentGuard[type]
+        ? `The content guard for ${cli} is on, so these scripts stay out of Read-through.`
+        : 'Read-through will send these scripts to the runner in full. Check that your provider allows explicit content first.'}
+    </NoticeBox>
+  )
+}
+
 const SETTING = 'Could not save the setting.'
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, routeReview = false, routeCount = 0, runners }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, checkRereviewRestores = true, escalateGroupSize = 5, quotaAction = 'ask', quotaMaxWaitMin = 60, routeReview = false, routeExplicit = false, contentGuard = {}, routeCount = 0, runners }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -128,7 +149,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const [restoreCheck, setRestoreCheck] = useState(checkRereviewRestores)
   const [groupSize, setGroupSize] = useState(escalateGroupSize)
   const [readsRoutes, setReadsRoutes] = useState(routeReview)
+  const [readsExplicit, setReadsExplicit] = useState(routeExplicit)
   const routeNoteId = useId()
+  const explicitNoteId = useId()
   const [busy, setBusy] = useState(false)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
   const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
@@ -144,7 +167,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
   const judge = current.judge ?? ''
   const fallback = current.fallback ?? ''
   const needsReview = fluency !== '' && review === ''
-  const hasReviewRunner = runnerTypeOf(runners, review) !== null
+  const reviewType = runnerTypeOf(runners, review)
+  const hasReviewRunner = reviewType !== null
+  const showsExplicitNote = readsRoutes && readsExplicit
   // Turning Route review off is always possible; a run with it on is refused without a Review runner.
   const routeReviewBlocked = busy || (!readsRoutes && !hasReviewRunner)
 
@@ -172,6 +197,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
     if (routeReviewBlocked) return
     await change(SETTING, async () => setReadsRoutes((await updateProject(slug, { route_review: on })).route_review))
   }
+  const chooseExplicit = (checked: boolean) =>
+    change(SETTING, async () => setReadsExplicit((await updateProject(slug, { route_explicit: checked })).route_explicit))
   const chooseGroupSize = (size: number) =>
     change(SETTING, async () => setGroupSize((await updateProject(slug, { escalate_group_size: size })).escalate_group_size))
   const chooseQuota = (choice: 'ask' | 'wait' | 'fallback') =>
@@ -289,7 +316,27 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
         </StageRow>
         <StageRow
           name="Read-through"
-          description="Reads each route once in story order, in place of Review, Re-review and Escalate."
+          description={
+            <>
+              Reads each route once in story order, in place of Review, Re-review and Escalate.
+              <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
+                <input
+                  type="checkbox"
+                  className="accent-indigo-solid"
+                  disabled={busy || !readsRoutes}
+                  checked={readsExplicit}
+                  aria-describedby={showsExplicitNote ? explicitNoteId : undefined}
+                  onChange={(e) => void chooseExplicit(e.target.checked)}
+                />
+                Include explicit scripts
+              </label>
+              {showsExplicitNote && (
+                <div id={explicitNoteId}>
+                  <ExplicitScriptsNote slug={slug} type={reviewType} contentGuard={contentGuard} />
+                </div>
+              )}
+            </>
+          }
         >
           <button
             type="button"

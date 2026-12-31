@@ -43,9 +43,11 @@ class Loaded(NamedTuple):
 
 
 def load_rows(
-    db: Session, project: Project, files: list[tuple[int, str]], *, ask: Collection[int] = (), guard: bool
+    db: Session, project: Project, files: list[tuple[int, str]], *, ask: Collection[int] = (), guard: bool,
+    skip: Collection[int] = (),
 ) -> Loaded:
-    """Every live line of `files` (id and path), in that order, masked as Review's request masks them."""
+    """Every live line of `files` (id and path), in that order, masked as Review's request masks them. The scripts in
+    `skip` stay out whole."""
     config = parser_config(project)
     names = {c.id: export_speaker(c.speaker_en, c.given_en, c.name_en) for c in db.scalars(select(Character))}
     if guard:  # the row then shows the script's own tag, which `kept_out` judges
@@ -63,7 +65,7 @@ def load_rows(
             broken.add(line.id)
             return Row(line.id, line.speaker_raw, None, "", None, ask=False, out=True)
         return Row(line.id, shown.speaker, names.get(line.character_id), shown.source.replace("\u3000", ""),
-                   shown.translation, ask=line.id in ask, out=False)
+                   shown.translation, ask=line.id in ask, out=line.file_id in skip)
 
     scripts: Scripts = []
     for file_id, path in files:

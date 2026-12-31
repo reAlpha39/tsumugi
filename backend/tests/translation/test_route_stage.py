@@ -360,6 +360,21 @@ def test_with_the_guard_off_an_h_scene_is_read_and_nothing_is_said(world):
     assert not any("content guard" in message for message in world.log())
 
 
+def test_a_script_the_run_leaves_out_is_in_no_text_that_goes_out(world, codex, scenes):
+    """The guard is off: every other line is read, also one with a listed word. A route read first obeys it too."""
+    change(world.db, scenes.last[1], flags=FLAG)
+    skipped = [world.db.get(Line, ids[0]).file_id for ids in (scenes.common, scenes.first)]
+    assert world.run(route_guard=False, route_skip=skipped) == "done"
+    sent = "\n".join(call.text for call in codex.calls)
+    assert "nana_01.ks text" not in sent and "common_01.ks text" not in sent
+    assert "(91 lines left out)" in world.start()
+    assert "Nana: Common has no English to show, so it is left out of the story" in world.log()
+    assert "nana_03.ks text" in sent and SECRET in sent
+    assert world.accounted(scenes.first + scenes.last) == scenes.first
+    assert ("91 lines of the routes stay out of the session because Include explicit scripts is off: Review and "
+            "Escalate take them as usual") in world.log()
+
+
 def test_no_line_kept_from_codex_is_in_any_text_that_goes_out(world, codex, scenes):
     doubted, kept_out = scenes.last[1], scenes.last[2]
     change(world.db, doubted, flags=[{"stage": "review", "author": "t", "note": f"Proposed: {SECRET}"}])

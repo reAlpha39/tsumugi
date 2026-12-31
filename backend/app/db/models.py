@@ -94,6 +94,8 @@ class Project(Base):
     # Route review: the switch, and [{"name": str, "before": [names], "scripts": [ScriptFile ids]}], ordered by "before".
     route_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     routes: Mapped[list] = mapped_column(JsonList, default=list, server_default="[]")
+    # Whether Route review and Link routes read the scripts whose name says h-scene.
+    route_explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 

@@ -562,14 +562,13 @@ def _part_name(groups: list[str], first: str) -> str:
 
 
 def suggest_routes(scripts: list[tuple[int, str, int]], links: _Links | None = None,
-                   speakers: dict[int, dict[str, int]] | None = None, flow: _Links | None = None, *,
-                   h_scenes: bool = False) -> list[StoryRoute]:
+                   speakers: dict[int, dict[str, int]] | None = None, flow: _Links | None = None) -> list[StoryRoute]:
     """Routes read from the script names, as (id, relative path, live lines), from which script leads to which, and
     from how many lines each person speaks in a script. The names say which scripts belong together, the links where a
     route starts, what it reads first and its order, the speakers whose route a number is and what routes share.
-    Test scripts and small parts stay out, and so do h-scenes. With `h_scenes` those of a route's own part are listed in
-    it, but they still have no say in what the routes are. Empty when less than half of the story finds a place. `flow`
-    is for links that leave scenes out: they only say where the ending without a route is."""
+    Test scripts and small parts stay out. The h-scenes of a route's own part are listed in it, but they have no say in
+    what the routes are. Empty when less than half of the story finds a place. `flow` is for links that leave scenes
+    out: they only say where the ending without a route is."""
     named = _read_names(scripts)
     by_id = {s.id: s for s in named}
     own, ahead = _story_links(named, links or {})
@@ -598,8 +597,8 @@ def suggest_routes(scripts: list[tuple[int, str, int]], links: _Links | None = N
                                        scripts=shown[part]) for part in kept}
     # From all links, also those of a script with many ways out: an ending is where none is left.
     routes |= _endings(routes, flow or links or {}, {s.id: s.lines for s in named})
-    if h_scenes:  # last, so they change nothing about the routes
-        are_h = {s.id for s in named if s.is_h}
-        played = [_h_scenes_behind_their_callers(order[part], ahead, are_h) for part in kept]
-        routes = _with_h_scenes(routes, [[i for i in part if by_id[i].lines] for part in played])
+    # The h-scenes come last, so they change nothing about the routes.
+    h_scenes = {s.id for s in named if s.is_h}
+    played = [_h_scenes_behind_their_callers(order[part], ahead, h_scenes) for part in kept]
+    routes = _with_h_scenes(routes, [[i for i in part if by_id[i].lines] for part in played])
     return [routes[name] for name in _story_order({name: route.before for name, route in routes.items()})]

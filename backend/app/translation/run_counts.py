@@ -2,6 +2,7 @@
 finished while a run still sends lines of it), so a doubtful line counts."""
 
 from collections import Counter
+from collections.abc import Collection
 from typing import TypedDict
 
 from sqlalchemy import ColumnElement, false, func
@@ -29,13 +30,14 @@ class ScriptCount(TypedDict):
     blocks: bool
 
 
-def script_counts(db: Session, project: Project) -> list[ScriptCount]:
-    """Every script by id, also those with nothing to do."""
+def script_counts(db: Session, project: Project, skip: Collection[int] = ()) -> list[ScriptCount]:
+    """Every script by id, also those with nothing to do. Read-through leaves the scripts in `skip` out,
+    so they hold no later route back."""
     config = parser_config(project)
     slots = project.stage_runners or {}
     untranslated = _untranslated(db, config)
     clean = _clean_drafts(db)
-    taken = Counter(_taken_drafts(db, project, config).values())
+    taken = Counter(_taken_drafts(db, project, config, skip).values())
     accepted = _needing(db, slots, config, Line.status == "accepted")
     review = Counter(file_id for file_id, needs_review, _ in accepted.values() if needs_review)
     polish = Counter(file_id for file_id, _, needs_polish in accepted.values() if needs_polish)
@@ -44,7 +46,7 @@ def script_counts(db: Session, project: Project) -> list[ScriptCount]:
     return [
         ScriptCount(
             id=i, left=untranslated[i] + clean.get(i, 0) + taken[i], review=review[i], polish=polish[i],
-            both=both[i], blocks=i in blocked,
+            both=both[i], blocks=i in blocked and i not in skip,
         )
         for (i,) in db.query(ScriptFile.id).order_by(ScriptFile.id)
     ]
@@ -62,23 +64,23 @@ def _clean_drafts(db: Session) -> dict[int, int]:
     return dict(query.group_by(Line.file_id).all())
 
 
-def _taken_drafts(db: Session, project: Project, config: ParserConfig) -> dict[int, int]:
+def _taken_drafts(db: Session, project: Project, config: ParserConfig, skip: Collection[int]) -> dict[int, int]:
     """The flagged or failing drafts some stage still takes, as {line id: script id}."""
     slots = project.stage_runners or {}
-    lines = [*select_autofix_lines(db, {})[0], *_escalated(db, project)]
+    lines = [*select_autofix_lines(db, {})[0], *_escalated(db, project, skip)]
     taken = {line.id: line.file_id for line in lines}
     # flagged lines are not Review's or Fluency's, so only the failing ones are left to ask about
     failing = _needing(db, slots, config, Line.status == "drafted", Line.qc_status != "clean")
     return taken | {line_id: file_id for line_id, (file_id, _, _) in failing.items()}
 
 
-def _escalated(db: Session, project: Project) -> list[Line]:
+def _escalated(db: Session, project: Project, skip: Collection[int]) -> list[Line]:
     """What Escalate takes, or with it off what Read-through reads of the same lines: those in a route."""
     if (project.stage_runners or {}).get("escalate"):
         return select_escalate_lines(db, {}, {})[0]
     if not project.route_review:
         return []
-    scripts = [script for route in project.routes or [] for script in route["scripts"]]
+    scripts = [script for route in project.routes or [] for script in route["scripts"] if script not in skip]
     return select_escalate_lines(db, {"file_ids": scripts}, {})[0]
 
 

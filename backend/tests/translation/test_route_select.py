@@ -94,6 +94,20 @@ def test_with_the_guard_off_nothing_is_kept_out(db):
     assert route_line_ids(db, start(db, nana, scene, route_guard=False)) == {*nana, *scene}
 
 
+def test_the_scripts_a_run_leaves_out_go_to_review_and_a_listed_word_elsewhere_does_not(ctx, db):
+    """With the guard off only whole scripts stay out: a line with a listed word in another script is read."""
+    nana, scene = add_script(db, "nana_a_01.ks", ["朝の話", "精液の話"], status="drafted", translation="Text."), drafted(db, "1.ybn")
+    job = start(db, nana, scene, route_guard=False, route_skip=[db.get(Line, scene[0]).file_id])
+    assert route_line_ids(db, job) == set(nana) and guarded_route_lines(db, job) == set(scene)
+    assert stages_with_lines(db, job) == ["review", "route_review"]
+    assert sent(ctx, job, "review") == scene
+
+
+def test_a_run_from_before_the_switch_keeps_its_explicit_scripts(db):
+    scene = drafted(db, "nana_a_h01.ks")
+    assert route_line_ids(db, start(db, scene, route_guard=False)) == set(scene)
+
+
 def test_a_run_that_does_not_name_the_guard_counts_as_guarded(db):
     scene = drafted(db, "nana_a_h01.ks")
     job = start(db, scene)

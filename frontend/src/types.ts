@@ -68,6 +68,7 @@ export interface ProjectOut {
   quota_action: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min: number
   route_review: boolean
+  route_explicit: boolean // Read-through and Link routes read the scripts whose name says h-scene
   routes: StoryRoute[]
   needs_unencrypted_dll: boolean
   install_method: InstallMethod
@@ -103,6 +104,7 @@ export interface ProjectPatch {
   quota_action?: 'ask' | 'wait' | 'fallback'
   quota_max_wait_min?: number
   route_review?: boolean
+  route_explicit?: boolean
   routes?: StoryRoute[]
   style_guide?: string
   install_method?: InstallMethod

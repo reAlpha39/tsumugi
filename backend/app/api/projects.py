@@ -43,7 +43,7 @@ from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, de
 from app.engines.kirikiri.tags import semantic_collisions
 from app.engines.siglus import scene_flow
 from app.engines.yuris import script_flow
-from app.engines.yuris.script_names import script_names
+from app.explicit_scripts import names_in_game
 from app.importer import ORPHANED, ImportSummary, _file_key, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
@@ -114,6 +114,7 @@ class ProjectPatch(BaseModel):
     escalate_group_size: int | None = Field(default=None, ge=1, le=ESCALATE_GROUP_MAX)
     install_method: Literal["version_dll", "krkrpatch"] | None = None
     route_review: bool | None = None
+    route_explicit: bool | None = None
     routes: list[StoryRoute] | None = None  # [] clears them
 
 
@@ -237,9 +238,8 @@ def detect_speakers_again(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 
 @router.get("/{slug}/routes/suggest")
-def suggest_story_routes(h_scenes: bool = False, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """The routes the script names, the jumps between the scripts and their speakers suggest, with or without the
-    h-scenes that belong to them. Writes nothing."""
+def suggest_story_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """The routes the script names, the jumps between the scripts and their speakers suggest. Writes nothing."""
     source = ctx.dir / "source"
     with ctx.Session() as db:
         engine = _project(db, ctx).engine
@@ -250,8 +250,8 @@ def suggest_story_routes(h_scenes: bool = False, ctx: ProjectContext = Depends(p
         speakers = _lines_by_speaker(db)
     paths = {i: path for i, path, _ in scripts}
     if engine == "yuris":  # its scripts are only numbers, and the game keeps their names in a list
-        names = script_names(source)
-        named = [(i, names.get(Path(path).stem, path), lines) for i, path, lines in scripts]
+        names = names_in_game(source, engine, paths)
+        named = [(i, names[i], lines) for i, _, lines in scripts]
         scripts = [script for script in named if not script[1].endswith(".yst")]  # the engine's own
         links = script_flow.read_flow(source, {i: paths[i] for i, _, _ in scripts})
     elif engine == "siglus":
@@ -259,7 +259,7 @@ def suggest_story_routes(h_scenes: bool = False, ctx: ProjectContext = Depends(p
     else:
         links = read_links(source, paths)
     flow = root_flow.read_flow(dump_dir(ctx) / root_flow.FLOW_DIR, paths) if engine == "bgi" else None
-    return {"routes": suggest_routes(scripts, links, speakers, flow, h_scenes=h_scenes)}
+    return {"routes": suggest_routes(scripts, links, speakers, flow)}
 
 
 def _lines_by_speaker(db: Session) -> dict[int, dict[str, int]]:

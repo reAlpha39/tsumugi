@@ -59,6 +59,7 @@ export function project(
     quota_action: 'ask',
     quota_max_wait_min: 60,
     route_review: false,
+    route_explicit: false,
     routes: [],
     needs_unencrypted_dll: false,
     install_method: 'version_dll',

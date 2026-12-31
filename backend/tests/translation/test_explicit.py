@@ -86,7 +86,7 @@ def test_is_sexual_takes_plurals_the_tested_list_missed(text):
     assert is_sexual(text) and not is_explicit(text)
 
 
-@pytest.mark.parametrize("script", ["nana_a_h01.ks", "nana_a_h.ks", "scenario/h_01.ks", "Rio1\\h_01.ws2"])
+@pytest.mark.parametrize("script", ["nana_a_h01.ks", "nana_a_h.ks", "scenario/h_01.ks", "Rio1\\h_01.ws2", "小春_０１ｈ.ks"])
 def test_an_h_scene_script_is_kept_out_whole(script):
     assert kept_out(script, scene()) == set(range(1, 61))
 

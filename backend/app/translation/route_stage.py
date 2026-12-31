@@ -97,6 +97,7 @@ class _Stage:
     run: pipeline._Run
     saved: RunSessions
     guard: bool
+    skip: frozenset[int]  # the scripts the run leaves out of its sessions
     routes: list[dict]
     line_ids: frozenset[int]  # every line of the routes, whatever its status
     left: frozenset[int]  # the lines to check
@@ -163,7 +164,7 @@ class _Reader:
             line_id_in(self.left, "route_left_ids"), Line.status.in_(statuses), Line.translation.is_not(None))
         self._drop(self.left.difference(i for (i,) in askable), "not asked: changed by hand since the run chose them")
         files = self.files[first:last + 1]
-        loaded = load_rows(self.db, self.project, files, ask=self.left, guard=self.stage.guard)
+        loaded = load_rows(self.db, self.project, files, ask=self.left, guard=self.stage.guard, skip=self.stage.skip)
         self._unread(loaded.broken, "the source no longer parses with the parser settings")
         self._unread((row.id for _, rows in loaded.scripts for row in rows if row.out),
                      "kept out of the session by the content guard")
@@ -174,7 +175,8 @@ class _Reader:
         """The scripts of every route read before this one, in story order."""
         story: Scripts = []
         for route in read_before(self.stage.routes, self.name):
-            scripts = load_rows(self.db, self.project, self._files(route), guard=self.stage.guard).scripts
+            scripts = load_rows(
+                self.db, self.project, self._files(route), guard=self.stage.guard, skip=self.stage.skip).scripts
             if any(row.english and not row.out for _, rows in scripts for row in rows):
                 story += scripts
             elif route["name"] not in self.told:
@@ -316,7 +318,7 @@ class _Reader:
         self.db.expire_all()
         doubts = [line for line in self._doubts() if line.id in ids]
         files = [(file_id, path) for file_id, path in self.files if file_id in {line.file_id for line in doubts}]
-        loaded = load_rows(self.db, self.project, files, guard=self.stage.guard)
+        loaded = load_rows(self.db, self.project, files, guard=self.stage.guard, skip=self.stage.skip)
         rows = {row.id: row for _, script in loaded.scripts for row in script if not row.out}
         lines = [line for line in doubts if line.id in rows]
         text = closing_text([(rows[line.id], why_stopped(line, guard=self.stage.guard)) for line in lines],
@@ -481,8 +483,9 @@ def _begin(
         guarded = frozenset() if STAGE in job.summary else guarded_route_lines(db, job)
         if guarded:
             stay, them = ("stays", "it") if len(guarded) == 1 else ("stay", "them")
+            why = "of the content guard" if job.options.get("route_guard", True) else "Include explicit scripts is off"
             record(db, job_id, STAGE, "info", f"{_lines(len(guarded))} of the routes {stay} out of the session because "
-                   f"of the content guard: Review and Escalate take {them} as usual", line_ids=sorted(guarded))
+                   f"{why}: Review and Escalate take {them} as usual", line_ids=sorted(guarded))
         if lines or skipped:
             files = {line.file_id for line in lines}
             count = sum(not files.isdisjoint(route["scripts"]) for route in routes)
@@ -504,7 +507,8 @@ def _begin(
         # `route_guard` says which lines the stage has. What goes out obeys the runner's guard too: it may be on by now.
         guard = bool((job.options or {}).get("route_guard", True)) or getattr(runner, "_guard", False)
         left = frozenset(line.id for line in lines)
-        return _Stage(ctx, run, saved, guard, routes, line_ids, left), len(job.log)
+        skip = frozenset((job.options or {}).get("route_skip") or [])
+        return _Stage(ctx, run, saved, guard, skip, routes, line_ids, left), len(job.log)
 
 
 def run_route_stage(

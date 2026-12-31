@@ -113,9 +113,8 @@ export const detectSpeakers = (slug: string) => request<SpeakerDetection>('GET',
 export const importProject = (slug: string, encrypted?: boolean) =>
   request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
-/** The routes the scripts suggest, with or without their h-scenes; saves nothing. */
-export const suggestRoutes = (slug: string, hScenes: boolean) =>
-  request<{ routes: StoryRoute[] }>('GET', `${base(slug)}/routes/suggest?h_scenes=${hScenes}`)
+/** The routes the scripts suggest; saves nothing. */
+export const suggestRoutes = (slug: string) => request<{ routes: StoryRoute[] }>('GET', `${base(slug)}/routes/suggest`)
 /** What these routes, saved or not, still have to read first, by the Link routes runner; saves nothing. */
 export const startOrderCheck = (slug: string, routes: StoryRoute[]) => request<{ id: string }>('POST', `${base(slug)}/routes/order`, { routes })
 export const getOrderCheck = (slug: string, id: string) => request<OrderCheck>('GET', `${base(slug)}/routes/order/${encodeURIComponent(id)}`)
