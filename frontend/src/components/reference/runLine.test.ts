@@ -1,5 +1,5 @@
 import type { AuditJob, PrepareJob } from '../../types'
-import { runLine } from './runLine'
+import { isLive, runLine } from './runLine'
 
 const job = (over: Partial<PrepareJob> = {}): PrepareJob => ({
   id: 1, status: 'done', chunks_done: 0, chunks_total: 0, started_at: null, finished_at: null, summary: {}, errors: 0, error: null, ...over,
@@ -42,4 +42,20 @@ test('an audit line leaves out the batch while none is counted, and falls back t
 
 test('a finished audit says nothing', () => {
   expect(runLine(null, audit({ status: 'done', chunks_total: 6, chunks_done: 6 }))).toBeNull()
+})
+
+test.each([
+  [{ status: 'queued' }, true],
+  [{ status: 'running' }, true],
+  [{ status: 'paused' }, true],
+  [{ status: 'cancelled' }, true],
+  [{ status: 'cancelled', finished_at: '2026-10-26T00:00:05Z' }, false],
+  [{ status: 'done', finished_at: '2026-10-26T00:00:05Z' }, false],
+  [{ status: 'failed' }, false],
+])('%o is live: %s', (over, live) => {
+  expect(isLive(job(over))).toBe(live)
+})
+
+test('no job is not live', () => {
+  expect(isLive(null)).toBe(false)
 })

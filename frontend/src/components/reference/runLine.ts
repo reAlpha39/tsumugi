@@ -7,6 +7,10 @@ type JobLike = Pick<PrepareJob, 'status'>
 export const isActive = (job: JobLike | null): boolean =>
   job?.status === 'queued' || job?.status === 'running' || job?.status === 'paused'
 
+/** Active, or stopped with its last calls still ending. */
+export const isLive = (job: Pick<PrepareJob, 'status' | 'finished_at'> | null): boolean =>
+  isActive(job) || (job?.status === 'cancelled' && job.finished_at === null)
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const muted = (text: string): RunLine => ({ text, tone: 'muted', logs: false })
 const withRunner = (text: string, runner: string | undefined) => (runner ? `${text} · ${runner}` : text)

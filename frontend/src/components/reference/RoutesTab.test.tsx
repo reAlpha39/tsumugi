@@ -27,8 +27,8 @@ const open = () => renderWithDataRouter(
   '/p/s/reference?tab=routes',
 )
 
-async function renderPage(routes: StoryRoute[] = ROUTES, files = FILES) {
-  vi.spyOn(api, 'getReferenceState').mockResolvedValue(STATE)
+async function renderPage(routes: StoryRoute[] = ROUTES, files = FILES, state = STATE) {
+  vi.spyOn(api, 'getReferenceState').mockResolvedValue(state)
   vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes }))
   vi.spyOn(api, 'getFiles').mockResolvedValue(files)
   const { router } = open()
@@ -60,9 +60,9 @@ const expectUnsaved = (unsaved: boolean) => {
   }
 }
 
-test('Routes is the last tab of Reference, has no count and opens on the first route', async () => {
+test('Routes has its own title and opens on the first route', async () => {
   await renderPage()
-  expect(screen.getAllByRole('tab').at(-1)).toBe(screen.getByRole('tab', { name: 'Routes', selected: true }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Routes' })).toBeInTheDocument()
   expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
   expect(selected()).toHaveTextContent('Prologue')
   expect(nameField()).toHaveValue('Prologue')
@@ -313,14 +313,12 @@ describe('Group scripts', () => {
 test('a Reference run that goes on reads the page again, and the edits stay', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
-    await renderPage()
-    const state = vi.spyOn(api, 'getReferenceState').mockResolvedValue({ ...STATE, job: prepareJob({ status: 'running' }) })
-    vi.spyOn(api, 'startPrepare').mockResolvedValue({} as Awaited<ReturnType<typeof api.startPrepare>>)
+    await renderPage(ROUTES, FILES, { ...STATE, job: prepareJob({ status: 'running' }) })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await user.type(nameField(), ' 1')
-    await user.click(button('Run Reference'))
-    await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(state.mock.calls.length).toBeGreaterThan(1)
+    vi.mocked(api.getReferenceState).mockClear()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(api.getReferenceState).toHaveBeenCalled()
     expect(nameField()).toHaveValue('Prologue 1')
     expectUnsaved(true)
   } finally {

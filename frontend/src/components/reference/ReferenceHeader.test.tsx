@@ -21,23 +21,24 @@ function setup(state: ReferenceState | null, over: Partial<ReferenceHeaderProps>
   return props
 }
 
-test('idle: title and the four controls, no run line', () => {
+test('idle: title, pill and the four controls', () => {
   const props = setup(stateOf())
-  expect(screen.getByRole('heading', { name: 'Reference' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Reference' })).toBeInTheDocument()
+  expect(screen.getByText('Not run yet')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Audit terms' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Accept 3 waiting' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Run Reference' }))
   expect(props.onRun).toHaveBeenCalledWith(false)
 })
 
-test('while running, Stop replaces Run Reference and Audit terms and Accept all waiting are disabled', () => {
+test('while running, Stop replaces Run Reference and Audit terms and Accept waiting are disabled', () => {
   const props = setup(stateOf({ job: job({ status: 'running', summary: { step: { kind: 'naming', runner: 'neon', count: null } } }) }))
   expect(screen.queryByRole('button', { name: 'Run Reference' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
-  expect(screen.getByText('Naming speakers · neon')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Accept 3 waiting' })).toBeDisabled()
+  expect(screen.getByText('Running')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
   expect(props.onStop).toHaveBeenCalled()
 })
@@ -47,10 +48,22 @@ test('while auditing, Stop replaces Audit terms and Run Reference is disabled', 
   const props = setup(stateOf({ audit_job: audit }))
   expect(screen.queryByRole('button', { name: 'Audit terms' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Run Reference' })).toBeDisabled()
-  expect(screen.getByText('Auditing terms · Batch 2 of 6 · hy')).toBeInTheDocument()
+  expect(screen.getByText('Auditing')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
   expect(props.onStopAudit).toHaveBeenCalled()
   expect(props.onStop).not.toHaveBeenCalled()
+})
+
+test('while a stopped job is still ending, a new one can start', () => {
+  setup(stateOf({ job: job({ status: 'cancelled' }) }))
+  expect(screen.getByText('Stopping')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Run Reference' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Audit terms' })).toBeEnabled()
+})
+
+test('Accept waiting groups the digits of a long count', () => {
+  setup(stateOf({ accept_all: 1204 }))
+  expect(screen.getByRole('button', { name: 'Accept 1,204 waiting' })).toBeEnabled()
 })
 
 test('Accept all waiting is disabled when nothing can be accepted, and every button while busy', () => {
@@ -60,22 +73,22 @@ test('Accept all waiting is disabled when nothing can be accepted, and every but
   setup(stateOf(), { busy: true })
   expect(screen.getByRole('button', { name: 'Run Reference' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Accept 3 waiting' })).toBeDisabled()
 })
 
 test.each([
-  ['Reference runs', stateOf({ job: job({ status: 'running' }) }), 'Reference is running'],
-  ['only entries wait that it leaves alone', stateOf({ accept_all: 0 }), 'What is waiting must be decided one by one'],
-  ['nothing waits', stateOf({ accept_all: 0, tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 0 } }), 'Nothing is waiting'],
-])('Accept all waiting says why it is off when %s', (_when, state, title) => {
+  ['Reference runs', stateOf({ job: job({ status: 'running' }) }), 'Accept 3 waiting', 'Reference is running'],
+  ['only entries wait that it leaves alone', stateOf({ accept_all: 0 }), 'Accept all waiting', 'What is waiting must be decided one by one'],
+  ['nothing waits', stateOf({ accept_all: 0, tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 0 } }), 'Accept all waiting', 'Nothing is waiting'],
+])('Accept waiting says why it is off when %s', (_when, state, name, title) => {
   setup(state)
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).toHaveAttribute('title', title)
+  expect(screen.getByRole('button', { name })).toBeDisabled()
+  expect(screen.getByRole('button', { name })).toHaveAttribute('title', title)
 })
 
-test('Accept all waiting has no tooltip while it can be pressed', () => {
+test('Accept waiting has no tooltip while it can be pressed', () => {
   setup(stateOf())
-  expect(screen.getByRole('button', { name: 'Accept all waiting' })).not.toHaveAttribute('title')
+  expect(screen.getByRole('button', { name: 'Accept 3 waiting' })).not.toHaveAttribute('title')
 })
 
 test('the More menu shows both counts, focuses its first enabled item and closes on Escape back to More', async () => {
@@ -135,14 +148,13 @@ test('a click outside closes the menu', async () => {
   expect(screen.queryByRole('menu')).toBeNull()
 })
 
-test('the failed line links to Logs', () => {
-  setup(stateOf({ job: job({ id: 12, status: 'done_with_errors', errors: 2 }) }))
-  expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs?run=12')
-  expect(screen.getByText('2 batches failed')).toHaveClass('text-crimson')
+test('a run with failed batches says so in the pill', () => {
+  setup(stateOf({ job: job({ id: 12, status: 'done_with_errors', finished_at: '2026-10-26T00:00:05Z', errors: 2 }) }))
+  expect(screen.getByText('Finished with errors')).toBeInTheDocument()
 })
 
-test('no state yet: no run line and nothing to accept', () => {
+test('no state yet: no pill and nothing to accept', () => {
   setup(null)
   expect(screen.getByRole('button', { name: 'Accept all waiting' })).toBeDisabled()
-  expect(screen.queryByRole('link', { name: 'Logs' })).toBeNull()
+  expect(screen.queryByText('Not run yet')).toBeNull()
 })
