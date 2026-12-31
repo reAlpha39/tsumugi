@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -2590,6 +2590,10 @@ test.describe('layout sweep', () => {
         }
       })
 
+      /** The width of the rule under the popup's Whole game row. */
+      const wholeGameRule = (dialog: Locator) =>
+        dialog.locator('div.overflow-auto > div').filter({ hasText: 'Whole game' }).evaluate((el) => getComputedStyle(el).borderBottomWidth)
+
       test(`the Pipeline header with Resume and the popup of Run pipeline fit in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route(/\/api\/projects\/layout$/, async (route) => {
@@ -2620,6 +2624,7 @@ test.describe('layout sweep', () => {
           const dialog = page.getByRole('dialog', { name: 'Run pipeline' })
           const list = dialog.getByRole('region', { name: 'Routes' })
           await expect(list.getByRole('checkbox')).toHaveCount(23) // 22 routes with lines left and the scripts in none
+          expect(await wholeGameRule(dialog), `a rule over the list at ${at}`).toBe('1px')
           if (width === 360) {
             const box = (await dialog.boundingBox())!
             for (const [got, want] of [[box.x, 0], [box.y, 0], [box.width, width], [box.height, 844]]) expect(Math.abs(got - want), `fills the phone at ${at}`).toBeLessThanOrEqual(1)
@@ -2676,8 +2681,7 @@ test.describe('layout sweep', () => {
         await page.getByRole('button', { name: 'Run pipeline' }).click()
         const dialog = page.getByRole('dialog', { name: 'Run pipeline' })
         await expect(dialog.getByRole('button', { name: 'Run whole game' })).toBeEnabled()
-        const whole = dialog.locator('div.overflow-auto > div').first()
-        expect(await whole.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px')
+        expect(await wholeGameRule(dialog)).toBe('0px')
         await page.keyboard.press('Escape')
       })
     }

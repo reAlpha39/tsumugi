@@ -424,6 +424,28 @@ test('shows review-accepted option when project has review runner and hides it w
   expect(option('Review accepted lines')).toBeNull()
 })
 
+test('a run started for ticked routes takes the scripts of those routes and no others', async () => {
+  vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+  vi.spyOn(api, 'getProject').mockResolvedValue(project())
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const counted = { left: 3, review: 0, polish: 0, both: 0, blocks: false }
+  vi.spyOn(api, 'getRunRoutes').mockResolvedValue({
+    routes: [{ name: 'Aki', before: [], scripts: [2, 3] }, { name: 'Haru', before: [], scripts: [4] }],
+    route_review: true,
+    scripts: [1, 2, 3, 4].map((id) => ({ ...counted, id })),
+  })
+  const runPipeline = vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 4 })
+  render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+
+  await userEvent.click(await findOption('Aki'))
+  await userEvent.click(screen.getByRole('button', { name: 'Run 1 route' }))
+
+  expect(runPipeline).toHaveBeenCalledExactlyOnceWith('dc5', { file_ids: [2, 3] }, { review_accepted: false, fluency_accepted: false })
+})
 
 describe('the review-accepted option and what Run pipeline sends', () => {
   const LABEL = 'Review accepted lines'

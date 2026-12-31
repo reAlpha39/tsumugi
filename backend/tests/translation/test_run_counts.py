@@ -4,13 +4,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.db.models import AiResponse, Job, Line, Project, Revision, ScriptFile
 from app.importer import ORPHANED
 from app.translation.autofix import kept_state, select_autofix_lines
 from app.translation.chunker import select_lines
 from app.translation.escalate import select_escalate_lines
 from app.translation.fluency import select_fluency_lines
 from app.translation.review import select_review_lines
+from app.translation.route_select import select_route_lines
 from app.translation.run_counts import script_counts
 from tests.fixtures import SAMPLE_CONFIG
 from tests.repeat_helpers import SCENE, add_script
@@ -216,7 +217,7 @@ def mixed_project(db):
 
 
 def selected(db, options):
-    """Per script, the lines the stages select, plus the clean drafts."""
+    """Per script, the lines the stages select, plus the clean drafts without a flag. A run with routes has Escalate off here."""
     job = Job(stage="draft", scope={}, options=options)
     db.add(job)
     db.commit()
@@ -225,8 +226,8 @@ def selected(db, options):
         select_autofix_lines(db, {})[0],
         select_review_lines(db, {}, options)[0],
         select_fluency_lines(db, {}, options)[0],
-        select_escalate_lines(db, {}, options)[0],
-        db.query(Line).filter(Line.status == "drafted", Line.qc_status == "clean").all(),
+        select_route_lines(db, job)[0] if "routes" in options else select_escalate_lines(db, {}, options)[0],
+        [line for line in db.query(Line).filter(Line.status == "drafted", Line.qc_status == "clean") if not line.flags],
     ]
     per_script: dict[int, set[int]] = {}
     for line in (line for lines in found for line in lines):
@@ -242,3 +243,14 @@ def test_the_counts_are_what_the_stages_select(db, accepted):
     assert {r["id"]: r["left"] + (r["both"] if accepted else 0) for r in rows if r["id"] in expected} == expected
     assert all(r["left"] + (r["both"] if accepted else 0) == 0 for r in rows if r["id"] not in expected)
     assert sum(r["both"] for r in rows) > 0 and sum(r["left"] for r in rows) > 0
+
+
+def test_the_counts_are_what_the_stages_select_with_read_through_on_and_escalate_off(db):
+    mixed_project(db)
+    routed = db.query(ScriptFile.id).filter(ScriptFile.relative_path.not_like("%haru.ks")).order_by(ScriptFile.id)
+    routes = [{"name": "Common", "before": [], "scripts": [i for (i,) in routed]}]
+    rows = script_counts(db, project(db, {"review": "r", "fluency": "f"}, route_review=True, routes=routes))
+    expected = selected(db, {"routes": routes, "route_guard": False})
+    assert {r["id"]: r["left"] for r in rows if r["left"]} == expected
+    ids = {path: file_id for path, file_id in db.query(ScriptFile.relative_path, ScriptFile.id)}
+    assert ids["flagged/aki.ks"] in expected and ids["flagged/haru.ks"] not in expected
