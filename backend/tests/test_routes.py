@@ -6,7 +6,7 @@ import pytest
 
 from app.db.models import Project
 from app.db.session import close_db, open_db
-from app.routes import StoryRoute, check_routes, read_before, reading_order, suggest_routes
+from app.routes import StoryRoute, check_routes, read_before, reading_order, scope_names, suggest_routes
 
 
 def _route(name, before=(), scripts=()):
@@ -414,3 +414,32 @@ def test_the_reading_order_takes_every_ready_route_before_those_that_wait():
     paths = {script: f"{script}.ks" for script in (1, 2, 3, 4, 5)}  # 9 went with a new import
     assert reading_order(routes, paths) == ["2.ks", "1.ks", "4.ks", "3.ks", "5.ks"]
     assert reading_order([], paths) == []
+
+
+# Scripts 1 to 3 are Common and Aki, 4 and 5 are Haru, 6 to 8 are in no route. Id 99 went with a new import.
+NAMED = [_route("Common", scripts=[1]).model_dump(), _route("Aki", scripts=[2, 3, 99]).model_dump(),
+         _route("Haru", scripts=[4, 5]).model_dump(), _route("Epilogue").model_dump()]
+
+
+@pytest.mark.parametrize("file_ids, names", [
+    (None, ["Whole game"]),
+    ([], []),
+    ([1, 2, 3], ["Common", "Aki"]),
+    ([5, 4, 3, 2], ["Aki", "Haru"]),
+    ([6, 7, 8], ["Scripts not in a route"]),
+    ([1, 6, 7, 8], ["Common", "Scripts not in a route"]),
+    ([2], ["1 other script"]),
+    ([1, 2, 6, 7], ["Common", "3 other scripts"]),
+    ([1, 99, 100], ["Common"]),
+])
+def test_a_scope_is_named_by_its_whole_routes_and_what_is_left_over(file_ids, names):
+    assert scope_names(NAMED, file_ids, set(range(1, 9))) == names
+
+
+def test_a_project_with_every_script_in_a_route_has_no_group_outside_them():
+    assert scope_names(NAMED, [1], {1, 2, 3, 4, 5}) == ["Common"]
+
+
+@pytest.mark.parametrize("file_ids", [None, [1]])
+def test_a_scope_of_a_project_without_routes_has_no_names(file_ids):
+    assert scope_names([], file_ids, {1}) is None

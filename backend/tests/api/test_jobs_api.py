@@ -1131,6 +1131,36 @@ def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project
     assert not any("routes" in text or "Nana" in text for text in sent)
 
 
+@pytest.mark.parametrize("switch", [True, False])
+@pytest.mark.parametrize("scope, names", [
+    (None, ["Whole game"]), (["route"], ["Nana"]), (["route", "other"], ["Nana", "Scripts not in a route"]),
+])
+def test_a_started_run_has_the_names_of_its_routes(client, routed, project_slug, switch, scope, names):
+    jid = routed(switch=switch, scope=scope).json()["id"]
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["summary"]["scope_names"] == names
+
+
+@pytest.mark.parametrize("how", [{"routes": None}, {"kind": "jobs"}])
+def test_a_run_without_routes_or_of_one_stage_has_no_route_names(client, routed, project_slug, ctx_for, how):
+    jid = routed(**how).json()["id"]
+    with ctx_for(project_slug).Session() as db:
+        assert "scope_names" not in db.get(Job, jid).summary
+
+
+def test_the_route_names_of_a_run_stay_after_a_rename_stop_and_continue(client, routed, project_slug, db_for):
+    jid = routed(scope=["route"]).json()["id"]
+    with db_for(project_slug) as db:
+        story = db.query(Project).one().routes[0]
+        db.query(Project).update({"routes": [{**story, "name": "Haru"}]})
+        db.commit()
+    jobs = f"/api/projects/{project_slug}/jobs/{jid}"
+    assert client.post(f"{jobs}/stop").json()["summary"]["scope_names"] == ["Nana"]
+    with db_for(project_slug) as db:  # its worker, absent here, is what ends a stopped run
+        db.get(Job, jid).finished_at = datetime.now(UTC)
+        db.commit()
+    assert client.post(f"{jobs}/continue").json()["summary"]["scope_names"] == ["Nana"]
+
+
 def test_an_unusable_agy_path_on_the_review_runner_is_a_409_before_any_job(client, app, project_slug):
     api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
     agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
