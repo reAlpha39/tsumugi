@@ -1,47 +1,38 @@
-import type { AuditJob, PrepareJob } from '../../types'
-import { isLive, runLine } from './runLine'
+import type { PrepareJob } from '../../types'
+import { failText, isLive, stepRow } from './runLine'
 
 const job = (over: Partial<PrepareJob> = {}): PrepareJob => ({
   id: 1, status: 'done', chunks_done: 0, chunks_total: 0, started_at: null, finished_at: null, summary: {}, errors: 0, error: null, ...over,
 })
-const audit = (over: Partial<AuditJob> = {}): AuditJob => job(over) as AuditJob
 
 test.each([
-  [{ kind: 'naming' }, 'Naming speakers · neon'],
-  [{ kind: 'batches' }, 'Batch 3 of 12 · neon'],
-  [{ kind: 'judge_terms', count: 1 }, 'Judging 1 term · neon'],
-  [{ kind: 'judge_terms', count: 5 }, 'Judging 5 terms · neon'],
-  [{ kind: 'judge_styles', count: 1 }, 'Judging 1 speaking style · neon'],
-  [{ kind: 'judge_styles', count: 4 }, 'Judging 4 speaking styles · neon'],
-])('a running step reads %o', (step, text) => {
-  expect(runLine(job({ status: 'running', chunks_done: 3, chunks_total: 12, summary: { step: { runner: 'neon', count: null, ...step } as never } }), null)?.text).toBe(text)
+  [{ kind: 'naming' }, ['Step', 'Naming speakers']],
+  [{ kind: 'batches' }, ['Batch', '3 of 1,200']],
+  [{ kind: 'judge_terms', count: 1 }, ['Step', 'Judging 1 term']],
+  [{ kind: 'judge_terms', count: 5 }, ['Step', 'Judging 5 terms']],
+  [{ kind: 'judge_terms' }, ['Step', 'Judging terms']],
+  [{ kind: 'judge_styles', count: 1 }, ['Step', 'Judging 1 speaking style']],
+  [{ kind: 'judge_styles', count: 4 }, ['Step', 'Judging 4 speaking styles']],
+  [{ kind: 'judge_styles' }, ['Step', 'Judging speaking styles']],
+])('the step row of %o is %o', (step, row) => {
+  expect(stepRow(job({ status: 'running', chunks_done: 3, chunks_total: 1200, summary: { step: { runner: 'neon', count: null, ...step } as never } }))).toEqual(row)
 })
 
-test('a queued or paused job without a step reads Starting', () => {
-  expect(runLine(job({ status: 'queued' }), null)?.text).toBe('Starting')
-  expect(runLine(job({ status: 'paused' }), null)?.text).toBe('Starting')
+test('without a step the row is the batch when batches are counted, else Starting', () => {
+  expect(stepRow(job({ status: 'queued' }))).toEqual(['Step', 'Starting'])
+  expect(stepRow(job({ status: 'running', chunks_done: 2, chunks_total: 6 }))).toEqual(['Batch', '2 of 6'])
 })
 
-test('stopped, failed and auditing lines', () => {
-  expect(runLine(job({ status: 'cancelled', chunks_done: 3, chunks_total: 12, summary: { step: { kind: 'batches', runner: 'r', count: null } } }), null)?.text).toBe('Stopped at batch 3 of 12')
-  expect(runLine(job({ status: 'cancelled', summary: { step: { kind: 'naming', runner: 'r', count: null } } }), null)?.text).toBe('Stopped')
-  expect(runLine(job({ status: 'cancelled', chunks_total: 0, summary: { step: { kind: 'batches', runner: 'r', count: null } } }), null)?.text).toBe('Stopped')
-  expect(runLine(job({ status: 'done_with_errors', errors: 2 }), null)).toEqual({ text: '2 batches failed', tone: 'crimson', logs: true })
-  expect(runLine(job({ status: 'failed', errors: 1 }), null)?.text).toBe('1 batch failed')
-  expect(runLine(job({ status: 'failed' }), null)).toEqual({ text: 'Failed', tone: 'crimson', logs: true })
-  expect(runLine(job({ status: 'done_with_errors' }), null)).toBeNull()
-  expect(runLine(job({ status: 'done' }), job({ status: 'running', chunks_done: 2, chunks_total: 6, summary: { step: { kind: 'batches', runner: 'hy', count: null } } }))?.text).toBe('Auditing terms · Batch 2 of 6 · hy')
-  expect(runLine(job({ status: 'done' }), null)).toBeNull()
-  expect(runLine(null, null)).toBeNull()
-})
-
-test('an audit line leaves out the batch while none is counted, and falls back to the job runner', () => {
-  expect(runLine(null, audit({ status: 'queued', runner: { name: 'hy' } }))?.text).toBe('Auditing terms · hy')
-  expect(runLine(null, audit({ status: 'queued' }))?.text).toBe('Auditing terms')
-})
-
-test('a finished audit says nothing', () => {
-  expect(runLine(null, audit({ status: 'done', chunks_total: 6, chunks_done: 6 }))).toBeNull()
+test.each([
+  [{ status: 'failed', error: 'The runner said no', errors: 1 }, 'The runner said no'],
+  [{ status: 'failed' }, 'Failed'],
+  [{ status: 'done_with_errors', errors: 2 }, '2 batches failed'],
+  [{ status: 'done_with_errors', errors: 1 }, '1 batch failed'],
+  [{ status: 'done_with_errors' }, null],
+  [{ status: 'done', errors: 1 }, null],
+  [{ status: 'cancelled' }, null],
+])('the failure of %o is %s', (over, text) => {
+  expect(failText(job(over))).toBe(text)
 })
 
 test.each([

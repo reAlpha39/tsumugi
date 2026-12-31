@@ -8,6 +8,7 @@ import { GlossaryTab } from '../components/reference/GlossaryTab'
 import { CharactersTab } from '../components/reference/CharactersTab'
 import { PageHead } from '../components/reference/PageHead'
 import { ReferenceHeader } from '../components/reference/ReferenceHeader'
+import { ReferenceHome } from '../components/reference/ReferenceHome'
 import { REFERENCE_PAGES } from '../components/reference/referencePages'
 import { RoutesTab } from '../components/reference/RoutesTab'
 import { StyleGuideTab } from '../components/reference/StyleGuideTab'
@@ -112,8 +113,9 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
   const tabProps = { slug, reloadKey, onChanged, onDirtyChange }
 
+  // Reference itself scrolls with the window's main area; the five pages fill it and scroll inside.
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4">
+    <div className={`flex flex-col gap-3.5 p-5 max-[720px]:p-4 ${view === 'home' ? 'min-h-full' : 'h-full min-h-0'}`}>
       {view === 'home' ? (
         <ReferenceHeader
           slug={slug}
@@ -144,6 +146,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
       {loadFailed && !state && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
 
+      {view === 'home' && !(loadFailed && !state) && <ReferenceHome slug={slug} state={state} />}
       {view === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
       {view === 'characters' && <CharactersTab key={slug} {...tabProps} />}
       {view === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}

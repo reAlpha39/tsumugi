@@ -173,6 +173,23 @@ describe('ReferencePage', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  const cardTitles = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+
+  test('Reference has its cards, with their titles while the state loads, and no other page has them', async () => {
+    vi.spyOn(api, 'getReferenceState').mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(cardTitles()).toEqual(['Last Reference run', 'Last term audit', 'In use now'])
+    await goTo('Glossary')
+    expect(cardTitles()).toEqual([])
+  })
+
+  test('a state that fails to load shows no cards', async () => {
+    vi.spyOn(api, 'getReferenceState').mockRejectedValue(new Error('down'))
+    renderPage()
+    await screen.findByText('Could not load Reference.')
+    expect(cardTitles()).toEqual([])
+  })
+
   test.each([['', 'Reference'], ['?tab=glossary', 'Glossary']])('a state that fails to load says so under the title (%s)', async (search, name) => {
     vi.spyOn(api, 'getReferenceState').mockRejectedValue(new Error('down'))
     renderPage(`/p/s/reference${search}`)
