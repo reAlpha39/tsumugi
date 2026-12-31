@@ -698,7 +698,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 ## Reference pages (2026-12-31)
 
 - Renderings ticked on Audit are lost when the page is left, without a question, as on a tab click before.
-- A speaking style typed on Characters is lost without a question when the row was opened by itself (no `item` in the address) and a search leaves it out of the list (tried in a unit test). Older than the split. Glossary keeps such a row open; Characters does not.
+- On a person row that belongs to no character, the fields of "New character…" do not count as unsaved text: Edit, or leaving the row, drops them without a question. Older than the split. On a character's own name rows they do count.
 - A write that ends while the code of the next page is still loading undoes the click: Glossary, say, stays on screen instead of Logs, and a second click is needed. It needs a page not opened yet since the app was loaded and a write that ends in that moment. Seen in a unit test with the app's real routes; older than the split. No text is at risk.
 - A group of "Waiting for you" that could not load has no Retry. Its page has one; opening Reference again reads it too.
 - Right after an action "N more in ..." can be wrong until the new counts land, under a second.
