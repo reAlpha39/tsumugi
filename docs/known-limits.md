@@ -239,6 +239,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - AdvHD: **a save made before a new Install can load in the wrong place.** A save keeps its place as a byte offset into the script, and a patch that changes text lengths moves everything after it. Measured on `tengoku-no-vinea` 2026-12-25: 5 of 8 old saves point inside an instruction of the new patch; what the game does with such a save was not tried. Patches written by VNTextPatch had the same limit. After an Install, do not rely on an old save; after an Uninstall, saves made with the original game fit again.
 - AdvHD: **a patch built before this change can still read "Up to date"** on the Patch page when nothing in the project changed since, although a new Build changes it. The page compares what a build takes from the project, not how the build writes it. A patch already in `build/` from before this change still has its damage inside, and Install takes it: on every AdvHD project, Build again before Install.
 
+## Lost hearts (2027-01-01)
+
+- The QC rule counts hearts and does not look at their place: a line with as many hearts as its Japanese passes wherever they stand. Other marks a model may drop (`♪`, `☆`) are not checked.
+- All or nothing: an Auto-fix answer that puts back only some of a line's hearts is not applied.
+- It is silent where a heart would only bring another issue: in an answer of a choice of an NScripter2 game, and in a Shift-JIS game whose own symbols are unknown (an AdvHD project imported before 2026-12-26).
+- A line that a person reviewed or approved is marked and keeps its status, so it is not in Triage: a runner never rewrites it. Only accepted lines are sent back.
+
 ## Runner salvage
 
 - The quota gate lives for one pipeline run: a new run starts with no gate and meets the quota again on its first call to that runner.
