@@ -141,7 +141,7 @@ def test_a_run_writes_the_tree_sets_extracted_dir_stores_the_profile_and_imports
     assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
     assert files_under(ctx.dir / "source") == sorted([*STAGED, TAGS_FILE])  # the build's inputs and the import's tag record, not the game's own config
     project = project_of(ctx)
-    assert project.extracted_dir == str(dump_dir(ctx))
+    assert project.extracted_dir == "dump"
     assert ParserConfig.from_dict(project.parser_config).siglus_const_profile == 2
     assert parser_config(project).siglus_const_profile == 2  # every route that reads the config still works
     with ctx.Session() as db:

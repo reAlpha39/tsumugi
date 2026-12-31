@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
-from app.db.models import Base, GlossaryEntry, Job, PromptTemplate
+from app.db.models import Base, GlossaryEntry, Job, Project, PromptTemplate
+from app.project_paths import stored_extracted
 from app.style_guide_history import migrate_style_proposals, seed_versions
 from app.translation.prompt import (
     DEFAULT_TEMPLATES,
@@ -74,6 +75,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _add_missing_columns(engine)
     _add_missing_indexes(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
+    _shorten_extracted_dir(maker, db_path.parent)
     _migrate_character_names(maker)
     if is_upgrade:
         _tag_person_rows(maker)
@@ -102,6 +104,16 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     if _server_process:
         _fail_interrupted_jobs(maker)
     return maker
+
+
+def _shorten_extracted_dir(maker: sessionmaker[Session], folder: Path) -> None:
+    """Older builds stored a full path, which a moved workspace leaves behind."""
+    with maker() as db:
+        for slug, stored in db.execute(select(Project.id, Project.extracted_dir)).all():
+            if stored and Path(stored).is_absolute() and (short := stored_extracted(folder, stored)) != stored:
+                keep = Project.updated_at  # the list of projects sorts by it
+                db.execute(update(Project).where(Project.id == slug).values(extracted_dir=short, updated_at=keep))
+        db.commit()
 
 
 def open_db(db_path: Path) -> sessionmaker[Session]:

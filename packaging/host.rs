@@ -1,6 +1,6 @@
-//! Tsumugi.exe and python\TsumugiServer.exe. Each runs Python inside itself, as python.exe does: Python itself is
+//! Tsumugi.exe and app\python\TsumugiServer.exe. Each runs Python inside itself, as python.exe does: Python itself is
 //! python313.dll. release.sh builds this file twice. With `--cfg windowed` it is Tsumugi.exe, which has no terminal and
-//! runs python\launcher.py; without, it takes the same arguments as python.exe.
+//! runs app\python\launcher.py; without, it takes the same arguments as python.exe.
 //!
 //! It has no standard library, because linking that for Windows needs Microsoft's or MinGW's libraries. This way Rust
 //! alone builds it on any system.
@@ -15,8 +15,8 @@ const MB_ICONERROR: u32 = 0x10;
 const MB_SETFOREGROUND: u32 = 0x10000;
 const PATH_SIZE: usize = 32768; // the longest path Windows has
 
-const PYTHON: &str = if cfg!(windowed) { "python\\python313.dll" } else { "python313.dll" };
-const FAILED: &CStr = c"Tsumugi could not load Python. Unpack the whole zip into a new folder and start it from there.";
+const PYTHON: &str = if cfg!(windowed) { "app\\python\\python313.dll" } else { "python313.dll" };
+const FAILED: &CStr = c"Tsumugi could not load Python. Unpack the whole zip over this folder and start it again.";
 
 type Path = [u16; PATH_SIZE];
 type Arguments = *mut *const u16;
@@ -56,7 +56,7 @@ fn beside(path: &'static mut Path, name: &str) -> Option<*const u16> {
 #[cfg(windowed)]
 unsafe fn with_script(arguments: Arguments, count: i32) -> Option<(Arguments, i32)> {
     static mut SCRIPT: Path = [0; PATH_SIZE];
-    let script = beside(unsafe { &mut *&raw mut SCRIPT }, "python\\launcher.py")?;
+    let script = beside(unsafe { &mut *&raw mut SCRIPT }, "app\\python\\launcher.py")?;
     let zeroed = 0x40; // LPTR: the list ends with a null
     let longer = unsafe { LocalAlloc(zeroed, (count as usize + 2) * size_of::<*const u16>()) } as Arguments;
     if longer.is_null() {

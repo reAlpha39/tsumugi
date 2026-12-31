@@ -61,7 +61,7 @@ cd frontend && npm run e2e                        # Playwright smoke (builds fir
 python backend/main.py --no-browser               # start the server; prints local and LAN URLs with the token
 ```
 
-The owner starts the real server on Windows with `start.bat` from the desktop session, because it launches the game. A server started over ssh cannot show the game. After a `git pull` on Windows the server needs a restart. Config lives in `GT_CONFIG_DIR` (default `%APPDATA%\Tsumugi`; `app/core/old_folders.py` moves the older `GameTranslator` folders at a start) and projects in `GT_WORKSPACE`.
+The owner starts the real server on Windows with `start.bat` from the desktop session, because it launches the game. A server started over ssh cannot show the game. After a `git pull` on Windows the server needs a restart. Settings and projects lie in one data folder: `GT_CONFIG_DIR`, else `data` beside `Tsumugi.exe` (release), else `%LOCALAPPDATA%\Tsumugi` (checkout); `GT_WORKSPACE` moves only the projects.
 
 Single tests:
 
@@ -75,7 +75,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS): backend 10,461 passed, 4 failed (the `...differently_spelled_record` cases below; the other five pass where `siglus-ssu` is installed), 17 skipped (2026-12-31); frontend 3,302 passed (2026-12-31), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 335 passed (2026-12-31); a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS): backend 10,493 passed, 4 failed (the `...differently_spelled_record` cases below; the other five pass where `siglus-ssu` is installed), 17 skipped (2026-12-31); frontend 3,302 passed (2026-12-31), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 335 passed (2026-12-31); a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -100,7 +100,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `docs/architecture.md` has the detail. The map:
 
-- **Storage:** settings in `settings.json` under `GT_CONFIG_DIR`, API keys in the OS keyring only, one SQLite `project.db` per project. `app/db/session.py` `open_db` adds missing columns and indexes and upgrades untouched prompt templates; there is no migration tool.
+- **Storage:** settings in `settings.json` in the data folder, which holds no full path to itself, API keys in the OS keyring only, one SQLite `project.db` per project. `app/db/session.py` `open_db` adds missing columns and indexes and upgrades untouched prompt templates; there is no migration tool.
 - **Server:** `backend/main.py` runs `app/main_app.py`; every router but `session` needs the session cookie, host-only routes use `require_host` in `app/core/security.py`.
 - **Engines:** `app/engines/<engine>/`, one `EngineAdapter` each (`base.py`), registered in `engines/__init__.py`, AdvHD last because its detection is the loosest. `importer.py` matches re-extracted lines so translations survive; `patching.py` builds, installs and uninstalls.
 - **Jobs:** daemon threads recorded as `Job` and `JobEvent` rows, followed over Server-Sent Events. Pause and Stop are status writes that workers poll; `app/core/proc.py` tracks and kills child processes.
@@ -198,7 +198,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **The app's folders and titles say Tsumugi**: the first start of the server on this build, with no job running; then a project's Import again.
+- **One portable data folder**: set `GT_CONFIG_DIR` first, then the first start of the server on this build with no job running (it copies 2.4 GB); a project's Import again.
 - **Run pipeline by route**: one short route, with its name in the Routes row; an accepted-line option ticked on a project that has such lines; the popup on a real phone.
 - **The stage list names Review and Read-through only when they have lines**: a run with every script on a route shows no Review from Draft on.
 - **Read-through asks the Judge**: the next run with Read-through and the Judge on; read each `Judge allowed` row of the log and the new wording on Reference, Glossary.

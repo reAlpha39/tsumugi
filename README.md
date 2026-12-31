@@ -28,14 +28,19 @@ AI agents translate, review and fix the lines. Lines that come through clean are
 
 Closing the browser tab does not stop Tsumugi. Use its tray icon to open it again or quit.
 
-If your antivirus removes `Tsumugi.exe`, use `start.bat` instead. If it removes `python\TsumugiServer.exe` too, install Python 3.12 or newer first.
+If your antivirus removes `Tsumugi.exe`, use `app\start.bat` instead. If it removes `app\python\TsumugiServer.exe` too, install Python 3.12 or newer first.
 
-**To update:** quit Tsumugi, unpack the new zip into a new folder and start it. Your projects and settings are kept in:
+## Your data
 
-- Settings: `%APPDATA%\Tsumugi` (change it with `GT_CONFIG_DIR`)
-- Projects: `%LOCALAPPDATA%\Tsumugi\workspace` (change it with `GT_WORKSPACE`)
+Everything you make is in the `data` folder beside `Tsumugi.exe`: settings, projects and the log. You can move the whole Tsumugi folder to another place or another computer.
 
-Up to v0.1.0 both folders were named `GameTranslator`. The first start of a newer version renames them, and an older version no longer finds your projects after that.
+- **To back up:** quit Tsumugi and copy `data`. Projects in a workspace you chose in Settings are not in it, so copy that folder too. `data` holds your access token, so keep the copy private.
+- **To update:** quit Tsumugi, delete the `app` folder and unpack the new zip over the old folder. `data` stays.
+- **On another computer:** enter your API keys again, and set the game folder of each project if the game lies elsewhere.
+
+**From v0.1.0:** it kept your data in two hidden folders. The first start of a newer version copies it into `data`, which can take some minutes. The old folders stay as they are; delete `%APPDATA%\GameTranslator` and `%LOCALAPPDATA%\GameTranslator` when you no longer need them, unless Settings still shows a workspace in one of them.
+
+A start from a git checkout keeps its data in `%LOCALAPPDATA%\Tsumugi`. `GT_CONFIG_DIR` sets another data folder and `GT_WORKSPACE` another folder for the projects.
 
 ## Use it from a phone or another computer
 

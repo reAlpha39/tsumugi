@@ -458,7 +458,7 @@ def test_happy_path_takes_scn_and_imports(worker):
     assert any(e.message.startswith('Imported:') for e in events)
     assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ['a.ks.scn', 'b.ks.scn']
     with ctx.Session() as db:
-        assert db.get_one(Project, ctx.slug).extracted_dir == str(dump_dir(ctx))
+        assert db.get_one(Project, ctx.slug).extracted_dir == "dump"
 
 
 KS = list('あ[p]'.encode('utf-16'))

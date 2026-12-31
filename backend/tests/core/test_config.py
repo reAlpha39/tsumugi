@@ -1,9 +1,11 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from app.core import config
 from app.core.config import (
     RunnerConfig,
     Settings,
@@ -25,6 +27,88 @@ def test_load_creates_file_with_token_and_defaults():
 
 def test_workspace_env_override(tmp_path):
     assert default_workspace() == tmp_path / "ws"
+
+
+@pytest.fixture
+def no_variables(tmp_path, monkeypatch):
+    for name in ("GT_CONFIG_DIR", "GT_WORKSPACE"):
+        monkeypatch.delenv(name)
+    for name in ("HOME", "USERPROFILE", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(tmp_path / "user"))
+    return tmp_path
+
+
+def test_a_release_keeps_its_data_beside_the_exe(no_variables, monkeypatch):
+    """Without TsumugiServer.exe too: an antivirus may remove it, and start.bat must then find the same data."""
+    (no_variables / "Tsumugi" / "app" / "python").mkdir(parents=True)
+    monkeypatch.setattr(config, "_REPO_ROOT", no_variables / "Tsumugi" / "app")
+    assert config_dir() == no_variables / "Tsumugi" / "data"
+    assert default_workspace() == config_dir() / "projects"
+
+
+def test_a_checkout_keeps_its_data_in_the_user_folder(no_variables, monkeypatch):
+    monkeypatch.setattr(config, "_REPO_ROOT", no_variables / "repo")
+    home = no_variables / "user" if sys.platform == "win32" else no_variables / "user" / ".local" / "share"
+    assert config_dir() == home / "Tsumugi" and default_workspace() == config_dir() / "projects"
+
+
+def test_the_variables_come_first(no_variables, monkeypatch):
+    monkeypatch.setenv("GT_CONFIG_DIR", str(no_variables / "mine"))
+    assert (config_dir(), default_workspace()) == (no_variables / "mine", no_variables / "mine" / "projects")
+    monkeypatch.setenv("GT_WORKSPACE", str(no_variables / "ws"))
+    assert (config_dir(), default_workspace()) == (no_variables / "mine", no_variables / "ws")
+
+
+def test_a_moved_data_folder_finds_its_projects(no_variables, monkeypatch):
+    monkeypatch.setenv("GT_CONFIG_DIR", str(no_variables / "a"))
+    token = load_settings().access_token
+    (no_variables / "a").rename(no_variables / "b")
+    monkeypatch.setenv("GT_CONFIG_DIR", str(no_variables / "b"))
+    assert (load_settings().workspace_root, load_settings().access_token) == (no_variables / "b" / "projects", token)
+
+
+def test_a_workspace_the_user_chose_is_saved(tmp_path):
+    save_settings(load_settings().model_copy(update={"workspace_root": tmp_path / "mine"}))
+    assert load_settings().workspace_root == tmp_path / "mine"
+
+
+def test_a_save_that_breaks_off_leaves_the_old_settings(monkeypatch):
+    old = load_settings()
+
+    def cut_off(*args):
+        raise OSError("no space left")
+
+    monkeypatch.setattr("os.fsync", cut_off)
+    with pytest.raises(OSError):
+        save_settings(old.model_copy(update={"port": 9000}))
+    assert load_settings() == old
+
+
+def test_a_file_another_program_holds_for_a_moment_is_replaced(tmp_path, monkeypatch):
+    """Windows refuses it while, for example, a virus scanner reads the file."""
+    (tmp_path / "new").write_text("new")
+    refusals, replace = [1, 2], config.os.replace
+
+    def busy(source, target):
+        if refusals:
+            refusals.pop()
+            raise PermissionError(13, "Access is denied")
+        replace(source, target)
+
+    monkeypatch.setattr("os.replace", busy)
+    config.put_in_place(tmp_path / "new", tmp_path / "old", seconds=5)
+    assert (tmp_path / "old").read_text() == "new"
+    refusals.extend(range(1000))
+    (tmp_path / "new").write_text("newer")
+    with pytest.raises(PermissionError):
+        config.put_in_place(tmp_path / "new", tmp_path / "old", seconds=0.2)
+
+
+def test_a_folder_that_cannot_be_written_is_explained(tmp_path, monkeypatch):
+    (tmp_path / "file").touch()
+    monkeypatch.setenv("GT_CONFIG_DIR", str(tmp_path / "file" / "data"))
+    with pytest.raises(SystemExit, match="cannot write to .*data"):
+        config.make_data_dir()
 
 
 def test_keys_never_written_to_settings():

@@ -61,7 +61,7 @@ The process holds the lock until it ends. `tray.hold_lock` gets a `fcntl` branch
 
 **When:** the data folder has neither `settings.json` nor `projects`, and the old settings folder has a `settings.json`. Nothing happens when both `GT_CONFIG_DIR` and `GT_WORKSPACE` are set, which the backend tests and e2e do, so they can never copy a real workspace. With `GT_WORKSPACE` alone, the settings are copied and the projects are not.
 
-**Already copied elsewhere:** the old settings folder holds a `copied-to.txt` that names another data folder. Then an empty app would look like lost projects, and a second copy would bring back the projects of the first day and look right. So it says "Your settings and projects are in <folder>" and asks whether to start empty here. No, which is preselected, ends the start. The text also says to move that folder here to go on with it, or to delete `copied-to.txt` to copy the old data once more. `Tsumugi.exe` asks in a window, `start.bat` in its terminal, and no terminal counts as No.
+**Already copied elsewhere:** the old settings folder holds a `copied-to.txt` that names another data folder. Then an empty app would look like lost projects, and a second copy would bring back the projects of the first day and look right. So it says "Your settings and projects were already copied to <folder>" and asks whether to start empty here. No, which is preselected, ends the start. The text also says to move that folder here to go on with it, or to delete `copied-to.txt` to copy the old data once more. `Tsumugi.exe` asks in a window, `start.bat` in its terminal, and no terminal counts as No.
 
 **Steps:**
 

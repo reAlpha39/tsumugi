@@ -2,12 +2,14 @@
 everything they started, and killed at exit when still running."""
 
 import atexit
+import hashlib
 import json
 import logging
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -38,7 +40,7 @@ _calls: Counter[Owner] = Counter()  # runner calls in flight per job
 closing = Event()  # the server is exiting: no worker may go on to its next tool
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
-# it exits. Live PIDs are saved to live_pids.json so a server crash or console close can be cleaned on next start.
+# it exits. Live PIDs are saved to a file so a server crash or console close can be cleaned on next start.
 _live: dict[subprocess.Popen, Owner | None] = {}
 logger = logging.getLogger(__name__)
 
@@ -46,9 +48,9 @@ logger = logging.getLogger(__name__)
 def _pid_file() -> Path:
     from app.core.config import config_dir
 
-    d = config_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    return d / "live_pids.json"
+    # not in the data folder: after a move to another computer these numbers belong to other programs
+    name = hashlib.sha1(str(config_dir().absolute()).encode()).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / f"tsumugi-{name}-pids.json"
 
 
 def _sync_pids_locked() -> None:

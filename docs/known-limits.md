@@ -726,11 +726,29 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - Quit gives an Install 15 seconds. A Kirikiri `patch.xp3` still being copied then stays cut off in the game folder, and
   the next Install takes it for another program's file: delete it by hand. Closing the terminal of `start.bat` does the
   same at once.
-- Starting an updated copy while the old one runs opens the old one.
+- Two copies of Tsumugi in different folders have their own data but the same port, so the second one ends with a
+  message until the first is quit.
 - Copy link gives one address, the one this computer reaches its network by. For another one, such as a VPN's, change the
   address in the link by hand, or read all of them in the terminal of `start.bat`.
-- `Tsumugi.exe` and `python\TsumugiServer.exe` are not code-signed. When an antivirus removes the second one,
+- `Tsumugi.exe` and `app\python\TsumugiServer.exe` are not code-signed. When an antivirus removes the second one,
   `start.bat` needs Python 3.12 or newer installed, and downloads the packages on its first start.
+
+## Data folder (2026-12-31)
+
+- **On another computer** API keys are entered again. A project whose game lies elsewhere needs its game folder set
+  again, which Tsumugi refuses while the project's patch is installed: Uninstall first, or keep the same game path. A
+  Yu-ris project then also needs Extract with bundled tools again, because `source/archives.json` names the game's
+  archives by full path.
+- `data` holds the access token, so a backup is private.
+- An older build does not see what is done after the copy, and the other way round. A workspace the user chose is shared
+  by both, and an older build no longer finds the extracted scripts of its projects.
+- API keys are kept per computer: removing a runner in one copy of Tsumugi removes its key for the others.
+- The first start does not notice an older server that was started by `start.bat` and listens on another port than its
+  settings name, or not on 127.0.0.1. It would copy databases that are in use.
+- The old folders take space until the user deletes them.
+- Unpacking an update without deleting `app` first leaves old program files behind.
+- An empty Tsumugi folder started beside one that holds the copied data asks before it starts empty. It knows only the
+  folder the data was copied to, not where the user moved that folder later.
 
 ## Triage glossary terms (2026-12-30)
 

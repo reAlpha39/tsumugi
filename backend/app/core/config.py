@@ -1,6 +1,7 @@
 import os
 import secrets
 import sys
+import time
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -8,36 +9,53 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 SETTINGS_FILE = "settings.json"
-APP_FOLDER = "Tsumugi"
-OLD_APP_FOLDER = "GameTranslator"  # old_folders.py moves it
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+LOCK_FILE = "tsumugi.lock"
+_REPO_ROOT = Path(__file__).resolve().parents[3]  # `app` in a release
 TOOL_DIR = _REPO_ROOT / "tools"
-
-
-def config_home() -> Path:
-    return Path(os.environ["APPDATA"]) if sys.platform == "win32" else Path.home() / ".config"
+_BUSY_FILE_WAIT_S = 2
 
 
 def data_home() -> Path:
     return Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.home() / ".local" / "share"
 
 
-def app_folder(home: Path) -> Path:
-    """The app's folder there: the one with the old name for as long as it could not be moved."""
-    old, new = home / OLD_APP_FOLDER, home / APP_FOLDER
-    return old if old.is_dir() and not new.exists() else new
-
-
 def config_dir() -> Path:
+    """The data folder: the settings, the log and, unless the user chose another place, the projects."""
     if env := os.environ.get("GT_CONFIG_DIR"):
         return Path(env)
-    return app_folder(config_home())
+    if (_REPO_ROOT / "python").is_dir():  # only a release has it; TsumugiServer.exe in it may fall to an antivirus
+        return _REPO_ROOT.parent / "data"
+    return data_home() / "Tsumugi"
 
 
 def default_workspace() -> Path:
     if env := os.environ.get("GT_WORKSPACE"):
         return Path(env)
-    return app_folder(data_home()) / "workspace"
+    return config_dir() / "projects"
+
+
+def make_data_dir() -> Path:
+    folder = config_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / LOCK_FILE).open("ab").close()
+    except OSError as e:
+        raise SystemExit(f"Tsumugi cannot write to {folder}. Move the Tsumugi folder to another place, such as "
+                         f"C:\\Tsumugi or another drive.\n\n{e}") from e
+    return folder
+
+
+def put_in_place(source: Path, target: Path, seconds: float) -> None:
+    """Renames a new file or folder over its place. Windows refuses while another program, such as a virus scanner,
+    has a file of it open, so it is tried again for that long."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+        time.sleep(0.05)
 
 
 class RunnerConfig(BaseModel):
@@ -96,7 +114,7 @@ class Settings(BaseModel):
     runners: list[RunnerConfig] = Field(default_factory=list)
     assistant: AssistantSettings = Field(default_factory=AssistantSettings)
     locale_emulator_path: str | None = None
-    # never saved: an update unpacks into a new folder, and a saved path would keep the old folder's tools in use
+    # never saved: the folder can be moved, and a saved path would then name tools that are gone or older
     tool_dir: Path = Field(default_factory=lambda: TOOL_DIR, exclude=True)
     agy_path: str | None = None  # the agent CLI that Let an agent extract runs
     codex_path: str | None = None  # the Codex CLI that codex runners and the usage panel run
@@ -109,10 +127,29 @@ class Settings(BaseModel):
     base_style_guide: str | None = None  # None: the shipped base guide (translation/base_style_guide.md)
 
 
+def settings_json(s: Settings) -> str:
+    """The default workspace is left out, so the data folder can be moved."""
+    own = {"workspace_root"} if s.workspace_root == default_workspace() else None
+    return s.model_dump_json(indent=2, exclude=own)
+
+
+def unfinished(path: Path) -> Path:
+    return path.with_name(f"{path.name}.tmp")
+
+
+def write_unfinished(path: Path, text: str) -> None:
+    """The new content beside the file, safely on the disk: a crash then leaves the old file or the new one, whole."""
+    with unfinished(path).open("w", encoding="utf-8") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+
+
 def save_settings(s: Settings) -> None:
     path = config_dir() / SETTINGS_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(s.model_dump_json(indent=2), encoding="utf-8")
+    write_unfinished(path, settings_json(s))
+    put_in_place(unfinished(path), path, _BUSY_FILE_WAIT_S)
 
 
 def save_changes(**changes) -> Settings:

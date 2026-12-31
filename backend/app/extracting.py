@@ -31,6 +31,7 @@ from app.dumping import count_scripts, dump_dir, seed_dump_from
 from app.engines import extraction_refusal
 from app.extract_checks import after_run_events
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
+from app.project_paths import full_extracted, stored_extracted
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 from app.translation.events import record
@@ -512,8 +513,8 @@ def _import_dump(
         return "done_with_errors"
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        seed_dump_from(Path(project.extracted_dir) if project.extracted_dir else None, folder)
-        project.extracted_dir = str(folder)
+        seed_dump_from(full_extracted(ctx.dir, project.extracted_dir), folder)
+        project.extracted_dir = stored_extracted(ctx.dir, folder)
         db.commit()
     try:  # as for a dump, scripts from an agent mean the game is protected
         summary = run_import(ctx, settings, True, except_job_id=job_id)

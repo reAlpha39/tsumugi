@@ -217,11 +217,12 @@ def test_open_db_adds_build_time_and_usage_to_an_older_database(tmp_path):
 
 def test_project_out_shape_unchanged(tmp_path):
     from app.api.projects import project_out
+    from app.projects import ProjectContext
     with open_db(tmp_path / 'project.sqlite')() as db:
         project = Project(id='test', title='Test', game_path='/g')
         db.add(project)
         db.flush()
-        assert 'assistant_mode' not in project_out(db, project)
+        assert 'assistant_mode' not in project_out(ProjectContext('test', tmp_path, None), db, project)
 
 
 def test_open_db_adds_installed_files_to_an_older_database(tmp_path):

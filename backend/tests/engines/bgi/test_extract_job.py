@@ -124,7 +124,7 @@ def test_a_run_writes_the_pairs_sets_extracted_dir_and_imports(make, run_job):
     job, events = job_of(ctx, job_id)
     assert job.status == "done"
     assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ["scene_a.bgi", "scene_a.bgi.json"]
-    assert extracted_dir(ctx) == str(dump_dir(ctx))
+    assert extracted_dir(ctx) == "dump"
     with ctx.Session() as db:
         assert db.query(Line).count() == 35
     assert imported(events).data["new"] == 35

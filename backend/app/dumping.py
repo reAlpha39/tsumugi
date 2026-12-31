@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.db.models import Project
 from app.engines import extraction_refusal
 from app.engines.kirikiri.adapter import DLL, DUMP_TRIGGER, OVERRIDE_DIR, dll_to_place
+from app.project_paths import full_extracted, stored_extracted
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 
@@ -97,8 +98,8 @@ def finish_dump(ctx: ProjectContext, settings: Settings) -> dict:
             counts = _collect(game_path / OVERRIDE_DIR, state, dump_dir(ctx))
         except PermissionError as e:  # Windows: the game still has the file open
             raise DumpLocked(f"close the game first: {e}") from e
-        seed_dump_from(Path(project.extracted_dir) if project.extracted_dir else None, dump_dir(ctx))
-        project.dump_state, project.extracted_dir = None, str(dump_dir(ctx))
+        seed_dump_from(full_extracted(ctx.dir, project.extracted_dir), dump_dir(ctx))
+        project.dump_state, project.extracted_dir = None, stored_extracted(ctx.dir, dump_dir(ctx))
         db.commit()
     return counts
 

@@ -45,6 +45,7 @@ from app.engines.siglus import scene_flow
 from app.engines.yuris import script_flow
 from app.explicit_scripts import names_in_game
 from app.importer import ORPHANED, ImportSummary, _file_key, apply_import
+from app.project_paths import full_extracted, stored_extracted
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
@@ -141,14 +142,16 @@ def _project(db: Session, ctx: ProjectContext) -> Project:
     return project
 
 
-def project_out(db: Session, project: Project, *, with_reference: bool = True) -> dict:
+def project_out(ctx: ProjectContext, db: Session, project: Project, *, with_reference: bool = True) -> dict:
     job = latest_pipeline_job(db)
     columns = {c.key: getattr(project, c.key) for c in Project.__table__.columns if c.key not in _HIDDEN_COLUMNS}
     last_run = None
     if job:
         last_run = {"id": job.id, "status": job.status, "created_at": job.created_at, "finished_at": job.finished_at}
+    extracted = full_extracted(ctx.dir, project.extracted_dir)
     return {
         **columns,
+        "extracted_dir": str(extracted) if extracted else None,
         "progress": progress(db),
         "last_run": last_run,
         "pending_proposals": pending_proposal_count(db),
@@ -175,8 +178,9 @@ def list_all(request: Request) -> list[dict]:
     settings = request.app.state.settings
 
     def counted(project: Project) -> dict:
-        with open_project(settings, project.id).Session() as db:
-            return project_out(db, project, with_reference=False)
+        ctx = open_project(settings, project.id)
+        with ctx.Session() as db:
+            return project_out(ctx, db, project, with_reference=False)
 
     # Each project is its own database, and SQLite counts outside Python's lock, so threads do help here.
     with ThreadPoolExecutor(LIST_THREADS) as pool:
@@ -195,13 +199,13 @@ def create(body: ProjectIn, request: Request) -> dict:
         engine=adapter.engine_name(),
     )
     with ctx.Session() as db:
-        return project_out(db, _project(db, ctx))
+        return project_out(ctx, db, _project(db, ctx))
 
 
 @router.get("/{slug}")
 def get_one(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        return project_out(db, _project(db, ctx))
+        return project_out(ctx, db, _project(db, ctx))
 
 
 def _ks_texts(source: Path, config: ParserConfig) -> tuple[list[str], int]:
@@ -291,12 +295,13 @@ def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx))
                 raise HTTPException(status_code=409, detail='a job is still running or stopping')
             if project.dump_state is not None:
                 raise HTTPException(status_code=409, detail='finish Dump by playing before deleting the project')
-            for path in (project.game_path, project.extracted_dir):
+            game, extracted = Path(project.game_path), full_extracted(ctx.dir, project.extracted_dir)
+            for path in (game, extracted):
                 if path:
-                    folder, workspace = Path(path).resolve(), ctx.dir.resolve()
+                    folder, workspace = path.resolve(), ctx.dir.resolve()
                     dump = ctx.dir / 'dump'
-                    if (path == project.extracted_dir and path != project.game_path
-                            and Path(path).absolute() == dump.absolute()
+                    if (path == extracted and path != game
+                            and path.absolute() == dump.absolute()
                             and not dump.is_symlink() and not dump.is_junction()):
                         continue
                     if folder.is_relative_to(workspace) or workspace.is_relative_to(folder):
@@ -375,7 +380,7 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
         elif box_changed:
             recheck_lines(db, translated_lines(db), "box settings")
         db.commit()
-        return project_out(db, project)
+        return project_out(ctx, db, project)
 
 
 @router.patch("/{slug}/game", dependencies=[Depends(require_host_action)])
@@ -389,7 +394,8 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         # is refused below rather than overwritten.
         project = _project(db, ctx)
         seen = state(project)
-        fields = {"game_path": project.game_path, "extracted_dir": project.extracted_dir, "game_exe": project.game_exe}
+        fields = {"game_path": project.game_path, "extracted_dir": full_extracted(ctx.dir, project.extracted_dir),
+                  "game_exe": project.game_exe}
         fields |= {key: value or None for key, value in body.model_dump(exclude_unset=True).items()}
         if fields["game_path"] is None:
             raise HTTPException(status_code=422, detail="game_path cannot be empty")
@@ -416,11 +422,11 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         # An engine change alters the macro policy; a folder change would strand a patch an Install is copying.
         if adapter.engine_name() != project.engine or Path(fields["game_path"]) != Path(project.game_path):
             locks.enter_context(_project_lock(ctx))
-        for key, value in fields.items():
+        for key, value in {**fields, "extracted_dir": stored_extracted(ctx.dir, extracted_dir)}.items():
             setattr(project, key, value)
         project.engine = adapter.engine_name()  # a project pointed at a different game follows its engine
         db.commit()
-        return project_out(db, project)
+        return project_out(ctx, db, project)
 
 
 @router.post("/{slug}/import")
@@ -512,7 +518,7 @@ def _import(
         project = _project(db, ctx)
         _refuse_if_job_active(db, except_job_id)
         game_path = Path(project.game_path)
-        extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
+        extracted_dir = full_extracted(ctx.dir, project.extracted_dir)
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
         if project.parser_config.get("semantic_macros"):
             _check_semantic_engine(parser_config(project), adapter.engine_name())
