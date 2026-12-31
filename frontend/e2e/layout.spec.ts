@@ -2647,6 +2647,14 @@ test.describe('layout sweep', () => {
           await expect(low).toBeChecked()
           await expect(runButton).toHaveText('Run 3 routes')
 
+          // The box and the number of a route that needs others sit on its name's line, with air above the name.
+          const row = list.getByRole('listitem', { name: 'Epilogue', exact: true })
+          const [ticker, name, figure, label] = await Promise.all([low, row.getByText('Epilogue', { exact: true }), row.getByText('2,500'), row.locator('label')].map(async (el) => (await el.boundingBox())!))
+          const middle = (box: { y: number; height: number }) => box.y + box.height / 2
+          expect(Math.abs(middle(ticker) - middle(name)), `box on the name's line at ${at}`).toBeLessThanOrEqual(2)
+          expect(Math.abs(middle(figure) - middle(name)), `number on the name's line at ${at}`).toBeLessThanOrEqual(2)
+          expect(name.y - label.y, `air above the name at ${at}`).toBeGreaterThanOrEqual(4)
+
           // The widest footer: every line of the game.
           for (const name of ['Review accepted lines', 'Polish accepted lines', 'Whole game']) await dialog.getByRole('checkbox', { name }).check()
           await expect(runButton).toHaveText('Run whole game')
@@ -2659,6 +2667,7 @@ test.describe('layout sweep', () => {
           await expect(dialog).toBeHidden()
         }
       })
+
       test(`the popup of a project without routes draws no rule under Whole game in ${theme}`, async ({ page }) => {
         await session(page)
         await page.route('**/api/projects/layout/pipeline/routes', (route) => route.fulfill({ json: { ...runRoutesAnswer(), routes: [], route_review: false } }))

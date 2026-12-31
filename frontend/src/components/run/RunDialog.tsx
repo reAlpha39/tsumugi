@@ -9,7 +9,7 @@ import { WaitBars } from '../common/WaitBars'
 import { boxed, keepOpen, OTHER, runRows, scopeOf, tick, untick, type RunRow, type RunRows } from './runRoutes'
 
 const NO_ROWS: RunRows = { ready: [], waiting: [], finished: [], total: 0 }
-const CHOICE = 'flex min-h-8 items-center gap-2 max-[720px]:min-h-10'
+const CHOICE = 'flex min-h-8 gap-2 max-[720px]:min-h-10'
 
 const linesLabel = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`
 
@@ -58,11 +58,11 @@ function Choice({ label, checked, onChange, disabled, inputRef, note, figure }: 
   const id = useId()
   const description = [note && `${id}-note`, figure && `${id}-figure`].filter(Boolean).join(' ')
   return (
-    <label className={`${CHOICE} ${disabled ? 'opacity-50' : ''}`}>
+    <label className={`${CHOICE} ${note ? 'items-start py-1.5' : 'items-center'} ${disabled ? 'opacity-50' : ''}`}>
       <input
         ref={inputRef}
         type="checkbox"
-        className="shrink-0 accent-indigo-solid"
+        className={`shrink-0 accent-indigo-solid ${note ? 'mt-1' : ''}`}
         checked={checked}
         disabled={disabled}
         aria-labelledby={`${id}-name`}
@@ -117,7 +117,7 @@ function RouteList({ rows, ticked, onTick, disabled }: RouteListProps) {
       <Group title="Needs another route first" rows={rows.waiting}>{choice}</Group>
       <Group title="Finished" rows={rows.finished}>
         {(row) => (
-          <span className={CHOICE}>
+          <span className={`${CHOICE} items-center`}>
             <Check size={14} aria-hidden="true" className="shrink-0 text-moss" />
             <span className="min-w-0 flex-1 wrap-anywhere">{row.name}</span>
           </span>
