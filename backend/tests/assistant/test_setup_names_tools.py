@@ -258,7 +258,7 @@ def test_family_name_proposals_are_left_to_the_owner(setup, tool, status):
         proposal_id = proposal.id
     for mode in ('yolo', 'approval'):
         result, _, ok = invoke(app, ctx, tool, {'reason': 'x', 'proposal_id': proposal_id}, mode)
-        assert ok is False and result['error'] == 'family name proposals are settled on the Characters tab'
+        assert ok is False and result['error'] == 'family name proposals are settled on the Characters page'
     with ctx.Session() as db:
         assert db.get(Proposal, proposal_id).status == status and db.get(Character, char_id).name_jp == '一登'
         assert pending_card(db) is None
@@ -470,7 +470,7 @@ def test_assistant_refuses_context_proposals(setup, tool, status):
         proposal_id = proposal.id
     for mode in ('yolo', 'approval'):
         result, _, ok = invoke(app, ctx, tool, {'reason': 'x', 'proposal_id': proposal_id}, mode)
-        assert ok is False and result['error'] == 'Context proposals are settled on the Style guide tab'
+        assert ok is False and result['error'] == 'Context proposals are settled on the Style guide page'
     with ctx.Session() as db:
         assert db.get(Proposal, proposal_id).status == status
         assert pending_card(db) is None
