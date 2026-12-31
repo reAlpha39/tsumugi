@@ -11,7 +11,7 @@ import {
   stopJob,
 } from '../../services/api'
 import { useShellRefresh } from '../../context'
-import type { EventOut, JobOut } from '../../types'
+import type { AcceptedOptions, EventOut, JobOut, RunScope } from '../../types'
 import { useAssistantChanges } from '../assistant/assistantContext'
 
 const LOG_PAGE = 500 // the log route's largest page: a full page means there may be more
@@ -31,7 +31,7 @@ export interface RunStream {
   loaded: boolean
   historyLoaded: boolean
   failed: boolean
-  start: (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => Promise<void>
+  start: (scope: RunScope, options: AcceptedOptions) => Promise<void>
   pause: () => Promise<void>
   resume: () => Promise<void>
   stop: () => Promise<void>
@@ -99,8 +99,8 @@ export function useRunStream(slug: string): RunStream {
   }, [slug, follow])
 
   const start = useCallback(
-    async (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => {
-      const { id } = await (options !== undefined ? runPipeline(slug, {}, options) : runPipeline(slug))
+    async (scope: RunScope, options: AcceptedOptions) => {
+      const { id } = await runPipeline(slug, scope, options)
       started.current = true
       setHistoryLoaded(true)
       setEvents([])

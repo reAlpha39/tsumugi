@@ -419,6 +419,11 @@ export interface RunScope {
   file_ids?: number[]
 }
 
+export interface AcceptedOptions {
+  review_accepted: boolean
+  fluency_accepted: boolean
+}
+
 /** What a run would have to do in one script; `both` is what the two accepted-line options add together. */
 export interface ScriptCount {
   id: number

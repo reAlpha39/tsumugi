@@ -173,3 +173,18 @@ test('noCancel leaves only the save button in the footer', async () => {
   await user.keyboard('{Escape}')
   expect(onClose).toHaveBeenCalled()
 })
+
+test('it is 640px wide at most and has no strip unless asked', async () => {
+  await show()
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-160')
+  expect(screen.getByRole('contentinfo').previousElementSibling).toContainElement(screen.getByLabelText('Japanese'))
+})
+
+test('narrow is 480px at most, and the strip stands between the body and the footer', async () => {
+  await show({ narrow: true, strip: <p>Strip</p> })
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-120', 'max-[720px]:max-w-none')
+  expect(screen.getByRole('dialog')).not.toHaveClass('max-w-160')
+  const strip = screen.getByRole('contentinfo').previousElementSibling!
+  expect(strip).toHaveTextContent('Strip')
+  expect(strip.previousElementSibling).toContainElement(screen.getByLabelText('Japanese'))
+})

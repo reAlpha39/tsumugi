@@ -22,11 +22,18 @@ function fallbackRows(job: JobOut | null): Row[] {
   return reasons.filter(([, n]) => n > 0).map(([label, n]) => [label, n.toLocaleString('en-US'), 'text-indigo'])
 }
 
+/** What the run took, as the server named it at Start. An older run has no names. */
+function routeRows(job: JobOut | null): Row[] {
+  const names = job?.summary?.scope_names
+  return Array.isArray(names) && names.length > 0 && names.every((name) => typeof name === 'string') ? [['Routes', names.join(', ')]] : []
+}
+
 /** "This run" totals and per-file progress. */
 export function RunSidebar({ job, progress, className = '' }: { job: JobOut | null; progress: Progress | null; className?: string }) {
   const stats = job?.stats
   const latency = stats?.avg_latency_ms
   const rows: Row[] = [
+    ...routeRows(job),
     ['Lines processed', stats?.lines_processed],
     ['Accepted so far', stats?.accepted, 'text-moss'],
     ['In Triage', progress?.needs_you, 'text-ochre-ink'],
@@ -45,9 +52,9 @@ export function RunSidebar({ job, progress, className = '' }: { job: JobOut | nu
         </h2>
         <dl className="mt-2">
           {rows.map(([label, value, tone]) => (
-            <div key={label} className="flex justify-between py-1">
+            <div key={label} className="flex justify-between gap-3 py-1">
               <dt className="text-muted">{label}</dt>
-              <dd className={tone}>{value ?? DASH}</dd>
+              <dd className={`min-w-0 text-right wrap-anywhere ${tone ?? ''}`}>{value ?? DASH}</dd>
             </div>
           ))}
         </dl>
