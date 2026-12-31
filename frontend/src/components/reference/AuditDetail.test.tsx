@@ -15,7 +15,7 @@ const withPayload = (over: Partial<AuditPayload>, top: Partial<AuditProposal> = 
 }
 interface Handlers { onAccept?: (e: unknown) => void; onReject?: () => void; onRollback?: () => void; onRestore?: () => void }
 function show(item: AuditProposal, h: Handlers = {}, extra: { busy?: boolean } = {}) {
-  const fns = { onAccept: vi.fn(), onReject: vi.fn(), onRollback: vi.fn(), onRestore: vi.fn(), ...h }
+  const fns = { onAccept: vi.fn(), onReject: vi.fn(), onRollback: vi.fn(), onRestore: vi.fn(), onDirtyChange: vi.fn(), ...h }
   render(
     <MemoryRouter>
       <AuditDetail slug="s" item={item} busy={extra.busy ?? false} {...fns} />
@@ -34,7 +34,7 @@ const main = () => screen.getByRole('button', { name: /^(Use as fixed|Keep as fl
 test('a waiting term shows the strip with Not found only when some lines lack a rendering', () => {
   const { unmount } = render(
     <MemoryRouter>
-      <AuditDetail slug="s" item={auditProposal(1)} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={vi.fn()} onRestore={vi.fn()} />
+      <AuditDetail slug="s" item={auditProposal(1)} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={vi.fn()} onRestore={vi.fn()} onDirtyChange={vi.fn()} />
     </MemoryRouter>,
   )
   expect(screen.getByText('Lines')).toBeInTheDocument()
@@ -102,7 +102,7 @@ test('a flagged term shows the crimson band with Flagged by the judge and the ga
   const judged = { verdict: 'flag', reason: 'Two people share it', gate: 'Gate says no' }
   const { unmount } = render(
     <MemoryRouter>
-      <AuditDetail slug="s" item={withPayload({ judged }, { status: 'flagged' })} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={vi.fn()} onRestore={vi.fn()} />
+      <AuditDetail slug="s" item={withPayload({ judged }, { status: 'flagged' })} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={vi.fn()} onRestore={vi.fn()} onDirtyChange={vi.fn()} />
     </MemoryRouter>,
   )
   const flagged = screen.getByText('Flagged by the judge')
@@ -137,7 +137,7 @@ test('Roll back is disabled with Edited since accepted when the entry was edited
   const onRollback = vi.fn()
   const { unmount } = render(
     <MemoryRouter>
-      <AuditDetail slug="s" item={acceptedItem()} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={onRollback} onRestore={vi.fn()} />
+      <AuditDetail slug="s" item={acceptedItem()} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onRollback={onRollback} onRestore={vi.fn()} onDirtyChange={vi.fn()} />
     </MemoryRouter>,
   )
   await userEvent.click(screen.getByRole('button', { name: 'Roll back' }))

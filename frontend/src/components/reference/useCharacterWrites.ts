@@ -36,13 +36,14 @@ export function useCharacterWrites(c: CharacterWritesContext) {
       setItem(next)
     })
   }
-  const rejectStyle = (proposal: CharacterProposal) => {
+  const rejectStyle = (proposal: CharacterProposal, namesTyped?: () => boolean) => {
     const rowId = `p${proposal.id}`
-    // From a character's own row, stay on the character (as Accept does); from a proposal row, go to the next waiting row.
-    const next = shownRow?.kind === 'character' ? shownRow.id : nextAfter(rowId)
+    const next = nextAfter(rowId)
     return act('Rejected.', () => leave(rowId, () => rejectProposal(slug, proposal.id)), () => {
+      // From a character's own row, or with a name typed by now, stay on the character (as Accept does); else go to the next waiting row.
+      const stay = character && (shownRow?.kind === 'character' || namesTyped?.())
       onDirtyChange(false)
-      setItem(next)
+      setItem(stay ? `c${character.id}` : next)
     })
   }
   const restoreStyle = (proposal: CharacterProposal) =>

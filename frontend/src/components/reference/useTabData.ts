@@ -130,7 +130,7 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   }
 }
 
-/** The row whose detail holds unsaved text: the tab keeps it open. Leaving the ?item= it was typed on for the list gives the text up; the page has asked. */
+/** The row whose detail holds unsaved text or ticks: the tab keeps it open. Leaving the ?item= it was typed on for the list gives them up; the page has asked. */
 export function useTypedRow(item: string | null): { typedId: string | null; setTypedId: (id: string | null) => void } {
   const [typed, setTyped] = useState<{ id: string; item: string | null } | null>(null)
   return {

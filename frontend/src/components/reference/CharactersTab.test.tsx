@@ -957,3 +957,25 @@ test('New character… on a person row counts as unsaved: Edit and Add character
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c9'))
   expect(calls[calls.indexOf('url:?tab=characters&item=c9') - 1]).toBe('dirty:false')
 })
+
+test.each(['before the click', 'while the Reject is out'])('Reject on a style keeps a new character typed %s, and stays on its character', async (when) => {
+  serveTyped([characterProposal({ id: 7, key: '莉亜' }, { style: 'Warm.' }), characterProposal({ id: 8, key: '健' }, { style: 'Gruff.' })])
+  const answer = deferred<Proposal>()
+  vi.spyOn(api, 'rejectProposal').mockReturnValue(answer.promise)
+  const dirty = vi.fn()
+  const router = renderWith('/p/s/reference?tab=characters&item=p7', dirty)
+  const card = await findDetail()
+  const type = async () => {
+    await userEvent.selectOptions(await card.findByLabelText('Belongs to'), 'New character…')
+    await userEvent.type(card.getByLabelText('Given name'), 'X')
+  }
+  if (when === 'before the click') await type()
+  await userEvent.click(await card.findByRole('button', { name: 'Reject' }))
+  if (when !== 'before the click') await type()
+  serveTyped([characterProposal({ id: 8, key: '健' }, { style: 'Gruff.' })])
+  await act(async () => answer.resolve({} as Proposal))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
+  await vi.waitFor(() => expect(card.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument())
+  expect(card.getByLabelText('Given name')).toHaveValue('RiaX')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+})

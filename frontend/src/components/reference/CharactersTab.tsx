@@ -349,7 +349,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               itemDrops={itemDrops}
               busy={detailBusy}
               onAcceptStyle={(text) => style && acceptStyle(style, text)}
-              onRejectStyle={() => style && rejectStyle(style)}
+              onRejectStyle={(namesTyped) => style && rejectStyle(style, namesTyped)}
               onRestoreStyle={() => style && restoreStyle(style)}
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}

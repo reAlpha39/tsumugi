@@ -18,17 +18,17 @@ function mockAudit(items: AuditProposal[]) {
   return vi.spyOn(api, 'getAudit').mockResolvedValue(auditOut(items))
 }
 
-function Harness() {
+function Harness({ dirty }: { dirty: (dirty: boolean) => void }) {
   const [key, setKey] = useState(0)
   return (
     <>
       <button onClick={() => setKey((k) => k + 1)}>reload</button>
-      <AuditTab slug="s" reloadKey={key} onChanged={() => {}} onDirtyChange={() => {}} />
+      <AuditTab slug="s" reloadKey={key} onChanged={() => {}} onDirtyChange={dirty} />
     </>
   )
 }
-function renderTab(entry = '/p/s/reference?tab=audit') {
-  const router = createMemoryRouter([{ path: '/p/:slug/reference', element: <Harness /> }], { initialEntries: [entry] })
+function renderTab(entry = '/p/s/reference?tab=audit', dirty: (dirty: boolean) => void = () => {}) {
+  const router = createMemoryRouter([{ path: '/p/:slug/reference', element: <Harness dirty={dirty} /> }], { initialEntries: [entry] })
   render(<RouterProvider router={router} />)
   return router
 }
@@ -155,3 +155,33 @@ describe('writes', () => {
 })
 
 beforeEach(mountToaster)
+
+// Ticks are work too: they count as unsaved until the term is answered.
+test('ticks count as unsaved, and stay while a search leaves their row out', async () => {
+  mockAudit([waiting(2, '羽休山'), waiting(3, '莉亜')])
+  const dirty = vi.fn()
+  renderTab(undefined, dirty)
+  const tick = () => screen.getByRole('checkbox', { name: 'Haneyasumi' })
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Haneyasumi' }))
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.type(screen.getByRole('searchbox'), '莉亜')
+  expect(screen.queryByRole('button', { name: /羽休山/ })).not.toBeInTheDocument()
+  expect(tick()).toBeChecked()
+  await userEvent.click(tick())
+  expect(dirty).toHaveBeenLastCalledWith(false)
+  expect(screen.getByRole('button', { name: /莉亜/ })).toHaveAttribute('aria-current', 'true')
+})
+
+test.each(['Use as fixed', 'Not a term'])('%s with ticks reports them settled before it moves on', async (name) => {
+  mockAudit([waiting(2, '羽休山'), waiting(3, '莉亜')])
+  vi.spyOn(api, 'acceptProposal').mockResolvedValue(accepted(2, '羽休山'))
+  vi.spyOn(api, 'rejectProposal').mockResolvedValue(auditProposal(2, { key: '羽休山', status: 'rejected' }))
+  const calls: string[] = []
+  const router = renderTab(undefined, (d) => calls.push(`dirty:${d}`))
+  router.subscribe((state) => calls.push(`url:${state.location.search}`))
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Haneyasumi' }))
+  expect(calls.at(-1)).toBe('dirty:true')
+  await userEvent.click(screen.getByRole('button', { name }))
+  await waitFor(() => expect(router.state.location.search).toBe('?tab=audit&item=a3'))
+  expect(calls[calls.indexOf('url:?tab=audit&item=a3') - 1]).toBe('dirty:false')
+})

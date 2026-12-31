@@ -16,7 +16,8 @@ export interface CharacterDetailProps {
   itemDrops: number // bumped when ?item= goes away (browser Back): the name popup starts over, closed
   busy: boolean
   onAcceptStyle: (style?: string) => void
-  onRejectStyle: () => void
+  /** `namesTyped` says whether a name is typed and not saved, asked when the answer lands. */
+  onRejectStyle: (namesTyped: () => boolean) => void
   onRestoreStyle: () => void
   onEdit: () => void
   onDelete: () => void
@@ -70,7 +71,7 @@ export function CharacterDetail(p: CharacterDetailProps): JSX.Element {
       proposal={style}
       busy={p.busy}
       onAccept={p.onAcceptStyle}
-      onReject={p.onRejectStyle}
+      onReject={() => p.onRejectStyle(() => parts.current.names)}
       onRestore={p.onRestoreStyle}
       onDirtyChange={report('style')}
       focused={p.focusStyle}

@@ -9,7 +9,7 @@ import { buildAuditRows, filterAuditRows, findAuditRow, type AuditFilter, type A
 import { AuditDetail } from './AuditDetail'
 import { AuditList } from './AuditList'
 import { useReferenceUrl, type TabProps } from './referenceUrl'
-import { useHeldRow, useTabData } from './useTabData'
+import { useHeldRow, useTabData, useTypedRow } from './useTabData'
 
 const FILTERS: AuditFilter[] = ['all', 'waiting', 'accepted', 'declined', 'rejected']
 const isFilter = (value: string | null): value is AuditFilter => FILTERS.some((f) => f === value)
@@ -17,10 +17,11 @@ const isFilter = (value: string | null): value is AuditFilter => FILTERS.some((f
 const load = (slug: string): Promise<AuditProposal[]> => getAudit(slug).then((a) => a.items)
 const idsOf = (items: AuditProposal[]): string[] => items.map((i) => `a${i.id}`)
 
-export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element {
+export function AuditTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
   const url = useReferenceUrl()
   const filter: AuditFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
+  const { typedId, setTypedId } = useTypedRow(url.item) // ticked renderings
   const { sources, failed, retry, busy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load, idsOf, onChanged,
   })
@@ -28,9 +29,14 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
   const rows = useMemo(() => (sources ? buildAuditRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterAuditRows(rows, filter, query) : null), [rows, filter, query])
   // A stale ?item= reads as no item; the URL is left alone.
-  const linkedRow = rows ? findAuditRow(rows, url.item) : null
+  const linkedRow = rows ? findAuditRow(rows, url.item) ?? findAuditRow(rows, typedId) : null
   const fallbackId = shown?.waiting[0]?.id ?? shown?.accepted[0]?.id ?? shown?.declined[0]?.id ?? shown?.rejected[0]?.id ?? null
-  const shownRow = useHeldRow(linkedRow, rows ? findAuditRow(rows, fallbackId) : null, rereading)
+  const shownRow = useHeldRow(linkedRow, rows ? findAuditRow(rows, fallbackId) : null, rereading || typedId !== null)
+  const shownId = shownRow?.id ?? null
+  const reportTyped = (dirty: boolean) => {
+    setTypedId(dirty ? shownId : null)
+    onDirtyChange(dirty)
+  }
   useAssistantFocus({ proposal_id: shownRow?.item.id })
 
   /** The waiting row to open once `row` leaves Waiting: the next one, else the one before, else none. */
@@ -44,12 +50,16 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
     const next = nextAfter(row)
     return act('Accepted.', () => leave(row.id, () => acceptProposal(slug, row.item.id, edit)), () => {
       markArrived([row.id])
+      reportTyped(false) // before setItem: the page's guard reads this at once
       url.setItem(next)
     })
   }
   const rejectRow = (row: AuditRow) => {
     const next = nextAfter(row)
-    return act('Rejected.', () => leave(row.id, () => rejectProposal(slug, row.item.id)), () => url.setItem(next))
+    return act('Rejected.', () => leave(row.id, () => rejectProposal(slug, row.item.id)), () => {
+      reportTyped(false)
+      url.setItem(next)
+    })
   }
   const rollBackRow = (row: AuditRow) => act('Rolled back.', () => rollbackProposal(slug, row.item.id), () => markArrived([row.id]))
   const restoreRow = (row: AuditRow) => act('Restored.', () => restoreProposal(slug, row.item.id), () => markArrived([row.id]))
@@ -93,6 +103,7 @@ export function AuditTab({ slug, reloadKey, onChanged }: TabProps): JSX.Element 
               onReject={() => rejectRow(shownRow)}
               onRollback={() => rollBackRow(shownRow)}
               onRestore={() => restoreRow(shownRow)}
+              onDirtyChange={reportTyped}
             />
           )}
         </section>

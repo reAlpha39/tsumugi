@@ -2,6 +2,7 @@ import { useId, useState, type JSX, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { AuditProposal, ProposalEdit } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
+import { useReportDirty } from '../settings/useDirty'
 import { acceptedBy, FORM_CAP, waitingReason } from './auditRows'
 import { Fact, FactsStrip, Pair } from './CharacterFacts'
 import { Renderings } from './Renderings'
@@ -14,6 +15,7 @@ export interface AuditDetailProps {
   onReject: () => void
   onRollback: () => void
   onRestore: () => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
 /** The ticked spellings in group order: one is fixed, two to four make a flexible entry. */
@@ -29,7 +31,7 @@ function Band({ flagged, children }: { flagged: boolean; children: ReactNode }):
   return <div className="rounded-control border border-bad-line bg-bad-bg p-3">{children}</div>
 }
 
-export function AuditDetail({ slug, item, busy, onAccept, onReject, onRollback, onRestore }: AuditDetailProps): JSX.Element {
+export function AuditDetail({ slug, item, busy, onAccept, onReject, onRollback, onRestore, onDirtyChange }: AuditDetailProps): JSX.Element {
   const { payload, status } = item
   const [picked, setPicked] = useState<string[]>([])
   const noteId = useId()
@@ -37,6 +39,7 @@ export function AuditDetail({ slug, item, busy, onAccept, onReject, onRollback, 
   const isAccepted = status === 'accepted'
   const edited = payload.live?.state === 'edited'
   const ticked = payload.groups.map((g) => g.spelling).filter((s) => picked.includes(s))
+  useReportDirty(isWaiting && ticked.length > 0, onDirtyChange) // ticks are work too
   const tooMany = ticked.length > FORM_CAP
   const reason = status === 'flagged'
     ? payload.judged?.gate || payload.judged?.reason
