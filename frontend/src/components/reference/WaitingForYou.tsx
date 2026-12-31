@@ -34,7 +34,7 @@ function Row({ slug, page, row }: { slug: string; page: WaitingPage; row: Waitin
       <Link
         to={referencePath(slug, page, row.item)}
         data-layout-multiline
-        className="grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)_auto] items-center gap-3 border-b border-rule px-5 py-1.5 text-ink hover:bg-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo"
+        className="grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)_auto] @max-[480px]:grid-cols-[minmax(90px,2fr)_minmax(0,3fr)_auto] items-center gap-3 border-b border-rule px-5 py-1.5 text-ink hover:bg-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo"
       >
         <span>{row.isJapanese ? <JaName text={row.first} /> : row.first}</span>{' '}
         <span className="truncate text-[13px] text-muted" title={row.second}>{row.second}</span>{' '}
@@ -70,7 +70,7 @@ function Group({ slug, page, label, count, load }: {
   const shown = rows?.slice(0, count > WHOLE_GROUP ? FIRST_ROWS : WHOLE_GROUP) ?? []
   const more = rows ? count - shown.length : 0
   return (
-    <section className="-mx-5">
+    <section className="@container -mx-5">
       <h3 className="px-5 py-1 text-meta font-semibold text-muted">
         <Link to={referencePath(slug, page)} className="text-indigo hover:underline">{label}</Link> {count.toLocaleString('en-US')}
       </h3>
