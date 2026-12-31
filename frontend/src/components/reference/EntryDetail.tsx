@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react'
+import { useState, type JSX, type ReactNode } from 'react'
 import type { AuditProposal, EntryFlag, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm } from '../../types'
 import { ConfirmDelete } from './ConfirmDelete'
 import { EntryFlags } from './EntryFlags'
@@ -42,6 +42,7 @@ function Pair({ label, children, lang }: { label: string; children: string | JSX
 
 export function EntryDetail(p: EntryDetailProps): JSX.Element {
   const { entry } = p
+  const [noteTyped, setNoteTyped] = useState(false) // Edit would replace the forms and drop a typed when-note
   const hints = entry.forms.filter((f) => f.status === 'suggested')
   const sampleForms = [entry.target_term, ...entry.forms.filter((f) => f.status === 'listed').map((f) => f.text)]
   return (
@@ -52,7 +53,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           <Pair label="English">{entry.target_term}</Pair>
         </dl>
         <div className="flex shrink-0 gap-2">
-          <button type="button" disabled={p.busy} onClick={p.onEdit} className={BTN}>Edit</button>
+          <button type="button" disabled={p.busy || noteTyped} onClick={p.onEdit} className={BTN}>Edit</button>
           <ConfirmDelete key={entry.id} disabled={p.busy} onConfirm={p.onDelete} />
         </div>
       </div>
@@ -66,7 +67,8 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
         <EntryForms
           key={entry.id} // typed when-notes belong to one entry
           slug={p.slug} entry={entry} forms={p.forms} focusForm={p.focus.form} busy={p.busy}
-          onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm} onDirtyChange={p.onDirtyChange}
+          onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm}
+          onDirtyChange={(dirty) => { setNoteTyped(dirty); p.onDirtyChange(dirty) }}
         />
       ) : (
         <section className="mt-7">

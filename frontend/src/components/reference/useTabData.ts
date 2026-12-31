@@ -130,10 +130,10 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   }
 }
 
-/** While re-reading, an item that no longer resolves keeps the row shown before the write, not a fallback. */
-export function useHeldRow<R>(linked: R | null, fallback: R | null, rereading: boolean): R | null {
+/** While `hold` (a re-read is out, or the detail holds unsaved text), an item that no longer resolves keeps the row shown before, not a fallback. */
+export function useHeldRow<R>(linked: R | null, fallback: R | null, hold: boolean): R | null {
   const [held, setHeld] = useState<R | null>(null)
-  const shown = rereading ? (linked ?? held) : (linked ?? fallback)
-  if (!rereading && held !== shown) setHeld(shown)
+  const shown = hold ? (linked ?? held) : (linked ?? fallback)
+  if (!hold && held !== shown) setHeld(shown)
   return shown
 }

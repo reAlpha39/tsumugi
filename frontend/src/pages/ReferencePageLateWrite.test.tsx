@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { entry } from '../components/reference/entryFixtures'
+import { entry, pendingForm } from '../components/reference/entryFixtures'
 import { referencePath } from '../components/reference/referenceUrl'
 import * as api from '../services/api'
 import { deferred } from '../test/deferred'
@@ -27,10 +27,7 @@ beforeEach(() => {
 
 const goTo = (label: string) => userEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: label }))
 
-/** Glossary with an Accept the server has not answered yet; `land` lets the answer in and waits until the page has dealt with it. */
-async function acceptSlowly() {
-  const answer = deferred<Proposal>()
-  vi.spyOn(api, 'acceptProposal').mockReturnValue(answer.promise)
+function renderPages(item: string) {
   const refresh = vi.fn()
   const shell = (
     <>
@@ -44,13 +41,21 @@ async function acceptSlowly() {
   )
   const router = createMemoryRouter(
     [{ path: '/p/:slug', element: shell, children: [{ path: 'reference', element: <ReferencePage slug="s" /> }] }],
-    { initialEntries: ['/p/s/reference?tab=glossary&item=p6'] },
+    { initialEntries: [`/p/s/reference?tab=glossary&item=${item}`] },
   )
   render(<RouterProvider router={router} />)
+  return { refresh, address: () => router.state.location.search }
+}
+
+/** Glossary with an Accept the server has not answered yet; `land` lets the answer in and waits until the page has dealt with it. */
+async function acceptSlowly() {
+  const answer = deferred<Proposal>()
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(answer.promise)
+  const { refresh, address } = renderPages('p6')
   await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
   expect(api.acceptProposal).toHaveBeenCalledOnce()
   return {
-    address: () => router.state.location.search,
+    address,
     land: async () => {
       refresh.mockClear() // the move itself also re-reads the project
       await act(async () => answer.resolve(accepted))
@@ -81,4 +86,26 @@ test('an Accept that lands while the user types on another page keeps the text a
   await goTo('Audit')
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
   expect(address()).toBe('?tab=style-guide')
+})
+
+test('keeping one new form moves on without a question, and the when-note typed for another still asks', async () => {
+  const [patron, customer] = [pendingForm(92, 'patron'), pendingForm(93, 'customer')]
+  serveWaiting({ forms: [patron, customer] }).getGlossary.mockResolvedValue([entry({ kind: 'flexible' })])
+  vi.spyOn(api, 'keepGlossaryForm').mockImplementation(async () => {
+    vi.mocked(api.getPendingForms).mockResolvedValue([customer])
+    return {} as never
+  })
+  const { address } = renderPages('f92')
+  await screen.findByRole('button', { name: 'Edit' })
+  const notes = () => screen.getAllByRole('textbox', { name: /When should this form be used/ })
+  await userEvent.type(notes()[0], 'in a shop')
+  await userEvent.type(notes()[1], 'at a till')
+  await userEvent.click(screen.getAllByRole('button', { name: 'Keep' })[0])
+  await waitFor(() => expect(notes()).toHaveLength(1))
+  expect(address()).toBe('?tab=glossary&item=e7')
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(notes()[0]).toHaveValue('at a till')
+  await goTo('Audit')
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(address()).toBe('?tab=glossary&item=e7')
 })

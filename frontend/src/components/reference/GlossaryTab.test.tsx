@@ -689,3 +689,48 @@ test('the fields wait while the entry is saved, and a refused save gives them ba
   await vi.waitFor(() => expect(screen.getByLabelText('English')).toBeEnabled())
   expect(screen.getByLabelText('English')).toHaveValue('cafeXYZ')
 })
+
+// A when-note typed for a new form lives in the open entry: whatever replaces that entry would drop it.
+const withNewForms = (...forms: PendingForm[]) =>
+  mockApi([{ ...entry(7, '常連さん', 'regular'), kind: 'flexible' }, entry(8, 'カフェ', 'cafe')], [], forms)
+const notes = () => screen.getAllByRole('textbox', { name: /When should this form be used/ })
+
+test('Add term and Edit wait while a when-note is typed, and come back when it is cleared', async () => {
+  withNewForms(pendingForm(92, 'patron'))
+  renderTab('/p/s/reference?item=e7')
+  await screen.findByRole('button', { name: 'Edit' })
+  await userEvent.type(notes()[0], 'in a shop')
+  expect(screen.getByRole('button', { name: 'Add term' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  await userEvent.clear(notes()[0])
+  expect(screen.getByRole('button', { name: 'Add term' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled()
+})
+
+test('a typed when-note stays while the search leaves its entry out', async () => {
+  withNewForms(pendingForm(92, 'patron'))
+  renderTab()
+  await screen.findByRole('button', { name: 'Edit' })
+  await userEvent.type(notes()[0], 'in a shop')
+  await userEvent.type(screen.getByRole('searchbox'), 'cafe')
+  expect(screen.queryByRole('button', { name: /^常連さん/ })).not.toBeInTheDocument()
+  expect(notes()[0]).toHaveValue('in a shop')
+})
+
+test('an edited proposal that is accepted gives way to its entry', async () => {
+  const p = proposal(5, '先輩', 'senior')
+  const get = mockApi([entry(8, 'カフェ', 'cafe')], [p])
+  vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+    get.mockResolvedValue([entry(8, 'カフェ', 'cafe'), entry(12, '先輩', 'seniorX')])
+    vi.mocked(api.getProposals).mockResolvedValue(proposalsOut([]))
+    return acceptedOf(p, 12)
+  })
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit, then accept' }))
+  expect(screen.getByRole('button', { name: 'Add term' })).toBeEnabled() // nothing typed yet
+  await userEvent.type(screen.getByLabelText('English'), 'X')
+  expect(screen.getByRole('button', { name: 'Add term' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Add term' })).toBeEnabled()
+})

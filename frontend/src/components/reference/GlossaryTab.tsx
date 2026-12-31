@@ -55,6 +55,10 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   // `id` null is a new term; `item` is the ?item= it was opened on, so moving elsewhere closes it.
   const [edit, setEdit] = useState<{ id: number | null; item: string | null } | null>(null)
   if (edit && edit.item !== url.item) setEdit(null)
+  // The row whose detail holds unsaved text (a when-note, an edited proposal), and the ?item= it was typed on.
+  const [typed, setTyped] = useState<{ id: string | null; item: string | null } | null>(null)
+  // Leaving the item for the list gives the text up; the page has asked.
+  const typedIn = typed && (url.item !== null || typed.item === null) ? typed : null
   const loadSources = useSourcesLoader()
   const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildGlossaryRows(next)), onChanged,
@@ -63,10 +67,14 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const rows = useMemo(() => (sources ? buildGlossaryRows(sources) : null), [sources])
   const shown = useMemo(() => (rows ? filterGlossaryRows(rows, filter, query) : null), [rows, filter, query])
   // A stale ?item= (a link, or Back after the item was settled) reads as no item; the URL is left alone.
-  const linkedRow = rows ? findRow(rows, url.item) : null
+  const linkedRow = rows ? findRow(rows, url.item) ?? findRow(rows, typedIn?.id ?? null) : null
   const fallbackId = shown?.waiting[0]?.id ?? shown?.live[0]?.id ?? null
-  const shownRow = useHeldRow(linkedRow, rows ? findRow(rows, fallbackId) : null, rereading)
+  const shownRow = useHeldRow(linkedRow, rows ? findRow(rows, fallbackId) : null, rereading || typedIn !== null)
   const shownId = shownRow?.id ?? null
+  const reportTyped = (dirty: boolean) => {
+    setTyped(dirty ? { id: shownId, item: url.item } : null)
+    onDirtyChange(dirty)
+  }
   useAssistantFocus({ proposal_id: shownRow?.kind === 'proposal' ? shownRow.proposal.id : undefined })
 
   /** The row to open once `row` leaves Waiting: the next waiting row, else the one before, else the first live row. */
@@ -82,7 +90,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
       () => leave(row.id, () => acceptProposal(slug, row.proposal.id, edit)),
       (out) => {
         const entryId = out.kind === 'glossary' ? out.payload.live?.entry?.id : undefined
-        onDirtyChange(false) // before setItem: the page's guard reads this at once
+        reportTyped(false) // before setItem: the page's guard reads this at once
         if (entryId === undefined) return url.setItem(next)
         markArrived([`e${entryId}`])
         url.setItem(`e${entryId}`)
@@ -92,7 +100,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   const rejectRow = (row: Extract<GlossaryRow, { kind: 'proposal' }>) => {
     const next = nextAfter(row)
     return act('Rejected.', () => leave(row.id, () => rejectProposal(slug, row.proposal.id)), () => {
-      onDirtyChange(false)
+      reportTyped(false)
       url.setItem(next)
     })
   }
@@ -103,6 +111,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
     if (url.item !== item) return
     onDirtyChange(false) // before setItem: the page's guard reads this at once
     url.setItem(`e${entryId}`)
+    onDirtyChange(typedIn !== null) // another form's when-note may still be typed; the re-read clears this one's
   }
   const keepForm = (form: PendingForm, whenNote: string) =>
     act('Form kept.', () => keepGlossaryForm(slug, form.id, { when_note: whenNote.trim() }), toEntry(`f${form.id}`, form.entry_id))
@@ -125,7 +134,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
       },
     )
   const deleteEntry = (entry: GlossaryOut) => act('Term deleted.', () => deleteGlossaryEntry(slug, entry.id), () => {
-    onDirtyChange(false) // before setItem: the page's guard reads this at once
+    reportTyped(false) // before setItem: the page's guard reads this at once
     url.setItem(null)
   })
   const formsChanged = () => {
@@ -158,7 +167,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddTerm={() => setEdit({ id: null, item: url.item })}
-            addDisabled={!!edit || detailBusy}
+            addDisabled={!!edit || detailBusy || typedIn !== null}
           />
         </div>
         <section aria-label="Glossary detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || edit ? '' : 'max-[720px]:hidden'}`}>
@@ -193,7 +202,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onRollBack={rollBack}
               onEdit={() => setEdit({ id: entryRow.entry.id, item: url.item })}
               onDelete={() => deleteEntry(entryRow.entry)}
-              onDirtyChange={onDirtyChange}
+              onDirtyChange={reportTyped}
             />
           ) : shownRow?.kind === 'proposal' ? (
             <ProposalView
@@ -206,7 +215,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onReject={() => rejectRow(shownRow)}
               onRestore={() => restoreRow(shownRow)}
               onOpenEntry={(id) => url.setItem(`e${id}`)}
-              onDirtyChange={onDirtyChange}
+              onDirtyChange={reportTyped}
             />
           ) : null}
         </section>
