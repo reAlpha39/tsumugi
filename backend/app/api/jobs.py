@@ -120,7 +120,7 @@ def _files(db: Session, job: Job) -> list[dict]:
         total = stage_files.get(path, 0)
         out.append({"path": path, "total": total, "processed": min(processed.get(path, 0), total)})
     if place := {path: n for n, path in enumerate(summary.get("stage_order") or [])}:
-        # first the files the stage finished before a Stop, last those with nothing to do in it
+        # first a file the saved order lacks (a run from before 2026-12-31), last those with nothing to do in it
         out.sort(key=lambda file: place.get(file["path"], -1 if file["total"] else len(place)))
     return out
 

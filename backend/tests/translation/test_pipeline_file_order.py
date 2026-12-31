@@ -132,14 +132,15 @@ def continued_fluency(ctx, make_job_ctx, files, answered) -> int:
     return job_id
 
 
-def test_a_continued_stage_goes_by_the_lines_still_to_do(ctx, make_job_ctx):
-    files, runner = add_files(ctx, [12, 5], **DRAFTED), FakeFluencyRunner()
-    job_id = continued_fluency(ctx, make_job_ctx, files, files[0][:10])
+def test_a_continued_stage_goes_by_the_whole_file_not_by_what_is_left(ctx, make_job_ctx):
+    """A long file that was nearly done at the Stop goes on first, so the Files list stays in order of length."""
+    files, runner = add_files(ctx, [5, 7, 12], **DRAFTED), FakeFluencyRunner()
+    job_id = continued_fluency(ctx, make_job_ctx, files, files[2][:10])
 
     run_stage(ctx, job_id, "fluency", runner)
 
-    assert started(runner, files) == [1, 0]
-    assert sorted(i for request in runner.requests for i in request.line_ids) == files[0][10:] + files[1]
+    assert started(runner, files) == [2, 1, 0]
+    assert sorted(i for request in runner.requests for i in request.line_ids) == files[0] + files[1] + files[2][10:]
 
 
 def test_the_chunks_of_a_file_stay_in_order(ctx, make_job_ctx):
@@ -179,6 +180,14 @@ def test_the_run_saves_the_order_it_hands_files_out_in(ctx, make_job_ctx):
     assert saved_order(ctx, job_id) == ["f3.ks", "f1.ks", "f2.ks", "f0.ks"]
 
 
+def test_a_continued_stage_saves_every_file_by_its_length(ctx, make_job_ctx):
+    """f1 was done at the Stop and f3 nearly: neither leaves its place."""
+    files = add_files(ctx, [5, 7, 3, 12], **DRAFTED)
+    job_id = continued_fluency(ctx, make_job_ctx, files, files[1] + files[3][:10])
+    run_stage(ctx, job_id, "fluency", FakeFluencyRunner())
+    assert saved_order(ctx, job_id) == ["f3.ks", "f1.ks", "f0.ks", "f2.ks"]
+
+
 def test_a_later_stage_in_story_order_clears_the_saved_order(ctx, make_job_ctx):
     add_files(ctx, [3, 5])
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
@@ -204,4 +213,4 @@ def test_a_file_that_only_shares_an_autofix_call_is_in_the_saved_order(ctx, make
     add_files(ctx, [2, 3], **BROKEN)
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     run_stage(ctx, job_id, "autofix", FakeRunner())
-    assert saved_order(ctx, job_id) == ["f0.ks", "f1.ks"]  # one call: f0's lines, then f1's
+    assert saved_order(ctx, job_id) == ["f1.ks", "f0.ks"]  # one call: f0's lines, then f1's

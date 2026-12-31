@@ -494,7 +494,7 @@ def _begin(
                                              f"Read-through: {what if lines else 'no line to read'}", STAGE,
                                              chunks=[], continued=continued)
             order = [path for path in reading_order(routes, paths) if path in job.summary["stage_files"]]
-            job.summary = {**job.summary, "stage_order": order}  # for the Files list, as `_save_order` does
+            job.summary = {**job.summary, "stage_order": order}  # for the Files list, as `_longest_first` does
             db.commit()
         else:
             job.summary = {**job.summary, STAGE: {"selected": len(continued.answered) if continued else 0}}

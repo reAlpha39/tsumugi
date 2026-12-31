@@ -8,10 +8,10 @@ A stage gives each file to one worker from start to end, and hands the files out
 
 ## What it does
 
-- **Order.** `pipeline._run` hands the files to its worker pool by the number of lines they still have to do in the stage, most first. Files of equal size keep id order. This holds for Draft, Review, Fluency, Auto-fix, Re-review and Escalate.
+- **Order.** `pipeline._run` hands the files to its worker pool by the number of lines they have in the stage, most first. A continued run counts the lines done before the Stop too (2026-12-31; it went by the lines left, which put a long file that was nearly done at the bottom of the list). Files of equal size keep id order. This holds for Draft, Review, Fluency, Auto-fix, Re-review and Escalate.
 - **Files list.** The Pipeline page lists the files in the order the stage hands them out, so done and running files sit above the waiting ones and the list opens at the right place.
   - The run saves that order when the stage starts (`summary["stage_order"]`); the list does not guess it from the sizes.
-  - In a continued run, files the stage finished before the Stop come first. Files with nothing to do in the stage come last.
+  - In a continued run, files the stage finished before the Stop keep their place by length (2026-12-31). Files with nothing to do in the stage come last.
   - A completed run lists its files in the order of its routes, those on no route last, and without Read-through by file id. Read-through saves the order of its routes too (2026-12-31).
 
 ## What does not change
