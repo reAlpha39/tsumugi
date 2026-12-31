@@ -67,11 +67,11 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
     return () => clearInterval(timer)
   }, [polling])
 
-  // The sidebar follows the counts.
+  // The sidebar follows the counts, and a move between the pages reads them again: the path stays, so the shell would not.
   const tabsKey = state ? JSON.stringify(state.tabs) : null
   useEffect(() => {
     if (tabsKey !== null) refreshRef.current()
-  }, [tabsKey])
+  }, [tabsKey, view])
 
   useAssistantChanges(() => setChangeKey((k) => k + 1))
 

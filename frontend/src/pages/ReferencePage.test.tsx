@@ -164,7 +164,7 @@ describe('ReferencePage', () => {
     expect(title()).toBe('Reference')
   })
 
-  test('a move to another page reads the state again, and new counts refresh the shell', async () => {
+  test('a move to another page reads the state and the project again, and new counts refresh the shell once more', async () => {
     const get = vi
       .spyOn(api, 'getReferenceState')
       .mockResolvedValueOnce(state())
@@ -175,8 +175,21 @@ describe('ReferencePage', () => {
     expect(get).toHaveBeenCalledTimes(1)
     refresh.mockClear()
     await goTo('Audit')
-    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2)) // the move, then the new counts
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  test('the first load refreshes the shell once, and so does a move that brings the same counts', async () => {
+    const get = vi.spyOn(api, 'getReferenceState').mockImplementation(async () => state())
+    const refresh = vi.fn()
+    renderPage('/p/s/reference', refresh)
+    await screen.findByRole('button', { name: 'Accept 2 waiting' })
+    await act(async () => {})
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await goTo('Audit')
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(refresh).toHaveBeenCalledTimes(2)
   })
 
   const cardTitles = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
