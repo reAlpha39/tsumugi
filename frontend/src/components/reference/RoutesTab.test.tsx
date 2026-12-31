@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { ReferencePage } from '../../pages/ReferencePage'
@@ -569,6 +569,27 @@ describe('Link routes', () => {
     await userEvent.dblClick(button('Link routes'))
     expect(button('Stop')).toBeInTheDocument()
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  test.each(['Enter', ' '])('holding %j starts one check and stops none, and the next press stops it', async (key) => {
+    const start = answers({ done: false })
+    const stop = vi.spyOn(api, 'stopOrderCheck').mockResolvedValue({ stopped: true })
+    await renderPage()
+    const link = button('Link routes')
+    act(() => link.focus())
+    await userEvent.keyboard(`{${key}>6/}`)
+    expect(button('Stop')).toBe(link)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(stop).not.toHaveBeenCalled()
+    await userEvent.keyboard(`{${key}>6/}`)
+    expect(button('Link routes')).toBe(link)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  test('holding Tab goes past the button', async () => {
+    await renderPage()
+    expect(fireEvent.keyDown(button('Link routes'), { key: 'Tab', repeat: true })).toBe(true) // not prevented
   })
 
   test('the focus stays on the button when a check ends by itself', async () => {

@@ -180,6 +180,7 @@ function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
         {...off(!isChecking && (busy || draft.length < 2))}
         ref={checkRef}
         className={`${isChecking ? dangerButton : secondaryButton} min-w-[92px]`}
+        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault() }} // held, it would start and stop over and over
         onClick={(event) => {
           if (event.detail > 1) return // the second click of a double-click would stop the check
           if (isChecking) stopCheck()
