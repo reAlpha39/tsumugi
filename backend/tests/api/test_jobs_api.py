@@ -1701,3 +1701,27 @@ def test_a_job_detail_carries_its_kind(client, project_slug, ctx_for):
     other = add_job(ctx, options={})
     assert client.get(f"/api/projects/{project_slug}/jobs/{audit}").json()["kind"] == "audit"
     assert client.get(f"/api/projects/{project_slug}/jobs/{other}").json()["kind"] is None
+
+
+def test_pipeline_routes_answers_routes_and_counts(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/pipeline/routes"
+    with db_for(project_slug) as db:
+        [file_id] = [row.id for row in db.query(ScriptFile)]
+    count = {"id": file_id, "left": 7, "review": 0, "polish": 0, "both": 0, "blocks": True}
+    assert client.get(url).json() == {"routes": [], "route_review": False, "scripts": [count]}
+
+    routes = [{"name": "Aki", "before": [], "scripts": [file_id]}]
+    with db_for(project_slug) as db:
+        row = db.query(Project).one()
+        row.routes, row.route_review = routes, True
+        db.commit()
+    assert client.get(url).json() == {"routes": routes, "route_review": True, "scripts": [count]}
+
+
+def test_pipeline_routes_is_open_to_the_lan_and_needs_a_session(app, lan_client, project_slug):
+    from fastapi.testclient import TestClient
+
+    base = "http://127.0.0.1:8765"
+    url = f"/api/projects/{project_slug}/pipeline/routes"
+    assert TestClient(app, base_url=base, headers={"Origin": base}).get(url).status_code == 401
+    assert lan_client.get(url).status_code == 200

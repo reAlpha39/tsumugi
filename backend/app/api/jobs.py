@@ -31,6 +31,7 @@ from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
 from app.translation.pipeline import is_guarded, run_job, run_pipeline, runner_for
 from app.translation.route_select import stages_with_lines
+from app.translation.run_counts import script_counts
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -318,6 +319,18 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
 @router.post("/pipeline", status_code=201)
 def start_pipeline(body: RunIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return _start(request, ctx, body, pipeline=True)
+
+
+@router.get("/pipeline/routes")
+def pipeline_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """What the Run pipeline popup lists. Routes and numbers in one answer, so it never mixes them with older ones."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        return {
+            "routes": project.routes or [],
+            "route_review": project.route_review,
+            "scripts": script_counts(db, project),
+        }
 
 
 @router.post("/jobs", status_code=201)
