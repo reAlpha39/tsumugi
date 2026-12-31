@@ -117,6 +117,13 @@ test('during a live audit the Reference card shows its own pill and start', () =
   expect(rows('Last Reference run')).toEqual([['Started', formatRun(job)], ['Proposed', '1']])
 })
 
+test('a live run keeps its own pill while the audit is live too', () => {
+  const job = prepareJob({ ...live, chunks_done: 3, chunks_total: 12, summary })
+  cards({ job, audit_job: audit({ status: 'cancelled', finished_at: null }) })
+  expect(card('Reference run').getByText('Running')).toBeInTheDocument()
+  expect(rows('Reference run').map(([label]) => label)).toEqual(['Started', 'Batch', 'Runner', 'Proposed so far'])
+})
+
 test('a job with an empty summary and no runner has neither row', () => {
   cards({ job: prepareJob({ summary: {} }), audit_job: audit() })
   expect(rows('Last Reference run')).toEqual([])

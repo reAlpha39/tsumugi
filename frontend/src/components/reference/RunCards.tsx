@@ -64,7 +64,7 @@ export function RunCards({ slug, state }: { slug: string; state: ReferenceState 
         {jobCard({
           job,
           // During an audit the page's pill is the audit's.
-          withStatus: auditLive && !isLive(job),
+          withStatus: auditLive,
           figure: (live) => [live ? 'Proposed so far' : 'Proposed', job?.summary.proposed],
         })}
       </HomeCard>
