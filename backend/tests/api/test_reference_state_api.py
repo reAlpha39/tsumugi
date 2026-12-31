@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from app import reference_counts
 from app.db.models import Proposal
 
 
@@ -8,6 +9,14 @@ def test_state_route_returns_jobs_tabs_and_counts(client, project_slug):
     assert set(body) == {"job", "audit_job", "tabs", "in_use", "accept_all", "reject_all", "declined"}
     assert set(body["tabs"]) == {"glossary", "characters", "style_guide", "audit"}
     assert set(body["in_use"]) == {"glossary", "characters", "auto_named", "style_guide_chars", "style_guide_max", "routes", "route_scripts"}
+
+
+def test_state_counts_once(client, project_slug, monkeypatch):
+    # polled every 2 s during a run
+    counted = []
+    monkeypatch.setattr(reference_counts, "unassigned_speakers", lambda *_args, **_kwargs: counted.append(1) or [])
+    assert client.get(f"/api/projects/{project_slug}/reference/state").status_code == 200
+    assert len(counted) == 1
 
 
 def test_project_out_carries_reference_waiting(client, project_slug):

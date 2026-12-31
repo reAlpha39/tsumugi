@@ -8,7 +8,7 @@ from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Propo
 from app.proposals import OPEN_STATUSES
 
 _PROPOSAL_KINDS = ("glossary", "character", "style_guide", "audit", "family_name", "identity", "context")
-_TABS = ("glossary", "characters", "style_guide", "audit")
+TABS = ("glossary", "characters", "style_guide", "audit")
 
 
 def reference_counts(db: Session) -> dict:
@@ -42,7 +42,7 @@ def reference_counts(db: Session) -> dict:
 
 def reference_waiting(db: Session) -> dict[str, int]:
     counts = reference_counts(db)
-    return {tab: counts[tab] for tab in _TABS}
+    return {tab: counts[tab] for tab in TABS}
 
 
 def reference_in_use(db: Session) -> dict[str, int]:

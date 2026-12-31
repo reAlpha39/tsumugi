@@ -10,6 +10,8 @@ import {
 } from './assistantContext'
 import { cursorOf, upsertMessages } from './chatModel'
 import { showError } from '../common/toast'
+import { REFERENCE_PAGES } from '../reference/referencePages'
+import { referenceView } from '../reference/referenceUrl'
 
 const OPEN_KEY = 'tsumugi.assistant.open'
 
@@ -30,8 +32,12 @@ function writeOpen(open: boolean) {
 }
 
 /** The name of the page after `/p/<slug>/` (the label the panel and the model's context line use), when the panel knows it. */
-function pageOf(pathname: string): string | undefined {
+function pageOf(pathname: string, search: string): string | undefined {
   const segment = /^\/p\/[^/]+\/([^/]+)/.exec(pathname)?.[1]
+  if (segment === 'reference') {
+    const view = referenceView(new URLSearchParams(search)) // its pages share one path
+    return REFERENCE_PAGES.find(({ key }) => key === view)?.label ?? PAGE_LABELS.reference
+  }
   return segment && segment in PAGE_LABELS ? PAGE_LABELS[segment] : undefined
 }
 
@@ -47,7 +53,7 @@ interface View {
  * applied, so a slow read cannot bring back a turn that ended or rows that were cleared.
  */
 export function AssistantProvider({ slug, children }: { slug: string; children: ReactNode }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const [view, setView] = useState<View>({ slug, chat: null, messages: [] })
   const viewRef = useRef(view)
   const [open, setOpenState] = useState(readOpen)
@@ -140,7 +146,8 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
     const given = Object.entries(next).filter(([, id]) => id !== undefined)
     setFocusState(Object.fromEntries(given))
   }, [])
-  const context = useMemo<PageContext>(() => ({ page: pageOf(pathname), ...focus }), [pathname, focus])
+  const page = pageOf(pathname, search)
+  const context = useMemo<PageContext>(() => ({ page, ...focus }), [page, focus])
 
   // One action at a time shows `busy`; its failure shows as a toast (a 409 carries the server's sentence) and returns `false`.
   const act = useCallback(async (call: (gen: number, after: number) => Promise<void>) => {

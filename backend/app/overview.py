@@ -1,4 +1,4 @@
-"""The Overview page's progress, waiting, last run, and files sections (read-only)."""
+"""The Overview page's progress, waiting, last run and files sections (read-only)."""
 
 from collections import defaultdict
 from pathlib import Path

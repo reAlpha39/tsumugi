@@ -33,7 +33,7 @@ from app.proposals import (
 )
 from app.qc.recheck import recheck_terms
 from app.queries import latest_audit_job, latest_prepare_job
-from app.reference_counts import reference_counts, reference_in_use, reference_waiting
+from app.reference_counts import TABS, reference_counts, reference_in_use
 from app.routes import StoryRoute, check_routes
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
@@ -435,7 +435,7 @@ def get_reference_state(ctx: ProjectContext = Depends(project_ctx)) -> dict:
         return {
             "job": _job_out(job) if job is not None else None,
             "audit_job": _job_out(audit_job) if audit_job is not None else None,
-            "tabs": reference_waiting(db),
+            "tabs": {tab: counts[tab] for tab in TABS},
             "in_use": reference_in_use(db),
             "accept_all": counts["accept_all"],
             "reject_all": counts["reject_all"],
