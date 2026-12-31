@@ -638,7 +638,7 @@ describe('glossary lines by term', () => {
     show()
     const reason = (key: string) => ({ kind: 'qc' as const, label: 'Glossary', message: `Glossary: ${key} should be X`, rule: 'GLOSSARY_CONSISTENCY', key, severity: 'warning' as const })
     vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id, { reasons: [reason('兄さん'), reason('縁側'), reason('許嫁')] }))
-    expect(await screen.findByRole('link', { name: 'Open in Glossary: 許嫁' })).toHaveAttribute('href', '/p/s/reference?item=e8')
+    expect(await screen.findByRole('link', { name: 'Open in Glossary: 許嫁' })).toHaveAttribute('href', '/p/s/reference?tab=glossary&item=e8')
     expect(screen.getByRole('link', { name: 'Open in Characters: 兄さん' })).toHaveAttribute('href', '/p/s/reference?tab=characters&item=e7')
     expect(screen.queryByRole('link', { name: /縁側/ })).not.toBeInTheDocument()
   })

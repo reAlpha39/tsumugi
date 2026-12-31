@@ -1,6 +1,7 @@
 import { FolderOpen, Menu, MessageSquare, Settings, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { NavLink } from 'react-router'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Link, NavLink } from 'react-router'
+import { revealTab } from '../common/revealTab'
 import { AgyUsage } from './AgyUsage'
 import { ThemeSwitch } from './ThemeSwitch'
 
@@ -9,10 +10,13 @@ export interface NavItem {
   label: string
   icon: LucideIcon
   count?: number
+  /** Set when the path alone cannot say whether the item is current. */
+  isActive?: boolean
+  pages?: NavItem[]
 }
 
-const rowClass = ({ isActive }: { isActive: boolean }) =>
-  `flex h-10 items-center gap-3 rounded-control px-3 text-body ${isActive ? 'bg-indigo-tint font-medium text-indigo' : 'text-ink hover:bg-paper'}`
+const rowClass = ({ isActive }: { isActive: boolean }, size = 'h-10') =>
+  `flex ${size} shrink-0 items-center gap-3 rounded-control px-3 text-body ${isActive ? 'bg-indigo-tint font-medium text-indigo' : 'text-ink hover:bg-paper'}`
 
 interface NavDrawerProps {
   slug: string
@@ -27,13 +31,33 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    if (open && !dialog.current?.open) dialog.current?.showModal()
+    if (!open || dialog.current?.open) return
+    dialog.current?.showModal()
+    // Only now: while the dialog is closed nothing in it has a place to scroll to.
+    revealTab(dialog.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? null)
   }, [open])
   const close = () => dialog.current?.close() // the dialog's close event clears `open`
   // The assistant covers the whole page on a phone, so going to a page closes it too.
   const leave = () => {
     if (assistant?.open) assistant.toggle()
     close()
+  }
+
+  const row = ({ to, label, icon: Icon, count, isActive }: NavItem, size?: string) => {
+    const content = (
+      <>
+        <Icon size={16} aria-hidden="true" />
+        <span className="flex-1">{label}</span>
+        {count && count > 0 ? (
+          <span className="min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">{count}</span>
+        ) : null}
+      </>
+    )
+    return isActive === undefined ? (
+      <NavLink key={to} to={to} onClick={leave} className={(state) => rowClass(state, size)}>{content}</NavLink>
+    ) : (
+      <Link key={to} to={to} onClick={leave} aria-current={isActive ? 'page' : undefined} className={rowClass({ isActive }, size)}>{content}</Link>
+    )
   }
 
   return (
@@ -55,16 +79,15 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
       >
         <div className="flex h-full flex-col">
           <p className="truncate px-4 py-4 text-pane font-semibold">{title}</p>
-          <nav aria-label="Project pages" className="flex flex-col gap-0.5 px-2">
-            {items.map(({ to, label, icon: Icon, count }) => (
-              <NavLink key={to} to={to} onClick={leave} className={rowClass}>
-                <Icon size={16} aria-hidden="true" />
-                <span className="flex-1">{label}</span>
-                {count && count > 0 ? (
-                  <span className="min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">{count}</span>
-                ) : null}
-              </NavLink>
-            ))}
+          <nav aria-label="Project pages" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
+            {items.map((item) => item.pages ? (
+              <Fragment key={item.to}>
+                {row(item)}
+                <div role="group" aria-label="Reference pages" className="flex shrink-0 flex-col gap-0.5">
+                  {item.pages.map((page) => row(page, 'ml-7 h-9'))}
+                </div>
+              </Fragment>
+            ) : row(item))}
             {assistant && (
               <button type="button" aria-pressed={assistant.open} onClick={() => { assistant.toggle(); close() }} className={`${rowClass({ isActive: assistant.open })} w-full text-left`}>
                 <MessageSquare size={16} aria-hidden="true" />

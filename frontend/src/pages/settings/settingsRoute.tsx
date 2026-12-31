@@ -23,7 +23,7 @@ export const settingsRoute = (
     <Route path="style-guide" element={<MovedToReference search="?tab=style-guide" />} />
     <Route path="prompts" element={<PromptsPage />} />
     <Route path="characters" element={<MovedToReference search="?tab=characters" />} />
-    <Route path="glossary" element={<MovedToReference search="" />} />
+    <Route path="glossary" element={<MovedToReference search="?tab=glossary" />} />
     <Route path="speakers" element={<MovedToReference search="?tab=characters&filter=unnamed" />} />
     <Route path="runners" element={<RunnersPage />} />
     <Route path="assistant" element={<AssistantPage />} />

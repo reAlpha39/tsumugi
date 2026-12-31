@@ -35,7 +35,8 @@ const errorMessage = (err: unknown, fallback: string) =>
   err instanceof ApiError && err.detail ? err.detail : err instanceof Error ? err.message : fallback
 
 export function ReferencePage({ slug }: { slug: string }): JSX.Element {
-  const { tab, setTab } = useReferenceUrl()
+  const { view, setTab } = useReferenceUrl()
+  const tab = view === 'home' ? 'glossary' : view
   const [state, setState] = useState<ReferenceState | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)

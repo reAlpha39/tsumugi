@@ -134,7 +134,7 @@ describe('ReferencePage', () => {
     await userEvent.keyboard('{End}')
     expect(router.state.location.search).toBe('?tab=routes')
     await userEvent.keyboard('{Home}')
-    expect(router.state.location.search).toBe('')
+    expect(router.state.location.search).toBe('?tab=glossary')
   })
 
   test('while a run is active the state is read again every 2 seconds and stops when it ends', async () => {

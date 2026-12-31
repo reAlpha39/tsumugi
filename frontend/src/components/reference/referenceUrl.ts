@@ -26,7 +26,19 @@ export interface TabProps {
 
 const isTab = (value: string | null): value is TabKey => TABS.some((t) => t === value)
 
-/** `?tab=characters&filter=waiting&item=e12`; `tab=glossary` and `filter=all` are left out. */
+export type ReferenceView = 'home' | TabKey
+
+/** Which page an address means. `item` or `filter` without a `tab` is an old Glossary link. */
+export function referenceView(params: URLSearchParams): ReferenceView {
+  const tab = params.get('tab')
+  if (tab !== null) return isTab(tab) ? tab : 'home'
+  return params.get('item') || params.get('filter') ? 'glossary' : 'home'
+}
+
+export const referencePath = (slug: string, view: ReferenceView): string =>
+  `/p/${slug}/reference${view === 'home' ? '' : `?tab=${view}`}`
+
+/** `?tab=characters&filter=waiting&item=e12`; `filter=all` is left out. */
 export function useReferenceUrl() {
   const [params, setParams] = useSearchParams()
   // The committed params, and the params just written, which count only until the end of the tick: two updates
@@ -50,20 +62,21 @@ export function useReferenceUrl() {
   function set(key: string, value: string | null, keep: string[]) {
     const next = new URLSearchParams()
     for (const k of keep) {
-      const v = current.current.get(k)
-      if (v !== null && (k !== 'tab' || isTab(v))) next.set(k, v)
+      // The page is written out, so dropping the `item` or `filter` that implied it does not leave it.
+      const view = k === 'tab' ? referenceView(current.current) : null
+      const v = view === null ? current.current.get(k) : view === 'home' ? null : view
+      if (v !== null) next.set(k, v)
     }
     if (value) next.set(key, value)
     return next
   }
 
-  const rawTab = params.get('tab')
   const rawFilter = params.get('filter')
   return {
-    tab: isTab(rawTab) ? rawTab : ('glossary' as TabKey),
+    view: referenceView(params),
     filter: rawFilter && rawFilter !== 'all' ? rawFilter : null,
     item: params.get('item') || null,
-    setTab: (tab: TabKey) => write(set('tab', tab === 'glossary' ? null : tab, []), false),
+    setTab: (tab: TabKey) => write(set('tab', tab, []), false),
     setFilter: (filter: string | null) => write(set('filter', filter === 'all' ? null : filter, ['tab']), true),
     setItem: (item: string | null, opts: { replace?: boolean } = {}) =>
       write(set('item', item, ['tab', 'filter']), opts.replace ?? false),
