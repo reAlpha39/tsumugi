@@ -68,6 +68,14 @@ def _story_order(before: dict[str, list[str]]) -> list[str]:
     return list(order)
 
 
+def reading_order(routes: list[dict], paths: dict[int, str]) -> list[str]:
+    """The paths of the routes' scripts in the order Read-through starts them: every route that is ready, then those
+    that waited for them, where `_story_order` follows one branch to its end. A script that is gone is left out."""
+    scripts = {route["name"]: route["scripts"] for route in routes}
+    names = TopologicalSorter({route["name"]: route["before"] for route in routes}).static_order()
+    return [paths[script] for name in names for script in scripts[name] if script in paths]
+
+
 def read_before(routes: list[dict], name: str) -> list[dict]:
     """The routes a reader has read when this one starts, in story order: its "Read first", and what those read first."""
     by_name = {route["name"]: route for route in routes}

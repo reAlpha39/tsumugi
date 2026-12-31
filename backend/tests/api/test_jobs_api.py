@@ -8,7 +8,7 @@ import app.api.projects as projects_api
 from app.api.jobs import _events
 from app.core import proc as procs
 from app.core.config import RunnerConfig
-from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.db.models import AiResponse, Job, Line, Project, Revision, ScriptFile
 from app.qc.rules import apply_qc
 from app.translation.agy_runner import AgyRunner
 from app.translation.codex_runner import CodexRunner
@@ -844,6 +844,24 @@ def test_files_are_listed_in_the_order_the_stage_hands_them_out(client, project_
         jid = job.id
     files = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["files"]
     assert [file["path"] for file in files] == order
+
+
+def test_a_finished_run_lists_its_files_in_the_order_of_the_routes(client, project_slug, db_for):
+    """The files of a run are saved by id, which is the order of the import. A file on no route comes last, and a
+    script of a route that had nothing to do in the run is not in the list."""
+    with db_for(project_slug) as db:
+        scripts = {name: ScriptFile(relative_path=f"{name}.ks", source_sha256="x") for name in "abcde"}
+        db.add_all(scripts.values())
+        db.flush()
+        routes = [{"name": "Later", "before": ["Nana"], "scripts": [scripts["a"].id]},
+                  {"name": "Nana", "before": [], "scripts": [scripts[name].id for name in "deb"]}]
+        job = Job(stage="draft", status="done", runner={"name": "fake"}, scope={}, log=[],
+                  options={"pipeline": True, "routes": routes}, summary={"files": {f"{name}.ks": 4 for name in "abcd"}})
+        db.add(job)
+        db.commit()
+        jid = job.id
+    files = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["files"]
+    assert [file["path"] for file in files] == ["d.ks", "b.ks", "a.ks", "c.ks"]
 
 
 def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, project_slug, monkeypatch):

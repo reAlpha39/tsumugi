@@ -25,6 +25,7 @@ from app.db.models import AiResponse, Job, JobEvent, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
 from app.queries import LISTED_RUN, PIPELINE_RUN, latest_pipeline_job
+from app.routes import reading_order
 from app.run_strip import COMPLETED, strip_stages
 from app.translation.events import event_figures, runner_record
 from app.translation.runners import Runner, is_openrouter
@@ -89,7 +90,7 @@ def _stats(db: Session, job_id: int) -> dict:
 def _files(db: Session, job: Job) -> list[dict]:
     """Each file of the run with its progress through the stage running now, or the stage a stopped or failed run
     ended in, in the order that stage hands them out. A finished run, and a job from before `stage_files`, counts the
-    lines with any answer in the job, in story order."""
+    lines with any answer in the job, in the order of the run's routes, then by file id."""
     summary = job.summary or {}
     totals = summary.get("files", {})
     stage_files = summary.get("stage_files")
@@ -101,7 +102,11 @@ def _files(db: Session, job: Job) -> list[dict]:
     )
     if job.status in COMPLETED or not isinstance(stage_files, dict):
         processed = dict(answered.group_by(ScriptFile.relative_path))
-        return [{"path": path, "total": total, "processed": processed.get(path, 0)} for path, total in totals.items()]
+        routes = (job.options or {}).get("routes") or []
+        paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all()) if routes else {}
+        story = [path for path in reading_order(routes, paths) if path in totals]
+        return [{"path": path, "total": totals[path], "processed": processed.get(path, 0)}
+                for path in dict.fromkeys([*story, *totals])]
     processed = dict(
         answered.filter(
             AiResponse.id > summary.get("stage_after", 0), AiResponse.stage.notin_(("judge", "rereview_check"))

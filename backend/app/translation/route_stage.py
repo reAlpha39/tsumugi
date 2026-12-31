@@ -23,7 +23,7 @@ from app.db.models import AiResponse, Job, Line, Project, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import ProjectContext, parser_config
 from app.queries import line_id_in
-from app.routes import read_before
+from app.routes import read_before, reading_order
 from app.semantic_macros import with_semantic_rules
 from app.translation import pipeline
 from app.translation.agy_runner import AgyRunner
@@ -490,6 +490,9 @@ def _begin(
             pipeline._prepare_pipeline_stage(db, job, STAGE, lines, skipped, MESSAGE_ROWS, paths,
                                              f"Read-through: {what if lines else 'no line to read'}", STAGE,
                                              chunks=[], continued=continued)
+            order = [path for path in reading_order(routes, paths) if path in job.summary["stage_files"]]
+            job.summary = {**job.summary, "stage_order": order}  # for the Files list, as `_save_order` does
+            db.commit()
         else:
             job.summary = {**job.summary, STAGE: {"selected": len(continued.answered) if continued else 0}}
             db.commit()

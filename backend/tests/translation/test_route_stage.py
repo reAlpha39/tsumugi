@@ -51,6 +51,17 @@ def test_a_route_gets_the_story_of_the_routes_its_own_read_first(world, codex):
     assert "ran_01.ks" not in story and "nana_01.ks" not in story
 
 
+def test_the_files_list_goes_by_the_order_the_routes_are_read(world):
+    """Not by file id: a script imported late can stand early in its route. A script with nothing to read is left out."""
+    second, first, after, done = (world.script(f"{name}.ks") for name in ("second", "first", "after", "done"))
+    for line_id in done:
+        world.line(line_id).status = "accepted"
+    world.route("After", after, before=["Nana"])
+    world.route("Nana", first, done, second)
+    assert world.run() == "done"
+    assert world.job.summary["stage_order"] == ["first.ks", "second.ks", "after.ks"]
+
+
 def test_routes_that_do_not_wait_for_each_other_run_side_by_side(world, codex):
     both = Barrier(2, timeout=10)
     codex.steps["message"] = [{"during": lambda call: both.wait()} for _ in range(2)]

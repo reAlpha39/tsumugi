@@ -6,7 +6,7 @@ import pytest
 
 from app.db.models import Project
 from app.db.session import close_db, open_db
-from app.routes import StoryRoute, check_routes, read_before, suggest_routes
+from app.routes import StoryRoute, check_routes, read_before, reading_order, suggest_routes
 
 
 def _route(name, before=(), scripts=()):
@@ -406,3 +406,11 @@ def test_a_menu_the_last_scene_leads_to_does_not_make_the_whole_part_an_ending()
     jumps = "com_1 > com_2", "com_2 > ann_1", "com_2 > bea_1", "com_2 > com_3", "com_2 > menu", "menu > com_1"
     routes = {name: scripts for name, _, scripts in _flow(*jumps, menu=0)}
     assert routes["Com"] == ["com_1", "com_2"] and routes["Com End"] == ["com_3"]
+
+
+def test_the_reading_order_takes_every_ready_route_before_those_that_wait():
+    routes = [{"name": "Nana 2", "before": ["Nana"], "scripts": [5]}, {"name": "Common", "before": [], "scripts": [2, 1]},
+              {"name": "Nana", "before": ["Common"], "scripts": [4, 9]}, {"name": "Mio", "before": ["Common"], "scripts": [3]}]
+    paths = {script: f"{script}.ks" for script in (1, 2, 3, 4, 5)}  # 9 went with a new import
+    assert reading_order(routes, paths) == ["2.ks", "1.ks", "4.ks", "3.ks", "5.ks"]
+    assert reading_order([], paths) == []
