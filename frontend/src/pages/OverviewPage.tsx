@@ -17,7 +17,7 @@ function Cards({ slug, data }: { slug: string; data: OverviewData }) {
       <ProgressCard progress={data.progress} />
       <div className={PAIR}>
         <WaitingCard slug={slug} items={data.waiting} />
-        <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
+        <LastRunCard slug={slug} run={data.last_run} />
       </div>
       <UsageCard usage={data.usage} />
       <FilesCard files={data.files} />

@@ -2,15 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { AuditJob, PrepareJob, ReferenceState } from '../../types'
+import { referenceState } from '../../test/factories'
 import { ReferenceHeader, type ReferenceHeaderProps } from './ReferenceHeader'
 
 const job = (over: Partial<PrepareJob> = {}): PrepareJob => ({
   id: 1, status: 'done', chunks_done: 0, chunks_total: 0, started_at: null, finished_at: null, summary: {}, errors: 0, error: null, ...over,
 })
-const stateOf = (over: Partial<ReferenceState> = {}): ReferenceState => ({
-  job: null, audit_job: null, tabs: { glossary: 4, characters: 0, style_guide: 0, audit: 0 },
-  accept_all: 3, reject_all: 9, declined: 6, ...over,
-})
+const stateOf = (over: Partial<ReferenceState> = {}) =>
+  referenceState({ tabs: { glossary: 4, characters: 0, style_guide: 0, audit: 0 }, accept_all: 3, reject_all: 9, declined: 6, ...over })
 
 function setup(state: ReferenceState | null, over: Partial<ReferenceHeaderProps> = {}) {
   const props: ReferenceHeaderProps = {

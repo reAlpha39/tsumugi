@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import event
 
-from app.db.models import Character, GlossaryEntry, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
+from app.db.models import Character, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
 from app.importer import ORPHANED
-from app.overview import file_rows, last_run, progress_segments, reference, waiting
+from app.overview import file_rows, last_run, progress_segments, waiting
 from app.patch_state import ships
 
 T = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -164,16 +164,6 @@ def test_last_run_reads_events_for_a_job_without_stored_figures(db, make_job):
     db.flush()
     got = last_run(db)
     assert (got["tokens_in"], got["tokens_out"]) == (7, 2)
-
-
-def test_reference_counts_characters_auto_named_glossary_and_guide_length(db, project):
-    db.add_all([
-        Character(name_jp="a", auto_named=True), Character(name_jp="b"),
-        GlossaryEntry(source_term="s", target_term="t"),
-    ])
-    project.style_guide = "12345"
-    db.flush()
-    assert reference(db) == {"characters": 2, "auto_named": 1, "glossary": 1, "style_guide_chars": 5}
 
 
 def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):

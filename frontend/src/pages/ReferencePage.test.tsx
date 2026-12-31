@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../services/api'
-import { prepareJob } from '../test/factories'
+import { prepareJob, referenceState } from '../test/factories'
 import type { AuditOut, ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
 import { findToast, mountToaster, toastTone } from '../test/toast'
@@ -49,15 +49,7 @@ vi.mock('../components/reference/RoutesTab', () => ({ RoutesTab: () => <div /> }
 const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
 
 function state(over: Partial<ReferenceState> = {}): ReferenceState {
-  return {
-    job: null,
-    audit_job: null,
-    tabs: { glossary: 4, characters: 0, style_guide: 1, audit: 3 },
-    accept_all: 2,
-    reject_all: 2,
-    declined: 0,
-    ...over,
-  }
+  return referenceState({ tabs: { glossary: 4, characters: 0, style_guide: 1, audit: 3 }, accept_all: 2, reject_all: 2, ...over })
 }
 
 function renderPage(entry = '/p/s/reference', refresh: () => void = () => {}) {

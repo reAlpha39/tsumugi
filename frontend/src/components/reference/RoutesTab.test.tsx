@@ -5,14 +5,12 @@ import { ReferencePage } from '../../pages/ReferencePage'
 import * as api from '../../services/api'
 import { renderWithDataRouter } from '../../test/dataRouter'
 import { deferred } from '../../test/deferred'
-import { prepareJob, project } from '../../test/factories'
+import { prepareJob, project, referenceState } from '../../test/factories'
 import { findToast, mountToaster, toastTone } from '../../test/toast'
-import type { OrderCheck, ReferenceState, StoryRoute } from '../../types'
+import type { OrderCheck, StoryRoute } from '../../types'
 import { FILES, ROUTES } from '../routes/routeFixtures'
 
-const STATE: ReferenceState = {
-  job: null, audit_job: null, tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 0 }, accept_all: 0, reject_all: 0, declined: 0,
-}
+const STATE = referenceState()
 
 const SUGGESTED: StoryRoute[] = [
   { name: 'Common', before: [], scripts: [5] },

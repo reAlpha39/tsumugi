@@ -115,7 +115,7 @@ describe('NavRail', () => {
   test('Reference shows the reference_waiting count', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
-        <NavRail slug="s" project={{ ...project({ needs_you: 0 }), reference_waiting: 9 }} />
+        <NavRail slug="s" project={{ ...project({ needs_you: 0 }), reference_waiting: { glossary: 4, characters: 2, style_guide: 1, audit: 2 } }} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: /^Reference\s*9$/ })).toBeInTheDocument()

@@ -1,4 +1,4 @@
-"""The Overview page's progress, waiting, last run, reference and files sections (read-only)."""
+"""The Overview page's progress, waiting, last run, and files sections (read-only)."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
+from app.db.models import Line, ScriptFile
 from app.importer import ORPHANED
 from app.patch_state import build_state
 from app.queries import latest_pipeline_job, needs_you_filter, pending_proposal_count
@@ -78,16 +78,6 @@ def last_run(db: Session) -> dict | None:
     }
 
 
-def reference(db: Session) -> dict:
-    guide = db.scalar(select(Project.style_guide)) or ""
-    return {
-        "characters": db.scalar(select(func.count(Character.id))) or 0,
-        "auto_named": db.scalar(select(func.count(Character.id)).where(Character.auto_named.is_(True))) or 0,
-        "glossary": db.scalar(select(func.count(GlossaryEntry.id))) or 0,
-        "style_guide_chars": len(guide),
-    }
-
-
 def file_rows(db: Session) -> list[dict]:
     query = select(Line.file_id, _segment(db), func.count()).where(_LIVE).group_by(Line.file_id, "segment")
     by_file: defaultdict[int, dict[str | None, int]] = defaultdict(dict)
@@ -107,6 +97,5 @@ def build_overview(db: Session, patch_file: Path) -> dict:
         "usage": usage(db),
         "waiting": waiting(db, patch_file),
         "last_run": last_run(db),
-        "reference": reference(db),
         "files": file_rows(db),
     }

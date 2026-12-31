@@ -21,7 +21,7 @@ def _run_pipeline(client, slug, monkeypatch):
 def test_overview_has_the_documented_shape(client, project_slug, monkeypatch):
     jid = _run_pipeline(client, project_slug, monkeypatch)
     body = client.get(_url(project_slug)).json()
-    assert set(body) == {"progress", "usage", "waiting", "last_run", "reference", "files"}
+    assert set(body) == {"progress", "usage", "waiting", "last_run", "files"}
     p = body["progress"]
     assert set(p) == {"total", "done", "accepted", "approved", "edited", "triage", "drafted", "untranslated"}
     assert p["total"] == 7 and p["accepted"] == 6 and p["triage"] == 1
@@ -36,7 +36,6 @@ def test_overview_has_the_documented_shape(client, project_slug, monkeypatch):
     last = body["last_run"]
     assert last["id"] == jid and last["status"] == "done" and last["lines"] == 7
     assert isinstance(last["created_at"], str) and isinstance(last["finished_at"], str)
-    assert set(body["reference"]) == {"characters", "auto_named", "glossary", "style_guide_chars"}
     [file] = body["files"]
     assert set(file) == {"id", "path", "lines", "done", "triage"} and file["lines"] == 7
 
