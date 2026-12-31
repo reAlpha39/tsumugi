@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi, beforeEach } from 'vitest'
 import type { CharacterBody, RowUpdate } from '../../types'
 import { character } from './characterFixtures'
 import { CharacterForm, type CharacterFormProps } from './CharacterForm'
+import { deferred } from '../../test/deferred'
 import { findToast, mountToaster } from '../../test/toast'
 
 const blank: CharacterBody = {
@@ -261,3 +262,14 @@ test('a failed preview shows its message and saves nothing', async () => {
 })
 
 beforeEach(mountToaster)
+
+test('the fields wait while the names to update are read, so nothing typed then is left out of the save', async () => {
+  const preview = deferred<RowUpdate[]>()
+  const { p } = setup({ initial: named, rowUpdates: () => preview.promise })
+  await userEvent.type(screen.getByLabelText('Given name'), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByLabelText('Notes')).toBeDisabled()
+  await act(async () => preview.resolve([]))
+  expect(p.onSave).toHaveBeenCalledOnce()
+  expect(screen.getByLabelText('Notes')).toBeEnabled()
+})

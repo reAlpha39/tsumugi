@@ -100,9 +100,9 @@ export function ProposalView(p: ProposalViewProps): JSX.Element {
           <Pair label="English">{proposal.payload.english}</Pair>
         </dl>
         {edit ? (
-          <div className="mt-4 flex flex-col gap-3">
+          <fieldset disabled={busy} className="mt-4 flex min-w-0 flex-col gap-3">
             <GlossaryFields item={proposal} edit={edit} readOnly={false} onChange={(patch) => setEdit({ ...edit, ...patch })} />
-          </div>
+          </fieldset>
         ) : (
           <dl className={`mt-4 flex gap-8 border-y py-2 ${rule}`}>
             <div><dt className="text-meta text-muted">Category</dt><dd className="text-body">{proposal.payload.category}</dd></div>

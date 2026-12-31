@@ -121,3 +121,8 @@ test('a typed when-note stays reported while another pending form arrives', asyn
   await userEvent.clear(boxA)
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
+
+test('the when-note waits while a write is out', () => {
+  show({ forms: [pendingForm(92, 'patron')], busy: true })
+  expect(screen.getByRole('textbox')).toBeDisabled()
+})

@@ -51,7 +51,7 @@ export function FamilyNameDetail({ slug, proposal, character, busy, onAccept, on
       </FactsStrip>
       {!rejected && (
         <label className={`mt-5 flex max-w-sm flex-col gap-1 ${fieldLabel}`}>Family name
-          <input className={input} value={familyEn} onChange={(e) => setFamilyEn(e.target.value)} />
+          <input disabled={busy} className={input} value={familyEn} onChange={(e) => setFamilyEn(e.target.value)} />
         </label>
       )}
       <SampleLines key={proposal.key} slug={slug} params={{ source: proposal.key }} />

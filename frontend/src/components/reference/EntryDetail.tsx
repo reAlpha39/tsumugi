@@ -52,7 +52,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           <Pair label="English">{entry.target_term}</Pair>
         </dl>
         <div className="flex shrink-0 gap-2">
-          <button type="button" onClick={p.onEdit} className={BTN}>Edit</button>
+          <button type="button" disabled={p.busy} onClick={p.onEdit} className={BTN}>Edit</button>
           <ConfirmDelete key={entry.id} disabled={p.busy} onConfirm={p.onDelete} />
         </div>
       </div>

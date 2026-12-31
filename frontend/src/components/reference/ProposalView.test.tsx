@@ -120,3 +120,17 @@ test('judgeSuggestion reads suggest, else an older judged.english that differs',
   expect(judgeSuggestion(flagged({ verdict: 'flag', reason: '', english: 'master' }))).toBeNull()
   expect(judgeSuggestion(proposal())).toBeNull()
 })
+
+test('the fields being edited wait while the Accept is out', async () => {
+  const view = (busy: boolean) => (
+    <MemoryRouter>
+      <ProposalView slug="s" proposal={proposal()} against={null} busy={busy} onAccept={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()} onOpenEntry={vi.fn()} onDirtyChange={vi.fn()} />
+    </MemoryRouter>
+  )
+  const { rerender } = render(view(false))
+  await userEvent.click(screen.getByRole('button', { name: 'Edit, then accept' }))
+  const fields = () => screen.getAllByRole('textbox')
+  fields().forEach((field) => expect(field).toBeEnabled())
+  rerender(view(true))
+  fields().forEach((field) => expect(field).toBeDisabled())
+})

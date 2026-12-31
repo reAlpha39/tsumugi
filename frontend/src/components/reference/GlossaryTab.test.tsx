@@ -7,6 +7,7 @@ import * as api from '../../services/api'
 import type { AuditOut, EntryFlag, GlossaryOut, GlossaryProposal, LinesPage, PendingForm, ProposalsOut } from '../../types'
 import { audited, flag, listed, pendingForm } from './entryFixtures'
 import { GlossaryTab } from './GlossaryTab'
+import { deferred } from '../../test/deferred'
 import { findToast, mountToaster } from '../../test/toast'
 
 const entry = (id: number, source: string, target: string): GlossaryOut => ({
@@ -649,3 +650,42 @@ test('?item= naming a person row, which lives on Characters, opens the first row
 })
 
 beforeEach(mountToaster)
+
+// A write that is still out ends by opening another row, which closes any form: nothing may be typed until then.
+test('Add term waits while an Accept is out', async () => {
+  const p = proposal(5, '常連さん', 'regular')
+  mockApi([entry(1, 'カフェ', 'cafe')], [p])
+  const answer = deferred<GlossaryProposal>()
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(answer.promise)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+  const add = screen.getByRole('button', { name: 'Add term' })
+  expect(add).toBeDisabled()
+  await act(async () => answer.resolve(acceptedOf(p, 1)))
+  await vi.waitFor(() => expect(add).toBeEnabled())
+})
+
+test('Edit waits while a flag is being dismissed', async () => {
+  mockApi([entry(7, '常連さん', 'regular')], [], [], [flag(5, 'guest')])
+  const answer = deferred<void>()
+  vi.spyOn(api, 'removeGlossaryForm').mockReturnValue(answer.promise)
+  renderTab('/p/s/reference?item=x5')
+  await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  await act(async () => answer.resolve())
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+})
+
+test('the fields wait while the entry is saved, and a refused save gives them back with the text', async () => {
+  mockApi([entry(1, 'カフェ', 'cafe')], [])
+  const answer = deferred<GlossaryOut>()
+  vi.spyOn(api, 'updateGlossaryEntry').mockReturnValue(answer.promise)
+  renderTab('/p/s/reference?item=e1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText('English'), 'XYZ')
+  await userEvent.click(screen.getByRole('button', { name: 'Save entry' }))
+  expect(screen.getByLabelText('English')).toBeDisabled()
+  await act(async () => answer.reject(new api.ApiError(409, { detail: 'No.' })))
+  await vi.waitFor(() => expect(screen.getByLabelText('English')).toBeEnabled())
+  expect(screen.getByLabelText('English')).toHaveValue('cafeXYZ')
+})

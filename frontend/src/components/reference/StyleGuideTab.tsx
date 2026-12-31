@@ -135,7 +135,7 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
         <div className="min-w-0">
           <div className="mb-5 flex items-center justify-between gap-3">
             <Meter count={editing ? draftCount : charCount(guide)} cut={cut} />
-            {!editing && <button type="button" onClick={startEdit} className={secondaryButton}>Edit</button>}
+            {!editing && <button type="button" disabled={busy} onClick={startEdit} className={secondaryButton}>Edit</button>}
           </div>
           {waitingContext && (
             <GuideContext

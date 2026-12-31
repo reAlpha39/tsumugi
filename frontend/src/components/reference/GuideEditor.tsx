@@ -33,6 +33,7 @@ export function GuideEditor({ initial, busy, onSave, onCancel, onDirtyChange, on
       <textarea
         ref={box}
         aria-label="Style guide"
+        disabled={busy} // the box closes when the save lands, and text typed meanwhile would be lost
         className={`${textarea} max-h-[640px] resize-none overflow-y-auto whitespace-pre-wrap`}
         value={draft}
         onChange={(e) => {

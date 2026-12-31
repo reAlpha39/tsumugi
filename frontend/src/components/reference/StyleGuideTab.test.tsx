@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { createMemoryRouter, RouterProvider, useBlocker } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
+import { deferred } from '../../test/deferred'
 import { contextProposal, styleGuideProposal } from '../../test/factories'
 import type { Proposal, ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
@@ -432,4 +433,33 @@ test('Edit on the whole guide locks the context buttons', async () => {
   await screen.findByRole('button', { name: 'Accept' })
   await userEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
   expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled()
+})
+
+test('Edit waits while an addition is accepted: its box would open on the guide without the new rule', async () => {
+  const { getHistory, getProposals } = mockApi(history('Project rules'), withProposals(addition(4)))
+  const answer = deferred<Proposal>()
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(answer.promise)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to guide' }))
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  getHistory.mockResolvedValue(history('Project rules\n- Keep honorifics.'))
+  getProposals.mockResolvedValue(withProposals())
+  await act(async () => answer.resolve({} as never))
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(editBox()).toHaveValue('Project rules\n- Keep honorifics.')
+})
+
+test('the text box waits while the guide is saved, and a refused save gives it back with the text', async () => {
+  mockApi(history('Guide'))
+  const answer = deferred<never>()
+  vi.spyOn(api, 'updateProject').mockReturnValue(answer.promise)
+  renderTab()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.type(editBox(), ' More.')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(editBox()).toBeDisabled()
+  await act(async () => answer.reject(new api.ApiError(409, { detail: 'No.' })))
+  await vi.waitFor(() => expect(editBox()).toBeEnabled())
+  expect(editBox()).toHaveValue('Guide More.')
 })

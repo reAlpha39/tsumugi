@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
@@ -6,6 +6,7 @@ import type { CharacterOut, GlossaryOut } from '../../types'
 import { character } from './characterFixtures'
 import { CharacterNames } from './CharacterNames'
 import { entry } from './entryFixtures'
+import { deferred } from '../../test/deferred'
 import { findToast, mountToaster } from '../../test/toast'
 
 const ichito = character({ id: 1, name_jp: '常坂 一登', name_en: 'Tokisaka Ichito', family_en: 'Tokisaka', given_en: 'Ichito' })
@@ -190,3 +191,15 @@ test('a refused write shows the server message', async () => {
 })
 
 beforeEach(mountToaster)
+
+test('the fields of a new character wait while it is made', async () => {
+  const answer = deferred<Awaited<ReturnType<typeof api.createCharacterForEntry>>>()
+  vi.spyOn(api, 'createCharacterForEntry').mockReturnValue(answer.promise)
+  setup()
+  const row = within(rowOf('いっくん'))
+  await userEvent.selectOptions(row.getByRole('combobox', { name: 'Belongs to' }), 'New character…')
+  await userEvent.click(row.getByRole('button', { name: 'Create' }))
+  expect(row.getByRole('textbox', { name: 'Given name' })).toBeDisabled()
+  await act(async () => answer.reject(new api.ApiError(409, { detail: 'No.' })))
+  expect(row.getByRole('textbox', { name: 'Given name' })).toBeEnabled()
+})

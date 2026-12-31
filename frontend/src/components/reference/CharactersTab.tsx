@@ -224,7 +224,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
-            addDisabled={formOpen || detailDirty}
+            addDisabled={formOpen || detailDirty || detailBusy}
             footer={<VndbFooter vndbId={vndbId} disabled={formOpen || detailDirty} onImport={() => setImportOpen(true)} />}
           />
         </div>

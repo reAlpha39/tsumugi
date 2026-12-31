@@ -78,16 +78,16 @@ export function BelongsTo({ slug, entry, characters, busy, run, onLinked }: Belo
         </select>
       </label>
       {draft && (
-        <div className="flex flex-wrap items-end gap-2">
+        <fieldset disabled={busy} className="flex flex-wrap items-end gap-2">
           <label className={`flex flex-col gap-1 ${fieldLabel}`}>Japanese name
             <input lang="ja" className={input} value={draft.name_jp} onChange={(e) => setDraft({ ...draft, name_jp: e.target.value })} />
           </label>
           <label className={`flex flex-col gap-1 ${fieldLabel}`}>Given name
             <input className={input} value={draft.given_en} onChange={(e) => setDraft({ ...draft, given_en: e.target.value })} />
           </label>
-          <button type="button" disabled={busy || !draft.name_jp.trim()} onClick={() => void create(draft)} className={primaryButton}>Create</button>
+          <button type="button" disabled={!draft.name_jp.trim()} onClick={() => void create(draft)} className={primaryButton}>Create</button>
           <button type="button" onClick={() => setDraft(null)} className={secondaryButton}>Cancel</button>
-        </div>
+        </fieldset>
       )}
     </div>
   )

@@ -158,7 +158,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
             onFilter={(f) => url.setFilter(f)}
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddTerm={() => setEdit({ id: null, item: url.item })}
-            addDisabled={!!edit}
+            addDisabled={!!edit || detailBusy}
           />
         </div>
         <section aria-label="Glossary detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || edit ? '' : 'max-[720px]:hidden'}`}>

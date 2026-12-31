@@ -78,14 +78,15 @@ export function CharacterForm({ mode, initial, tagOf, busy, onSave, rowUpdates, 
   }
 
   return (
-    <div>
+    // Off while a write is out or the names are read: Save sends the draft as it was at the click, and its answer closes the form.
+    <fieldset disabled={busy || checking} className="min-w-0">
       <div className="flex items-start justify-between gap-4">
         <h2 className="grid min-w-0 gap-y-1 text-[20px] font-semibold leading-[1.3] text-ink [overflow-wrap:anywhere]">
           <span className="flex flex-col"><span className={`${fieldLabel} font-normal`}>Japanese</span>{name ? <JaName text={name} /> : <span className="text-muted">none</span>}</span>
           <span className="flex flex-col"><span className={`${fieldLabel} font-normal`}>English</span>{english ? <span>{english}</span> : <span className="text-muted">none</span>}</span>
         </h2>
         <div className="flex shrink-0 gap-2">
-          <button type="button" onClick={() => void save()} disabled={busy || checking || !name} className={primaryButton}>{SAVE_LABEL[mode]}</button>
+          <button type="button" onClick={() => void save()} disabled={!name} className={primaryButton}>{SAVE_LABEL[mode]}</button>
           <button type="button" onClick={cancel} className={secondaryButton}>Cancel</button>
         </div>
       </div>
@@ -152,6 +153,6 @@ export function CharacterForm({ mode, initial, tagOf, busy, onSave, rowUpdates, 
         </label>
       </div>
       )}
-    </div>
+    </fieldset>
   )
 }

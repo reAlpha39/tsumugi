@@ -4,10 +4,11 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
-import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, ProposalsOut, SpeakerOut } from '../../types'
+import type { CharacterOut, CharacterProposal, FamilyNameProposal, GlossaryOut, GlossaryProposal, LinesPage, ProjectOut, Proposal, ProposalsOut, SpeakerOut } from '../../types'
 import { character, characterProposal, familyProposal, speakerTag } from './characterFixtures'
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
+import { deferred } from '../../test/deferred'
 import { findToast, mountToaster } from '../../test/toast'
 
 const proposalsOut = (items: (CharacterProposal | GlossaryProposal | FamilyNameProposal)[]) => ({ items }) as unknown as ProposalsOut
@@ -842,4 +843,31 @@ test.each(['', '&item=p7'])('the name popup and its text survive a late accept t
   await act(async () => resolve({ ...characterProposal({ id: 7, key: '常坂 一登' }), status: 'accepted' }))
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c5'), { timeout: 3000 })
   expect(within(screen.getByRole('dialog')).getByLabelText('Japanese')).toHaveValue('いっくん')
+})
+
+// A write that is still out ends by opening another row, which closes any form: nothing may be typed until then.
+test('Add character waits while a style Accept is out', async () => {
+  mockApi([ria, ken], [characterProposal({ id: 7, key: '莉亜' })], [])
+  const answer = deferred<Proposal>()
+  vi.spyOn(api, 'acceptProposal').mockReturnValue(answer.promise)
+  renderTab()
+  await userEvent.click(await (await findDetail()).findByRole('button', { name: 'Accept' }))
+  const add = within(screen.getByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' })
+  expect(add).toBeDisabled()
+  await act(async () => answer.resolve(characterProposal({ id: 7, key: '莉亜', status: 'accepted' })))
+  await vi.waitFor(() => expect(add).toBeEnabled())
+})
+
+test('the fields wait while a new character is saved, and a refused save gives them back with the text', async () => {
+  mockApi([ria], [], [])
+  const answer = deferred<CharacterOut>()
+  vi.spyOn(api, 'createCharacter').mockReturnValue(answer.promise)
+  renderTab()
+  await userEvent.click(within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' }))
+  await userEvent.type(screen.getByLabelText('Japanese name'), '樹')
+  await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
+  expect(screen.getByLabelText('Notes')).toBeDisabled()
+  await act(async () => answer.reject(new api.ApiError(409, { detail: 'No.' })))
+  await vi.waitFor(() => expect(screen.getByLabelText('Notes')).toBeEnabled())
+  expect(screen.getByLabelText('Japanese name')).toHaveValue('樹')
 })

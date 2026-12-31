@@ -61,3 +61,8 @@ test('a rejected proposal shows Restore only', async () => {
   expect(p.onRestore).toHaveBeenCalled()
 })
 
+
+test('the family name waits while the Accept is out', () => {
+  show(familyProposal({ id: 7 }), { busy: true })
+  expect(screen.getByRole('textbox', { name: 'Family name' })).toBeDisabled()
+})
