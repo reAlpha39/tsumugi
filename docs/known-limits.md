@@ -715,7 +715,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 
 - On a phone a long toast spans the width and covers "Back to list" until it goes (5 seconds) or is dismissed. A short one can cover Next sample on Spot-check for the same time.
 - In a narrow window with several toasts at once, the lower ones can cover buttons near the top of the page, such as Discard on Reference, Routes. Only a single toast was measured against the buttons.
-- At about 900 px and narrower a toast covers a Reference tab, or the Settings section menu, until it goes.
+- At about 900 px and narrower a toast covers the Settings section menu until it goes.
 
 ## Tray icon (2026-12-24)
 
@@ -732,7 +732,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 
 - Only Back, or the address itself, returns to a picked term: opening Triage from the nav rail shows All again.
 - A line stopped before the update keeps its old issue until Re-check QC runs, so the Term list shows old `-nee-san` alarms until then.
-- "Open in Glossary" on an accepted Audit item always opens the Glossary tab, which leaves out names of people. Read in the code, not tried.
+- "Open in Glossary" on an accepted Audit item always opens the Glossary page, which leaves out names of people. Read in the code, not tried.
 
 ## A page's frame before its data (2026-12-30)
 
@@ -761,3 +761,12 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - **The number can be higher than what is sent**, because a copy of a repeated scene counts although it gets its English without a call. It is not lower. With the Judge on, a run can also accept a few Triage lines of its routes that the number did not hold (`_check_again` in `route_judge.py`); nothing more is sent.
 - **"Needs another route first" is stricter than Read-through.** The popup waits for every script of an earlier route to have some English; Read-through leaves a route out of the story only when the whole route has none it may show. A script that fails completely in every run keeps later routes there for good; they can still be run by ticking both.
 - **The numbers are read when the popup opens** and do not follow a run that starts or ends meanwhile. The server picks the lines again at Start.
+
+## Reference pages (2026-12-31)
+
+- A write that ends while the code of the next page is still loading undoes the click: Glossary, say, stays on screen instead of Logs, and a second click is needed. It needs a page not opened yet since the app was loaded and a write that ends in that moment. Seen in a unit test with the app's real routes; older than the split. No text is at risk.
+- A group of "Waiting for you" that could not load has no Retry. Its page has one; opening Reference again reads it too.
+- Right after an action "N more in ..." can be wrong until the new counts land, under a second.
+- When an audit is stopped and Reference is started at once, the pill says Stopping until the audit has ended, then Running.
+- Link routes and Stop are one button. The second click of a double-click is ignored, so a click on Stop within about half a second of the start does nothing; two quick presses of Enter start and stop the check. How phones count a double tap is not checked.
+- After the route that got a link is deleted, the result reads "1 link added: " without a name.
