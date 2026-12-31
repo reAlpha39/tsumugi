@@ -32,7 +32,10 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const { view } = useReferenceUrl()
   const [state, setState] = useState<ReferenceState | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [reloadKey, setReloadKey] = useState(0)
+  const [pollKey, setPollKey] = useState(0)
+  // Goes up when a header action or the assistant changed something, not on a poll.
+  const [changeKey, setChangeKey] = useState(0)
+  const reloadKey = pollKey + changeKey
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
 
@@ -60,7 +63,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   const polling = isLive(state?.job ?? null) || isLive(state?.audit_job ?? null)
   useEffect(() => {
     if (!polling) return
-    const timer = setInterval(() => setReloadKey((k) => k + 1), POLL_MS)
+    const timer = setInterval(() => setPollKey((k) => k + 1), POLL_MS)
     return () => clearInterval(timer)
   }, [polling])
 
@@ -70,7 +73,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
     if (tabsKey !== null) refreshRef.current()
   }, [tabsKey])
 
-  useAssistantChanges(() => setReloadKey((k) => k + 1))
+  useAssistantChanges(() => setChangeKey((k) => k + 1))
 
   const onChanged = useCallback(() => {
     setStateKey((k) => k + 1)
@@ -102,7 +105,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
     try {
       await call()
       if (started) showInfo(started)
-      setReloadKey((k) => k + 1)
+      setChangeKey((k) => k + 1)
       refreshRef.current()
     } catch (err) {
       showError(errorMessage(err, fallback))
@@ -146,7 +149,7 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
       {loadFailed && !state && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
 
-      {view === 'home' && !(loadFailed && !state) && <ReferenceHome slug={slug} state={state} />}
+      {view === 'home' && !(loadFailed && !state) && <ReferenceHome key={slug} slug={slug} state={state} changeKey={changeKey} />}
       {view === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
       {view === 'characters' && <CharactersTab key={slug} {...tabProps} />}
       {view === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}

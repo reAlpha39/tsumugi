@@ -35,8 +35,9 @@ export function referenceView(params: URLSearchParams): ReferenceView {
   return params.get('item') || params.get('filter') ? 'glossary' : 'home'
 }
 
-export const referencePath = (slug: string, view: ReferenceView): string =>
-  `/p/${slug}/reference${view === 'home' ? '' : `?tab=${view}`}`
+/** The address of a page, or of one item on it. */
+export const referencePath = (slug: string, view: ReferenceView, item: string | null = null): string =>
+  `/p/${slug}/reference${view === 'home' ? '' : `?${new URLSearchParams({ tab: view, ...(item && { item }) })}`}`
 
 /** `?tab=characters&filter=waiting&item=e12`; `filter=all` is left out. */
 export function useReferenceUrl() {

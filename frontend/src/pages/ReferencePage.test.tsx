@@ -1,14 +1,17 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { AssistantContext, useAssistant } from '../components/assistant/assistantContext'
 import { REFERENCE_PAGES } from '../components/reference/referencePages'
 import { referencePath } from '../components/reference/referenceUrl'
 import * as api from '../services/api'
 import { prepareJob, referenceState } from '../test/factories'
-import type { AuditOut, ReferenceState } from '../types'
+import type { ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
 import { findToast, mountToaster, toastTone } from '../test/toast'
+import { serveWaiting } from '../test/waiting'
 
 vi.mock('../components/reference/StyleGuideTab', async () => {
   const { useNavigate } = await import('react-router')
@@ -48,22 +51,25 @@ vi.mock('../components/reference/CharactersTab', () => ({ CharactersTab: () => <
 vi.mock('../components/reference/AuditTab', () => ({ AuditTab: () => <div data-testid="audit-tab" /> }))
 vi.mock('../components/reference/RoutesTab', () => ({ RoutesTab: () => <div data-testid="routes-tab" /> }))
 
-const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
-
 function state(over: Partial<ReferenceState> = {}): ReferenceState {
   return referenceState({ tabs: { glossary: 4, characters: 0, style_guide: 1, audit: 3 }, accept_all: 2, reject_all: 2, ...over })
 }
 
-/** The page beside the links the sidebar has. */
-const Shell = ({ refresh }: { refresh: () => void }) => (
-  <>
-    <nav>
-      <Link to={referencePath('s', 'home')}>Reference</Link>
-      {REFERENCE_PAGES.map(({ key, label }) => <Link key={key} to={referencePath('s', key)}>{label}</Link>)}
-    </nav>
-    <Outlet context={{ refresh }} />
-  </>
-)
+/** The page beside the links the sidebar has, and a button for what the assistant does. */
+function Shell({ refresh }: { refresh: () => void }) {
+  const [changes, setChanges] = useState(0)
+  const assistant = useAssistant()
+  return (
+    <AssistantContext value={{ ...assistant, changes }}>
+      <nav>
+        <Link to={referencePath('s', 'home')}>Reference</Link>
+        {REFERENCE_PAGES.map(({ key, label }) => <Link key={key} to={referencePath('s', key)}>{label}</Link>)}
+      </nav>
+      <button onClick={() => setChanges((n) => n + 1)}>Assistant change</button>
+      <Outlet context={{ refresh }} />
+    </AssistantContext>
+  )
+}
 
 const goTo = (label: string) =>
   userEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: label }))
@@ -87,7 +93,7 @@ function renderPage(entry = '/p/s/reference', refresh: () => void = () => {}) {
 describe('ReferencePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    vi.spyOn(api, 'getAudit').mockResolvedValue(noAudit)
+    serveWaiting()
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -178,7 +184,7 @@ describe('ReferencePage', () => {
   test('Reference has its cards, with their titles while the state loads, and no other page has them', async () => {
     vi.spyOn(api, 'getReferenceState').mockReturnValue(new Promise(() => {}))
     renderPage()
-    expect(cardTitles()).toEqual(['Last Reference run', 'Last term audit', 'In use now'])
+    expect(cardTitles()).toEqual(['Waiting for you', 'Last Reference run', 'Last term audit', 'In use now'])
     await goTo('Glossary')
     expect(cardTitles()).toEqual([])
   })
@@ -253,6 +259,35 @@ describe('ReferencePage', () => {
     expect(accept()).toBe('Accept 9 waiting')
     await act(async () => replies[2](running(5)))
     expect(accept()).toBe('Accept 9 waiting')
+  })
+
+  test('what waits is read again after a header action and an assistant change, but not after an action that failed', async () => {
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
+    const reads = vi.mocked(api.getPendingForms)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Waiting for you 8' })
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+
+    vi.spyOn(api, 'acceptAllProposals').mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ accepted: 0, skipped: 2 } as never)
+    await userEvent.click(screen.getByRole('button', { name: 'Accept 2 waiting' }))
+    expect(await findToast()).toHaveTextContent('down')
+    expect(reads).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept 2 waiting' }))
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Assistant change' }))
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(3))
+  })
+
+  test('a poll that brings the same state does not read again what waits', async () => {
+    vi.useFakeTimers()
+    const get = vi.spyOn(api, 'getReferenceState').mockResolvedValue(state({ job: prepareJob({ status: 'running' }) }))
+    renderPage()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    for (let i = 0; i < 2; i++) await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(api.getPendingForms).toHaveBeenCalledTimes(1)
   })
 
   test('a write refreshes the shell so the nav badge follows', async () => {

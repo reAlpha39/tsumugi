@@ -95,3 +95,10 @@ test('referencePath names the page', () => {
   expect(referencePath('s', 'home')).toBe('/p/s/reference')
   expect(referencePath('s', 'style-guide')).toBe('/p/s/reference?tab=style-guide')
 })
+
+test('referencePath names an item so that useReferenceUrl reads it back whole', () => {
+  expect(referencePath('s', 'glossary', 'p3')).toBe('/p/s/reference?tab=glossary&item=p3')
+  expect(referencePath('s', 'glossary', null)).toBe('/p/s/reference?tab=glossary')
+  renderAt(referencePath('s', 'characters', 'tA&B #1 店主'))
+  expect(url).toMatchObject({ view: 'characters', item: 'tA&B #1 店主' })
+})

@@ -2,7 +2,7 @@ import type { JSX, ReactNode } from 'react'
 import { secondaryButton } from '../common/buttons'
 import type { Chip } from '../common/FilterChips'
 import {
-  barWidth, characterPill, characterSubline, linesLabel, type CharacterFilter, type CharacterRow, type CharacterRows,
+  barWidth, characterPill, characterSubline, linesLabel, titleOf, type CharacterFilter, type CharacterRow, type CharacterRows,
 } from './characterRows'
 import { RefList, type RefListProps, type RefListRow } from './RefList'
 import { RefPill } from './RefPill'
@@ -40,18 +40,6 @@ function LineBar({ lines, most }: { lines: number; most: number }): JSX.Element 
       </span>
     </span>
   )
-}
-
-const titleOf = (row: CharacterRow): string => {
-  switch (row.kind) {
-    case 'character': return row.character.name_jp
-    case 'proposal': return row.proposal.key
-    case 'tag': return row.tag
-    case 'person': return row.entry.source_term
-    case 'personProposal': return row.proposal.key
-    case 'familyName': return row.proposal.key
-    case 'identity': return row.proposal.payload.names.join(' = ')
-  }
 }
 
 export function CharactersList({
