@@ -926,3 +926,34 @@ test.each([
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
   expect(calls[calls.indexOf('url:?tab=characters&item=c1') - 1]).toBe('dirty:false')
 })
+
+test('New character… on a person row counts as unsaved: Edit and Add character wait, and Create moves on settled', async () => {
+  const yukiko = personEntry({ id: 21, source_term: '由岐子', target_term: 'Yukiko' })
+  const { getCharacters } = mockApi([ichito], [], [], 'v1', { entries: [yukiko], proposals: [] })
+  const made = character({ id: 9, name_jp: '由岐子', name_en: 'Yuki', given_en: 'Yuki' })
+  vi.spyOn(api, 'createCharacterForEntry').mockImplementation(async () => {
+    getCharacters.mockResolvedValue([ichito, made])
+    return { character: made } as never
+  })
+  const calls: string[] = []
+  const router = renderWith('/p/s/reference?tab=characters&item=e21', (d) => calls.push(`dirty:${d}`))
+  router.subscribe((state) => calls.push(`url:${state.location.search}`))
+  const card = await findDetail()
+  const edit = await card.findByRole('button', { name: 'Edit' })
+  const add = screen.getByRole('button', { name: 'Add character' })
+  await userEvent.selectOptions(card.getByLabelText('Belongs to'), 'New character…')
+  expect(edit).toBeEnabled() // nothing typed yet
+  await userEvent.type(card.getByLabelText('Given name'), 'X')
+  expect(calls.at(-1)).toBe('dirty:true')
+  expect(edit).toBeDisabled()
+  expect(add).toBeDisabled()
+  await userEvent.click(card.getByRole('button', { name: 'Cancel' }))
+  expect(calls.at(-1)).toBe('dirty:false')
+  expect(edit).toBeEnabled()
+  expect(add).toBeEnabled()
+  await userEvent.selectOptions(card.getByLabelText('Belongs to'), 'New character…')
+  await userEvent.type(card.getByLabelText('Given name'), 'X')
+  await userEvent.click(card.getByRole('button', { name: 'Create' }))
+  await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c9'))
+  expect(calls[calls.indexOf('url:?tab=characters&item=c9') - 1]).toBe('dirty:false')
+})

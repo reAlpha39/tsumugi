@@ -223,7 +223,7 @@ export function PersonDetail(p: PersonDetailProps): JSX.Element {
       onEdit={() => setEditing(true)}
       onDelete={() => void run('Name deleted.', () => deleteGlossaryEntry(slug, entry.id), p.onDeleted)}
       onDirtyChange={p.onDirtyChange}
-      extra={<BelongsTo slug={slug} entry={entry} characters={p.characters} busy={p.busy} run={run} onLinked={p.onLinked} />}
+      extra={(report) => <BelongsTo slug={slug} entry={entry} characters={p.characters} busy={p.busy} run={run} onLinked={p.onLinked} onDirtyChange={report} />}
     />
   )
 }

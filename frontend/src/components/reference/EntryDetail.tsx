@@ -24,8 +24,8 @@ export interface EntryDetailProps {
   onEdit: () => void
   onDelete: () => void
   onDirtyChange: (dirty: boolean) => void
-  /** Shown under the category strip (Characters: Belongs to). */
-  extra?: ReactNode
+  /** Shown under the category strip (Characters: Belongs to); it reports its unsaved text through the callback. */
+  extra?: (onDirtyChange: (dirty: boolean) => void) => ReactNode
 }
 
 const BTN = 'rounded-control border border-rule px-2.5 py-1 text-meta text-ink hover:bg-paper disabled:opacity-50'
@@ -42,7 +42,12 @@ function Pair({ label, children, lang }: { label: string; children: string | JSX
 
 export function EntryDetail(p: EntryDetailProps): JSX.Element {
   const { entry } = p
-  const [noteTyped, setNoteTyped] = useState(false) // Edit would replace the forms and drop a typed when-note
+  // Edit would replace this view and drop a typed when-note, or what `extra` holds. A person row has `extra` and no new forms, so one flag does.
+  const [typed, setTyped] = useState(false)
+  const report = (dirty: boolean) => {
+    setTyped(dirty)
+    p.onDirtyChange(dirty)
+  }
   const hints = entry.forms.filter((f) => f.status === 'suggested')
   const sampleForms = [entry.target_term, ...entry.forms.filter((f) => f.status === 'listed').map((f) => f.text)]
   return (
@@ -53,7 +58,7 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
           <Pair label="English">{entry.target_term}</Pair>
         </dl>
         <div className="flex shrink-0 gap-2">
-          <button type="button" disabled={p.busy || noteTyped} onClick={p.onEdit} className={BTN}>Edit</button>
+          <button type="button" disabled={p.busy || typed} onClick={p.onEdit} className={BTN}>Edit</button>
           <ConfirmDelete key={entry.id} disabled={p.busy} onConfirm={p.onDelete} />
         </div>
       </div>
@@ -61,14 +66,14 @@ export function EntryDetail(p: EntryDetailProps): JSX.Element {
         <div><dt className="text-meta text-muted">Category</dt><dd className="text-body">{entry.category}</dd></div>
         <div><dt className="text-meta text-muted">Kind</dt><dd className="text-body">{entry.kind}</dd></div>
       </dl>
-      {p.extra && <div className="mt-3">{p.extra}</div>}
+      {p.extra && <div className="mt-3">{p.extra(report)}</div>}
       <EntryFlags slug={p.slug} flags={p.flags} focusFlag={p.focus.flag} busy={p.busy} onDismiss={p.onDismissFlag} />
       {entry.kind === 'flexible' || p.forms.length > 0 ? (
         <EntryForms
           key={entry.id} // typed when-notes belong to one entry
           slug={p.slug} entry={entry} forms={p.forms} focusForm={p.focus.form} busy={p.busy}
           onKeep={p.onKeep} onRollBackForm={p.onRollBackForm} onRemoveForm={p.onRemoveForm}
-          onDirtyChange={(dirty) => { setNoteTyped(dirty); p.onDirtyChange(dirty) }}
+          onDirtyChange={report}
         />
       ) : (
         <section className="mt-7">
