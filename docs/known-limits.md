@@ -694,3 +694,14 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
   address in the link by hand, or read all of them in the terminal of `start.bat`.
 - `Tsumugi.exe` and `python\TsumugiServer.exe` are not code-signed. When an antivirus removes the second one,
   `start.bat` needs Python 3.12 or newer installed, and downloads the packages on its first start.
+
+## Reference pages (2026-12-31)
+
+- Renderings ticked on Audit are lost when the page is left, without a question, as on a tab click before.
+- Typed text can be lost inside one page, older than the split: on Glossary press Accept, then Add term, and type; the form closes when the answer of Accept lands. Read in the code and not tried: Add character on Characters, and typing on right after Save in the style guide or a glossary entry.
+- A write that ends while the code of the next page is still loading undoes the click: Glossary, say, stays on screen instead of Logs, and a second click is needed. It needs a page not opened yet since the app was loaded and a write that ends in that moment. Seen in a unit test with the app's real routes; older than the split. No text is at risk.
+- A group of "Waiting for you" that could not load has no Retry. Its page has one; opening Reference again reads it too.
+- Right after an action "N more in ..." can be wrong until the new counts land, under a second.
+- When an audit is stopped and Reference is started at once, the pill says Stopping until the audit has ended, then Running.
+- Link routes and Stop are one button. The second click of a double-click is ignored, so a click on Stop within about half a second of the start does nothing; two quick presses of Enter start and stop the check. How phones count a double tap is not checked.
+- After the route that got a link is deleted, the result reads "1 link added: " without a name.
