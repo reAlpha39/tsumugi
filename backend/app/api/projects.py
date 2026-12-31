@@ -237,8 +237,9 @@ def detect_speakers_again(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 
 @router.get("/{slug}/routes/suggest")
-def suggest_story_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """The routes the script names, the jumps between the scripts and their speakers suggest. Writes nothing."""
+def suggest_story_routes(h_scenes: bool = False, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """The routes the script names, the jumps between the scripts and their speakers suggest, with or without the
+    h-scenes that belong to them. Writes nothing."""
     source = ctx.dir / "source"
     with ctx.Session() as db:
         engine = _project(db, ctx).engine
@@ -258,7 +259,7 @@ def suggest_story_routes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     else:
         links = read_links(source, paths)
     flow = root_flow.read_flow(dump_dir(ctx) / root_flow.FLOW_DIR, paths) if engine == "bgi" else None
-    return {"routes": suggest_routes(scripts, links, speakers, flow)}
+    return {"routes": suggest_routes(scripts, links, speakers, flow, h_scenes=h_scenes)}
 
 
 def _lines_by_speaker(db: Session) -> dict[int, dict[str, int]]:

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useId, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
+import { Link } from 'react-router'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { Card } from '../common/Card'
 import { ConfirmDialog } from '../common/ConfirmDialog'
@@ -63,6 +64,8 @@ function RoutesForm({ slug, data, onChanged, onDirtyChange }: {
   const [ticked, setTicked] = useState(NO_TICKS)
   const [asking, setAsking] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const [withHScenes, setWithHScenes] = useState(false)
+  const hScenesNote = useId()
   const orderCheck = useOrderCheck(slug)
   const [reasons, setReasons] = useState<Reason[] | null>(null) // of the last check; null before one
   const [unproven, setUnproven] = useState<OrderCheck['unproven']>([])
@@ -137,7 +140,7 @@ function RoutesForm({ slug, data, onChanged, onDirtyChange }: {
     setAsking(false)
     setSuggesting(true)
     try {
-      const next = makeDraft((await suggestRoutes(slug)).routes, files)
+      const next = makeDraft((await suggestRoutes(slug, withHScenes)).routes, files)
       if (next.length === 0) {
         showWarning('No routes found in the scripts.')
         return
@@ -188,6 +191,16 @@ function RoutesForm({ slug, data, onChanged, onDirtyChange }: {
 
   const tools = (
     <>
+      <label className="flex items-center gap-2 text-meta text-muted">
+        <input
+          type="checkbox"
+          className="accent-indigo-solid"
+          checked={withHScenes}
+          aria-describedby={withHScenes ? hScenesNote : undefined}
+          onChange={(event) => setWithHScenes(event.target.checked)}
+        />
+        Include explicit scripts
+      </label>
       <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
         <ButtonSpinner on={suggesting} />
         Group scripts
@@ -229,6 +242,13 @@ function RoutesForm({ slug, data, onChanged, onDirtyChange }: {
         {/* Outside the status, or a screen reader would read out every second. */}
         {orderCheck.begun && <LiveTime begun={orderCheck.begun} className="text-muted" />}
       </PageHead>
+      {withHScenes && (
+        <div id={hScenesNote} className="shrink-0">
+          <NoticeBox onPage action={<Link to={`/p/${slug}/settings/runners`} className={secondaryButton}>Runners</Link>}>
+            Read-through and Link routes will send these scripts to the runner in full. The provider may block them or disable the account. With the content guard on, they stay out.
+          </NoticeBox>
+        </div>
+      )}
       {/* Each part scrolls on its own; on a phone they stand in one column that scrolls as a whole,
           with room at the top for the scripts' heading, which would cover the focused row. */}
       <div

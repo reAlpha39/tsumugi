@@ -87,6 +87,15 @@ def test_suggest_counts_live_lines_and_saves_nothing(client, project_slug, db_fo
     assert client.get(url).json()["routes"] == []
 
 
+def test_suggest_takes_the_h_scenes_only_when_asked(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        first, scene, second = (_script(db, f"scenario/{name}.ks", live=20) for name in ("nana_01", "nana_02h", "nana_03"))
+        db.commit()
+    url = f"/api/projects/{project_slug}/routes/suggest"
+    assert client.get(url).json()["routes"][0]["scripts"] == [first, second]
+    assert client.get(url, params={"h_scenes": "true"}).json()["routes"][0]["scripts"] == [first, scene, second]
+
+
 def test_suggest_follows_the_jumps_in_the_source_of_the_project(client, project_slug, db_for):
     names = {"01_1.ks": "00_1.ks", "00_1.ks": "00_2.ks", "00_2.ks": "01_1.ks 02_1.ks", "02_1.ks": ""}
     with db_for(project_slug) as db:

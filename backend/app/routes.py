@@ -394,6 +394,33 @@ def _play_order(members: Collection[int], links: _Links) -> list[int]:
     return order
 
 
+def _h_scenes_behind_their_callers(order: list[int], links: _Links, h_scenes: Collection[int]) -> list[int]:
+    """The play order with each h-scene right behind the last script that leads to it, and behind the h-scenes already
+    there. A scene that a script only calls leads nowhere, so `_play_order` can leave it for the end of the part."""
+    placed: list[int] = []
+    for script in order:
+        at = len(placed)
+        if script in h_scenes:
+            at = next((i + 1 for i in reversed(range(at)) if script in links.get(placed[i], ())), at)
+            while at < len(placed) and placed[at] in h_scenes:
+                at += 1
+        placed.insert(at, script)
+    return placed
+
+
+def _with_h_scenes(routes: dict[str, StoryRoute], played: list[list[int]]) -> dict[str, StoryRoute]:
+    """The routes with the h-scenes of their parts, given as the scripts of each part in play order. An h-scene goes to
+    the route of the script before it, as a part can be cut into two routes, or of the first one after it."""
+    route_of = {script: name for name, route in routes.items() for script in route.scripts}
+    scripts: dict[str, list[int]] = {name: [] for name in routes}
+    for part in played:
+        name = next(route_of[script] for script in part if script in route_of)
+        for script in part:
+            name = route_of.get(script, name)
+            scripts[name].append(script)
+    return {name: route.model_copy(update={"scripts": scripts[name]}) for name, route in routes.items()}
+
+
 def _endings(routes: dict[str, StoryRoute], links: _Links, lines: dict[int, int]) -> dict[str, StoryRoute]:
     """The parts that hold the ending without a route, each cut in two. That ending is what is played when the story
     could leave for one of the routes behind it for the last time and does not, so none of those routes reads it first."""
@@ -535,12 +562,14 @@ def _part_name(groups: list[str], first: str) -> str:
 
 
 def suggest_routes(scripts: list[tuple[int, str, int]], links: _Links | None = None,
-                   speakers: dict[int, dict[str, int]] | None = None, flow: _Links | None = None) -> list[StoryRoute]:
+                   speakers: dict[int, dict[str, int]] | None = None, flow: _Links | None = None, *,
+                   h_scenes: bool = False) -> list[StoryRoute]:
     """Routes read from the script names, as (id, relative path, live lines), from which script leads to which, and
     from how many lines each person speaks in a script. The names say which scripts belong together, the links where a
     route starts, what it reads first and its order, the speakers whose route a number is and what routes share.
-    h-scenes, test scripts and small parts stay out. Empty when less than half of the story finds a place. `flow` is for
-    links that leave scenes out: they only say where the ending without a route is."""
+    Test scripts and small parts stay out, and so do h-scenes. With `h_scenes` those of a route's own part are listed in
+    it, but they still have no say in what the routes are. Empty when less than half of the story finds a place. `flow`
+    is for links that leave scenes out: they only say where the ending without a route is."""
     named = _read_names(scripts)
     by_id = {s.id: s for s in named}
     own, ahead = _story_links(named, links or {})
@@ -569,4 +598,8 @@ def suggest_routes(scripts: list[tuple[int, str, int]], links: _Links | None = N
                                        scripts=shown[part]) for part in kept}
     # From all links, also those of a script with many ways out: an ending is where none is left.
     routes |= _endings(routes, flow or links or {}, {s.id: s.lines for s in named})
+    if h_scenes:  # last, so they change nothing about the routes
+        are_h = {s.id for s in named if s.is_h}
+        played = [_h_scenes_behind_their_callers(order[part], ahead, are_h) for part in kept]
+        routes = _with_h_scenes(routes, [[i for i in part if by_id[i].lines] for part in played])
     return [routes[name] for name in _story_order({name: route.before for name, route in routes.items()})]
