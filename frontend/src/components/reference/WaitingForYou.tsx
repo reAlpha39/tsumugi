@@ -15,9 +15,9 @@ import { loadWaiting, type WaitingPage, type WaitingReads, type WaitingRow } fro
 const WHOLE_GROUP = 4
 const FIRST_ROWS = 3
 
-/** What tells that the rows may have changed. The Judge can flag a row without changing a count, so a run's progress counts too. */
+/** What tells that the rows may have changed. The Judge can flag a row without changing a count, so a run's progress and the Judge's tallies count too. */
 function readKey({ tabs, job, audit_job }: ReferenceState, changeKey: number): string {
-  const progress = (j: PrepareJob | null) => j && [j.status, j.chunks_done, j.summary.step?.kind]
+  const progress = (j: PrepareJob | null) => j && [j.status, j.chunks_done, j.summary.step?.kind, j.summary.judge, j.summary.style_judge]
   return JSON.stringify([tabs, progress(job), progress(audit_job), changeKey])
 }
 

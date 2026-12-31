@@ -112,6 +112,9 @@ describe('reading', () => {
     ['the status of the run', (s) => ({ ...s, job: running({ status: 'paused' }) })],
     ['the batch of the run', (s) => ({ ...s, job: running({ chunks_done: 2 }) })],
     ['the step of the run', (s) => ({ ...s, job: running(step('judge_terms')) })],
+    // The step stays, so only the tally tells that the Judge flagged a row.
+    ['the Judge\'s tally', (s) => ({ ...s, job: running({ summary: { ...step('batches').summary, judge: { asked: 5, flagged: 1 } } }) })],
+    ['the style Judge\'s tally', (s) => ({ ...s, job: running({ summary: { ...step('batches').summary, style_judge: { asked: 5, flagged: 1 } } }) })],
     ['the status of the audit', (s) => ({ ...s, audit_job: running({ id: 2, status: 'done' }) as AuditJob })],
     ['the batch of the audit', (s) => ({ ...s, audit_job: running({ id: 2, chunks_done: 2 }) as AuditJob })],
     ['the step of the audit', (s) => ({ ...s, audit_job: running({ id: 2, ...step('judge_terms') }) as AuditJob })],

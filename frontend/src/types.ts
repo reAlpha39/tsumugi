@@ -878,6 +878,8 @@ export interface PrepareJob {
     declined?: number
     /** Set when the Judge slot ran in this scan: asked, accepted, edited, flagged, failed. */
     judge?: Record<string, number>
+    /** The same for the speaking styles it judged. */
+    style_judge?: Record<string, number>
     /** What the run is doing now; only worth showing while the job is queued, running or paused. */
     step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles'; runner: string; count: number | null }
   }
