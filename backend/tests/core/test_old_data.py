@@ -199,6 +199,16 @@ def test_a_failed_copy_leaves_nothing_and_ends_the_start(old, monkeypatch):
     assert _is_copied()
 
 
+def test_a_path_too_long_for_windows_is_explained(tmp_path):
+    """The new folder can be deeper than the old one."""
+    target = tmp_path.joinpath(*["x" * 60] * 5)
+    with pytest.raises(old_data._CopyFailed, match="shorter place"):
+        old_data._copy_file(__file__, str(target))
+    with pytest.raises(old_data._CopyFailed) as other:
+        old_data._copy_file(str(tmp_path / "gone"), str(tmp_path / "new"))
+    assert "shorter place" not in str(other.value)
+
+
 def test_a_damaged_database_is_copied_as_it_is(old):
     (old / "a-broken").mkdir()
     (old / "a-broken" / "project.db").write_bytes(b"not a database, " * 99)

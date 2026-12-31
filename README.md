@@ -35,7 +35,7 @@ If your antivirus removes `Tsumugi.exe`, use `app\start.bat` instead. If it remo
 Everything you make is in the `data` folder beside `Tsumugi.exe`: settings, projects and the log. You can move the whole Tsumugi folder to another place or another computer.
 
 - **To back up:** quit Tsumugi and copy `data`. Projects in a workspace you chose in Settings are not in it, so copy that folder too. `data` holds your access token, so keep the copy private.
-- **To update:** quit Tsumugi, delete the `app` folder and unpack the new zip over the old folder. `data` stays.
+- **To update:** quit Tsumugi and unpack the new zip somewhere else. In your Tsumugi folder, delete `app`, then move the new `app`, `Tsumugi.exe` and `README.md` in. `data` stays.
 - **On another computer:** enter your API keys again, and set the game folder of each project if the game lies elsewhere.
 
 **From v0.1.0:** it kept your data in two hidden folders. The first start of a newer version copies it into `data`, which can take some minutes. The old folders stay as they are; delete `%APPDATA%\GameTranslator` and `%LOCALAPPDATA%\GameTranslator` when you no longer need them, unless Settings still shows a workspace in one of them.

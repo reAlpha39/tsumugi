@@ -85,9 +85,9 @@ Written to `settings.json.tmp`, flushed to the disk, and then put in place with 
 ## The zip and the launcher
 
 - `release.sh` puts everything but `Tsumugi.exe` and `README.md` into `app`, names the top folder `Tsumugi` instead of `tsumugi-<version>`, and points the links of the top `README.md` and of `USAGE.md` to the new places. The zip keeps its name.
-- `packaging/host.rs` loads `app\python\python313.dll` and runs `app\python\launcher.py`. Its error text said to unpack into a new folder; it now says to unpack again over this one. `launcher.py` starts `app\python\TsumugiServer.exe app\backend\main.py`. The `._pth` file is relative to `python` and does not change.
+- `packaging/host.rs` loads `app\python\python313.dll` and runs `app\python\launcher.py`. Its error text said to unpack into a new folder; it now says to put the zip's `app` folder beside the exe. `launcher.py` starts `app\python\TsumugiServer.exe app\backend\main.py`. The `._pth` file is relative to `python` and does not change.
 
-**Update, as the README says it:** quit Tsumugi, delete the `app` folder, unpack the new zip over the old folder. `data` is not in the zip, so it stays.
+**Update, as the README says it:** quit Tsumugi, unpack the new zip somewhere else, delete the old `app`, move the new `app`, `Tsumugi.exe` and `README.md` in. Not "unpack over the folder": the zip holds a `Tsumugi` folder, so that can make `Tsumugi\Tsumugi`, which starts empty.
 
 **Backup, as the README says it:** quit Tsumugi and copy `data`. Not while it runs: the databases are open. Projects in a workspace chosen in Settings are not in `data`, so that folder is copied too.
 
@@ -99,7 +99,8 @@ Written to `settings.json.tmp`, flushed to the disk, and then put in place with 
 - API keys are kept per computer, not per copy: removing a runner in one copy removes its key for the others.
 - A server started by an older `start.bat` that listens on another port than its settings name, or not on 127.0.0.1, is not noticed. Quit it before the first start.
 - The old folders take space until the user deletes them (2.4 GB on the owner's server).
-- Unpacking over the old folder without deleting `app` leaves old program files behind.
+- An update put over the old `app` without deleting it leaves old program files behind.
+- A file whose new path passes 259 characters ends the first start with a message that asks for a shorter place.
 
 ## Not built
 

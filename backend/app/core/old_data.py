@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 _OLD_NAME = "GameTranslator"
 _MARKER = "copied-to.txt"
+_LONGEST_PATH = 259  # what Windows opens in the usual form
 _RENAME_WAIT_S = 30  # a virus scanner reads thousands of new files
 
 
@@ -87,7 +88,7 @@ def _copy(old: Path, settings: Path, projects: Path, say: Callable[[str], None])
         if is_default and root.is_dir() and not os.environ.get("GT_WORKSPACE"):
             _delete(partial)
             # whole folders: project.db-wal holds the last changes, which a quit does not write into project.db
-            shutil.copytree(root, partial, copy_function=_copy_file, ignore_dangling_symlinks=True)
+            shutil.copytree(_any_length(root), partial, copy_function=_copy_file, ignore_dangling_symlinks=True)
             for db in partial.glob("*/project.db"):
                 _shorten(db, root)
         kept = {key: value for key, value in saved.items() if not (key == "workspace_root" and is_default)}
@@ -142,7 +143,15 @@ def _copy_file(source: str, target: str) -> None:
     try:
         shutil.copy2(source, target)
     except OSError as e:
-        raise _CopyFailed(f"{source}\n{e}") from e
+        hint = ("\nThe new path is too long for Windows. Move the Tsumugi folder to a shorter place, such as C:\\Tsumugi."
+                if len(target) > _LONGEST_PATH else "")
+        raise _CopyFailed(f"{source}\n{e}{hint}") from e
+
+
+def _any_length(folder: Path) -> str:
+    """Windows opens a path over 260 characters, which msg-tool can leave in a dump, only in this form. Not for the
+    copy: the app could not read it there."""
+    return f"\\\\?\\{folder}" if sys.platform == "win32" else str(folder)
 
 
 def _shorten(db: Path, root: Path) -> None:

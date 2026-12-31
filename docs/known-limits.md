@@ -746,7 +746,9 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - The first start does not notice an older server that was started by `start.bat` and listens on another port than its
   settings name, or not on 127.0.0.1. It would copy databases that are in use.
 - The old folders take space until the user deletes them.
-- Unpacking an update without deleting `app` first leaves old program files behind.
+- An update put over the old `app` without deleting it first leaves old program files behind.
+- The first start ends with a message when a file's new path passes 259 characters. A shorter place for the Tsumugi
+  folder solves it.
 - An empty Tsumugi folder started beside one that holds the copied data asks before it starts empty. It knows only the
   folder the data was copied to, not where the user moved that folder later.
 

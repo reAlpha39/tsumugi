@@ -16,7 +16,7 @@ const MB_SETFOREGROUND: u32 = 0x10000;
 const PATH_SIZE: usize = 32768; // the longest path Windows has
 
 const PYTHON: &str = if cfg!(windowed) { "app\\python\\python313.dll" } else { "python313.dll" };
-const FAILED: &CStr = c"Tsumugi could not load Python. Unpack the whole zip over this folder and start it again.";
+const FAILED: &CStr = c"Tsumugi could not load Python. Unpack the whole zip and put its app folder beside this file.";
 
 type Path = [u16; PATH_SIZE];
 type Arguments = *mut *const u16;

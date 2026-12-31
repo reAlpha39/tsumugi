@@ -160,7 +160,7 @@ def confirm(question: str) -> bool:
 
 
 def tell(text: str) -> None:
-    _library("user32", _USER32).MessageBoxW(None, text, "Tsumugi", 0x40 | 0x10000)  # MB_ICONINFORMATION | SETFOREGROUND
+    _library("user32", _USER32).MessageBoxW(None, text, "Tsumugi", 0x40 | 0x10000 | 0x40000)  # ICONINFORMATION | SETFOREGROUND | TOPMOST
 
 
 def copy_text(text: str) -> None:

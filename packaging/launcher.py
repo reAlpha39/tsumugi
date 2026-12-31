@@ -45,7 +45,7 @@ def start() -> int:
     # a program of its own: Windows gives a hidden console only to one that is not windowless like Tsumugi.exe
     python = app / "python" / "TsumugiServer.exe"
     if not python.exists():
-        show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then unpack the zip again.")
+        show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then replace the app folder with the zip's.")
         return 1
     try:
         data = make_data_dir()
