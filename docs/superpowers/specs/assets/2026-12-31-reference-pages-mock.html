@@ -1,0 +1,245 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"       rel="stylesheet"     /><title>Reference in the sidebar, mockup</title><style>:root {
+  color-scheme: light;
+  --paper: #eef1f4;
+  --surface: #ffffff;
+  --input: #ffffff;
+  --ink: #1d2433;
+  --muted: #5e6878;
+  --rule: #d6dce4;
+  --field: #7d8797; /* the edge of a field you fill in: 3 to 1 on every ground, unlike a card's rule */
+  --indigo: #2f4a86;
+  --indigo-solid: #2f4a86;
+  --indigo-tint: #e6ebf5;
+  --indigo-line: #aab8d6;
+  --moss: #4f7a43;
+  --moss-ink: #47703c;
+  --moss-tint: #e8f0e4;
+  --ochre: #b7862b;
+  --ochre-ink: #85600f;
+  --ochre-tint: #f7efdc;
+  --crimson: #b23a3a;
+  --crimson-tint: #f8e9e9;
+  --danger-line: #e0b4b4;
+  --why: #f6f8fc;
+  --need-bg: #fdfaf2;
+  --need-line: #e4d3a8;
+  --need-why: #fbf5e6;
+  --bad-bg: #fdf6f6;
+  --bad-line: #ecc7c7;
+  --bad-why: #fbefef;
+  --textbox: #1f2638;
+  --textbox-ink: #f2f4f8;
+  --textbox-line: transparent;
+  --step: #b0b8c5;
+  --del-strong: #f0c3c3;
+  --add-strong: #c6dfbd;
+}:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #11151c;
+  --surface: #181e29;
+  --input: #121821;
+  --ink: #e7eaf0;
+  --muted: #98a3b6;
+  --rule: #2a3344;
+  --field: #6f7b92;
+  --indigo: #9db4ec;
+  --indigo-solid: #3f5ea6;
+  --indigo-tint: #202b47;
+  --indigo-line: #3b4d79;
+  --moss: #8cc27a;
+  --moss-ink: #8cc27a;
+  --moss-tint: #1e2d1d;
+  --ochre: #d9a840;
+  --ochre-ink: #e2b65c;
+  --ochre-tint: #322910;
+  --crimson: #e57f7f;
+  --crimson-tint: #3b2123;
+  --danger-line: #5a3335;
+  --why: #1b2336;
+  --need-bg: #241f12;
+  --need-line: #4a3d1c;
+  --need-why: #2c2512;
+  --bad-bg: #261a1c;
+  --bad-line: #4d2e30;
+  --bad-why: #311f21;
+  --textbox: #0a0d14;
+  --textbox-ink: #e9edf5;
+  --textbox-line: #2a3344;
+  --step: #4a5468;
+  --del-strong: #6a2f33;
+  --add-strong: #35552f;
+}*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:13px/20px "IBM Plex Sans","Hiragino Sans",sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}a{cursor:pointer;color:inherit;text-decoration:none}h1,h3,h4,p,dl,dd,pre{margin:0}
+.mockbar{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;padding:6px 16px;background:var(--textbox);color:var(--textbox-ink);font-size:12px}.mockname{font-weight:600}
+.ctl{display:flex;align-items:center;gap:8px}.seg{display:inline-flex;border:1px solid #56607a;border-radius:6px;padding:2px}.seg button{border:0;background:none;color:inherit;padding:1px 8px;border-radius:4px;cursor:pointer}.seg button[aria-pressed=true]{background:#f2f4f8;color:#1d2433}
+#app{flex:1;min-height:0;display:flex}main{flex:1;min-width:0;overflow:auto;background:var(--paper)}
+.rail{width:208px;flex:none;display:flex;flex-direction:column;overflow-y:auto;border-right:1px solid var(--rule);background:var(--surface)}.icons .rail{width:56px;overflow:visible}
+.proj{padding:16px;font-size:14px;font-weight:600}.rows{display:flex;flex-direction:column;gap:2px;padding:0 8px}.subs{display:flex;flex-direction:column;gap:2px}
+.row{position:relative;display:flex;flex:none;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:6px;color:var(--muted)}.row:hover{background:var(--paper)}.row.on{background:var(--indigo-tint);color:var(--indigo);font-weight:500}.row svg{flex:none}.lab{flex:1}
+.row.sub{margin-left:24px;height:28px}
+.badge{min-width:20px;padding:0 6px;border-radius:99px;background:var(--ochre-tint);color:var(--ochre-ink);font-size:12px;line-height:16px;font-weight:600;text-align:center}
+.icons .row{justify-content:center}.icons .rail .badge{position:absolute;right:-4px;top:-6px;min-width:16px;padding:0 4px;font-size:10px;line-height:14px}
+.foot{margin-top:auto;display:flex;flex-direction:column;gap:2px;padding:8px;border-top:1px solid var(--rule)}
+.page{display:flex;flex-direction:column;gap:14px;height:100%;padding:20px}header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px}h1{font-size:22px;line-height:32px;font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.btn{height:32px;padding:0 12px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);white-space:nowrap}.pri{background:var(--indigo-solid);border-color:var(--indigo-solid);color:#fff}.dan{border-color:var(--crimson);color:var(--crimson)}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--rule);flex:none}.tabs a{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);font-weight:500;white-space:nowrap}.tabs a.on{color:var(--indigo);border-color:var(--indigo-solid)}
+.card{border:1px solid var(--rule);border-radius:10px;background:var(--surface)}.blank{flex:1}
+.split{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px}.icons .split{grid-template-columns:288px minmax(0,1fr)}.listcol{display:flex;flex-direction:column;gap:10px;min-height:0}
+input{height:32px;padding:0 10px;border:1px solid var(--field);border-radius:6px;background:var(--input)}.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:1px 10px;border:1px solid var(--rule);border-radius:99px;background:var(--surface);color:var(--muted);font-size:12px}.chip.on{background:var(--indigo-tint);border-color:var(--indigo-line);color:var(--indigo)}
+.list{flex:1;overflow:auto}h3{padding:10px 14px 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--muted)}h3.wait{color:var(--ochre-ink)}.li{padding:7px 14px;border-bottom:1px solid var(--rule)}.li.on{background:var(--indigo-tint)}.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.jp{font-size:15px;line-height:24px}.sub2,small,.muted{color:var(--muted);font-size:12px;line-height:16px}
+.pill{border-radius:99px;padding:0 8px;font-size:12px;line-height:18px}.pill.ochre{background:var(--ochre-tint);color:var(--ochre-ink)}.pill.grey{background:var(--paper);color:var(--muted)}
+.detail{padding:20px;overflow:auto;display:flex;flex-direction:column;gap:10px}.band{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--need-line);border-radius:10px;background:var(--need-bg)}.pair{display:flex;gap:40px}.pair small{display:block}.pair b{font-size:16px;font-weight:600}.headline{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 32px;padding:10px 0;border-block:1px solid var(--rule)}.band .facts{border-color:var(--need-line)}dt{color:var(--muted);font-size:12px;line-height:16px}h4{font-size:13px;font-weight:600;margin-top:6px}.ln{padding:6px 0;border-bottom:1px solid var(--rule)}.lk{color:var(--indigo);font-size:12px}
+.guide{flex:1;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:64px;overflow:auto}pre{font:inherit;white-space:pre-wrap;margin-top:14px}.hist{display:flex;flex-direction:column;gap:12px}
+.flow{display:flex;flex-direction:column;align-items:center;padding:24px;overflow:auto}.node{width:150px;padding:8px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--surface);font-weight:500}.node small{display:block;font-weight:400}.node.on{border-color:var(--indigo-solid);background:var(--indigo-tint)}.stem{width:1px;height:28px;background:var(--step)}.pairn{display:flex;gap:16px}.split.routes{grid-template-columns:minmax(0,1fr) 360px}
+#app.phone{justify-content:center;padding:16px}.phone .phone{position:relative;width:390px;max-height:844px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--rule);border-radius:10px}.bar{display:flex;flex:none;justify-content:space-between;align-items:center;height:48px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--rule)}.phone .page{padding:16px;height:auto}.phone .split,.phone .guide{display:block}.phone .split>.detail{display:none}
+.shade{position:absolute;inset:0;background:rgb(0 0 0/.4)}.drawer{position:absolute;inset:0 auto 0 0;width:280px;display:flex;flex-direction:column;overflow-y:auto;background:var(--surface);border-right:1px solid var(--rule)}.drawer .row{height:40px;gap:12px;padding:0 12px;color:var(--ink)}.drawer .row.on{color:var(--indigo)}.drawer .row.sub{height:36px;margin-left:28px}
+.icons .subs{border:1px solid var(--rule);border-radius:6px;padding:2px;gap:4px;margin:2px 0}.icons .row.sub{margin-left:0;padding:0}.row.sub svg{width:15px;height:15px}
+h2{margin:0;font-size:14px;line-height:20px;font-weight:600}.refgrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}.icons .refgrid{grid-template-columns:minmax(0,1fr) 300px}#app.phone .refgrid{display:flex;flex-direction:column;align-items:stretch}
+.sidecol{display:flex;flex-direction:column;gap:14px}.side{padding:16px 20px;display:flex;flex-direction:column;gap:10px;align-items:stretch}.side>.lk{align-self:flex-start}.wait-card{padding:16px 0 12px}.wait-card h2{padding:0 20px;display:flex;gap:8px;align-items:center}.wait-card h3{padding:14px 20px 4px}.wait-card h3 .lk{font-weight:600}.pad{padding:8px 20px}.more{display:inline-block;padding:8px 20px 0}
+.wr{display:grid;grid-template-columns:minmax(90px,160px) minmax(0,1fr) auto;gap:12px;align-items:center;padding:6px 20px;border-bottom:1px solid var(--rule)}.wr:hover{background:var(--paper)}.wr .muted{font-size:13px}
+.kv{display:flex;flex-direction:column;gap:4px}.kv div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px}.kv dt{font-size:13px;line-height:20px}.pill.moss{background:var(--moss-tint);color:var(--moss-ink)}.pill.blue{background:var(--indigo-tint);color:var(--indigo)}.barr{height:6px;border-radius:99px;background:var(--rule);overflow:hidden}.barr i{display:block;height:100%;background:var(--indigo-solid)}.btn.off{opacity:.5}
+.ttl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.tm{color:var(--muted)}.pill.st{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 10px;font-weight:500}.pill.st i{width:8px;height:8px;border-radius:99px;background:currentColor}
+.chart{display:flex;flex-direction:column;min-height:0}.flow{flex:1}.cbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding:10px 12px 10px 20px;border-bottom:1px solid var(--rule)}.cbar b{font-weight:500}.btn{cursor:pointer}[data-st]{min-width:92px}
+.tree{position:relative;width:320px;height:250px;flex:none}.tree svg{position:absolute;inset:0}.tree .node{position:absolute;height:54px}
+.rb{border:1px solid var(--rule);border-radius:10px;background:var(--paper);padding:6px 12px}.rb>div{display:flex;justify-content:space-between;align-items:center;min-height:26px}.rb b{font-weight:600}.rb dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:2px 0 6px}.rb dt{line-height:20px}
+#app.phone .split.routes>.detail{display:flex;margin-top:14px}
+.pill.crimson{background:var(--crimson-tint);color:var(--crimson)}
+</style></head><body><div class="mockbar">
+  <span class="mockname">Mockup</span>
+  <span class="ctl">State <span class="seg" data-k="st"><button data-v="waiting">Items waiting</button><button data-v="running">Run going</button><button data-v="audit">Audit going</button><button data-v="link">Link routes going</button><button data-v="linked">Link routes done</button><button data-v="none">Nothing waiting</button></span></span>
+  <span class="ctl">Sidebar <span class="seg" data-k="rail"><button data-v="wide">Wide</button><button data-v="icons">Icons only</button><button data-v="phone">Phone</button></span></span>
+  <span class="ctl">Theme <span class="seg" data-k="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span></span>
+</div>
+<div id="app"></div>
+<script>
+const ICON = {"LayoutDashboard":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-layout-dashboard\" aria-hidden=\"true\"><rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"></rect></svg>","Play":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-play\" aria-hidden=\"true\"><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"></path></svg>","Flag":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-flag\" aria-hidden=\"true\"><path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\"></path></svg>","ClipboardCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clipboard-check\" aria-hidden=\"true\"><rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"></rect><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"></path><path d=\"m9 14 2 2 4-4\"></path></svg>","SlidersHorizontal":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sliders-horizontal\" aria-hidden=\"true\"><path d=\"M10 5H3\"></path><path d=\"M12 19H3\"></path><path d=\"M14 3v4\"></path><path d=\"M16 17v4\"></path><path d=\"M21 12h-9\"></path><path d=\"M21 19h-5\"></path><path d=\"M21 5h-7\"></path><path d=\"M8 10v4\"></path><path d=\"M8 12H3\"></path></svg>","List":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-list\" aria-hidden=\"true\"><path d=\"M3 5h.01\"></path><path d=\"M3 12h.01\"></path><path d=\"M3 19h.01\"></path><path d=\"M8 5h13\"></path><path d=\"M8 12h13\"></path><path d=\"M8 19h13\"></path></svg>","Package":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-package\" aria-hidden=\"true\"><path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\"></path><path d=\"M12 22V12\"></path><polyline points=\"3.29 7 12 12 20.71 7\"></polyline><path d=\"m7.5 4.27 9 5.15\"></path></svg>","Clock":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 6v6l4 2\"></path></svg>","MessageSquare":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-message-square\" aria-hidden=\"true\"><path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"></path></svg>","Settings":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings\" aria-hidden=\"true\"><path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>","FolderOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-folder-open\" aria-hidden=\"true\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"></path></svg>","PanelLeftClose":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-panel-left-close lucide-sidebar-close\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M9 3v18\"></path><path d=\"m16 15-3-3 3-3\"></path></svg>","PanelLeftOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-panel-left-open lucide-sidebar-open\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M9 3v18\"></path><path d=\"m14 9 3 3-3 3\"></path></svg>","Menu":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-menu\" aria-hidden=\"true\"><path d=\"M4 5h16\"></path><path d=\"M4 12h16\"></path><path d=\"M4 19h16\"></path></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-book-open\" aria-hidden=\"true\"><path d=\"M12 5v16\"></path><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"></path></svg>","Users":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg>","PenLine":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pen-line lucide-edit-3\" aria-hidden=\"true\"><path d=\"M13 21h8\"></path><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"></path></svg>","SearchCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-search-check\" aria-hidden=\"true\"><path d=\"m8 11 2 2 4-4\"></path><circle cx=\"11\" cy=\"11\" r=\"8\"></circle><path d=\"m21 21-4.3-4.3\"></path></svg>","GitBranch":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-git-branch\" aria-hidden=\"true\"><path d=\"M15 6a9 9 0 0 0-9 9V3\"></path><circle cx=\"18\" cy=\"6\" r=\"3\"></circle><circle cx=\"6\" cy=\"18\" r=\"3\"></circle></svg>"}
+const S = { page: 'reference', st: 'waiting', rail: 'wide', theme: 'light', drawer: true }
+new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { S[k] = v === 'false' ? false : v })
+const SUBS = [['glossary','Glossary',4,'BookOpen'],['characters','Characters',2,'Users'],['style','Style guide',0,'PenLine'],['audit','Audit',7,'SearchCheck'],['routes','Routes',0,'GitBranch']]
+const ITEMS = [['overview','Overview','LayoutDashboard',0],['pipeline','Pipeline','Play',0],['triage','Triage','Flag',12],['spot','Spot-check','ClipboardCheck',0],['reference','Reference','SlidersHorizontal',13],['scripts','Scripts','List',0],['patch','Patch','Package',0],['logs','Logs','Clock',0]]
+const isSub = () => SUBS.some(s => s[0] === S.page)
+const badge = n => n ? `<span class="badge">${n}</span>` : ''
+const btn = (t, c = '') => `<button class="btn ${c}">${t}</button>`
+
+function navItems(labels) {
+  const open = true
+  return ITEMS.map(([id, label, icon, n]) => {
+    const ref = id === 'reference'
+    const active = S.page === id
+    const row = `<a class="row ${active ? 'on' : ''}" data-go="${id}" title="${label}">${ICON[icon]}${labels ? `<span class="lab">${label}</span>` : ''}${ref && open ? '' : badge(n)}</a>`
+    if (!ref || !open) return row
+    return row + `<div class="subs">${SUBS.map(([k, l, c, i]) => `<a class="row sub ${S.page === k ? 'on' : ''}" data-go="${k}" title="${l}">${ICON[i]}${labels ? `<span class="lab">${l}</span>` : ''}${badge(S.st === 'none' ? 0 : c)}</a>`).join('')}</div>`
+  }).join('') + `<a class="row" title="Assistant">${ICON.MessageSquare}${labels ? '<span class="lab">Assistant</span>' : ''}</a>`
+}
+const foot = labels => [['Settings','Settings'],['All projects','FolderOpen'],...(S.rail === 'phone' ? [] : [[labels ? 'Collapse sidebar' : 'Expand sidebar', labels ? 'PanelLeftClose' : 'PanelLeftOpen']])]
+  .map(([l, i]) => `<a class="row" title="${l}">${ICON[i]}${labels ? `<span class="lab">${l}</span>` : ''}</a>`).join('')
+
+const row = (jp, en, pill, on) => `<div class="li ${on ? 'on' : ''}"><div class="top"><span class="jp">${jp}</span>${pill ? `<span class="pill ${pill[1]}">${pill[0]}</span>` : ''}</div><div class="sub2">${en}</div></div>`
+const list = (search, chips, groups) => `<div class="listcol"><input placeholder="${search}" aria-label="${search}"><div class="chips">${chips.map((c, i) => `<span class="chip ${i ? '' : 'on'}">${c}</span>`).join('')}</div><div class="card list">${groups}</div></div>`
+const facts = f => `<dl class="facts">${f.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+const line = (id, jp, en) => `<div class="ln"><div class="jp">${jp}</div><div>${en} <a class="lk">#${id}</a></div></div>`
+const PROP = ['Proposed', 'ochre']
+
+const linkedNow = () => S.st === 'linked' || S.saved
+const node = (name, n, x, y, on) => `<div class="node ${on ? 'on' : ''}" style="left:${x}px;top:${y}px">${name}<small>${n} scripts</small></div>`
+const wire = d => `<path d="${d}" fill="none" stroke="var(--step)"/>`
+const chart = () => linkedNow()
+  ? `<div class="tree"><svg width="320" height="250">${wire('M160 54V80H75V98')}${wire('M160 54V80H245V98')}${wire('M75 152V196')}</svg>${node('Common',12,85,0)}${node('Mio',18,0,98)}${node('Chikage',16,170,98)}${node('Epilogue',3,0,196,1)}</div>`
+  : `<div class="tree"><svg width="320" height="250">${wire('M75 54V98')}${wire('M75 54V80H245V98')}</svg>${node('Common',12,0,0)}${node('Epilogue',3,170,0)}${node('Mio',18,0,98,1)}${node('Chikage',16,170,98)}</div>`
+const before = (name, extra) => `<div class="rb"><div><b>${name}</b><span class="muted">Remove</span></div>${extra}</div>`
+const panel = () => linkedNow()
+  ? `<div class="pair"><div><small>Route</small><b>Epilogue</b></div></div><h4>Read before Epilogue</h4>${before('Mio', S.saved ? '' : `<dl><dt>Why</dt><dd>It looks back on the promise at the lighthouse.</dd><dt>Proof</dt><dd>あの灯台での約束から、一年が過ぎた。 <a class="lk">Open line</a></dd></dl>`)}<h4>3 scripts in reading order</h4><p>1. epi_01</p><p>2. epi_02</p><p>3. epi_03</p>`
+  : `<div class="pair"><div><small>Route</small><b>Mio</b></div></div><h4>Read before Mio</h4>${before('Common', '')}<h4>18 scripts in reading order</h4><p>1. mio_01</p><p>2. mio_02</p><p>3. mio_03</p>`
+const BODY = {
+  glossary: () => `<div class="split">${list('Search Japanese or English', ['All','Waiting','Flexible','Edited since accepted','Rejected'],
+    `<h3 class="wait">Waiting for you 4</h3>${row('星見坂','Hoshimizaka · Reference',PROP,1)}${row('夕凪祭','Yunagi Festival · Reference',PROP)}${row('灯守り','lamp keeper · Reference',['Flagged','ochre'])}${row('潮風亭','Shiokaze Inn · Fluency',['New form','ochre'])}
+     <h3>In the glossary 86</h3>${row('風見台','Kazamidai')}${row('天文部','astronomy club · the club',['Flexible','grey'])}${row('灯台通り','Lighthouse Street')}`)}
+    <section class="card detail"><div class="band"><div class="pair"><div><small>Japanese</small><b class="jp">星見坂</b></div><div><small>English</small><b>Hoshimizaka</b></div></div>${facts([['Category','Location'],['Kind','Fixed']])}<div class="acts">${btn('Accept','pri')}${btn('Edit then accept')}${btn('Reject')}</div></div>
+    <h4>Why Reference proposed it</h4><p>The slope between the school and the harbour. It is named in 14 lines and never translated the same way twice.</p>
+    <h4>Lines</h4>${line(212,'<b>星見坂</b>を上ると、海が見えた。','When I climbed <b>Hoshimizaka</b>, the sea came into view.')}${line(388,'放課後、<b>星見坂</b>で待ってるね。','I’ll wait for you at <b>Hoshimizaka</b> after school.')}</section></div>`,
+  characters: () => `<div class="split">${list('Search names and speaker tags', ['All','Waiting','Unnamed','No lines','Rejected'],
+    `<h3 class="wait">Waiting for you 2</h3>${row('澪','Mio · 1,204 lines',['Style proposed','ochre'],1)}${row('店主','No character holds this tag · 18 lines',['Unnamed','ochre'])}
+     <h3>In this game 9</h3>${row('陽向','Hinata · 2,310 lines')}${row('千景','Chikage · 968 lines')}${row('先生','Teacher · 141 lines')}`)}
+    <section class="card detail"><div class="headline"><div class="pair"><div><small>Japanese</small><b class="jp">澪</b></div><div><small>English</small><b>Mio</b></div></div><div class="acts">${btn('Edit')}${btn('Delete','dan')}</div></div>
+    ${facts([['Given name','Mio'],['Name box','Mio'],['Gender','female'],['Lines','1,204']])}<h4>Speaking style</h4><p>Quiet and polite. Short sentences.</p>
+    <div class="band"><p>Drops the polite endings when she is alone with Hinata.</p><div class="acts">${btn('Accept','pri')}${btn('Edit then accept')}${btn('Reject')}</div></div></section></div>`,
+  style: () => `<section class="card guide"><div><div class="headline"><span class="muted">8,926 of 10,500 characters</span>${btn('Edit')}</div><pre>Context: A summer in a harbour town, told by a transfer student.
+
+Honorifics
+- Keep -san, -kun, -chan and senpai.
+- Keep "onee-chan" where a sister is addressed.
+
+Narration
+- First person, past tense.
+- Short sentences stay short.
+
+Project rules
+- The club calls the telescope "the old man".</pre></div><div class="hist"><h4>History</h4><p><b>You · Dec 28</b><br>Edited Project rules</p><p><b>Reference · Dec 26</b><br>Added 1 rule</p><p><b>Reference · Dec 20</b><br>First version</p></div></section>`,
+  audit: () => `<div class="split">${list('Search terms', ['All','Waiting','Accepted','Rejected'],
+    `<h3 class="wait">Waiting for you 7</h3>${row('部室','clubroom · 3 other renderings',null,1)}${row('先輩','senpai · 2 other renderings')}${row('お祭り','festival · 4 other renderings')}${row('防波堤','breakwater · 1 other rendering')}`)}
+    <section class="card detail"><div class="pair"><div><small>Japanese</small><b class="jp">部室</b></div><div><small>English</small><b>clubroom</b></div></div>${facts([['Lines','62'],['Other renderings','3']])}<h4>Renderings</h4><p>clubroom · 54 lines</p><p>club room · 5 lines</p><p>the club’s room · 3 lines</p><div class="acts">${btn('Accept','pri')}${btn('Reject')}</div></section></div>`,
+  routes: () => `<div class="split routes"><section class="card chart"><div class="cbar"><a><b>Not in a route</b> <span class="muted">3 scripts</span></a><div class="acts">${S.st === 'link' ? btn('Group scripts', 'off') + '<button class="btn dan" data-st="waiting">Stop</button>' : btn('Group scripts') + '<button class="btn" data-st="link">Link routes</button>'}</div></div><div class="flow">${chart()}</div></section>
+    <section class="card detail">${panel()}</section></div>`,
+}
+const ACTS = { glossary: '', characters: '', style: '', audit: '', routes: '' }
+const actsFor = p => p !== 'routes' ? ACTS[p] : S.st === 'linked' ? '<button class="btn" data-done="">Discard</button><button class="btn pri" data-done="1">Save</button>' : btn('Discard', 'off') + btn('Save', 'pri off')
+const wrow = (go, jp, en, pill) => `<a class="wr" data-go="${go}"><span class="jp">${jp}</span><span class="muted">${en}</span>${pill ? `<span class="pill ${/Flagged|Unnamed/.test(pill) ? 'crimson' : 'ochre'}">${pill}</span>` : ''}</a>`
+const state = (tone, word) => `<span class="pill st ${tone}"><i></i>${word}</span>`
+const RUNNING = () => `<a data-go="reference" title="Open Reference">${state('blue', 'Running')}</a><span class="tm">1 min 32 s, started 14:05</span>`
+const AUDITING = () => `<a data-go="reference" title="Open Reference">${state('blue', 'Auditing')}</a><span class="tm">48 s, started 14:20</span>`
+const pillFor = p => S.st === 'running' && ['glossary','characters','style'].includes(p) ? RUNNING() : S.st === 'audit' && ['audit', 'glossary'].includes(p) ? AUDITING() : S.st === 'link' && p === 'routes' ? state('blue', 'Linking') + '<span class="tm">24 s, started 14:31</span>'
+  : S.st === 'linked' && p === 'routes' ? '<span class="tm">1 link added: Epilogue. Not proven: Chikage after Mio</span>' : ''
+const run = (title, body) => `<section class="card side"><h2>${title}</h2>${body}</section>`
+const kv = rows => `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+function refPage() {
+  const going = S.st === 'running', auditing = S.st === 'audit', none = S.st === 'none'
+  const waiting = none ? '<p class="muted pad">Nothing is waiting for you.</p>' : `
+    <h3><a class="lk" data-go="glossary">Glossary</a> 4</h3>${wrow('glossary','星見坂','Hoshimizaka','Proposed')}${wrow('glossary','夕凪祭','Yunagi Festival','Proposed')}${wrow('glossary','灯守り','lamp keeper','Flagged')}${wrow('glossary','潮風亭','Shiokaze Inn','New form')}
+    <h3><a class="lk" data-go="characters">Characters</a> 2</h3>${wrow('characters','澪','Mio','Style proposed')}${wrow('characters','店主','18 lines','Unnamed')}
+    <h3><a class="lk" data-go="audit">Audit</a> 7</h3>${wrow('audit','部室','clubroom, 3 other renderings')}${wrow('audit','先輩','senpai, 2 other renderings')}${wrow('audit','お祭り','festival, 4 other renderings')}<a class="lk more" data-go="audit">4 more in Audit</a>`
+  const last = going
+    ? `<div class="barr"><i style="width:25%"></i></div>${kv([['Batch','3 of 12'],['Runner','reference-runner'],['Proposed so far','6']])}`
+    : `${kv([['Runner','reference-runner'],['Proposed','35']])}<a class="lk">Logs</a>`
+  return `<div class="page"><header><div class="ttl"><h1>Reference</h1>${going ? RUNNING() : auditing ? AUDITING() : state('moss', 'Finished') + '<span class="tm">Today 10:00, 6 min 12 s</span>'}</div><div class="acts">${auditing ? btn('Stop', 'dan') : btn('Audit terms', going ? 'off' : '')}${btn(none ? 'Accept all waiting' : 'Accept 3 waiting', going || none ? 'off' : '')}${going ? btn('Stop', 'dan') : btn('Run Reference', auditing ? 'pri off' : 'pri')}${btn('⋯')}</div></header>
+    <div class="refgrid"><section class="card wait-card"><h2>Waiting for you${none ? '' : ' <span class="badge">13</span>'}</h2>${waiting}</section>
+    <div class="sidecol">${run(going ? 'Reference run' : 'Last Reference run', last)}
+    ${auditing ? run('Term audit', `<div class="barr"><i style="width:20%"></i></div>${kv([['Batch','1 of 5'],['Runner','reference-runner']])}`) : run('Last term audit', `<p>${state('moss', 'Finished')}</p>${kv([['Started','28 Dec 10:20, 4 min 40 s'],['Runner','reference-runner'],['Terms checked','86']])}<a class="lk">Logs</a>`)}
+    ${run('In use now', kv([['Glossary','86 entries'],['Characters','9, 2 named automatically'],['Style guide','8,926 of 10,500 characters'],['Routes','4 routes, 49 scripts']]))}</div></div></div>`
+}
+function page(tabs) {
+  if (S.page === 'reference') return refPage()
+  if (!isSub()) return `<div class="page"><h1>${ITEMS.find(i => i[0] === S.page)[1]}</h1><div class="card blank"></div></div>`
+  const title = SUBS.find(s => s[0] === S.page)[1]
+  return `<div class="page"><header><div class="ttl"><h1>${title}</h1>${pillFor(S.page)}</div><div class="acts">${actsFor(S.page)}</div></header>
+    ${tabs ? `<div class="tabs">${SUBS.map(([k, l, c]) => `<a class="${S.page === k ? 'on' : ''}" data-go="${k}">${l}${badge(c)}</a>`).join('')}</div>` : ''}${BODY[S.page]()}</div>`
+}
+function render() {
+  document.documentElement.dataset.theme = S.theme
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', S[b.parentNode.dataset.k] === b.dataset.v))
+  const app = document.getElementById('app')
+  app.className = S.rail
+  if (S.rail === 'phone') {
+    const t = isSub() ? SUBS.find(s => s[0] === S.page)[1] : ''
+    app.innerHTML = `<div class="phone"><div class="bar"><b>Harbour Lights</b><a data-drawer>${ICON.Menu}</a></div><main>${page(false)}</main>${S.drawer ? `<div class="shade" data-drawer></div><nav class="drawer"><p class="proj">Harbour Lights</p><div class="rows">${navItems(true)}</div><div class="foot">${foot(true)}</div></nav>` : ''}</div>`
+  } else {
+    const wide = S.rail === 'wide'
+    app.innerHTML = `<nav class="rail"><p class="proj">${wide ? 'Harbour Lights' : '&nbsp;'}</p><div class="rows">${navItems(wide)}</div><div class="foot">${foot(wide)}</div></nav><main>${page(false)}</main>`
+  }
+}
+document.addEventListener('click', e => {
+  const seg = e.target.closest('.seg button'), go = e.target.closest('[data-go]'), dr = e.target.closest('[data-drawer]')
+  const st = e.target.closest('[data-st]')
+  const done = e.target.closest('[data-done]')
+  clearTimeout(S.timer)
+  if (done) { S.saved = done.dataset.done === '1'; S.st = 'waiting' }
+  else if (st) { S.st = st.dataset.st; if (S.st === 'link') { S.saved = false; S.timer = setTimeout(() => { S.st = 'linked'; render() }, 2500) } }
+  else if (seg) { S.saved = false; S[seg.parentNode.dataset.k] = seg.dataset.v; if (seg.dataset.v === 'phone') S.drawer = true }
+  else if (go) { S.page = go.dataset.go; S.drawer = false }
+  else if (dr) S.drawer = !S.drawer
+  else return
+  render()
+})
+render()
+</script>
+</body></html>
