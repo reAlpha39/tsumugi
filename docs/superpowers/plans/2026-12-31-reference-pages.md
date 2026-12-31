@@ -8,7 +8,7 @@
 
 - Eight tasks. The app works after each one, but it only looks finished after task 7.
 - Work happens on the branch `feat/reference-pages` in its own worktree. No merge, push or deploy without the owner's word.
-- The run-by-route part is being built now and changes `RunHeader.tsx` too. Best start: when it is on `main`. Otherwise task 2 is rebased onto it.
+- The run-by-route part is being built at the same time and changes `RunHeader.tsx` and its test, `types.ts` and the two browser test files too. Task 2 runs after task 3 to give it time; if it is on `main` by then, this branch is rebased first. Otherwise the part that lands second is rebased.
 
 **Architecture:** the pages keep today's `?tab=` addresses and one page component, `ReferencePage`, which owns the state, the poll and the question about unsaved edits. One function, `referenceView`, turns an address into a page for the sidebar, the drawer, the browser tab and the page itself. The server gives counts per page instead of a sum, and the figures of "In use now".
 
@@ -24,6 +24,7 @@
 - Addresses stay `/p/<slug>/reference` plus `?tab=glossary|characters|style-guide|audit|routes`, `filter` and `item`.
 - "Tab" stays in code names (`TabKey`, `setTab`, `GlossaryTab`); on screen the word is "page".
 - Exact texts: "Waiting for you", "Nothing is waiting for you.", "4 more in Audit", "Last Reference run" / "Reference run", "Last term audit" / "Term audit", "In use now", "Not run yet", "Accept 3 waiting", "Accept all waiting", "Auditing", "Linking", "1 link added: X" / "2 links added: X, Y", "Not proven: X after Y", "Nothing missing".
+- Functions that are not components live in `.ts` files: `react/only-export-components` warns otherwise, and lint keeps its three known warnings.
 - Run commands from `backend/` (`.venv/bin/python -m pytest <path>`) and `frontend/` (`npx vitest run <path>`, `npm run lint`, `npm run build`).
 
 ## Review focus
@@ -88,15 +89,16 @@ In `test_reference_state_api.py`: the state's keys gain `in_use`; `reference_wai
 ### Task 2: The run state and its time become shared
 
 **Files:**
-- Create: `frontend/src/components/run/RunState.tsx`, `frontend/src/components/run/RunState.test.tsx`
+- Create: `frontend/src/components/run/runLook.ts`, `frontend/src/components/run/RunState.tsx`, and a test for each
 - Modify: `frontend/src/components/run/RunHeader.tsx`, `frontend/src/components/logs/format.ts` (and its test), `frontend/src/components/overview/LastRunCard.tsx`
 
 **Interfaces, produced:**
 
 ```ts
-// RunState.tsx (RunStatus.tsx is another component)
+// runLook.ts
 export interface RunLook { word: string; tone: PillTone; Icon?: LucideIcon; hollow?: boolean }
 export function runLook(job: { status: string; pausing?: boolean; finished_at: string | null } | null): RunLook  // today's runState
+// RunState.tsx (RunStatus.tsx is another component)
 export function StatePill({ look }: { look: RunLook }): JSX.Element                 // the dot or icon, and the word
 export function LiveTime({ begun, ended, className }: { begun: string; ended?: string | null; className?: string }): JSX.Element
 // "1 min 32 s, started 14:05"; ticks each second while `ended` is empty
@@ -106,9 +108,9 @@ export function formatRun(run: { started_at: string | null; created_at?: string;
 ```
 
 - [ ] **Step 1: Write the failing tests.** `runLook` for each status, `cancelled` with and without `finished_at` ("Stopped", "Stopping"), and `null` ("Not run yet", hollow). `LiveTime` with fake timers: "1 min 32 s, started 14:05" becomes "1 min 33 s, ..." after a second, and stands still with `ended`. `formatRun` for today, an older day, no end, no start.
-- [ ] **Step 2: See them fail:** `npx vitest run src/components/run/RunState.test.tsx src/components/logs`
+- [ ] **Step 2: See them fail:** `npx vitest run src/components/run/runLook.test.ts src/components/run/RunState.test.tsx src/components/logs`
 - [ ] **Step 3: Move the code** out of `RunHeader.tsx` (`runState`, `formatClock`, `useNow`, the pill's markup) and `LastRunCard.tsx` (`startedText`). Both use the shared parts and look the same as before.
-- [ ] **Step 4: See them pass,** with `RunHeader.test.tsx` and `LastRunCard.test.tsx` unchanged: `npx vitest run src/components/run src/components/logs src/components/overview`
+- [ ] **Step 4: See them pass,** with no assertion of `RunHeader.test.tsx` or `LastRunCard.test.tsx` changed: `npx vitest run src/components/run src/components/logs src/components/overview`
 - [ ] **Step 5: Commit** `refactor: share the run state pill and its time`
 
 ---
@@ -169,14 +171,15 @@ test('an old item link stays on Glossary when the entry is closed or the filter 
   - Links that mean Glossary carry `tab=glossary`: `NeedsDetail.tsx:46`, `AuditDetail.tsx:105`, the `glossary` row of `settingsRoute.tsx`.
   - Until task 4 `ReferencePage` shows Glossary for `home`, and its tab row stays.
 - [ ] **Step 5: See them pass:** `npx vitest run src/components/reference src/components/layout src/components/needs src/pages`, then `npm run build`
-- [ ] **Step 6: Commit** `feat: Reference pages in the sidebar`
+- [ ] **Step 6: Look at it in a real browser.** jsdom has no layout, and a list with `overflow-y: auto` also clips sideways. Start the seeded server as `playwright.config.ts` does (first check that ports 8765 and 8799 are free, because another worktree may be using them), then take screenshots with Playwright at 896 x 900 (icons only), 1280 x 900, 1280 x 600 and 390 x 844 (drawer open), in Light and Dark. No count badge or focus ring is cut, the current item is in view, and Settings and the run card are in view at 600 px height. Stop the server afterwards.
+- [ ] **Step 7: Commit** `feat: Reference pages in the sidebar`
 
 ---
 
 ### Task 4: One frame for the six pages
 
 **Files:**
-- Create: `frontend/src/components/reference/PageHead.tsx`, `frontend/src/components/reference/ActivityPill.tsx`, `frontend/src/components/reference/ActivityPill.test.tsx`
+- Create: `frontend/src/components/reference/PageHead.tsx`, `frontend/src/components/reference/activity.ts`, `frontend/src/components/reference/ActivityPill.tsx`, `frontend/src/components/reference/ActivityPill.test.tsx`
 - Modify: `frontend/src/pages/ReferencePage.tsx`, `frontend/src/components/reference/ReferenceHeader.tsx`, `frontend/src/components/reference/runLine.ts`
 - Test: `ReferencePage.test.tsx`, `ReferenceHeader.test.tsx`
 
@@ -188,7 +191,9 @@ test('an old item link stays on Glossary when the entry is closed or the filter 
 export function PageHead(props: { title: string; children?: ReactNode; actions?: ReactNode }): JSX.Element
 // h1, then `children` beside it (pill, time, result; long text wraps), `actions` at the right; on a phone the actions go below
 export const isLive = (job: Pick<PrepareJob, 'status' | 'finished_at'> | null): boolean  // runLine.ts: isActive, or cancelled without finished_at
+// activity.ts
 export function activityOf(view: Exclude<ReferenceView, 'routes'>, state: ReferenceState): { job: PrepareJob | null; isAudit: boolean } | null
+// ActivityPill.tsx
 export function ActivityPill(props: { slug: string; view: Exclude<ReferenceView, 'routes'>; state: ReferenceState | null }): JSX.Element | null
 ```
 
@@ -218,6 +223,7 @@ Also: paused reads "Paused" and cancelled without an end "Stopping", in an audit
   - The state effect also depends on `view`. The existing effect on the counts refreshes the shell, so nothing else is needed for the sidebar.
   - The poll runs while `isLive(job) || isLive(audit_job)`; the buttons keep `isActive`, so a new run can start as soon as today.
   - The tab row, its key handling and the tab tests go. The blocker stays as it is.
+  - `home` shows no page below the actions yet; task 5 adds it. The mapping of `home` to Glossary goes.
 - [ ] **Step 5: See them pass:** `npx vitest run src/pages src/components/reference`, then `npm run lint` and `npm run build`
 - [ ] **Step 6: Commit** `feat: a title and a status pill on every Reference page`
 
@@ -234,7 +240,7 @@ Also: paused reads "Paused" and cancelled without an end "Stopping", in an audit
 - Produces:
 
 ```ts
-export function ReferenceHome(props: { slug: string; state: ReferenceState | null; changeKey: number }): JSX.Element
+export function ReferenceHome(props: { slug: string; state: ReferenceState | null }): JSX.Element  // task 6 adds changeKey and the left column
 export const stepRow = (job: PrepareJob): [label: string, value: string]  // ['Batch', '3 of 12'], else ['Step', 'Naming speakers' | 'Judging 4 terms' | ... | 'Starting']
 export const failText = (job: PrepareJob): string | null                  // failed: job.error or 'Failed'; done_with_errors: '2 batches failed'
 ```
@@ -264,7 +270,7 @@ Also: during a live audit the Reference run card shows its own pill and Started 
 
 **Files:**
 - Create: `frontend/src/components/reference/waitingRows.ts`, `frontend/src/components/reference/WaitingForYou.tsx` (Overview has a `WaitingCard`), and their tests
-- Modify: `frontend/src/components/reference/ReferenceHome.tsx`, `frontend/src/components/reference/CharactersList.tsx` (export `titleOf`), `frontend/src/pages/ReferencePage.tsx`
+- Modify: `frontend/src/components/reference/ReferenceHome.tsx`, `frontend/src/components/reference/CharactersList.tsx` (its `titleOf` moves to `characterRows.ts` and is exported), `frontend/src/pages/ReferencePage.tsx`
 
 **Interfaces, produced:**
 
@@ -276,6 +282,17 @@ export function loadWaiting(slug: string, counts: ReferenceCounts): Partial<Reco
 export function WaitingForYou(props: { slug: string; state: ReferenceState | null; changeKey: number }): JSX.Element
 ```
 
+**What each group reads,** and nothing else. A group whose count is 0 reads nothing.
+
+| Group | Calls |
+|---|---|
+| Glossary | `getProposals(slug, 'glossary')`, `getPendingForms`, `getEntryFlags` |
+| Characters | `getProposals` for `character`, `family_name`, `identity` and `glossary` (people's names; the same promise as Glossary's), `getSpeakers`, `getCharacters` (a style proposal shows the character's name of today) |
+| Style guide | `getProposals` for `style_guide` and `context` |
+| Audit | `getAudit(slug, 'pending')`, `getAudit(slug, 'flagged')` |
+
+The builders get `[]` for `entries`, `audit` and everything else, which only feeds rows that do not wait. The headings show the server's count, the same number as the sidebar, and "N more" is that count minus the rows shown.
+
 - [ ] **Step 1: Write the failing tests for the rows.** One per kind of the design's table, for example:
 
 ```ts
@@ -284,7 +301,7 @@ expect(auditRow).toMatchObject({ first: '部室', second: 'clubroom, 3 other ren
 expect(guideRow).toMatchObject({ item: null, first: 'Style guide', isJapanese: false, second: 'Keep honorifics.', pill: { label: 'Proposed', tone: 'ochre' } })
 ```
 
-Also: with only audit terms waiting, only `getAudit(slug, 'pending')` and `getAudit(slug, 'flagged')` are called. With all four waiting, `getProposals(slug, 'glossary')` is called once, and `getAudit` without a status, `getStyleGuideHistory` and `getGlossary` never. Pending and flagged audit terms come in the order of the Audit page (`term_lines` down, then `id`).
+Also: with only audit terms waiting, only `getAudit(slug, 'pending')` and `getAudit(slug, 'flagged')` are called. With all four waiting, `getProposals(slug, 'glossary')` is called once, and `getAudit` without a status, `getStyleGuideHistory` and `getGlossary` never. Pending and flagged audit terms come in the order of the Audit page (`term_lines` down, then `id`). One test holds an item of every waiting kind, among them a person's name, a tag that also has an open proposal and one accepted and one rejected proposal of each kind, and checks that each page's number of rows is the count `reference_counts.py` would give: Glossary 3, Characters 5, Style guide 2, Audit 2.
 
 - [ ] **Step 2: Write the failing tests for the card**
   - Counts 4, 2, 0 and 7: the badge says 13; the headings are links "Glossary", "Characters" and "Audit" with their counts; there is no Style guide group. Glossary shows 4 rows. Audit shows 3 rows and the link "4 more in Audit".
@@ -381,7 +398,7 @@ Also: "1 link added: Ran A" and "2 links added: ...". The result goes after Save
   - New: Reference with 4, 2 and 7 waiting, a 200-character error and long names, at 390, 896, 1280 and 1440 px in Light and Dark, `sweep(page)` empty. The rail icons only at 896 px: no count is cut.
 - [ ] **Step 2: Run them:** `npm run e2e`. Expected: all pass. A failure is run alone before it is blamed on the change (AGENTS.md lists the known flakes).
 - [ ] **Step 3: "Tab" becomes "page"** in the Link routes text of Settings ("for the Routes page") and in the assistant's four texts, with their tests.
-- [ ] **Step 4: Look at each page** in the seeded browser app against the mockup: Light and Dark at 896 and 1440 px, icons only, 390 px; idle, during a run, an audit and Link routes, and after each. Fix what differs.
-- [ ] **Step 5: Docs.** AGENTS.md: the screen names, the test counts and a line under "Open field checks" (the six pages on the server during a real run, an audit and Link routes; a real phone). `docs/architecture.md`: the frontend paragraph. `docs/known-limits.md`: the toast line keeps only the Settings menu; new: ticked renderings on Audit are lost when the page is left. `docs/status-log.md`: the entry.
+- [ ] **Step 4: Look at each page** (the controller does this, not the implementer) in the seeded browser app against the mockup: Light and Dark at 896 and 1440 px, icons only, 390 px; idle, during a run, an audit and Link routes, and after each. Fix what differs.
+- [ ] **Step 5: Docs,** as the last commit of the branch and on its own, because the same files are changed and uncommitted in the main checkout. AGENTS.md: the screen names, the test counts and a line under "Open field checks" (the six pages on the server during a real run, an audit and Link routes; a real phone). `docs/architecture.md`: the frontend paragraph. `docs/known-limits.md`: the toast line keeps only the Settings menu; new: ticked renderings on Audit are lost when the page is left. `docs/status-log.md`: the entry.
 - [ ] **Step 6: Run everything:** backend `.venv/bin/python -m pytest -n auto`, frontend `npm test`, `npm run lint`, `npm run build`. Compare failures with the known list in AGENTS.md.
 - [ ] **Step 7: Commit** `test: Reference pages in the browser` and `docs: Reference as pages in the sidebar`
