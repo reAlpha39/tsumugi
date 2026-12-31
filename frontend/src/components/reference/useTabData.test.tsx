@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type JSX } from 'react'
+import { StrictMode, useState, type JSX } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ApiError } from '../../services/api'
 import { useTabData } from './useTabData'
@@ -141,6 +141,25 @@ test('an item picked while a write runs wins: the write does not move the select
   expect(then).not.toHaveBeenCalled()
   expect(onChanged).toHaveBeenCalledOnce()
   expect(load.mock.calls.length).toBeGreaterThan(loads)
+})
+
+test('a write that ends after its tab is gone does not say where to land, and the page still re-reads', async () => {
+  const call = deferred<number>()
+  const then = vi.fn()
+  const onChanged = vi.fn()
+  const { unmount } = render(<Probe load={vi.fn().mockResolvedValue(['a'])} call={() => call.promise} then={then} onChanged={onChanged} />)
+  await userEvent.click(screen.getByText('write'))
+  unmount()
+  await act(async () => call.resolve(1))
+  expect(onChanged).toHaveBeenCalledOnce()
+  expect(then).not.toHaveBeenCalled()
+})
+
+test('a write lands where it says in StrictMode, which mounts every tab twice', async () => {
+  const then = vi.fn()
+  render(<StrictMode><Probe load={vi.fn().mockResolvedValue(['a'])} then={then} /></StrictMode>)
+  await userEvent.click(screen.getByText('write'))
+  expect(then).toHaveBeenCalledWith(1)
 })
 
 beforeEach(mountToaster)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from '../../services/api'
 import { detailMessage } from '../common/errors'
 import { MOVE_MS } from './RefList'
@@ -79,12 +79,19 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
     )
   }, [slug, reloadKey, retryKey, issueLoad])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  const gone = useRef(false) // set with the commit that shows the next page, so nothing can be typed there before it
+  useLayoutEffect(() => {
+    gone.current = false // StrictMode mounts twice
+    return () => {
+      gone.current = true
+    }
+  }, [])
 
   const retry = () => setRetryKey((k) => k + 1)
 
   /** One write: busy, the call, a toast saying `done` (null: another write already said it), then the page and this tab re-read.
    * A 404 or 409 means someone settled it already.
-   * `then` says where the write lands; an item picked while the call ran wins over it. */
+   * `then` says where the write lands; an item or a page picked while the call ran wins over it. */
   async function act<T>(done: string | null, call: () => Promise<T>, then?: (result: T) => void) {
     const startItem = item
     setWriting(true)
@@ -93,7 +100,7 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
       if (done) showSuccess(done)
       writeSeq.current = lastIssued()
       setRereading(true)
-      if (itemNow.current === startItem) then?.(result)
+      if (!gone.current && itemNow.current === startItem) then?.(result)
       onChanged()
       retry()
     } catch (err) {
