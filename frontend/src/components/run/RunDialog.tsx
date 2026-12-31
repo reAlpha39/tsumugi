@@ -176,6 +176,8 @@ export function RunDialog({ slug, reviewReady, fluencyReady, busy, onRun, onClos
   }
   const lines = isWhole ? rows.total : boxes.reduce((sum, row) => sum + (ticked.has(row.key) ? row.lines : 0), 0)
 
+  const listed = rows.ready.length + rows.waiting.length + rows.finished.length > 0
+
   return (
     <FormDialog
       narrow
@@ -202,12 +204,13 @@ export function RunDialog({ slug, reviewReady, fluencyReady, busy, onRun, onClos
         )
       }
     >
-      <div className="border-b border-rule pb-2 font-semibold">
+      {/* No rule when nothing comes under it: a project without routes. */}
+      <div className={`font-semibold ${!answer || listed ? 'border-b border-rule pb-2' : ''}`}>
         <Choice label="Whole game" inputRef={wholeRef} checked={isWhole} disabled={busy} onChange={tickWhole} figure={answer && linesLabel(counted.total)} />
       </div>
       {failed && <NoticeBox tone="error">Could not count the lines.</NoticeBox>}
       {!answer && !failed && <WaitBars rows={4} />}
-      {rows.ready.length + rows.waiting.length + rows.finished.length > 0 && <RouteList rows={rows} ticked={shown} onTick={tickRow} disabled={busy} />}
+      {listed && <RouteList rows={rows} ticked={shown} onTick={tickRow} disabled={busy} />}
     </FormDialog>
   )
 }

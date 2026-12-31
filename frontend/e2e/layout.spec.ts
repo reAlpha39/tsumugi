@@ -2659,6 +2659,18 @@ test.describe('layout sweep', () => {
           await expect(dialog).toBeHidden()
         }
       })
+      test(`the popup of a project without routes draws no rule under Whole game in ${theme}`, async ({ page }) => {
+        await session(page)
+        await page.route('**/api/projects/layout/pipeline/routes', (route) => route.fulfill({ json: { ...runRoutesAnswer(), routes: [], route_review: false } }))
+        await page.goto('/p/layout/pipeline')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('button', { name: 'Run pipeline' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Run pipeline' })
+        await expect(dialog.getByRole('button', { name: 'Run whole game' })).toBeEnabled()
+        const whole = dialog.locator('div.overflow-auto > div').first()
+        expect(await whole.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px')
+        await page.keyboard.press('Escape')
+      })
     }
 
     for (const { path, title, control } of [
