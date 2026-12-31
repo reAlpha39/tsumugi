@@ -235,7 +235,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 - **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC is left).
 - **Empty Triage and Spot-check pages, and Re-check QC in a popup**: Re-check QC on a real project; press Cancel, then Move.
-- **The Reference pages show their frame before their data**: the five pages on the server, by a click in the sidebar.
 - **Include explicit scripts is a setting of Read-through**: Group scripts on a real project, then a run of one route with the switch off (its log names the switch), and the notice on a phone.
 - **Reference as six pages**: the pills and "Waiting for you" during a real Reference run, an audit and Link routes, each stopped once; the icons-only sidebar on Windows (its hidden scrollbar); on a real phone the drawer and a double tap on Link routes.
 - **The Live log stays on its newest row past 500 rows**: a real live run (a replayed one passed).
