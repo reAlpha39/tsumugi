@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { Fragment, type JSX, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { AuditJob, PrepareJob, ReferenceState } from '../../types'
 import { formatRun } from '../logs/format'
@@ -16,14 +16,25 @@ interface JobCardProps {
   figure: (live: boolean) => [label: string, value: number | undefined]
 }
 
-function rowsOf({ job, withStatus, figure }: JobCardProps & { job: PrepareJob }, live: boolean): [string, string][] {
+/** Where the column is narrow the value may wrap after its comma, not inside the date or the duration. */
+const wrapAtComma = (text: string) =>
+  text.split(', ').map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && ', '}
+      <span className="whitespace-nowrap">{part}</span>
+    </Fragment>
+  ))
+
+function rowsOf({ job, withStatus, figure }: JobCardProps & { job: PrepareJob }, live: boolean): [string, ReactNode][] {
   const step = stepRow(job)
   const atBatch = job.status === 'cancelled' && job.chunks_total > 0 && step[0] === 'Batch'
-  const runner = job.summary.step?.runner ?? job.runner?.name
+  // An ended job keeps its last step, which may be the Judge's; the job's own runner says who ran it.
+  const [stepRunner, ownRunner] = [job.summary.step?.runner, job.runner?.name]
+  const runner = live ? (stepRunner ?? ownRunner) : (ownRunner ?? stepRunner)
   const [label, value] = figure(live)
   const started = withStatus ? formatRun(job) : ''
   return [
-    ...(started ? [['Started', started] as [string, string]] : []),
+    ...(started ? [['Started', wrapAtComma(started)] as [string, ReactNode]] : []),
     ...(live || atBatch ? [step] : []),
     ...(runner ? [['Runner', runner] as [string, string]] : []),
     ...(value !== undefined ? [[label, value.toLocaleString('en-US')] as [string, string]] : []),

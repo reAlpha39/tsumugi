@@ -68,7 +68,7 @@ test('a stopping run still counts as live', () => {
 
 test('a finished run shows its runner, what it proposed and its own log', () => {
   cards({ job: prepareJob({ id: 7, summary, runner: { name: 'job-runner' } }) })
-  expect(rows('Last Reference run')).toEqual([['Runner', 'ref-runner'], ['Proposed', '35']])
+  expect(rows('Last Reference run')).toEqual([['Runner', 'job-runner'], ['Proposed', '35']])
   expect(card('Last Reference run').getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs?run=7')
   expect(card('Last Reference run').queryByRole('progressbar')).toBeNull()
   expect(card('Last Reference run').queryByText('Finished')).toBeNull()
@@ -122,6 +122,21 @@ test('a live run keeps its own pill while the audit is live too', () => {
   cards({ job, audit_job: audit({ status: 'cancelled', finished_at: null }) })
   expect(card('Reference run').getByText('Running')).toBeInTheDocument()
   expect(rows('Reference run').map(([label]) => label)).toEqual(['Started', 'Batch', 'Runner', 'Proposed so far'])
+})
+
+test('an ended run names its own runner, a live one the runner of the step', () => {
+  const judging = { runner: { name: 'job-runner' }, summary: { step: { kind: 'judge_terms' as const, runner: 'judge-runner', count: 4 } } }
+  cards({ job: prepareJob(judging), audit_job: audit({ ...live, ...judging }) })
+  expect(rows('Last Reference run')).toContainEqual(['Runner', 'job-runner'])
+  expect(rows('Term audit')).toContainEqual(['Runner', 'judge-runner'])
+})
+
+test('the start wraps only after its comma', () => {
+  const job = audit()
+  cards({ audit_job: job })
+  const value = card('Last term audit').getByText('Started').nextElementSibling!
+  expect(value.textContent).toBe(formatRun(job))
+  expect([...value.querySelectorAll('.whitespace-nowrap')].map((part) => part.textContent)).toEqual(formatRun(job).split(', '))
 })
 
 test('a job with an empty summary and no runner has neither row', () => {

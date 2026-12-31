@@ -12,7 +12,7 @@ export function HomeCard({ title, children }: { title: string; children?: ReactN
   )
 }
 
-export function Rows({ rows }: { rows: (readonly [label: string, value: string])[] }): JSX.Element {
+export function Rows({ rows }: { rows: (readonly [label: string, value: ReactNode])[] }): JSX.Element {
   return (
     <dl className="flex flex-col gap-1">
       {rows.map(([label, value]) => (
