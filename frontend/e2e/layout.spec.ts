@@ -1973,17 +1973,19 @@ test.describe('layout sweep', () => {
     expect((saved[0].routes[0] as Story & { scripts: number[] }).scripts).toEqual([12, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11])
   })
 
+  const HOME_LONG_NAME = '霧ヶ原灯里'.repeat(4) // 20 characters, no ・
+
   /** The Reference page with 4, 2 and 7 waiting. `state` is its run or runs; the sidebar's counts come with the project. */
   async function mockReferenceHome(page: PwPage, state: { job: object; audit_job: object | null }) {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const base = '**/api/projects/layout'
     const tabs = { glossary: 4, characters: 2, style_guide: 0, audit: 7 }
     const inUse = { glossary: 12040, characters: 138, auto_named: 112, style_guide_chars: 9876, style_guide_max: 10000, routes: 24, route_scripts: 1340 }
-    const english = 'Sagisawa Arisa of the third floor music room, who keeps the spare keys and never says where they are'
+    const english = 'Kirigahara Akari of the third floor music room, who keeps the spare keys and never says where they are'
     const proposal = (id: number, kind: string, key: string, payload: object) => ({
       id, kind, key, status: 'pending', note: null, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null, payload,
     })
-    const glossary = [LONG_NAME, '星見台', '秤事', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
+    const glossary = [HOME_LONG_NAME, '星見台', '秤事', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
     const proposals: Record<string, object[]> = {
       glossary, character: [proposal(11, 'character', '店長の娘さん', { name: english, is_new: true, style: '', held: { name_en: '', gender: '', notes: '' }, line_count: 12, sample_line_ids: [] })],
     }
@@ -2042,7 +2044,7 @@ test.describe('layout sweep', () => {
           await expect(main.getByText(says)).toBeVisible()
           // A Japanese name too long for its column wraps on purpose (JaName), so the sweep's one-line rule does not
           // hold for the two rows made to be that long. What stands beside each name must still be one line.
-          const problems = (await sweep(page)).filter(p => ![LONG_NAME, terms[0].slice(0, 20)].some(name => p.startsWith(`wrapped a "${name}`)))
+          const problems = (await sweep(page)).filter(p => ![HOME_LONG_NAME, terms[0].slice(0, 20)].some(name => p.startsWith(`wrapped a "${name}`)))
           expect(problems, at).toEqual([])
           const tall = await main.locator('li > a > span:not(:first-child)').evaluateAll(els =>
             els.filter(el => el.getBoundingClientRect().height >= 1.5 * parseFloat(getComputedStyle(el).lineHeight)).map(el => el.textContent))
@@ -2098,6 +2100,32 @@ test.describe('layout sweep', () => {
     const current = pages.filter({ hasText: 'Audit' })
     await expect(current).toHaveAttribute('aria-current', 'page')
     await expect(current).toBeInViewport({ ratio: 0.99 })
+  })
+
+  test('reference: a sidebar click with unsaved edits asks first, in the rail and in the phone drawer', async ({ page }) => {
+    await mockStyleGuideTab(page)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/p/layout/reference?tab=style-guide')
+      await page.getByRole('button', { name: 'Edit', exact: true }).click()
+      const text = page.getByRole('textbox', { name: 'Style guide' })
+      await text.fill('Keep honorifics, unsaved.')
+      const glossary = async () => {
+        if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click()
+        const nav = width === 390 ? page.getByRole('dialog', { name: 'Project navigation' }) : page.getByRole('navigation', { name: 'Project' })
+        await nav.getByRole('link', { name: /^Glossary/ }).click()
+      }
+      const prompt = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+      await glossary()
+      await prompt.getByRole('button', { name: 'Stay' }).click()
+      await expect(prompt, `at ${width}px`).toBeHidden()
+      await expect(page).toHaveURL(/\?tab=style-guide$/)
+      await expect(text).toHaveValue('Keep honorifics, unsaved.')
+      await glossary()
+      await prompt.getByRole('button', { name: 'Discard' }).click()
+      await expect(page).toHaveURL(/\?tab=glossary$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    }
   })
 
   test('prompts: the stage tab row scrolls inside itself on a 390 px phone, one line per tab', async ({ page }) => {
