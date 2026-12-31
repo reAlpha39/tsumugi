@@ -3,6 +3,7 @@ import { freezeNow, localIso } from '../../test/clock'
 import { job, runItem } from '../../test/factories'
 import type { JobStatus } from '../../types'
 import {
+  formatRun,
   formatStarted,
   isTrimmed,
   linesOf,
@@ -38,6 +39,34 @@ describe('format', () => {
 
     it('formats midnight with 24-hour zero-padded time', () => {
       expect(formatStarted(localIso(9, 24, 0, 5))).toBe('24 Oct 00:05')
+    })
+  })
+
+  describe('formatRun', () => {
+    beforeEach(() => {
+      freezeNow()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const at = (day: number, minute: number, second = 0) => new Date(2026, 9, day, 10, minute, second).toISOString()
+
+    it('gives the start and the duration of a run', () => {
+      expect(formatRun({ started_at: at(26, 0), finished_at: at(26, 6, 12) })).toBe('Today 10:00, 6 min 12 s')
+      expect(formatRun({ started_at: at(24, 0), finished_at: at(24, 0, 25) })).toBe('24 Oct 10:00, 25 s')
+    })
+
+    it('leaves the duration out without an end', () => {
+      expect(formatRun({ started_at: at(26, 0), finished_at: null })).toBe('Today 10:00')
+    })
+
+    it('shows when a run that never started was created', () => {
+      expect(formatRun({ started_at: null, created_at: at(26, 0), finished_at: at(26, 1) })).toBe('Today 10:00')
+    })
+
+    it('is empty without a start', () => {
+      expect(formatRun({ started_at: null, finished_at: at(26, 1) })).toBe('')
     })
   })
 

@@ -1,12 +1,13 @@
-import { Check, Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Check, Pause, Play, Square, type LucideIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { EllipsisMenu, MENU_ITEM } from '../common/EllipsisMenu'
-import { Pill, type PillTone } from '../common/Pill'
-import { formatElapsed } from './figures'
+import { Pill } from '../common/Pill'
+import { runLook } from './runLook'
+import { LiveTime, StatePill } from './RunState'
 import { batchWait } from './stages'
 import { showError, showInfo } from '../common/toast'
 
@@ -26,39 +27,6 @@ const MESSAGES: Record<string, string> = {
 function errorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return 'Could not reach the server.'
   return (err.detail && MESSAGES[err.detail]) ?? err.detail ?? 'The request failed.'
-}
-
-/** The run state as a shape plus a word: a coloured dot, or an icon when one says more. */
-function runState(job: JobOut | null): { word: string; tone: PillTone; Icon?: LucideIcon; hollow?: boolean } {
-  if (!job) return { word: 'Not run yet', tone: 'neutral', hollow: true }
-  switch (job.status) {
-    case 'queued':
-    case 'running':
-      return { word: 'Running', tone: 'indigo' }
-    case 'paused':
-      return { word: job.pausing ? 'Pausing' : 'Paused', tone: 'ochre' }
-    case 'cancelled':
-      return { word: job.finished_at ? 'Stopped' : 'Stopping', tone: 'neutral' }
-    case 'failed':
-      return { word: 'Failed', tone: 'crimson' }
-    case 'done_with_errors':
-      return { word: 'Finished with errors', tone: 'ochre', Icon: TriangleAlert }
-    default:
-      return { word: 'Finished', tone: 'moss' }
-  }
-}
-
-const formatClock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-
-/** The current time, ticking each second while `live`. */
-function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!live) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [live])
-  return now
 }
 
 /** What a press says once the server took it. Calls already out still end, so Pause and Stop are under way, not done. */
@@ -106,10 +74,7 @@ export function RunHeader({
   // Each option applies to one start: it is cleared once a run is live and whenever its runner is gone.
   if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
   if (fluencyAccepted && (live || !fluencyReady)) setFluencyAccepted(false)
-  const now = useNow(live)
-  const { word, tone, Icon: StateIcon, hollow } = runState(job)
   const begun = job ? (job.started_at ?? job.created_at) : null
-  const elapsed = begun ? (job?.finished_at ? Date.parse(job.finished_at) : now) - Date.parse(begun) : 0
 
   const act = async (label: string, action: () => Promise<void> | void) => {
     setPending(label)
@@ -182,23 +147,9 @@ export function RunHeader({
     <header>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="whitespace-nowrap text-page font-semibold">Pipeline</h1>
-        <Pill tone={tone}>
-          {StateIcon ? (
-            <StateIcon size={14} aria-hidden="true" className="shrink-0" />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={`inline-block size-2 shrink-0 rounded-full ${hollow ? 'border border-current' : 'bg-current'}`}
-            />
-          )}
-          {word}
-        </Pill>
+        <StatePill look={runLook(job)} />
         {batchWait(job) && <Pill tone="ochre">Waiting for batch</Pill>}
-        {begun && (
-          <span className="text-muted max-[720px]:basis-full">
-            {formatElapsed(elapsed)}, started {formatClock(begun)}
-          </span>
-        )}
+        {begun && <LiveTime begun={begun} ended={job?.finished_at} className="text-muted max-[720px]:basis-full" />}
         <div className="ml-auto flex items-center gap-2 max-[720px]:ml-0 max-[720px]:w-full">{buttons}</div>
       </div>
     </header>

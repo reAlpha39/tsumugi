@@ -2,18 +2,11 @@ import { Link } from 'react-router'
 import { Card } from '../common/Card'
 import { Pill } from '../common/Pill'
 import { TokenFigures } from '../common/TokenFigures'
-import { formatStarted, runPill } from '../logs/format'
-import { DASH, formatElapsed } from '../run/figures'
+import { formatRun, runPill } from '../logs/format'
+import { DASH } from '../run/figures'
 import type { OverviewRun } from '../../types'
 
 const LINK = 'font-medium text-indigo hover:underline'
-
-/** "Today 10:00, 2 min 5 s"; a run that has not finished (or never started) shows no duration. */
-function startedText(run: OverviewRun): string {
-  const started = formatStarted(run.started_at ?? run.created_at)
-  if (run.started_at === null || run.finished_at === null) return started
-  return `${started}, ${formatElapsed(Date.parse(run.finished_at) - Date.parse(run.started_at))}`
-}
 
 function RunSummary({ slug, run }: { slug: string; run: OverviewRun }) {
   const pill = runPill({ ...run, failed_chunks: 0 })
@@ -23,7 +16,7 @@ function RunSummary({ slug, run }: { slug: string; run: OverviewRun }) {
         <span className="font-medium">{`Run ${run.id}`}</span>
         <Pill tone={pill.tone}>{pill.label}</Pill>
       </div>
-      <span className="text-muted">{startedText(run)}</span>
+      <span className="text-muted">{formatRun(run)}</span>
       <span>{`${run.lines} ${run.lines === 1 ? 'line' : 'lines'}`}</span>
       <span>
         <TokenFigures stats={run} empty={DASH} />

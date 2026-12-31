@@ -29,6 +29,15 @@ export function formatStarted(iso: string, now: Date = new Date()): string {
   return `${DATE_SHORT.format(d)} ${d.getFullYear()} ${TIME.format(d)}`
 }
 
+/** "Today 10:00, 6 min 12 s"; no duration without both times, nothing without a start. */
+export function formatRun(run: { started_at: string | null; created_at?: string; finished_at: string | null }): string {
+  const begun = run.started_at ?? run.created_at
+  if (!begun) return ''
+  const started = formatStarted(begun)
+  if (run.started_at === null || run.finished_at === null) return started
+  return `${started}, ${formatElapsed(Date.parse(run.finished_at) - Date.parse(run.started_at))}`
+}
+
 export function runTitle(run: Pick<RunListItem, 'stage' | 'files'>): string {
   const { label } = stageOf(run.stage)
   if (run.files === 0) return label
