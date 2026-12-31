@@ -8,6 +8,7 @@ import { ApiError } from '../../services/api'
 import { auditProposal } from '../../test/factories'
 import type { AuditOut, AuditProposal } from '../../types'
 import { AuditTab } from './AuditTab'
+import { loaded } from '../../test/loaded'
 import { findToast, mountToaster } from '../../test/toast'
 
 const auditOut = (items: AuditProposal[]) => ({ job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items }) as AuditOut
@@ -89,6 +90,7 @@ test('on a phone the detail has Back to list, which clears the item', async () =
 test('the detail heading is a Pair with the Japanese key in lang ja', async () => {
   mockAudit([waiting(2, '羽休山')])
   renderTab()
+  await loaded()
   const detail = await screen.findByRole('region', { name: 'Audit detail' })
   expect(within(detail).getByText('Japanese')).toBeInTheDocument()
   expect(within(detail).getByText('羽休山')).toHaveAttribute('lang', 'ja')

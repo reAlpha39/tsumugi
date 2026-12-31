@@ -4,11 +4,11 @@ import { auditPill, auditSubline, type AuditFilter, type AuditRow, type AuditRow
 import { RefList, type RefListProps, type RefListRow } from './RefList'
 import { RefPill } from './RefPill'
 
-export interface AuditListProps extends Pick<RefListProps, 'selectedId' | 'leavingId' | 'arrivedIds' | 'query' | 'onQuery' | 'onSelect'> {
-  /** The rows to show, after the filter and the search. */
-  rows: AuditRows
+export interface AuditListProps extends Pick<RefListProps, 'selectedId' | 'leavingId' | 'arrivedIds' | 'query' | 'onQuery' | 'onSelect' | 'isLoading'> {
+  /** The rows to show, after the filter and the search. Null before the first read lands. */
+  rows: AuditRows | null
   /** Every row, before the filter and the search: the chip counts. */
-  totals: AuditRows
+  totals: AuditRows | null
   filter: AuditFilter
   onFilter: (f: AuditFilter) => void
 }
@@ -21,13 +21,13 @@ const toRow = ({ id, item }: AuditRow): RefListRow => {
 }
 
 export function AuditList({ rows, totals, filter, onFilter, ...list }: AuditListProps): JSX.Element {
-  const all = totals.waiting.length + totals.accepted.length + totals.declined.length + totals.rejected.length
+  const all = totals && totals.waiting.length + totals.accepted.length + totals.declined.length + totals.rejected.length
   const chips: Chip[] = [
-    { key: 'all', label: 'All', count: all },
-    { key: 'waiting', label: 'Waiting', count: totals.waiting.length, tone: 'ochre' },
-    { key: 'accepted', label: 'Accepted', count: totals.accepted.length },
-    { key: 'declined', label: 'Declined', count: totals.declined.length },
-    { key: 'rejected', label: 'Rejected', count: totals.rejected.length },
+    { key: 'all', label: 'All', count: all ?? undefined },
+    { key: 'waiting', label: 'Waiting', count: totals?.waiting.length, tone: 'ochre' },
+    { key: 'accepted', label: 'Accepted', count: totals?.accepted.length },
+    { key: 'declined', label: 'Declined', count: totals?.declined.length },
+    { key: 'rejected', label: 'Rejected', count: totals?.rejected.length },
   ]
   return (
     <RefList
@@ -40,7 +40,7 @@ export function AuditList({ rows, totals, filter, onFilter, ...list }: AuditList
       filter={filter}
       onFilter={(key) => onFilter(key as AuditFilter)}
       chipsLabel="Audit filter"
-      groups={[
+      groups={rows && [
         { key: 'waiting', label: 'Waiting for you', count: rows.waiting.length, waiting: true, rows: rows.waiting.map(toRow) },
         { key: 'accepted', label: 'Accepted', count: rows.accepted.length, rows: rows.accepted.map(toRow) },
         { key: 'declined', label: 'Declined', count: rows.declined.length, rows: rows.declined.map(toRow) },

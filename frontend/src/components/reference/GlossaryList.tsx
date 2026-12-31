@@ -8,7 +8,9 @@ import { RefPill } from './RefPill'
 export { MOVE_MS } from './RefList'
 
 export interface GlossaryListProps {
-  rows: GlossaryRows
+  /** Null before the first read lands. */
+  rows: GlossaryRows | null
+  isLoading?: boolean
   /** "In the glossary N" counts the filtered live rows. */
   liveTotal: number
   selectedId: string | null
@@ -48,7 +50,7 @@ const toRow = (row: GlossaryRow): RefListRow => {
 }
 
 export function GlossaryList({
-  rows, liveTotal, selectedId, leavingId, arrivedIds, query, onQuery, filter, onFilter, onSelect, onAddTerm, addDisabled,
+  rows, isLoading, liveTotal, selectedId, leavingId, arrivedIds, query, onQuery, filter, onFilter, onSelect, onAddTerm, addDisabled,
 }: GlossaryListProps): JSX.Element {
   return (
     <RefList
@@ -62,7 +64,8 @@ export function GlossaryList({
       filter={filter}
       onFilter={(key) => onFilter(key as GlossaryFilter)}
       chipsLabel="Glossary filter"
-      groups={[
+      isLoading={isLoading}
+      groups={rows && [
         { key: 'waiting', label: 'Waiting for you', count: rows.waiting.length, waiting: true, rows: rows.waiting.map(toRow) },
         { key: 'live', label: 'In the glossary', count: liveTotal, rows: rows.live.map(toRow) },
         { key: 'rejected', label: 'Rejected', count: rows.rejected.length, rows: rows.rejected.map(toRow) },

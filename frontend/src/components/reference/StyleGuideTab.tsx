@@ -5,6 +5,7 @@ import {
 import type { ContextProposal, ProposalEdit, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { NoticeBox } from '../common/NoticeBox'
+import { WaitBars } from '../common/WaitBars'
 import { secondaryButton } from '../common/buttons'
 import { useReportDirty } from '../settings/useDirty'
 import { GuideAddition } from './GuideAddition'
@@ -56,7 +57,7 @@ function Meter({ count, cut }: { count: number; cut: number }): JSX.Element {
 }
 
 export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps): JSX.Element {
-  const { sources, failed, retry, busy, act, leave, leavingId } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
+  const { sources, isLoading, failed, retry, busy, act, leave, leavingId } = useTabData({ slug, reloadKey, item: null, load: loadSources, idsOf: noIds, onChanged })
   const waiting = useMemo(() => (sources ? waitingOf(sources.proposals) : null), [sources])
   const waitingContext = useMemo(() => (sources ? waitingOf(sources.contexts) : null), [sources])
   useAssistantFocus({ proposal_id: waiting?.id })
@@ -82,9 +83,6 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       Could not load the style guide.
     </NoticeBox>
   )
-  if (!sources) return loadError || <p className="text-body text-muted">Loading…</p>
-
-  const { cut } = sources.history
 
   function addRules(proposal: StyleGuideProposal, edit?: ProposalEdit) {
     const rules = edit?.rules ?? proposal.payload.rules ?? []
@@ -126,7 +124,7 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     })
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div aria-busy={isLoading} className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <section
         aria-label="Style guide"
@@ -134,8 +132,9 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       >
         <div className="min-w-0">
           <div className="mb-5 flex items-center justify-between gap-3">
-            <Meter count={editing ? draftCount : charCount(guide)} cut={cut} />
-            {!editing && <button type="button" disabled={busy} onClick={startEdit} className={secondaryButton}>Edit</button>}
+            {sources && <Meter count={editing ? draftCount : charCount(guide)} cut={sources.history.cut} />}
+            {/* Off until the guide is read: a save would replace it with nothing. */}
+            {!editing && <button type="button" disabled={busy || !sources} onClick={startEdit} className={`${secondaryButton} ml-auto`}>Edit</button>}
           </div>
           {waitingContext && (
             <GuideContext
@@ -171,12 +170,12 @@ export function StyleGuideTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onDirtyChange={setEditorDirty}
               onDraftChange={(text) => setDraftCount(charCount(text))}
             />
-          ) : (
+          ) : sources ? (
             <GuideText text={guide} highlight={arrived ? added.rules : []} />
-          )}
+          ) : isLoading && <WaitBars rows={8} />}
         </div>
         <GuideHistory
-          items={sources.history.items}
+          items={sources?.history.items ?? []}
           busy={busy}
           locked={editing}
           onRestoreVersion={(id) => restore(() => restoreStyleGuideVersion(slug, id))}

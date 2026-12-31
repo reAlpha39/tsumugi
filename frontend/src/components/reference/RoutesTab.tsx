@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
 import { ButtonSpinner } from '../common/ButtonSpinner'
+import { Card } from '../common/Card'
 import { ConfirmDialog } from '../common/ConfirmDialog'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { NoticeBox } from '../common/NoticeBox'
 import { showError, showWarning } from '../common/toast'
+import { WaitBars } from '../common/WaitBars'
 import { RouteChart } from '../routes/RouteChart'
 import { RouteEditor } from '../routes/RouteEditor'
 import { addRoute, deleteRoute, makeDraft, nearest, setReadFirst, toReasons, toRoutes, type DraftRoute, type Reason } from '../routes/routesDraft'
@@ -42,13 +44,19 @@ const checkText = (draft: DraftRoute[], reasons: Reason[], unproven: OrderCheck[
   return texts.join('. ') || 'Nothing missing'
 }
 
-function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
+interface RoutesData { routes: StoryRoute[]; files: FileOut[] }
+
+const NOTHING_YET: RoutesData = { routes: [], files: [] }
+
+function RoutesForm({ slug, data, onChanged, onDirtyChange }: {
   slug: string
-  routes: StoryRoute[]
-  files: FileOut[]
+  /** Null until it is read: the page stands locked, with bars where the routes will be. */
+  data: RoutesData | null
   onChanged: () => void
   onDirtyChange: (dirty: boolean) => void
 }): JSX.Element {
+  const isLoading = data === null
+  const { routes, files } = data ?? NOTHING_YET
   const [saved, setSaved] = useState(() => makeDraft(routes, files))
   const [draft, setDraft] = useState(saved)
   const [selected, setSelected] = useState<number | null>(saved[0]?.key ?? null) // a route's key; null is "Not in a route"
@@ -66,9 +74,18 @@ function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
   const width = measured || SIDE_BY_SIDE
   const isBeside = width >= SIDE_BY_SIDE
 
+  const [wasLoading, setWasLoading] = useState(isLoading)
+  if (wasLoading && !isLoading) {
+    const next = makeDraft(routes, files)
+    setWasLoading(false)
+    setSaved(next)
+    setDraft(next)
+    setSelected(next[0]?.key ?? null)
+  }
+
   const isChecking = orderCheck.begun !== null
   // Locks the routes while a request is out: its answer replaces the draft, and an edit made meanwhile would be lost.
-  const busy = state.busy || suggesting || isChecking
+  const busy = isLoading || state.busy || suggesting || isChecking
   const dirty = JSON.stringify(toRoutes(draft)) !== JSON.stringify(toRoutes(saved))
   useReportDirty(dirty, onDirtyChange)
 
@@ -216,6 +233,7 @@ function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
           with room at the top for the scripts' heading, which would cover the focused row. */}
       <div
         ref={sizeRef}
+        aria-busy={isLoading}
         className="flex min-h-0 flex-1 max-[720px]:overflow-y-auto max-[720px]:scroll-pt-13"
         style={{ flexDirection: isBeside ? 'row' : 'column', gap: GAP }}
       >
@@ -230,24 +248,31 @@ function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
           isLocked={busy}
           width={width - CHART_EDGE - (isBeside ? PANEL + GAP : 0)}
           isTree={width < FLOWCHART}
+          isLoading={isLoading}
           className={isBeside ? 'flex-1' : 'max-h-1/2 shrink-0 max-[720px]:max-h-none'}
         />
-        <RouteEditor
-          key={selected}
-          slug={slug}
-          draft={draft}
-          files={files}
-          selected={selected}
-          ticked={ticked}
-          onChange={setDraft}
-          onTick={setTicked}
-          onDelete={remove}
-          reasons={reasons ?? undefined}
-          onEmptied={() => cardRef.current?.focus()}
-          nameRef={nameRef}
-          width={isBeside ? PANEL : undefined}
-          isLocked={busy}
-        />
+        {isLoading ? (
+          <Card className={`min-h-0 min-w-0 p-4 ${isBeside ? 'shrink-0' : 'flex-1 max-[720px]:flex-none'}`} style={{ width: isBeside ? PANEL : undefined }}>
+            <WaitBars rows={5} />
+          </Card>
+        ) : (
+          <RouteEditor
+            key={selected}
+            slug={slug}
+            draft={draft}
+            files={files}
+            selected={selected}
+            ticked={ticked}
+            onChange={setDraft}
+            onTick={setTicked}
+            onDelete={remove}
+            reasons={reasons ?? undefined}
+            onEmptied={() => cardRef.current?.focus()}
+            nameRef={nameRef}
+            width={isBeside ? PANEL : undefined}
+            isLocked={busy}
+          />
+        )}
       </div>
       {asking && (
         <ConfirmDialog
@@ -265,7 +290,7 @@ function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
 /** Where the scripts are sorted into the routes of the story, which Route review reads in order.
  *  It loads once: a reload on the page's polls would throw away unsaved edits. */
 export function RoutesTab({ slug, onChanged, onDirtyChange }: Omit<TabProps, 'reloadKey'>): JSX.Element {
-  const [data, setData] = useState<{ routes: StoryRoute[]; files: FileOut[] } | null>(null)
+  const [data, setData] = useState<RoutesData | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -283,11 +308,11 @@ export function RoutesTab({ slug, onChanged, onDirtyChange }: Omit<TabProps, 're
     }
   }, [slug])
 
-  if (data) return <RoutesForm slug={slug} routes={data.routes} files={data.files} onChanged={onChanged} onDirtyChange={onDirtyChange} />
+  if (!failed) return <RoutesForm slug={slug} data={data} onChanged={onChanged} onDirtyChange={onDirtyChange} />
   return (
     <>
       <PageHead title={TITLE} />
-      {failed && <NoticeBox tone="error">Could not load the routes.</NoticeBox>}
+      <NoticeBox tone="error">Could not load the routes.</NoticeBox>
     </>
   )
 }

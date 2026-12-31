@@ -6,6 +6,7 @@ import * as api from '../../services/api'
 import { renderWithDataRouter } from '../../test/dataRouter'
 import { deferred } from '../../test/deferred'
 import { prepareJob, project, referenceState } from '../../test/factories'
+import { loaded } from '../../test/loaded'
 import { findToast, mountToaster, toastTone } from '../../test/toast'
 import type { OrderCheck, StoryRoute } from '../../types'
 import { FILES, ROUTES } from '../routes/routeFixtures'
@@ -34,7 +35,7 @@ async function renderPage(routes: StoryRoute[] = ROUTES, files = FILES, state = 
   vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes }))
   vi.spyOn(api, 'getFiles').mockResolvedValue(files)
   const { router } = open()
-  await screen.findByRole('region', { name: 'Route list' })
+  await loaded()
   return router
 }
 
@@ -103,25 +104,12 @@ test('says so when the scripts cannot be read', async () => {
   expect(screen.queryByRole('button', { name: 'Add route' })).not.toBeInTheDocument()
 })
 
-test('the title is there while the routes load, and the buttons come with them', async () => {
-  const files = deferred<typeof FILES>()
-  vi.spyOn(api, 'getReferenceState').mockResolvedValue(STATE)
-  vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes: ROUTES }))
-  vi.spyOn(api, 'getFiles').mockReturnValue(files.promise)
-  open()
-  expect(title()).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
-  await act(async () => files.resolve(FILES))
-  expect(title()).toBeInTheDocument()
-  expect(button('Save')).toBeInTheDocument()
-})
-
 test('a Reference state that fails to load does not stand above the title', async () => {
   vi.spyOn(api, 'getReferenceState').mockRejectedValue(new Error('down'))
   vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes: ROUTES }))
   vi.spyOn(api, 'getFiles').mockResolvedValue(FILES)
   open()
-  await screen.findByRole('region', { name: 'Route list' })
+  await loaded()
   expect(screen.queryByText('Could not load Reference.')).not.toBeInTheDocument()
 })
 

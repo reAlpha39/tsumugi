@@ -445,7 +445,12 @@ test.describe('layout sweep', () => {
 
   test('a long wait shows grey bars after 0.5 s, and nothing runs off the screen', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    const reads = { '/': '**/api/projects', '/p/layout/overview': '**/api/projects/layout/overview', '/p/layout/patch': '**/api/projects/layout/patch/readiness' }
+    const reads = {
+      '/': '**/api/projects', '/p/layout/overview': '**/api/projects/layout/overview', '/p/layout/patch': '**/api/projects/layout/patch/readiness',
+      '/p/layout/reference?tab=glossary': '**/api/projects/layout/glossary', '/p/layout/reference?tab=characters': '**/api/projects/layout/characters',
+      '/p/layout/reference?tab=style-guide': '**/api/projects/layout/style-guide/history', '/p/layout/reference?tab=audit': '**/api/projects/layout/audit',
+      '/p/layout/reference?tab=routes': '**/api/projects/layout/files',
+    }
     for (const read of Object.values(reads)) await page.route(read, () => {}) // never answered
     for (const width of [390, 896, 1440]) {
       await page.setViewportSize({ width, height: 900 })

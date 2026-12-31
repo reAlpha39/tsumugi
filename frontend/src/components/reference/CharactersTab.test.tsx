@@ -9,6 +9,7 @@ import { character, characterProposal, familyProposal, identityProposal, speaker
 import { accepted, entry as glossaryEntry } from './entryFixtures'
 import { CharactersTab } from './CharactersTab'
 import { deferred } from '../../test/deferred'
+import { loaded } from '../../test/loaded'
 import { findToast, mountToaster } from '../../test/toast'
 
 const proposalsOut = (items: (CharacterProposal | GlossaryProposal | FamilyNameProposal)[]) => ({ items }) as unknown as ProposalsOut
@@ -103,6 +104,7 @@ test('a project with characters and no VNDB game can still import one', async ()
 test('the filter chip writes ?filter=no-lines and shows only that group', async () => {
   mockApi([ria, ghost], [], [])
   const router = renderTab()
+  await loaded()
   const list = await screen.findByRole('region', { name: 'Characters list' })
   await userEvent.click(within(list).getByRole('button', { name: 'No lines' }))
   expect(router.state.location.search).toBe('?tab=characters&filter=no-lines')
@@ -295,7 +297,10 @@ test('when the character being edited is gone, the alert has a Cancel that close
 // Part C task 7: a proposed new character and an unnamed speaker tag.
 const newProposal = (id = 8, key = '店長') => characterProposal({ id, key }, { is_new: true, name: 'Manager', style: 'Brisk.', line_count: 12 })
 const detail = () => within(screen.getByRole('region', { name: 'Characters detail' }))
-const findDetail = async () => within(await screen.findByRole('region', { name: 'Characters detail' }))
+const findDetail = async () => {
+  await loaded()
+  return detail()
+}
 
 test('Accept on a new character moves to t<key> and then shows the character', async () => {
   const { getCharacters } = mockApi([], [newProposal()], [])
@@ -549,6 +554,7 @@ test('Add character in the empty state opens a blank form with no tag row, and s
 test('Add character opens a blank form and is disabled while it is open', async () => {
   mockApi([ria], [], [])
   renderWith('/p/s/reference?tab=characters&item=c1')
+  await loaded()
   const add = within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' })
   expect(add).toBeEnabled()
   await userEvent.click(add)
@@ -562,6 +568,7 @@ test('Add character opens a blank form and is disabled while it is open', async 
 test('Import from VNDB is disabled while an edit form is open: a save would write the old values over the import', async () => {
   mockApi([ria], [], [])
   renderWith('/p/s/reference?tab=characters&item=c1')
+  await loaded()
   const importVndb = await screen.findByRole('button', { name: 'Import from VNDB' })
   expect(importVndb).toBeEnabled()
   await userEvent.click(detail().getByRole('button', { name: 'Edit' }))
@@ -573,6 +580,7 @@ test('Import from VNDB is disabled while an edit form is open: a save would writ
 test('Import from VNDB is disabled while a speaking style edit is unsaved: the re-read could open another character', async () => {
   mockApi([ria], [styleProposal()], [])
   renderWith(emptyEntry)
+  await loaded()
   const importVndb = await screen.findByRole('button', { name: 'Import from VNDB' })
   expect(importVndb).toBeEnabled()
   await userEvent.click(detail().getByRole('button', { name: 'Edit, then accept' }))
@@ -591,6 +599,7 @@ test('a 409 on a blank Add character keeps the form and the draft and shows the 
   mockApi([ria], [], [])
   vi.spyOn(api, 'createCharacter').mockRejectedValue(new api.ApiError(409, { detail: '莉亜 is already held by 莉亜.' }))
   const router = renderWith('/p/s/reference?tab=characters&item=c1')
+  await loaded()
   await userEvent.click(within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' }))
   await userEvent.type(screen.getByLabelText('Japanese name'), '莉亜')
   await userEvent.click(detail().getByRole('button', { name: 'Add character' }))
@@ -644,6 +653,7 @@ test('Add character with no ?item= hides the list and shows the detail on a phon
   mockApi([ria], [], [])
   const dirty = vi.fn()
   const router = renderWith(emptyEntry, dirty)
+  await loaded()
   const add = within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' })
   expect(listWrap()).not.toHaveClass('max-[720px]:hidden')
   expect(screen.getByRole('region', { name: 'Characters detail' })).toHaveClass('max-[720px]:hidden') // the phone opens on the list
@@ -758,6 +768,7 @@ test('Add character is disabled while a name row edit is dirty', async () => {
 test('Add character is disabled while a person-row edit is dirty', async () => {
   mockApi([ichito], [], [], 'v1', { entries: [personEntry({ id: 21, source_term: '由岐子', target_term: 'Yukiko' })], proposals: [] })
   renderTab('/p/s/reference?tab=characters&item=e21')
+  await loaded()
   const detail = await screen.findByRole('region', { name: 'Characters detail' })
   const add = screen.getByRole('button', { name: 'Add character' })
   expect(add).toBeEnabled()
@@ -863,6 +874,7 @@ test('the fields wait while a new character is saved, and a refused save gives t
   const answer = deferred<CharacterOut>()
   vi.spyOn(api, 'createCharacter').mockReturnValue(answer.promise)
   renderTab()
+  await loaded()
   await userEvent.click(within(await screen.findByRole('region', { name: 'Characters list' })).getByRole('button', { name: 'Add character' }))
   await userEvent.type(screen.getByLabelText('Japanese name'), '樹')
   await userEvent.click(detail().getByRole('button', { name: 'Add character' }))

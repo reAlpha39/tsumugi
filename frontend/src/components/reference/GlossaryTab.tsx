@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useRef, useState, type JSX } from 'react'
 import { NoticeBox } from '../common/NoticeBox'
+import { WaitBars } from '../common/WaitBars'
 import { secondaryButton } from '../common/buttons'
 import type { AuditProposal, EntryFlag, GlossaryBody, GlossaryForm, GlossaryOut, GlossaryProposal, PendingForm, ProposalEdit } from '../../types'
 import {
@@ -57,7 +58,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
   if (edit && edit.item !== url.item) setEdit(null)
   const { typedId, setTypedId } = useTypedRow(url.item) // a when-note, or an edited proposal
   const loadSources = useSourcesLoader()
-  const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
+  const { sources, isLoading, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildGlossaryRows(next)), onChanged,
   })
 
@@ -144,17 +145,17 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
       Could not load the glossary.
     </NoticeBox>
   )
-  const entryRow = shownRow && rows && sources ? entryRowOf(shownRow, rows) : null
-  if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
+  const entryRow = shownRow && rows ? entryRowOf(shownRow, rows) : null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div aria-busy={isLoading} className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
         <div className={`flex min-h-0 flex-col ${url.item || edit ? 'max-[720px]:hidden' : ''}`}>
           <GlossaryList
             rows={shown}
-            liveTotal={shown.live.length}
+            isLoading={isLoading}
+            liveTotal={shown?.live.length ?? 0}
             selectedId={edit ? null : shownId}
             leavingId={leavingId}
             arrivedIds={arrivedIds}
@@ -183,7 +184,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onFormsChanged={formsChanged}
               onDirtyChange={onDirtyChange}
             />
-          ) : entryRow ? (
+          ) : sources && entryRow ? (
             <EntryDetail
               slug={slug}
               entry={entryRow.entry}
@@ -201,7 +202,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onDelete={() => deleteEntry(entryRow.entry)}
               onDirtyChange={reportTyped}
             />
-          ) : shownRow?.kind === 'proposal' ? (
+          ) : sources && shownRow?.kind === 'proposal' ? (
             <ProposalView
               key={shownRow.proposal.id}
               slug={slug}
@@ -214,7 +215,7 @@ export function GlossaryTab({ slug, reloadKey, onChanged, onDirtyChange }: TabPr
               onOpenEntry={(id) => url.setItem(`e${id}`)}
               onDirtyChange={reportTyped}
             />
-          ) : null}
+          ) : isLoading && <WaitBars rows={5} />}
         </section>
       </div>
     </div>

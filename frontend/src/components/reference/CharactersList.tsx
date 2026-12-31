@@ -7,8 +7,9 @@ import {
 import { RefList, type RefListProps, type RefListRow } from './RefList'
 import { RefPill } from './RefPill'
 
-export interface CharactersListProps extends Pick<RefListProps, 'selectedId' | 'leavingId' | 'arrivedIds' | 'query' | 'onQuery' | 'onSelect'> {
-  rows: CharacterRows
+export interface CharactersListProps extends Pick<RefListProps, 'selectedId' | 'leavingId' | 'arrivedIds' | 'query' | 'onQuery' | 'onSelect' | 'isLoading'> {
+  /** Null before the first read lands. */
+  rows: CharacterRows | null
   /** An unnamed tag reads "No character holds this tag" only when the project has characters. */
   hasCharacters: boolean
   /** The largest line count among all characters, not only the shown ones. */
@@ -65,7 +66,7 @@ export function CharactersList({
       filter={filter}
       onFilter={(key) => onFilter(key as CharacterFilter)}
       chipsLabel="Characters filter"
-      groups={[
+      groups={rows && [
         { key: 'waiting', label: 'Waiting for you', count: rows.waiting.length, waiting: true, rows: rows.waiting.map(toRow) },
         { key: 'game', label: 'In this game', count: rows.game.length, rows: rows.game.map(toRow) },
         { key: 'no-lines', label: 'No lines in this game', count: rows.noLines.length, rows: rows.noLines.map(toRow) },

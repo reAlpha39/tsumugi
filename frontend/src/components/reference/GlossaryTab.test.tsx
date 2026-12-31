@@ -8,6 +8,7 @@ import type { AuditOut, EntryFlag, GlossaryOut, GlossaryProposal, LinesPage, Pen
 import { audited, flag, listed, pendingForm } from './entryFixtures'
 import { GlossaryTab } from './GlossaryTab'
 import { deferred } from '../../test/deferred'
+import { loaded } from '../../test/loaded'
 import { findToast, mountToaster } from '../../test/toast'
 
 const entry = (id: number, source: string, target: string): GlossaryOut => ({
@@ -132,6 +133,7 @@ test('the detail back link clears the item', async () => {
 test('a live entry opens its detail card with the pair and facts', async () => {
   mockApi([entry(1, 'カフェ', 'cafe')], [])
   renderTab('/p/s/reference?item=e1')
+  await loaded()
   const card = await screen.findByRole('region', { name: 'Glossary detail' })
   expect(within(card).getByText('Category')).toBeInTheDocument()
   expect(within(card).getByText('cafe')).toBeInTheDocument()
@@ -158,6 +160,7 @@ test('one entry with a new form and a flag: each row opens the entry with its ow
   const scroll = vi.fn()
   window.HTMLElement.prototype.scrollIntoView = scroll
   const router = renderTab('/p/s/reference?item=f92')
+  await loaded()
   const card = await screen.findByRole('region', { name: 'Glossary detail' })
   await vi.waitFor(() => expect(scroll.mock.contexts).toContain(within(card).getAllByRole('listitem').at(-1)))
   expect(scroll.mock.contexts).not.toContain(within(card).getByText('Flagged by the judge').closest('div'))
@@ -466,6 +469,7 @@ test('Keep on a pending form opened as ?item=f<id> lands on its entry, not the f
   vi.mocked(api.getPendingForms).mockResolvedValue([])
   await userEvent.click(keep)
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=glossary&item=e7'))
+  await loaded()
   const card = await screen.findByRole('region', { name: 'Glossary detail' })
   await vi.waitFor(() => expect(within(card).getByText('Category')).toBeInTheDocument())
   expect(within(card).queryByText('senior')).not.toBeInTheDocument()

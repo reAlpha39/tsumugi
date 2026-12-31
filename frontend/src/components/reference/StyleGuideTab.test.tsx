@@ -8,6 +8,7 @@ import { deferred } from '../../test/deferred'
 import { contextProposal, styleGuideProposal } from '../../test/factories'
 import type { Proposal, ProposalsOut, StyleGuideHistoryItem, StyleGuideHistoryOut, StyleGuideProposal } from '../../types'
 import { StyleGuideTab } from './StyleGuideTab'
+import { loaded } from '../../test/loaded'
 import { findToast, mountToaster } from '../../test/toast'
 
 const history = (style_guide: string, cut = 10500): StyleGuideHistoryOut => ({ style_guide, cut, items: [] })
@@ -229,6 +230,7 @@ const editBox = () => screen.getByRole('textbox', { name: 'Style guide' })
 test('Edit hides the Edit button and shows the text box', async () => {
   mockApi(history('Guide'))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
   expect(editBox()).toHaveValue('Guide')
@@ -238,6 +240,7 @@ test('Save patches the project, leaves Edit and re-reads', async () => {
   const { getHistory } = mockApi(history('Guide'))
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), ' More.')
   getHistory.mockResolvedValue(history('Guide More.'))
@@ -253,6 +256,7 @@ test('Cancel leaves Edit without saving', async () => {
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue({} as never)
   mockApi(history('Guide'))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), 'x')
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -265,6 +269,7 @@ test('a failed save keeps the draft in Edit and shows the error as a toast', asy
   mockApi(history('Guide'))
   vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'Not saved.' }))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), ' More.')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -276,6 +281,7 @@ test('a failed save keeps the draft in Edit and shows the error as a toast', asy
 test('a poll tick while editing keeps the draft', async () => {
   const { getHistory } = mockApi(history('Guide'))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), ' More.')
   getHistory.mockResolvedValue(history('Guide changed elsewhere'))
@@ -287,6 +293,7 @@ test('a poll tick while editing keeps the draft', async () => {
 test("while editing, the addition's buttons and every Restore are disabled", async () => {
   mockApi(withItems([versionItem(2, { current: true }), versionItem(1)]), withProposals(addition(4)))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   for (const name of ['Add to guide', 'Edit, then add', 'Reject']) expect(screen.getByRole('button', { name })).toBeDisabled()
   const row = screen.getByText('Version 1').closest('li') as HTMLElement
@@ -306,6 +313,7 @@ test("an open Edit, then add draft stays as typed while the guide is edited", as
 test('while editing, the meter counts the draft and turns crimson past the limit; Save stays allowed', async () => {
   mockApi(history('x'.repeat(10), 12))
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   expect(screen.getByText('10 of 12 characters')).not.toHaveClass('text-crimson')
   await userEvent.type(editBox(), 'yyy')
@@ -348,6 +356,7 @@ test('leaving the page while editing asks first; a clean Edit does not', async (
   mockApi(history('Guide'))
   const router = createMemoryRouter([{ path: '/p/:slug/reference', element: <GuardedRoot /> }], { initialEntries: ['/p/s/reference?tab=style-guide'] })
   render(<RouterProvider router={router} />)
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await router.navigate('/p/s/reference?tab=glossary')
   expect(screen.queryByRole('alertdialog')).toBeNull() // opened, untouched: nothing to lose
@@ -367,6 +376,7 @@ test('Save clears the guard before it leaves Edit', async () => {
     { initialEntries: ['/p/s/reference'] },
   )
   render(<RouterProvider router={router} />)
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), 'x')
   expect(dirty).toHaveBeenLastCalledWith(true)
@@ -455,6 +465,7 @@ test('the text box waits while the guide is saved, and a refused save gives it b
   const answer = deferred<never>()
   vi.spyOn(api, 'updateProject').mockReturnValue(answer.promise)
   renderTab()
+  await loaded()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await userEvent.type(editBox(), ' More.')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))

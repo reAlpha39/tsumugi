@@ -3,6 +3,7 @@ import { FilterChips, type Chip } from '../common/FilterChips'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { dialogOpen } from '../common/dialogOpen'
 import { isTyping } from '../common/isTyping'
+import { WaitBars } from '../common/WaitBars'
 import { JaName } from './JaName'
 
 /** How long a row takes to leave Waiting; the `.ref-leaving` animation in tokens.css runs the same time. */
@@ -24,8 +25,10 @@ export interface RefListProps {
   filter: string
   onFilter: (f: string) => void
   chipsLabel: string
-  /** A group with no rows is left out. */
-  groups: RefListGroup[]
+  /** A group with no rows is left out. Null before the first read lands. */
+  groups: RefListGroup[] | null
+  /** The first read is out: bars stand in for the rows. */
+  isLoading?: boolean
   selectedId: string | null
   /** A row leaving Waiting. */
   leavingId: string | null
@@ -77,11 +80,11 @@ function Row({ row, selected, leaving, arrived, onSelect }: {
 }
 
 export function RefList({
-  label, rowsLabel, searchLabel, placeholder, query, onQuery, chips, filter, onFilter, chipsLabel, groups,
+  label, rowsLabel, searchLabel, placeholder, query, onQuery, chips, filter, onFilter, chipsLabel, groups, isLoading,
   selectedId, leavingId, arrivedIds, onSelect, action, footer, emptyText,
 }: RefListProps): JSX.Element {
   const search = useRef<HTMLInputElement>(null)
-  const shown = groups.filter((g) => g.rows.length > 0)
+  const shown = (groups ?? []).filter((g) => g.rows.length > 0)
   const order = shown.flatMap((g) => g.rows)
 
   // The latest props, so the window listener is set up once.
@@ -110,7 +113,8 @@ export function RefList({
   }, [])
 
   return (
-    <section aria-label={label} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-rule bg-surface">
+    // Before its rows it takes the height a full list gets, so the footer does not jump.
+    <section aria-label={label} className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-rule bg-surface ${groups ? '' : 'flex-1'}`}>
       <header className="flex flex-col gap-3 border-b border-rule p-4">
         <div className="flex items-center gap-2">
           <input
@@ -144,7 +148,8 @@ export function RefList({
             </ul>
           </section>
         ))}
-        {order.length === 0 && <p className="px-4 py-3 text-body text-muted">{emptyText}</p>}
+        {isLoading && <WaitBars rows={6} className="px-4 py-4" />}
+        {groups && order.length === 0 && <p className="px-4 py-3 text-body text-muted">{emptyText}</p>}
       </ScrollRegion>
       <footer className="flex items-center gap-4 border-t border-rule px-4 py-2.5 text-meta text-muted">{footer}</footer>
     </section>

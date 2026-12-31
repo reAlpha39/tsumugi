@@ -125,7 +125,7 @@ export function useTabData<S>({ slug, reloadKey, item, load, idsOf, onChanged }:
   }
 
   return {
-    sources, failed, retry, busy: writing || rereading, rereading,
+    sources, isLoading: !sources && !failed, failed, retry, busy: writing || rereading, rereading,
     leavingId, arrivedIds, markArrived, act, leave,
   }
 }

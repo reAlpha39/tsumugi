@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useState, type JSX } from 'react'
 import { NoticeBox } from '../common/NoticeBox'
+import { WaitBars } from '../common/WaitBars'
 import { secondaryButton } from '../common/buttons'
 import { acceptProposal, getAudit, rejectProposal, restoreProposal, rollbackProposal } from '../../services/api'
 import type { AuditProposal, ProposalEdit } from '../../types'
@@ -22,7 +23,7 @@ export function AuditTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps
   const filter: AuditFilter = isFilter(url.filter) ? url.filter : 'all'
   const [query, setQuery] = useState('')
   const { typedId, setTypedId } = useTypedRow(url.item) // ticked renderings
-  const { sources, failed, retry, busy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
+  const { sources, isLoading, failed, retry, busy, rereading, leavingId, arrivedIds, markArrived, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load, idsOf, onChanged,
   })
 
@@ -69,16 +70,16 @@ export function AuditTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps
       Could not load the audit.
     </NoticeBox>
   )
-  if (!shown || !rows) return loadError || <p className="text-body text-muted">Loading…</p>
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div aria-busy={isLoading} className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
         <div className={`flex min-h-0 flex-col ${url.item ? 'max-[720px]:hidden' : ''}`}>
           <AuditList
             rows={shown}
             totals={rows}
+            isLoading={isLoading}
             selectedId={shownRow?.id ?? null}
             leavingId={leavingId}
             arrivedIds={arrivedIds}
@@ -93,6 +94,7 @@ export function AuditTab({ slug, reloadKey, onChanged, onDirtyChange }: TabProps
           <button type="button" aria-label="Back to list" onClick={() => url.setItem(null)} className="mb-2 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
             <ChevronLeft size={14} aria-hidden="true" />List
           </button>
+          {isLoading && <WaitBars rows={5} />}
           {shownRow && (
             <AuditDetail
               key={shownRow.item.id}

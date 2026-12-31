@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type JSX } from 'react'
 import { acceptProposal, getCharacters, getGlossary, getProject, getProposals, getSpeakers, rejectProposal, renamePreview, restoreProposal } from '../../services/api'
 import type { CharacterProposal, FamilyNameProposal, GlossaryProposal, IdentityProposal, ProposalEdit } from '../../types'
 import { NoticeBox } from '../common/NoticeBox'
+import { WaitBars } from '../common/WaitBars'
 import { secondaryButton } from '../common/buttons'
 import { useAssistantFocus } from '../assistant/assistantContext'
 import { allCharacterRows, bodyOf, buildCharacterRows, filterCharacterRows, findCharacterRow, trimTag, type CharacterFilter, type CharacterRows, type CharacterSources } from './characterRows'
@@ -89,7 +90,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
     setSeenItem(url.item)
     if (url.item === null) setItemDrops(itemDrops + 1)
   }
-  const { sources, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, act, leave } = useTabData({
+  const { sources, isLoading, failed, retry, busy: detailBusy, rereading, leavingId, arrivedIds, act, leave } = useTabData({
     slug, reloadKey, item: url.item, load: loadSources, idsOf: (next) => allIds(buildCharacterRows(next)), onChanged,
   })
   const { vndbId, reread } = useVndbId(slug)
@@ -202,8 +203,9 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
       Could not load the characters.
     </NoticeBox>
   )
-  if (!shown || !sources) return loadError || <p className="text-body text-muted">Loading…</p>
-  const showEmpty = sources.characters.length === 0 && !shownRow
+  const characters = sources?.characters ?? []
+  const entries = sources?.entries ?? []
+  const showEmpty = sources?.characters.length === 0 && !shownRow
   const formOpen = compose !== null || edit !== null
   /** Back from a form closes it (its draft goes with it); otherwise it leaves the item. */
   const back = () => {
@@ -214,13 +216,14 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div aria-busy={isLoading} className="flex min-h-0 flex-1 flex-col gap-3">
       {loadError}
       <div className="grid min-h-0 flex-1 grid-cols-[288px_minmax(0,1fr)] gap-4 xl:grid-cols-[360px_minmax(0,1fr)] max-[720px]:grid-cols-1">
         <div className={`flex min-h-0 flex-col gap-2 ${url.item || formOpen ? 'max-[720px]:hidden' : ''}`}>
           <CharactersList
             rows={shown}
-            hasCharacters={sources.characters.length > 0}
+            isLoading={isLoading}
+            hasCharacters={characters.length > 0}
             mostLines={mostLines}
             selectedId={shownRow?.id ?? null}
             leavingId={leavingId}
@@ -232,7 +235,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
             onSelect={(id, opts) => url.setItem(id, opts)}
             onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })}
             addDisabled={formOpen || typedId !== null || detailBusy}
-            footer={<VndbFooter vndbId={vndbId} disabled={formOpen || typedId !== null} onImport={() => setImportOpen(true)} />}
+            footer={<VndbFooter vndbId={vndbId} disabled={!sources || formOpen || typedId !== null} onImport={() => setImportOpen(true)} />}
           />
         </div>
         <section aria-label="Characters detail" className={`min-h-0 min-w-0 overflow-y-auto rounded-card border border-rule bg-surface p-5 ${url.item || showEmpty || formOpen ? '' : 'max-[720px]:hidden'}`}>
@@ -261,7 +264,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               key={compose.mode === 'accept' ? `p${compose.proposal.id}` : compose.mode === 'new' ? `t${compose.tag}` : 'blank'}
               mode={compose.mode === 'accept' ? 'accept' : 'new'}
               initial={compose.mode === 'accept' ? acceptForm(compose.proposal) : compose.mode === 'new' ? tagForm(compose.tag) : blankForm}
-              tagOf={compose.mode === 'new' ? { tag: compose.tag, characters: sources.characters, onAddTag: (id) => { const target = sources.characters.find((c) => c.id === id); if (target) void addTag(compose.rowId, compose.tag, target) } } : undefined}
+              tagOf={compose.mode === 'new' ? { tag: compose.tag, characters, onAddTag: (id) => { const target = characters.find((c) => c.id === id); if (target) void addTag(compose.rowId, compose.tag, target) } } : undefined}
               busy={detailBusy}
               onSave={(body) => compose.mode === 'accept' ? acceptWithForm(compose, body) : compose.mode === 'new' ? addFromTag(compose.rowId, body) : addBlank(body)}
               onCancel={() => setCompose(null)}
@@ -283,7 +286,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               key={shownRow.proposal.id}
               slug={slug}
               proposal={shownRow.proposal}
-              against={overlappingEntry(sources.entries, shownRow.proposal.key)}
+              against={overlappingEntry(entries, shownRow.proposal.key)}
               busy={detailBusy}
               onAccept={(change) => void acceptPerson(shownRow.proposal, change)}
               onReject={() => void rejectPerson(shownRow.proposal)}
@@ -296,7 +299,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               key={shownRow.proposal.id}
               slug={slug}
               proposal={shownRow.proposal}
-              character={sources.characters.find((c) => c.id === shownRow.proposal.payload.character_id) ?? null}
+              character={characters.find((c) => c.id === shownRow.proposal.payload.character_id) ?? null}
               busy={detailBusy}
               onAccept={(change) => void acceptFamily(shownRow.proposal, change)}
               onReject={() => void rejectFamily(shownRow.proposal)}
@@ -309,8 +312,8 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               slug={slug}
               proposal={shownRow.proposal}
               characters={[
-                sources.characters.find((c) => c.id === shownRow.proposal.payload.character_ids[0]) ?? null,
-                sources.characters.find((c) => c.id === shownRow.proposal.payload.character_ids[1]) ?? null,
+                characters.find((c) => c.id === shownRow.proposal.payload.character_ids[0]) ?? null,
+                characters.find((c) => c.id === shownRow.proposal.payload.character_ids[1]) ?? null,
               ]}
               busy={detailBusy}
               onAccept={(change) => void acceptIdentity(shownRow.proposal, change)}
@@ -323,7 +326,7 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               key={shownRow.id}
               slug={slug}
               entry={shownRow.entry}
-              characters={sources.characters}
+              characters={characters}
               busy={detailBusy}
               run={act}
               onLinked={(id) => void linked(id)}
@@ -354,14 +357,14 @@ export function CharactersTab({ slug, reloadKey, onChanged, onDirtyChange }: Tab
               onEdit={() => character && setEdit({ id: character.id, item: url.item })}
               onDelete={() => character && removeCharacter(character)}
               onDirtyChange={reportTyped}
-              entries={sources.entries}
-              characters={sources.characters}
+              entries={entries}
+              characters={characters}
               onNamesChanged={rereadTab}
               onNamesDialogChange={setNamesOpen}
             />
           ) : showEmpty ? (
             <CharactersEmpty onImport={() => setImportOpen(true)} onAddCharacter={() => setCompose({ mode: 'blank', item: url.item })} />
-          ) : null}
+          ) : isLoading && <WaitBars rows={5} />}
         </section>
       </div>
       {importOpen && (
