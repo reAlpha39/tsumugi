@@ -153,7 +153,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         <p className="hidden wide:block text-pane font-semibold">{project.title}</p>
       </div>
       {/* The padding keeps focus rings and count badges from being cut by the scroll box. A scrollbar would not fit beside the icons. */}
-      <div ref={list} className="-mt-1 flex min-h-0 flex-1 scroll-py-2 flex-col gap-0.5 overflow-y-auto px-2 pt-1 [scrollbar-width:none] wide:[scrollbar-width:thin]">
+      <div ref={list} className="-mt-1 flex min-h-0 flex-1 scroll-py-2 flex-col gap-0.5 overflow-y-auto px-2 py-1 [scrollbar-width:none] wide:[scrollbar-width:thin]">
         {items.map((item) => item.pages ? (
           <Fragment key={item.to}>
             {row(item)}

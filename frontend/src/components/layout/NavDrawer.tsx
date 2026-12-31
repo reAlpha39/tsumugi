@@ -33,8 +33,11 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
   useEffect(() => {
     if (!open || dialog.current?.open) return
     dialog.current?.showModal()
-    // Only now: while the dialog is closed nothing in it has a place to scroll to.
-    revealTab(dialog.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? null)
+    // Only now: while the dialog is closed nothing in it can take focus or be scrolled to. Left to itself, Chromium
+    // focuses the list once it is long enough to scroll.
+    const current = dialog.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? null
+    ;(current ?? dialog.current?.querySelector<HTMLElement>('a'))?.focus()
+    revealTab(current)
   }, [open])
   const close = () => dialog.current?.close() // the dialog's close event clears `open`
   // The assistant covers the whole page on a phone, so going to a page closes it too.
@@ -79,7 +82,7 @@ export function NavDrawer({ slug, title, items, assistant }: NavDrawerProps) {
       >
         <div className="flex h-full flex-col">
           <p className="truncate px-4 py-4 text-pane font-semibold">{title}</p>
-          <nav aria-label="Project pages" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2">
+          <nav aria-label="Project pages" className="-mt-1 flex min-h-0 flex-1 scroll-py-2 flex-col gap-0.5 overflow-y-auto px-2 py-1">
             {items.map((item) => item.pages ? (
               <Fragment key={item.to}>
                 {row(item)}

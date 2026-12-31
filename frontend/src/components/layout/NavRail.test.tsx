@@ -411,6 +411,8 @@ describe('NavRail assistant item', () => {
         await renderRail(<MemoryRouter initialEntries={['/p/s/reference?tab=routes']}><NavRail slug="s" project={project()} /></MemoryRouter>)
         await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
         expect(shown).toContainEqual(['page', true])
+        // Without this Chromium focuses the scrolling list itself once it is long enough to scroll.
+        expect(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: 'Routes' })).toHaveFocus()
       } finally {
         delete (Element.prototype as Partial<Element>).scrollIntoView
       }
