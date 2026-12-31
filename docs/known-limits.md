@@ -698,7 +698,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 ## Reference pages (2026-12-31)
 
 - Renderings ticked on Audit are lost when the page is left, without a question, as on a tab click before.
-- Typed text can be lost inside one page, older than the split: on Glossary press Accept, then Add term, and type; the form closes when the answer of Accept lands. Read in the code and not tried: Add character on Characters, and typing on right after Save in the style guide or a glossary entry.
+- A when-note typed for a new form on Glossary is lost without a question when Add term or Edit is pressed (tried in a unit test). Older than the split. Characters switches Add character off while the detail holds unsaved text; Glossary does not.
 - A write that ends while the code of the next page is still loading undoes the click: Glossary, say, stays on screen instead of Logs, and a second click is needed. It needs a page not opened yet since the app was loaded and a write that ends in that moment. Seen in a unit test with the app's real routes; older than the split. No text is at risk.
 - A group of "Waiting for you" that could not load has no Retry. Its page has one; opening Reference again reads it too.
 - Right after an action "N more in ..." can be wrong until the new counts land, under a second.
