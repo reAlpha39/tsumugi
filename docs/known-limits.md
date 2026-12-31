@@ -112,7 +112,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - BGI/Ethornell: the New project form's encrypted-game help still describes a Kirikiri game, because the engine is not known until `create_project` detects it. Harmless: once the project exists a BGI game gets the Get the raw scripts panel (Extract with bundled tools starts by itself) and never the Kirikiri help, and the project's own screens read the engine.
 - BGI/Ethornell: **archive load order is an assumption.** 73 entry names repeat across Happy Weekend's archives, and the importer lets the later archive win (sorted by path), following Kirikiri's later-wins convention. If the engine actually reads the earlier archive, the wrong scene text is imported. Nothing detects this; the field check is what settles it.
 - BGI/Ethornell: the loose-file install was confirmed on Happy Weekend (2026-11-03): the engine reads `001_prologue_01` in the game root before the archived copy. Install still cannot detect a game that ignores loose files; the fallback for such a game is bundling a third-party `.arc` packer.
-- cp932 engines (BGI, Yu-ris): a draft's em dash `—` U+2014 is exported as `―` U+2015 (`encoding.LOOKALIKES`, applied in `patching.build`), because Shift-JIS has no em dash and drafts use it for the source's `――` (4 of the first 30 lines of Happy Weekend; checked in game 2026-11-03, the dash shows). The line itself keeps `—`. Since 2026-12-19 `encoding.exportable` also exports an accented Latin letter as its plain letter (`é` to `e`, `Ñ` to `N`, `1ˢᵗ` to `1st`: any letter whose NFKD form is one ASCII letter, 247 of the 424 code points in U+00A0 to U+024F that cp932 cannot store), a no-break space as a space and an en dash as `-`; QC (`unstorable`) applies the same swap, so such a line is no longer an Encoding error, and the stored translation keeps `é`. Still an Encoding error: letters with no decomposition (`æ œ ß ø ð þ ł đ`), symbols (`¡ ¿ © ® « »`), superscript digits and fractions (`² ½`) and emoji. A decomposed accent (`e` followed by U+0301) is not swapped and stays an Encoding error, because normalising the whole text to NFC would also remap CJK compatibility ideographs. QC never checks speakers, so a speaker holding a letter that is still unstorable (`ø`) refuses the Build with a 422 naming the line, as before. Any other character Shift-JIS cannot store still fails the build naming the line, to be edited by hand. The `Encoding` label has no Triage reason group (`needs_reasons.py`), so a drafted line with that error sits under no Triage filter chip; the Patch page's "QC errors" card lists such lines (first 20, then "and N more") with `#id` links, and a note on the patch card says how many lines shipped as the original Japanese because of a QC error, from the last build.
+- cp932 engines (BGI, Yu-ris): a draft's em dash `—` U+2014 is exported as `―` U+2015 (`encoding.LOOKALIKES`, applied in `patching.build`), because Shift-JIS has no em dash and drafts use it for the source's `――` (4 of the first 30 lines of Happy Weekend; checked in game 2026-11-03, the dash shows). The line itself keeps `—`. Since 2026-12-19 `encoding.exportable` also exports an accented Latin letter as its plain letter (`é` to `e`, `Ñ` to `N`, `1ˢᵗ` to `1st`: any letter whose NFKD form is one ASCII letter, 247 of the 424 code points in U+00A0 to U+024F that cp932 cannot store), a no-break space as a space and an en dash as `-`; QC (`unstorable`) applies the same swap, so such a line is no longer an Encoding error, and the stored translation keeps `é`. Still an Encoding error: letters with no decomposition (`æ œ ß ø ð þ ł đ`), symbols (`¡ ¿ © ® « »`), superscript digits and fractions (`² ½`) and emoji. A decomposed accent (`e` followed by U+0301) is not swapped and stays an Encoding error, because normalising the whole text to NFC would also remap CJK compatibility ideographs. QC never checks speakers, so a speaker holding a letter that is still unstorable (`ø`) refuses the Build with a 422 naming the line, as before. Any other character Shift-JIS cannot store still fails the build naming the line, to be edited by hand. The `Encoding` label has no Triage reason group (`needs_reasons.py`), so a drafted line with that error sits under no Triage filter chip (the Re-check QC popup does list it, as Encoding); the Patch page's "QC errors" card lists such lines (first 20, then "and N more") with `#id` links, and a note on the patch card says how many lines shipped as the original Japanese because of a QC error, from the last build.
 - BGI/Ethornell font size (2026-12-19, spec `specs/2026-12-19-bgi-font-size-design.md`): a message drawn at a font size above the game's default has a smaller box, and the import reads each message's size from the script's `_Font` calls (`Line.font_size`, `engines/bgi/fonts.py`). **The default size is set by hand** (`parser_config.bgi_default_font_size`, 8 to 200, Settings > Text box): it lives in the game's binary save data, not in a readable file, so it is measured once in game. Unset, every size rule is off. If the player can change the text size in game, every box shifts and the setting is wrong for them. **The size walk follows the code in order:** a jump into the middle of a `_Font` stretch from elsewhere is not followed, only the exact call sequence `push n; push; push; push 1; neg; push "_Font"; call` sets a size (any other `_Font` call makes the size unknown until the next recognised one, with a log line), and a choice gets no size. **A script whose walk does not match its sidecar** (a different message count, or an opcode the table lacks) gets no sizes and one warning in the server log; the walk matched all 118 `one-night-after` scripts, `op_skip` included (read-only sweep on the Windows box, 2026-12-19), so the gate stays as protection for other games: its messages are checked and wrapped at the project box, and the build cannot lower a font there. **Lowering a call draws everything under it smaller:** every untranslated or QC-error (Japanese) message under that call, and any path that reaches the call through a jump, is drawn at the lowered size too. A size at or below the default never widens the box (line spacing at small sizes is not measured). At Build, a message that still does not fit at its size makes the export lower that `_Font` call's operand to the largest size, not below the default, at which every message it covers that fits at the default also fits; a message that fits nowhere is left out of that choice and overflows as before. **A line the build lowered keeps its `Too long for box` warning** (QC checks the original size) and stays `drafted`, so Triage still lists it; the Patch page says only how many messages were drawn smaller (`font_lowered`, every translated message under a lowered call), and the log names the script and offset. The size operand is written in place and the script is checked before anything is saved; a mismatch refuses the Build naming the script.
 - Yu-ris (2026-11-02): **the YPF writer cannot regenerate the per-entry trailer block.** Each entry is followed by a block whose header counts 1024-byte chunks of the *compressed* stream (`u1 == ceil(stored/1024)` in 195 of 195 entries of the test archive) and whose 1024-byte body is high-entropy and matches no digest or CRC we could find. So an unchanged payload is written back with its original `stored` bytes and trailer, byte-faithful; a payload a translation changed is re-compressed and ships **an empty trailer**, because a stale one provably contradicts the new stream. The field check (2026-11-03, `amanee`) showed the engine accepts such an entry; another Yu-ris game might not, and then the fallback is bundling `dreamsavior/ypf-repacker` rather than guessing the algorithm.
 - Yu-ris (2026-12-26): **a game that keeps its story in `scenario/*.txt` cannot be imported.** The import stops and says so, because such a game's `.ybn` files hold only menu text and an import of them would look finished without the story. The four such games on the owner's machine are all version 500 and all overseas releases in English and Chinese, so no reader for these files was written.
@@ -263,14 +263,14 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A judge pick is recorded as picked even when the stage's save keeps the baseline for another reason (the guard or QC refuses it); the History note on the line says what shipped.
 - An entry is flagged once per form and reason; a refusal of the same form for the same reason waits on that flag. A different form for the same entry is a new flag.
 - A fixed entry that names a known character is never made flexible by the judge; the request is flagged instead. A fifth form is never added: the judge picks the baseline and flags the entry.
-- The judge is not asked in the re-review. Speaking-style proposals have their own judge (below); new-speaker proposals are never judged.
+- The judge is not asked in the re-review. Route review asks it a question of its own (see "Route review"), which Prompt Studio does not show. Speaking-style proposals have their own judge (below); new-speaker proposals are never judged.
 - The Prompt Studio Judge tab asks about the first glossary entry found in the sample line, and shows `(no entry in this line)` when there is none; a line with no translation answers 409, as the other stages do.
 - Form usage in the judge's evidence counts a form by substring match, so a short form ("me") can be counted inside a longer word ("some").
 - The Judge's Try in Prompt Studio shows the judge's reason as text, with no action chip.
 - With the Judge On, the Fluency and Escalate prompts still carry part 1's line that a new form needs Draft's note behind it, beside the new instruction to ask the judge. A runner that answers with `new_form` instead of `ask` gets no judge call and no new form (the pipeline drops `new_form` while the judge is on); the run's Judge counts show how often the stages ask.
 - The strip's "used a listed form" is a judge pick of a form the entry already listed: the line changes, the entry does not.
 - A Scan judge batch of 10 proposals on `agy-gemini-medium` took 253 s and about 39,000 thinking tokens on `dc5` (2026-11-06), close to the runner's 300 s timeout. One such batch came back with agy's status `ERROR` and was left pending; the next Scan asks the judge about those proposals again. The warning now carries agy's own `AGY_ERROR` line and the whole reply.
-- The style judge's unknown-name gate checks only names with an honorific suffix (`-kun`, `-san`, `-chan`, `-sama`, `-senpai`, `-sensei`, `-dono`, `-tan`): a bare invented name ("Kazuto") passes; generic address forms (`Onii-chan`, `Ojou-sama`, `Ore-sama`, a first segment in `GENERIC_ADDRESS`) pass, and a base of three or more letters that starts a known word (`Ichi-chan` for Ichito) passes. The judge never overrides a style the owner wrote, and its accepted styles are not marked as the owner's edits, so a later Scan may refresh them.
+- The style judge's unknown-name gate checks only names with an honorific suffix (`-kun`, `-san`, `-chan`, `-sama`, `-senpai`, `-sensei`, `-dono`, `-tan`): a bare invented name ("Kazuto") passes; generic address forms (`Onii-chan`, `Ojou-sama`, `Ore-sama`, a first segment in `GENERIC_ADDRESS`) pass, and a base of three or more letters that starts a known word (`Ichi-chan` for Ichito) passes. Kinship words and further suffixes between the name and the end are read through (`Hana-onee-chan`, `Hana-chan-sensei` for Hana), so only the name in front counts; whether the kinship word fits the person is not checked. A name that ends in a bare kinship word (`Kazuto-nee`) is never looked at. The judge never overrides a style the owner wrote, and its accepted styles are not marked as the owner's edits, so a later Scan may refresh them.
 - A character the Scan's speaker naming creates for a glossary-key tag can survive a Stop when a retry commits (the same as the Name speakers job).
 
 ## Kirikiri .ks speaker detection
@@ -362,7 +362,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
   - The Family name field is not part of the unsaved-edit guard.
   - The rest of part 2 (picking the owner at accept) is still open.
 - Part 2b (Reference run proposes person names):
-  - No owner is guessed for a name. A nickname or address term waits under People without a character until the owner links it.
+  - No owner is guessed from a name. A nickname or address term that is not called out often enough (see "Whose form of address a term is") waits under People without a character until the owner links it.
   - The family-name proposal for a surname the scan finds appears one Reference run after that surname is accepted.
   - Accepting a shared surname (常坂) makes Re-check QC send back accepted lines whose English lacks it.
   - The term audit gets the same name filter. Its category for a name is the model's; no code tags it.
@@ -394,6 +394,20 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - No Judge phase: identity proposals wait for the owner.
 - The finder needs a marker (本名, 偽名, 正体, 同一人物, 名乗, 呼び名, 旧姓 near both names, or ではない/ではなく/じゃなくて with both names in one line). A link the script only shows by address (someone called by the other name) is not found.
 - Lines translated before a note was accepted are not redrafted; re-run the scenes.
+
+## Names and terms the app chose itself (2026-12-30)
+
+- The rules run in a Reference run only. A tag named at the start of a Pipeline run or by Name speakers keeps its first name until the next Reference run.
+- Split tags are read on Siglus only. Another engine's `A/B` tag stays whole: nothing shows which half its game draws. That the last half is the one shown was read from one game's name rows.
+- An honorific comes back only on a name part of a person who has a character. A tag such as `片桐さん` whose stem no character holds keeps the model's name, because code cannot tell it from a role such as お客さん.
+- The join of a VNDB character with a speaker has one real example. Two different people with the same romanised full name would be joined when one of them never speaks.
+- The phrase rule knows `Xの` + kanji term only, and its two real hits come from one game. When it renames an entry the English stays, so an entry whose English named only the short word needs an edit.
+- After a naming call that fails, the shown words left are asked in the next Reference run.
+
+## Which terms a Scan asks about (2026-12-30)
+
+- **The Scan leaves out a word that holds a person's name** (2026-12-30): a shop or a place called after a character is not asked about, unless the word is a family name and what follows it (`常坂家`). Add it by hand. A one-word tag the app named itself hides only its own word.
+- **A Scan asks about the 200 most common new terms.** In a game of 90,000 lines that ends at about 60 lines a term; each Rescan takes the next 200, because what is in the glossary or was declined is passed over.
 
 ## agy bare agent (2026-12-13)
 
@@ -450,7 +464,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Item 3 declines pending or flagged styles of small, group and mask characters even when the owner restored them; "Ask declined again" proposes them again.
 - The judge sees at most 40 glossary entries (`KNOWN_NAMES`); entries a flag waits for and entries a style names come first.
 - On the first Rescan after deploy every judge decision made before labels with mixed samples is asked once more (one batch of judge calls per project); an answer may roll back and flag a style in use.
-- A style flag whose only objection is a known name said to be not listed (`Nana-chan` for Nana Miyama) is accepted by code as proposed, in the first pass and in the heal (`known_names_only`, `style_verdict`; the judge's words stay in `judged.overrode`); older such flags are asked once more (`known_names`). Found on `one-night-after`, where the heal had rolled back 久保寺 月子, シゲ, 予備校職員 and 父さん. The test is per sentence: a sentence that says a known name is absent and also raises another objection ("Tone is off and 'Miyama-san' is absent") is still overridden. It needs the name in single quotes (straight or curly) and English not-listed wording (absent, missing from, unlisted, not listed, not known, not in the ... list, glossary, names or characters); other wording, or a quote cut by a full stop inside it ('Nana-chan.'), keeps the flag for the owner. A pending style the first pass overrides is never re-asked.
+- A style flag whose only objection is a known name said to be not listed (`Nana-chan` or `Nana-nee` for Nana Miyama) is accepted by code as proposed, in the first pass and in the heal (`known_names_only`, `style_verdict`; the judge's words stay in `judged.overrode`); older such flags are asked once more (`known_names`). Found on `one-night-after`, where the heal had rolled back 久保寺 月子, シゲ, 予備校職員 and 父さん. The test is per sentence: a sentence that says a known name is absent and also raises another objection ("Tone is off and 'Miyama-san' is absent") is still overridden. It needs the name in single quotes (straight or curly) and English not-listed wording (absent, missing from, unlisted, not listed, not known, not in the ... list, glossary, names or characters); other wording, or a quote cut by a full stop inside it ('Nana-chan.'), keeps the flag for the owner. A pending style the first pass overrides is never re-asked.
 
 ## Glossary candidates cut from a longer word (2026-12-17)
 
@@ -468,6 +482,15 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Not measured in the pilot: grouped prompts on the fallback runner; Judge calls asked about several lines; blocked, split or over-budget groups.
 - A blocked group with a fallback runner sends its clean lines to the fallback too.
 - The pilot was one game and 40 lines, and its agreement passed exactly at the bar. Setting Escalate lines per call to 1 (Settings > Pipeline) turns grouping off with no deploy.
+
+## Whose form of address a term is (2026-12-30)
+
+- The link shows who answers to a term most, not everybody who does. A word several people answer to gets no owner under 70%, and above it the rare other person counts as talked about, not addressed.
+- Measured on names whose owner was known: 10 of 10 right at the limits (5 calls, 70%), in three games. That is a small sample, and most of these names are called often.
+- A surname that is seldom called out alone (`常坂`) gets no owner, so a line that says "you" for it still stops.
+- An entry filed as `concept`, `location` or `item` is not looked at. Change a nickname the scan filed there to `person`, and the next Rescan looks for its owner.
+- In a game whose lead has no name tag, the lead's own forms of address get no owner: nobody known answers.
+- A link the owner removed is not made again. A link the step made can be wrong until the owner changes it on Characters; the text is not changed by it, but QC then accepts a "you" near the wrong person.
 
 ## Address terms as "you" (2026-12-21)
 
@@ -524,6 +547,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
   - It only adds. It does not take a wrong tick away, and it does not split a route that holds two stories.
   - Explicit lines follow the content guard of the runner's CLI, as in a Reference run. With it off they are sent, and left out only after a prompt filter refused the text. Leaving them out always would lose half of the proof lines looked for in one game, where three of four lines are explicit.
   - One press on a long game is 16 to 23 calls and over a million tokens, and takes up to 11 minutes on DeepSeek. The check lives in the server's memory: a restart ends it. A project whose Link routes runner no longer works, or whose Reference runner when that slot is empty, gets that runner's error.
+- **The Judge is asked about few of the lines that stay (2026-12-30).** Only when a glossary warning is the line's one problem, the closing message settled the line, and the same entry stops two such lines where the term stands by itself. Names, kinship words, a wording that only one line needs and a term inside a longer word still end in Triage; the last was the reason for 51 of 54 such lines in earlier test runs, and its cure is an exclusion on the entry.
+  - An entry gets one wording a run, and the same lines are not asked about again, also not in a later run.
+  - A plain singular or plural of a listed wording is mostly refused, so those lines wait in Triage too.
+  - It was measured with Sol only. A weaker Judge may allow too much, and a wording counts for the whole project; the Fallback runner is not asked for that reason. Remove a wrong one from the entry's Forms list on Reference > Glossary.
 - **The content guard is a word list here too.** With it on, h-scene scripts and lines around an explicit line stay out of the session, but a suggestive line with none of the words in a script with an ordinary name goes to Codex, and a session sends more text than today's calls do. To keep a scene out, leave its script out of the route. With the guard off nothing is left out. **On agy keep its guard on, and h-scene scripts out of the routes:** a session sends whole scripts, and an agy account was disabled on 2026-12-15 after adult text was sent to it.
 - **A line kept out only for a sexual English word still goes to today's stages as before,** also when their runner is Codex: the runner's own guard knows only the Japanese list.
 - **The pattern for h-scene script names is wider than before** (`nana_a_h01`, `03h_a`, `ゆりh`, `09ah` and a bare `h01` count now; `01h_after` and `02h後`, the scene after one, do not, and neither does `h01_01`, which can be a route). It also decides which scripts the Context line samples, so that changed too, with the switch off as well.
@@ -684,6 +711,12 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - Ctrl+C during a run loses the answers of the calls that are out. They may still be billed, and Resume asks again.
 - A tool that a worker starts in the very last moment of the exit can outlive the server. The next start ends it.
 
+## Toasts (2026-12-30)
+
+- On a phone a long toast spans the width and covers "Back to list" until it goes (5 seconds) or is dismissed. A short one can cover Next sample on Spot-check for the same time.
+- In a narrow window with several toasts at once, the lower ones can cover buttons near the top of the page, such as Discard on Reference, Routes. Only a single toast was measured against the buttons.
+- At about 900 px and narrower a toast covers a Reference tab, or the Settings section menu, until it goes.
+
 ## Tray icon (2026-12-24)
 
 - Quit gives an Install 15 seconds. A Kirikiri `patch.xp3` still being copied then stays cut off in the game folder, and
@@ -694,3 +727,37 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
   address in the link by hand, or read all of them in the terminal of `start.bat`.
 - `Tsumugi.exe` and `python\TsumugiServer.exe` are not code-signed. When an antivirus removes the second one,
   `start.bat` needs Python 3.12 or newer installed, and downloads the packages on its first start.
+
+## Triage glossary terms (2026-12-30)
+
+- Only Back, or the address itself, returns to a picked term: opening Triage from the nav rail shows All again.
+- A line stopped before the update keeps its old issue until Re-check QC runs, so the Term list shows old `-nee-san` alarms until then.
+- "Open in Glossary" on an accepted Audit item always opens the Glossary tab, which leaves out names of people. Read in the code, not tried.
+
+## A page's frame before its data (2026-12-30)
+
+- On Overview the Files card moves when the data lands, because the Usage card above it was between 110 and 682 px high in the projects measured and the frame holds 238. On a phone the cards from Last run down move too.
+- A workspace with no project shows the empty search and table for a moment before "No projects yet."
+- The first project list after a server start is slower: `list_projects` opens every database one after another, and only the counting after it runs side by side.
+- A query that uses `needs_you_filter` more than once is slow on the server's SQLite 3.50 and not on the Mac's 3.51. Ask the rule once per line, as `_segment` in `app/overview.py` does, and time it on the server.
+
+## Screens loaded on demand (2026-12-30)
+
+- On a slow line the first opening of a screen waits for its file, and nothing on the page says so: the old screen stays until the new one is ready.
+- When the server is off, opening a screen for the first time reloads into the browser's own error page. Read in the code, not tried.
+
+## Longest file first (2026-12-30)
+
+- A run stopped partway, or out of quota, has the longest scripts done and not the first ones. Nothing is lost and Resume continues, but the finished part is not a readable beginning. One worker still goes in story order.
+- The order can decide which new forms a flexible glossary entry gets: an entry takes at most 4, and later chunks of every file see them. With several workers this depended on timing before too.
+- The re-review check can show lines of the file before that are not re-reviewed yet, so with a Fluency text that is restored later. They are background, never the line it decides on.
+- Longest first is not faster in every case, and line count is a weak measure of time in Re-review (check calls follow the restores) and Escalate (time may follow the calls).
+- The order of the Files list can change at each stage. A page update that lands between a stage's start and the saving of its order places the list by file id, once for that stage. File id is the order of the import, which need not be the story's.
+
+## Run pipeline by route (2026-12-31)
+
+- **A finished route can still have h-scenes in Japanese.** Group scripts leaves h-scene scripts out of every route, so they stand under Scripts not in a route. The owner can add them to their route on Reference, Routes. With the content guard on, Codex keeps them out of the Read-through session and the other stages take them; an API runner has no guard, and for agy keep them out of the routes (see "Route review").
+- **A route can stay at a small number.** Its number holds the flagged and failing lines a stage would still take. It does not fall for a line that fails in every run, a line the content guard refuses with no fallback, and, with Escalate off, the flagged lines of a route that Read-through does not read, because they are too few for a session or the guard keeps them out. Working the lines in Triage clears it.
+- **The number can be higher than what is sent**, because a copy of a repeated scene counts although it gets its English without a call. It is not lower. With the Judge on, a run can also accept a few Triage lines of its routes that the number did not hold (`_check_again` in `route_judge.py`); nothing more is sent.
+- **"Needs another route first" is stricter than Read-through.** The popup waits for every script of an earlier route to have some English; Read-through leaves a route out of the story only when the whole route has none it may show. A script that fails completely in every run keeps later routes there for good; they can still be run by ticking both.
+- **The numbers are read when the popup opens** and do not follow a run that starts or ends meanwhile. The server picks the lines again at Start.

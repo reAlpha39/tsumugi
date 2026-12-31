@@ -75,7 +75,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS): backend 10,341 passed, 9 failed (the nine below), 17 skipped (2026-12-30); frontend 3,005 passed (2026-12-30), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 321 passed (2026-12-30); a test that changes the project's own answer (Characters tab, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS): backend 10,415 passed, 9 failed (the nine below), 17 skipped (2026-12-31); frontend 3,061 passed (2026-12-31), lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 323 passed (2026-12-31); a test that changes the project's own answer (Characters tab, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -167,7 +167,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `4b1c8a27` (2026-12-30). No experiment is scheduled; next are the checks below.
+- The Windows server runs `e7e218f6` (2026-12-31). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
@@ -198,6 +198,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
+- **Run pipeline by route** (after the next deploy): the popup on `anemoi`, its numbers against Scripts; one short route, with its name in the Routes row; both accepted-line options ticked.
 - **The stage list names Review and Read-through only when they have lines**: a run with every script on a route shows no Review from Draft on.
 - **Read-through asks the Judge**: the next run with Read-through and the Judge on; read each `Judge allowed` row of the log and the new wording on Reference, Glossary.
 - **Route review on API and agy runners**: one route without h-scenes on the server with an agy runner and agy's content guard on, with the weekly limit read before and after.
@@ -227,14 +228,12 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **Draft narrator sentence**: after a new project's Draft, run `pov_all.py` again. If "I" stands where "he" or "she" belongs, revert the template.
 - **Certainty rule in first Review**, **Narration quotes**, **Fluency guard follows the line's Japanese**: hedged lines, quotes around narration, "Dropped ..." notes.
 - **Auto-fix skips lines it already kept**, **A source with no text is kept at Draft**, **Codex quota reset**: their log lines appear.
-- **Accepted-line options in a three-dots menu**: both ticked, accepted lines are included.
 - **The re-review check (Verify)**: a full pass, and with Custom agent on.
 
 **Screens, Light and Dark at 896 and 1440 px**
 
 - **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC is left).
 - **Empty Triage and Spot-check pages, and Re-check QC in a popup**: Re-check QC on a real project; press Cancel, then Move.
-- **The open page's code loads with the app**: reload Projects and a few project pages.
 - **The Live log stays on its newest row past 500 rows**: a real live run (a replayed one passed).
 - On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**, **Every button answers with a toast** (whether one is in the way).
 

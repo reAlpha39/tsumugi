@@ -54,3 +54,13 @@ The owner picked A.
 - Whether a site's error should also clear when its next attempt starts (today many sites do `setError(null)` on retry). Suggested: leave earlier toasts; the owner closes them.
 
 **Amended 2026-12-14 (owner):** toasts sit top-right (under the top bar on a phone) and go after 5 seconds; the same message again starts its 5 seconds over. While the pointer or keyboard focus is on the stack none goes; each gets its full 5 seconds again after both leave.
+
+**Amended 2026-12-30 (owner):** every answer to a button is a toast, not only a failure. This replaces the "Success or info toasts" non-goal and the inline "Saved" texts. Two more things the non-goals kept inline are toasts now: Auto-fix's kept or failed note on a line, and the answers in `GlossaryForms`.
+
+- **Tones**: error (`role="alert"`, crimson), warning (ochre), success (moss) and info (plain rule), the last three `role="status"`. Each has its own Lucide icon, so the tone does not rest on colour. `toast.ts` has one function per tone.
+- **One press, one toast**, sent only after the server answered. Pause and Stop say what is under way ("Pausing the run."), because calls already sent still end. Reads (a search, a preview, random lines) say nothing.
+- **Warning** is for a press that went through but not all the way: a saved edit that QC still refuses, a name saved but not linked, something another tab settled first. A press with nothing to do is info.
+- **Naming**: a result that can arrive after the owner moved on (Re-translate, Auto-fix, a held approval) names its line. An instant, repeated action uses fixed text ("Line saved."), so it replaces its last toast instead of stacking.
+- **Limit**: still three. A fourth drops the oldest success or info before any error or warning.
+- **Position and width**: a toast is as wide as its text, up to 360 px. On a wide screen it sits 64 px from the top, below the page's own header buttons (the answer to Run must not cover Pause and Stop), and 20 px from the right edge, in line with the cards. Beside an open line's Close button in Scripts it steps left to 72 px, so it leaves that button free; the button carries `data-toast-beside`, and any other that needs the same can too. On a phone it stays under the top bar, 8 px from the right edge, so a short answer leaves "Back to list" free; a long one still spans the width.
+- **Still inline**: load failures, text about one field, what a save still needs ("Import again below"), import and extraction results, and the assistant chat. A failed Build, Install, Uninstall or Launch does both: a short toast, and the reason with its fix in the card, because tool output and line lists do not fit a toast.

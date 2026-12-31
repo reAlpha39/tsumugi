@@ -103,11 +103,12 @@ stays at one path while the session lives, usage is counted against the call bef
   needs no change.
 - One difference: Review turns a rewrite of a line that Fluency or Auto-fix changed into a flag. Route review's rewrite is
   applied.
-- **The reason is always kept:** the session's own for a change; "Wording change not used:" and the session's reason for a
-  dropped one; "Read with the route" for the rest.
+- **The reason is always kept:** the session's own for a change; "Read-through: style suggestion, not used." with
+  the session's reason and text for a dropped one; "Read-through: nothing to change." for the rest.
 - Accepting stays where it is, at the end of the run.
 - The run's summary key and strip entry are `route_review`, told apart from Review by `stage_starts`, as Re-review is.
-  Escalate's own count starts at its own start, so closing answers are not counted there.
+  Escalate's own count starts at its own start, so closing answers are not counted there. Scripts, Triage and Spot-check
+  name the stage the same way (`app/answer_stages.py`).
 
 ### Lines kept from Codex
 
