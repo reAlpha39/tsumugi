@@ -1985,17 +1985,15 @@ test.describe('layout sweep', () => {
     const proposal = (id: number, kind: string, key: string, payload: object) => ({
       id, kind, key, status: 'pending', note: null, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null, payload,
     })
-    const glossary = [HOME_LONG_NAME, '星見台', '秤事', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
+    const glossary = [HOME_LONG_NAME, '星見台', '灯守り', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
     const proposals: Record<string, object[]> = {
       glossary, character: [proposal(11, 'character', '店長の娘さん', { name: english, is_new: true, style: '', held: { name_en: '', gender: '', notes: '' }, line_count: 12, sample_line_ids: [] })],
     }
     const [term] = auditFixture().items
     const terms = Array.from({ length: 7 }, (_, i) => ({ ...term, id: 20 + i, key: `${term.key.slice(0, i ? 4 : 28)}${i}` }))
-    await page.route(base, async route => {
-      if (route.request().method() !== 'GET') return route.continue()
-      const response = await route.fetch()
-      await route.fulfill({ response, json: { ...(await response.json()), reference_waiting: tabs } })
-    })
+    const project = await (await page.request.get('/api/projects/layout')).json()
+    await page.route(base, route =>
+      route.request().method() === 'GET' ? route.fulfill({ json: { ...project, reference_waiting: tabs } }) : route.continue())
     await page.route(`${base}/reference/state`, route => route.fulfill({ json: { ...state, tabs, in_use: inUse, accept_all: 3, reject_all: 5, declined: 0 } }))
     await page.route(`${base}/proposals?*`, route => {
       const items = proposals[new URL(route.request().url()).searchParams.get('kind')!] ?? []
@@ -2655,7 +2653,7 @@ test.describe('layout sweep', () => {
     })
 
     for (const width of [390, 740, 1440]) {
-      test(`the Reference title lines up with the top of its buttons at ${width}px`, async ({ page }) => {
+      test(`the Reference title stands ${width < 1440 ? 'above' : 'beside'} its buttons at ${width}px`, async ({ page }) => {
         await session(page)
         await page.setViewportSize({ width, height: 844 })
         await page.goto('/p/layout/reference')
