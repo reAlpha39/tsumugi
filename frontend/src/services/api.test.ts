@@ -10,6 +10,7 @@ import {
   dismissQcIssue,
   fixPunctuation,
   getLines,
+  getRunRoutes,
   getStyleGuideHistory,
   restoreStyleGuideVersion,
   getOverview,
@@ -92,6 +93,14 @@ test('suggestRoutes only reads the suggestion', async () => {
   vi.stubGlobal('fetch', fetchMock)
   await expect(suggestRoutes('s')).resolves.toEqual({ routes: [] })
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/projects/s/routes/suggest', expect.objectContaining({ method: 'GET' }))
+})
+
+test('getRunRoutes reads the routes and counts of the run popup', async () => {
+  const answer = { routes: [], route_review: true, scripts: [] }
+  const fetchMock = vi.fn().mockResolvedValue(Response.json(answer))
+  vi.stubGlobal('fetch', fetchMock)
+  await expect(getRunRoutes('s')).resolves.toEqual(answer)
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/projects/s/pipeline/routes', expect.objectContaining({ method: 'GET' }))
 })
 
 test('getLines leaves out empty and undefined params', async () => {

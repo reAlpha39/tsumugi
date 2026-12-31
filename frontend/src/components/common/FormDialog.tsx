@@ -28,6 +28,10 @@ export interface FormDialogProps {
   initialFocus: RefObject<HTMLElement | null>
   /** Left end of the footer, hidden while a question shows. */
   footerStart?: ReactNode
+  /** At most 480px wide instead of 640px. */
+  narrow?: boolean
+  /** Between the body and the footer, outside what scrolls. */
+  strip?: ReactNode
   question?: DialogQuestion | null
   children: ReactNode
 }
@@ -36,7 +40,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
 const ASK = 'flex flex-1 flex-wrap items-center gap-2 rounded-control border px-2 py-1.5'
 
 /** A modal form: focus trap, Escape and backdrop close, and a question before edits are lost. */
-export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, noCancel = false, onSave, onClose, onDirtyChange, initialFocus, footerStart, question, children }: FormDialogProps) {
+export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, noCancel = false, onSave, onClose, onDirtyChange, initialFocus, footerStart, narrow = false, strip, question, children }: FormDialogProps) {
   const [discarding, setDiscarding] = useState(false)
   const headingId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -125,7 +129,7 @@ export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, noCa
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-160 flex-col max-[720px]:h-full max-[720px]:max-h-none max-[720px]:max-w-none max-[720px]:rounded-none max-[720px]:border-0"
+        className={`flex max-h-[calc(100dvh-2rem)] w-full ${narrow ? 'max-w-120' : 'max-w-160'} flex-col max-[720px]:h-full max-[720px]:max-h-none max-[720px]:max-w-none max-[720px]:rounded-none max-[720px]:border-0`}
       >
         <div ref={dialogRef} className="flex min-h-0 flex-1 flex-col">
           <header className="flex items-center gap-2 border-b border-rule px-5 pb-3 pt-4">
@@ -137,6 +141,7 @@ export function FormDialog({ heading, dirty, busy, saveLabel, saveDisabled, noCa
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-5 py-4">
             {children}
           </div>
+          {strip && <div className="border-t border-rule px-5 py-2">{strip}</div>}
           <footer className="flex items-center gap-2 border-t border-rule px-5 pb-4 pt-3">
             {ask === 'discard' && (
               <div role="alert" className={`${ASK} border-need-line bg-ochre-tint text-ochre-ink`}>

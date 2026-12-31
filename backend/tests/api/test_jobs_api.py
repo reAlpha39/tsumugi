@@ -1131,6 +1131,36 @@ def test_the_routes_of_a_run_are_not_sent_to_the_browser(client, routed, project
     assert not any("routes" in text or "Nana" in text for text in sent)
 
 
+@pytest.mark.parametrize("switch", [True, False])
+@pytest.mark.parametrize("scope, names", [
+    (None, ["Whole game"]), (["route"], ["Nana"]), (["route", "other"], ["Nana", "Scripts not in a route"]),
+])
+def test_a_started_run_has_the_names_of_its_routes(client, routed, project_slug, switch, scope, names):
+    jid = routed(switch=switch, scope=scope).json()["id"]
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["summary"]["scope_names"] == names
+
+
+@pytest.mark.parametrize("how", [{"routes": None}, {"kind": "jobs"}])
+def test_a_run_without_routes_or_of_one_stage_has_no_route_names(client, routed, project_slug, ctx_for, how):
+    jid = routed(**how).json()["id"]
+    with ctx_for(project_slug).Session() as db:
+        assert "scope_names" not in db.get(Job, jid).summary
+
+
+def test_the_route_names_of_a_run_stay_after_a_rename_stop_and_continue(client, routed, project_slug, db_for):
+    jid = routed(scope=["route"]).json()["id"]
+    with db_for(project_slug) as db:
+        story = db.query(Project).one().routes[0]
+        db.query(Project).update({"routes": [{**story, "name": "Haru"}]})
+        db.commit()
+    jobs = f"/api/projects/{project_slug}/jobs/{jid}"
+    assert client.post(f"{jobs}/stop").json()["summary"]["scope_names"] == ["Nana"]
+    with db_for(project_slug) as db:  # its worker, absent here, is what ends a stopped run
+        db.get(Job, jid).finished_at = datetime.now(UTC)
+        db.commit()
+    assert client.post(f"{jobs}/continue").json()["summary"]["scope_names"] == ["Nana"]
+
+
 def test_an_unusable_agy_path_on_the_review_runner_is_a_409_before_any_job(client, app, project_slug):
     api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
     agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
@@ -1701,3 +1731,27 @@ def test_a_job_detail_carries_its_kind(client, project_slug, ctx_for):
     other = add_job(ctx, options={})
     assert client.get(f"/api/projects/{project_slug}/jobs/{audit}").json()["kind"] == "audit"
     assert client.get(f"/api/projects/{project_slug}/jobs/{other}").json()["kind"] is None
+
+
+def test_pipeline_routes_answers_routes_and_counts(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/pipeline/routes"
+    with db_for(project_slug) as db:
+        [file_id] = [row.id for row in db.query(ScriptFile)]
+    count = {"id": file_id, "left": 7, "review": 0, "polish": 0, "both": 0, "blocks": True}
+    assert client.get(url).json() == {"routes": [], "route_review": False, "scripts": [count]}
+
+    routes = [{"name": "Aki", "before": [], "scripts": [file_id]}]
+    with db_for(project_slug) as db:
+        row = db.query(Project).one()
+        row.routes, row.route_review = routes, True
+        db.commit()
+    assert client.get(url).json() == {"routes": routes, "route_review": True, "scripts": [count]}
+
+
+def test_pipeline_routes_is_open_to_the_lan_and_needs_a_session(app, lan_client, project_slug):
+    from fastapi.testclient import TestClient
+
+    base = "http://127.0.0.1:8765"
+    url = f"/api/projects/{project_slug}/pipeline/routes"
+    assert TestClient(app, base_url=base, headers={"Origin": base}).get(url).status_code == 401
+    assert lan_client.get(url).status_code == 200

@@ -88,6 +88,23 @@ def read_before(routes: list[dict], name: str) -> list[dict]:
     return story[::-1]
 
 
+def scope_names(routes: list[dict], file_ids: list[int] | None, script_ids: set[int]) -> list[str] | None:
+    """What a run covers, for the Pipeline page: its whole routes, then what is left over. None without routes."""
+    if not routes:
+        return None
+    if file_ids is None:
+        return ["Whole game"]
+    wanted = script_ids.intersection(file_ids)
+    groups = [(route["name"], script_ids.intersection(route["scripts"])) for route in routes]
+    outside = script_ids.difference(*(scripts for _, scripts in groups))
+    groups.append(("Scripts not in a route", outside))
+    whole = [(name, scripts) for name, scripts in groups if scripts and scripts <= wanted]
+    names = [name for name, _ in whole]
+    if rest := len(wanted.difference(*(scripts for _, scripts in whole))):
+        names.append("1 other script" if rest == 1 else f"{rest} other scripts")
+    return names
+
+
 def _natural(name: str) -> list[str | int]:
     """Sort key that reads digit runs as numbers (`0_2` before `0_10`)."""
     return [int(part) if i % 2 else part for i, part in enumerate(re.split(r"(\d+)", name))]

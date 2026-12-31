@@ -84,6 +84,7 @@ export function RunPage({ slug }: { slug: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:gap-3 max-[720px]:p-4">
       <RunHeader
+        slug={slug}
         job={run.job}
         reviewReady={reviewReady}
         fluencyReady={fluencyReady}
