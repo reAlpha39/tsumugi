@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FILES, ROUTES } from './routeFixtures'
 import { RouteChart, type RouteChartProps } from './RouteChart'
@@ -10,7 +10,7 @@ const [PROLOGUE, NANA, RAN, END] = [0, 1, 2, 3]
 function renderChart(props: Partial<RouteChartProps> = {}) {
   const [onSelect, onAdd] = [vi.fn(), vi.fn()]
   const { container } = render(
-    <RouteChart draft={draft} files={FILES} selected={null} onSelect={onSelect} onAdd={onAdd} width={800} isTree={false} {...props} />,
+    <RouteChart draft={draft} files={FILES} selected={null} onSelect={onSelect} onAdd={onAdd} tools={null} isLocked={false} width={800} isTree={false} {...props} />,
   )
   return { onSelect, onAdd, arrows: () => [...container.querySelectorAll('path[marker-end]')] }
 }
@@ -73,4 +73,14 @@ test('on a narrow screen every route has a row of its own', () => {
   renderChart({ isTree: true, width: 300, selected: RAN })
   const tops = screen.getAllByRole('listitem').map((card) => card.style.top)
   expect(new Set(tops).size).toBe(4)
+})
+
+test('locked, neither the scripts in no route nor the routes can be used, but the tools beside them can', () => {
+  const tools = <button type="button">Tool</button>
+  renderChart({ tools })
+  expect(document.querySelector('[inert]')).toBeNull()
+  cleanup()
+  renderChart({ tools, isLocked: true })
+  for (const name of [/^Not in a route/, /^Nana A/, 'Add route']) expect(button(name).closest('[inert]')).not.toBeNull()
+  expect(button('Tool').closest('[inert]')).toBeNull()
 })

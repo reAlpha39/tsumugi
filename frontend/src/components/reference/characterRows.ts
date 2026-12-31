@@ -148,15 +148,27 @@ export function characterPill(row: CharacterRow): { label: string; tone: 'ochre'
   }
 }
 
+export const titleOf = (row: CharacterRow): string => {
+  switch (row.kind) {
+    case 'character': return row.character.name_jp
+    case 'proposal': return row.proposal.key
+    case 'tag': return row.tag
+    case 'person': return row.entry.source_term
+    case 'personProposal': return row.proposal.key
+    case 'familyName': return row.proposal.key
+    case 'identity': return row.proposal.payload.names.join(' = ')
+  }
+}
+
+/** The English name a proposal shows: the proposed one, or for a style the one the character has today. */
+export const proposedName = ({ proposal: { payload }, character }: Extract<CharacterRow, { kind: 'proposal' }>): string =>
+  payload.is_new ? payload.name : character?.name_en || payload.held.name_en
+
 export function characterSubline(row: CharacterRow, hasCharacters: boolean): string {
   switch (row.kind) {
     case 'character': return row.character.name_en
     case 'tag': return hasCharacters ? `No character holds this tag · ${linesLabel(row.lines)}` : linesLabel(row.lines)
-    case 'proposal': {
-      const { payload } = row.proposal
-      const english = payload.is_new ? payload.name : row.character?.name_en || payload.held.name_en
-      return [english, linesLabel(payload.line_count)].filter(Boolean).join(' · ')
-    }
+    case 'proposal': return [proposedName(row), linesLabel(row.proposal.payload.line_count)].filter(Boolean).join(' · ')
     case 'person': return row.entry.target_term
     case 'personProposal': return `${row.proposal.payload.english} · Reference`
     case 'familyName': return `${row.proposal.payload.family_en} · ${linesLabel(row.proposal.payload.line_count)}`

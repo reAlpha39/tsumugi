@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { ConfirmDialog } from '../common/ConfirmDialog'
-import { primaryButton, secondaryButton } from '../common/buttons'
+import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { NoticeBox } from '../common/NoticeBox'
 import { showError, showWarning } from '../common/toast'
@@ -12,13 +12,16 @@ import { addRoute, deleteRoute, makeDraft, nearest, setReadFirst, toReasons, toR
 import { routeLabel } from '../routes/routeText'
 import { useOrderCheck } from '../routes/useOrderCheck'
 import { useWidth } from '../routes/useWidth'
+import { LiveTime, StatePill } from '../run/RunState'
 import { useProjectSave } from '../settings/projectSave'
 import { useReportDirty } from '../settings/useDirty'
 import { getFiles, getProject, suggestRoutes, updateProject } from '../../services/api'
 import type { FileOut, OrderCheck, StoryRoute } from '../../types'
+import { PageHead } from './PageHead'
 import type { TabProps } from './referenceUrl'
 
 const NO_TICKS: ReadonlySet<number> = new Set()
+const TITLE = 'Routes'
 
 const PANEL = 340
 const GAP = 14
@@ -33,16 +36,17 @@ const FLOWCHART = 640
 const checkText = (draft: DraftRoute[], reasons: Reason[], unproven: OrderCheck['unproven']): string => {
   const names = draft.filter((route) => reasons.some(({ key }) => key === route.key)).map(routeLabel)
   const texts = [
-    reasons.length > 0 && `${reasons.length} added: ${names.join(', ')}`,
+    reasons.length > 0 && `${reasons.length} ${reasons.length === 1 ? 'link' : 'links'} added: ${names.join(', ')}`,
     unproven.length > 0 && `Not proven: ${unproven.map(({ route, reads }) => `${route} after ${reads}`).join(', ')}`,
   ].filter(Boolean)
   return texts.join('. ') || 'Nothing missing'
 }
 
-function RoutesForm({ slug, routes, files, onDirtyChange }: {
+function RoutesForm({ slug, routes, files, onChanged, onDirtyChange }: {
   slug: string
   routes: StoryRoute[]
   files: FileOut[]
+  onChanged: () => void
   onDirtyChange: (dirty: boolean) => void
 }): JSX.Element {
   const [saved, setSaved] = useState(() => makeDraft(routes, files))
@@ -62,7 +66,8 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   const width = measured || SIDE_BY_SIDE
   const isBeside = width >= SIDE_BY_SIDE
 
-  const isChecking = orderCheck.answers !== null
+  const isChecking = orderCheck.begun !== null
+  // Locks the routes while a request is out: its answer replaces the draft, and an edit made meanwhile would be lost.
   const busy = state.busy || suggesting || isChecking
   const dirty = JSON.stringify(toRoutes(draft)) !== JSON.stringify(toRoutes(saved))
   useReportDirty(dirty, onDirtyChange)
@@ -108,6 +113,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
     setSaved(next)
     setDraft(next)
     setReasons(null)
+    onChanged()
   }
 
   const suggest = async () => {
@@ -163,38 +169,53 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
   // `aria-disabled`, not `disabled`: the button just used would drop the keyboard focus.
   const off = (isOff: boolean) => ({ type: 'button' as const, 'aria-disabled': isOff || undefined })
 
+  const tools = (
+    <>
+      <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
+        <ButtonSpinner on={suggesting} />
+        Group scripts
+      </button>
+      {/* One button for both, so the focus stays on it. */}
+      <button
+        {...off(!isChecking && (busy || draft.length < 2))}
+        ref={checkRef}
+        className={`${isChecking ? dangerButton : secondaryButton} min-w-[92px]`}
+        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault() }} // held, it would start and stop over and over
+        onClick={(event) => {
+          if (event.detail > 1) return // the second click of a double-click would stop the check
+          if (isChecking) stopCheck()
+          else void check()
+        }}
+      >
+        {isChecking ? 'Stop' : 'Link routes'}
+      </button>
+    </>
+  )
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <button {...off(busy)} aria-busy={suggesting} className={secondaryButton} onClick={askOrSuggest}>
-          <ButtonSpinner on={suggesting} />
-          Group scripts
-        </button>
-        <button {...off(busy || draft.length < 2)} ref={checkRef} aria-busy={isChecking} className={secondaryButton} onClick={() => void check()}>
-          <ButtonSpinner on={isChecking} />
-          Link routes
-        </button>
-        {isChecking && (
+    <>
+      <PageHead
+        title={TITLE}
+        actions={
           <>
-            <button type="button" className={secondaryButton} onClick={stopCheck}>Stop</button>
-            <span role="status" className="text-muted">Answers: {orderCheck.answers}</span>
+            <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
+            <button {...off(!dirty || busy)} aria-busy={state.busy} className={primaryButton} onClick={() => void save()}>
+              <ButtonSpinner on={state.busy} />
+              Save
+            </button>
           </>
-        )}
-        {reasons && !(state.saved && !dirty) && <span role="status" className="min-w-0 wrap-anywhere text-muted">{checkText(draft, reasons, unproven)}</span>}
-        <div className="ml-auto flex items-center gap-2">
-          <button {...off(!dirty || busy)} className={secondaryButton} onClick={discard}>Discard</button>
-          <button {...off(!dirty || busy)} aria-busy={state.busy} className={primaryButton} onClick={() => void save()}>
-            <ButtonSpinner on={state.busy} />
-            Save
-          </button>
-        </div>
-      </div>
+        }
+      >
+        <span role="status" className="min-w-0 wrap-anywhere text-muted">
+          {isChecking ? <StatePill look={{ word: 'Linking', tone: 'indigo' }} /> : reasons && checkText(draft, reasons, unproven)}
+        </span>
+        {/* Outside the status, or a screen reader would read out every second. */}
+        {orderCheck.begun && <LiveTime begun={orderCheck.begun} className="text-muted" />}
+      </PageHead>
       {/* Each part scrolls on its own; on a phone they stand in one column that scrolls as a whole,
-          with room at the top for the scripts' heading, which would cover the focused row.
-          Inert while a request is out: its answer replaces the draft, and an edit made meanwhile would be lost. */}
+          with room at the top for the scripts' heading, which would cover the focused row. */}
       <div
         ref={sizeRef}
-        inert={busy}
         className="flex min-h-0 flex-1 max-[720px]:overflow-y-auto max-[720px]:scroll-pt-13"
         style={{ flexDirection: isBeside ? 'row' : 'column', gap: GAP }}
       >
@@ -205,6 +226,8 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onSelect={select}
           onAdd={add}
           selectedRef={cardRef}
+          tools={tools}
+          isLocked={busy}
           width={width - CHART_EDGE - (isBeside ? PANEL + GAP : 0)}
           isTree={width < FLOWCHART}
           className={isBeside ? 'flex-1' : 'max-h-1/2 shrink-0 max-[720px]:max-h-none'}
@@ -223,6 +246,7 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onEmptied={() => cardRef.current?.focus()}
           nameRef={nameRef}
           width={isBeside ? PANEL : undefined}
+          isLocked={busy}
         />
       </div>
       {asking && (
@@ -234,13 +258,13 @@ function RoutesForm({ slug, routes, files, onDirtyChange }: {
           onConfirm={() => void suggest()}
         />
       )}
-    </div>
+    </>
   )
 }
 
 /** Where the scripts are sorted into the routes of the story, which Route review reads in order.
  *  It loads once: a reload on the page's polls would throw away unsaved edits. */
-export function RoutesTab({ slug, onDirtyChange }: Pick<TabProps, 'slug' | 'onDirtyChange'>): JSX.Element | null {
+export function RoutesTab({ slug, onChanged, onDirtyChange }: Omit<TabProps, 'reloadKey'>): JSX.Element {
   const [data, setData] = useState<{ routes: StoryRoute[]; files: FileOut[] } | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -259,6 +283,11 @@ export function RoutesTab({ slug, onDirtyChange }: Pick<TabProps, 'slug' | 'onDi
     }
   }, [slug])
 
-  if (failed) return <NoticeBox tone="error">Could not load the routes.</NoticeBox>
-  return data && <RoutesForm slug={slug} routes={data.routes} files={data.files} onDirtyChange={onDirtyChange} />
+  if (data) return <RoutesForm slug={slug} routes={data.routes} files={data.files} onChanged={onChanged} onDirtyChange={onDirtyChange} />
+  return (
+    <>
+      <PageHead title={TITLE} />
+      {failed && <NoticeBox tone="error">Could not load the routes.</NoticeBox>}
+    </>
+  )
 }

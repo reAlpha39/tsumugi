@@ -41,7 +41,7 @@ function EntryLink({ slug, reason, terms }: { slug: string; reason: LineDetail['
   const entry = reason.rule === 'GLOSSARY_CONSISTENCY' ? terms.find((t) => t.term === reason.key) : undefined
   if (!entry?.entry_id) return null
   // The Glossary tab leaves out a person's name; Characters opens it, under the character it belongs to.
-  const [label, tab] = entry.category === 'person' ? ['Open in Characters', 'tab=characters&'] : ['Open in Glossary', '']
+  const [label, tab] = entry.category === 'person' ? ['Open in Characters', 'tab=characters&'] : ['Open in Glossary', 'tab=glossary&']
   return (
     <Link to={`/p/${slug}/reference?${tab}item=e${entry.entry_id}`} aria-label={`${label}: ${reason.key}`} className="text-meta text-indigo hover:underline">
       {label}

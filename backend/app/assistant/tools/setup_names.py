@@ -35,8 +35,8 @@ def _found(db, model, row_id, what):
 
 
 _OWNERS_ONLY = {
-    'family_name': 'family name proposals are settled on the Characters tab',
-    'context': 'Context proposals are settled on the Style guide tab',
+    'family_name': 'family name proposals are settled on the Characters page',
+    'context': 'Context proposals are settled on the Style guide page',
 }
 
 
@@ -248,10 +248,10 @@ def setup_names_tools():
               'back to pending; refused when that was edited since', _rollback,
               ('POST', f'{_BASE}/proposals/{{proposal_id}}/rollback'), {'proposal_id': {'type': 'integer'}}, ('proposal_id',),
               describe=lambda db, args: CardText(f'Roll back {_proposal_label(db, args)}')),
-        _tool('accept_all_proposals', 'Accept all proposals', 'Accept every pending glossary and character proposal; the style guide proposal and person-name glossary proposals (they wait on the Characters tab) are left',
+        _tool('accept_all_proposals', 'Accept all proposals', 'Accept every pending glossary and character proposal; the style guide proposal and person-name glossary proposals (they wait on the Characters page) are left',
               _accept_all, ('POST', f'{_BASE}/proposals/accept-all'),
               describe=lambda db, args: CardText(f"Accept all pending glossary and character proposals ({reference_counts(db)['accept_all']})")),
-        _tool('reject_remaining_proposals', 'Reject remaining proposals', 'Reject every pending proposal of every kind except person-name glossary proposals, which wait on the Characters tab',
+        _tool('reject_remaining_proposals', 'Reject remaining proposals', 'Reject every pending proposal of every kind except person-name glossary proposals, which wait on the Characters page',
               _reject_remaining, ('POST', f'{_BASE}/proposals/reject-remaining'),
               describe=lambda db, args: CardText(f"Reject all {reference_counts(db)['reject_all']} pending proposals")),
         _tool('add_glossary_entry', 'Add glossary entry', 'Add a glossary entry; the source term must not already be in the glossary',

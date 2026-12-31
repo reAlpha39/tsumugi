@@ -1,14 +1,14 @@
-"""What waits on the Reference page: one count per tab, plus the header's bulk-action counts."""
+"""What waits on each Reference page, the header's bulk-action counts, and what is in use."""
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.characters import unassigned_speakers
-from app.db.models import GlossaryForm, Proposal
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal, ScriptFile
 from app.proposals import OPEN_STATUSES
 
 _PROPOSAL_KINDS = ("glossary", "character", "style_guide", "audit", "family_name", "identity", "context")
-_TABS = ("glossary", "characters", "style_guide", "audit")
+TABS = ("glossary", "characters", "style_guide", "audit")
 
 
 def reference_counts(db: Session) -> dict:
@@ -40,6 +40,25 @@ def reference_counts(db: Session) -> dict:
     }
 
 
-def reference_waiting(db: Session) -> int:
+def reference_waiting(db: Session) -> dict[str, int]:
     counts = reference_counts(db)
-    return sum(counts[tab] for tab in _TABS)
+    return {tab: counts[tab] for tab in TABS}
+
+
+def reference_in_use(db: Session) -> dict[str, int]:
+    from app.translation.prepare_style import STYLE_GUIDE_CUT  # prepare_style reaches this module through speakers
+
+    def count(model, *where) -> int:
+        return db.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+    project = db.query(Project).one()
+    scripts = set(db.scalars(select(ScriptFile.id)))
+    return {
+        "glossary": count(GlossaryEntry, GlossaryEntry.category != "person"),
+        "characters": count(Character),
+        "auto_named": count(Character, Character.auto_named.is_(True)),
+        "style_guide_chars": len(project.style_guide or ""),
+        "style_guide_max": STYLE_GUIDE_CUT,
+        "routes": len(project.routes),
+        "route_scripts": sum(script in scripts for route in project.routes for script in route["scripts"]),
+    }

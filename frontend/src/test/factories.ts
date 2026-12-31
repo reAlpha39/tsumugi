@@ -23,6 +23,7 @@ import type {
   ProposalsOut,
   ProposalStatus,
   Readiness,
+  ReferenceState,
   RunListItem,
   SpotCheck,
   SpotCounts,
@@ -377,13 +378,25 @@ export function proposalsOut(
   }
 }
 
+export function referenceState(over: Partial<ReferenceState> = {}): ReferenceState {
+  return {
+    job: null,
+    audit_job: null,
+    tabs: { glossary: 0, characters: 0, style_guide: 0, audit: 0 },
+    in_use: { glossary: 0, characters: 0, auto_named: 0, style_guide_chars: 0, style_guide_max: 0, routes: 0, route_scripts: 0 },
+    accept_all: 0,
+    reject_all: 0,
+    declined: 0,
+    ...over,
+  }
+}
+
 export function overview(over: Partial<OverviewData> = {}): OverviewData {
   return {
     progress: { total: 10, done: 8, accepted: 5, approved: 2, edited: 1, triage: 1, drafted: 1, untranslated: 0 },
     usage: { totals: { runs: 0, run_seconds: 0, tokens_in: 0, tokens_out: 0, cost: null, cost_complete: true }, rows: [] },
     waiting: [],
     last_run: null,
-    reference: { characters: 0, auto_named: 0, glossary: 0, style_guide_chars: 0 },
     files: [],
     ...over,
   }

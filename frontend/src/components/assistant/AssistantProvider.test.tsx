@@ -118,6 +118,17 @@ test('reads a delta on navigation and on open', async () => {
   expect(latest.context.page).toBe('Scripts')
 })
 
+test.each([
+  ['', 'Reference'],
+  ['?tab=style-guide', 'Style guide'],
+  ['?tab=audit&item=a3', 'Audit'],
+  ['?item=e5', 'Glossary'], // an old link
+])('names the page under Reference that is open (%s)', async (search, page) => {
+  mount('dc5', `/p/dc5/reference${search}`)
+  await flush()
+  expect(latest.context.page).toBe(page)
+})
+
 test('ignores a response older than the last one applied', async () => {
   mount()
   await flush()

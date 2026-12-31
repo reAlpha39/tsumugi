@@ -112,13 +112,52 @@ describe('NavRail', () => {
     expect(screen.queryByText(/Kirikiri|[\d,]+ lines/)).toBeNull()
   })
 
-  test('Reference shows the reference_waiting count', async () => {
-    await renderRail(
-      <MemoryRouter initialEntries={['/p/s/lines']}>
-        <NavRail slug="s" project={{ ...project({ needs_you: 0 }), reference_waiting: 9 }} />
+  const waiting = { glossary: 4, characters: 2, style_guide: 0, audit: 7 }
+  const rail = (path: string) =>
+    renderRail(
+      <MemoryRouter initialEntries={[path]}>
+        <NavRail slug="s" project={{ ...project({ needs_you: 0 }), reference_waiting: waiting }} />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: /^Reference\s*9$/ })).toBeInTheDocument()
+
+  test('each Reference page shows its own count and Reference shows none', async () => {
+    await rail('/p/s/lines')
+    const pages = within(screen.getByRole('group', { name: 'Reference pages' }))
+    expect(pages.getAllByRole('link')).toHaveLength(5)
+    for (const name of [/^Glossary\s*4$/, /^Characters\s*2$/, /^Style guide$/, /^Audit\s*7$/, /^Routes$/]) {
+      expect(pages.getByRole('link', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('link', { name: 'Reference' })).toBeInTheDocument()
+  })
+
+  test.each([
+    ['/p/s/reference', 'Reference'],
+    ['/p/s/reference?tab=glossary', 'Glossary'],
+    ['/p/s/reference?item=e5', 'Glossary'],
+    ['/p/s/reference?tab=routes', 'Routes'],
+    ['/p/s/lines', 'Scripts'],
+    ['/p/s/lines?filter=waiting&item=e1', 'Scripts'],
+  ])('at %s only %s is current', async (path, label) => {
+    await rail(path)
+    const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
+    expect(current.map((link) => link.getAttribute('title'))).toEqual([label])
+    expect(document.title).toBe(`${label} · Sample`)
+  })
+
+  test('the current item is brought into view once, not on every render', async () => {
+    const shown: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.getAttribute('title') ?? '') }
+    try {
+      const ui = (needs_you: number) => <MemoryRouter initialEntries={['/p/s/reference?tab=routes']}><NavRail slug="s" project={project({ needs_you })} /></MemoryRouter>
+      const { rerender } = await renderRail(ui(1))
+      expect(shown).toEqual(['Routes'])
+      await act(async () => { rerender(ui(2)) })
+      expect(shown).toEqual(['Routes']) // a second call would undo the reader's own scrolling
+      await userEvent.click(screen.getByRole('link', { name: 'Logs' }))
+      expect(shown).toEqual(['Routes', 'Logs'])
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
   })
 
   test('count pill is absent when needs_you is 0 and present with 29', async () => {
@@ -138,7 +177,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Overview, Pipeline, Triage, Spot-check, Reference, Scripts, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Overview, Pipeline, Triage, Spot-check, Reference and its five pages, Scripts, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -151,12 +190,22 @@ describe('NavRail', () => {
       'Triage',
       'Spot-check',
       'Reference',
+      'Glossary',
+      'Characters',
+      'Style guide',
+      'Audit',
+      'Routes',
       'Scripts',
       'Patch',
       'Logs',
       'Settings',
       'All projects',
     ])
+    for (const [label, tab] of [['Glossary', 'glossary'], ['Characters', 'characters'], ['Style guide', 'style-guide'], ['Audit', 'audit'], ['Routes', 'routes']]) {
+      const link = screen.getByRole('link', { name: label })
+      expect(link).toHaveAttribute('title', label)
+      expect(link).toHaveAttribute('href', `/p/s/reference?tab=${tab}`)
+    }
   })
 
   test('has a Reference link to /p/s/reference', async () => {
@@ -341,6 +390,32 @@ describe('NavRail assistant item', () => {
       await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 1026 })} /></MemoryRouter>)
       await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
       expect(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: /^Triage\s*1026$/ })).toBeInTheDocument()
+    })
+
+    test('the dialog lists the five Reference pages with counts and closes on one', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={{ ...project(), reference_waiting: { glossary: 4, characters: 2, style_guide: 0, audit: 7 } }} /></MemoryRouter>)
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      const drawer = within(screen.getByRole('dialog', { name: 'Project navigation' }))
+      const pages = within(drawer.getByRole('group', { name: 'Reference pages' }))
+      expect(pages.getAllByRole('link').map((link) => link.textContent)).toEqual(['Glossary4', 'Characters2', 'Style guide', 'Audit7', 'Routes'])
+      await userEvent.click(pages.getByRole('link', { name: 'Routes' }))
+      expect(screen.queryByRole('dialog', { name: 'Project navigation' })).not.toBeInTheDocument()
+    })
+
+    test('the open dialog brings the current item into view', async () => {
+      const shown: [string | null, boolean][] = []
+      Element.prototype.scrollIntoView = function (this: Element) {
+        shown.push([this.getAttribute('aria-current'), this.closest('dialog')?.open ?? false])
+      }
+      try {
+        await renderRail(<MemoryRouter initialEntries={['/p/s/reference?tab=routes']}><NavRail slug="s" project={project()} /></MemoryRouter>)
+        await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+        expect(shown).toContainEqual(['page', true])
+        // Without this Chromium focuses the scrolling list itself once it is long enough to scroll.
+        expect(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: 'Routes' })).toHaveFocus()
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView
+      }
     })
 
     test('the top bar names the project and the rail hides on a phone', async () => {

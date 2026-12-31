@@ -839,6 +839,11 @@ test('Context slot saves stage_runners.context and offers Same as Reference', as
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', context: 'careful' } })
 })
 
+test('the Link routes row names the Routes page', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  expect(screen.getByText('Finds which routes another route must read first, for the Routes page.')).toBeInTheDocument()
+})
+
 test('Link routes slot saves stage_runners.reading_order and offers Same as Reference', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)

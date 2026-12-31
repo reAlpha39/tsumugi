@@ -79,7 +79,7 @@ export interface ProjectOut {
   last_run: LastRun | null
   pending_proposals: number
   /** Waiting count for the Reference nav badge; the Projects list leaves it out. */
-  reference_waiting?: number
+  reference_waiting?: ReferenceCounts
   last_qc_recheck: QcRecheckRecord | null
 }
 
@@ -878,6 +878,8 @@ export interface PrepareJob {
     declined?: number
     /** Set when the Judge slot ran in this scan: asked, accepted, edited, flagged, failed. */
     judge?: Record<string, number>
+    /** The same for the speaking styles it judged. */
+    style_judge?: Record<string, number>
     /** What the run is doing now; only worth showing while the job is queued, running or paused. */
     step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles'; runner: string; count: number | null }
   }
@@ -928,10 +930,23 @@ export interface AuditOut {
   items: AuditProposal[]
 }
 
+export type ReferenceCounts = Record<'glossary' | 'characters' | 'style_guide' | 'audit', number>
+
+export interface ReferenceInUse {
+  glossary: number
+  characters: number
+  auto_named: number
+  style_guide_chars: number
+  style_guide_max: number
+  routes: number
+  route_scripts: number
+}
+
 export interface ReferenceState {
   job: PrepareJob | null
   audit_job: AuditJob | null
-  tabs: Record<'glossary' | 'characters' | 'style_guide' | 'audit', number>
+  tabs: ReferenceCounts
+  in_use: ReferenceInUse
   accept_all: number
   reject_all: number
   declined: number
@@ -1022,9 +1037,8 @@ export interface UsageRow { id: string; label: string; detail: string | null; ki
 export interface UsageTotals { runs: number; run_seconds: number; tokens_in: number; tokens_out: number; cost: number | null; cost_complete: boolean }
 export interface WaitingItem { kind: 'triage' | 'reference' | 'spot_check' | 'patch'; count: number | null; reason: 'not_built' | 'stale' | null }
 export interface OverviewRun { id: number; status: JobStatus; pausing: boolean; created_at: string; started_at: string | null; finished_at: string | null; lines: number; tokens_in: number | null; tokens_out: number | null }
-export interface OverviewReference { characters: number; auto_named: number; glossary: number; style_guide_chars: number }
 export interface OverviewFile { id: number; path: string; lines: number; done: number; triage: number }
-export interface OverviewData { progress: OverviewProgress; usage: { totals: UsageTotals; rows: UsageRow[] }; waiting: WaitingItem[]; last_run: OverviewRun | null; reference: OverviewReference; files: OverviewFile[] }
+export interface OverviewData { progress: OverviewProgress; usage: { totals: UsageTotals; rows: UsageRow[] }; waiting: WaitingItem[]; last_run: OverviewRun | null; files: OverviewFile[] }
 
 export interface AgyUsageLimit {
   name: string

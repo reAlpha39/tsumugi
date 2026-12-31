@@ -20,7 +20,7 @@ function Harness({ selected, routes, files, onDelete, onEmptied }: {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   return (
     <RouteEditor
-      slug="s" draft={draft} files={files} selected={selected} ticked={ticked}
+      slug="s" draft={draft} files={files} selected={selected} ticked={ticked} isLocked={false}
       onChange={(next) => { last = next; setDraft(next) }} onTick={setTicked} onDelete={onDelete} onEmptied={onEmptied}
     />
   )

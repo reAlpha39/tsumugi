@@ -29,7 +29,7 @@ function renderAt(entries: string | string[]) {
 }
 
 test.each([
-  ['glossary', '/p/dc5/reference'],
+  ['glossary', '/p/dc5/reference?tab=glossary'],
   ['characters', '/p/dc5/reference?tab=characters'],
   ['speakers', '/p/dc5/reference?tab=characters&filter=unnamed'],
   ['style-guide', '/p/dc5/reference?tab=style-guide'],

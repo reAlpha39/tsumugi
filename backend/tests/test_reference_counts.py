@@ -1,5 +1,5 @@
-from app.db.models import GlossaryEntry, GlossaryForm, Line, Proposal, ScriptFile
-from app.reference_counts import reference_counts, reference_waiting
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, Proposal, ScriptFile
+from app.reference_counts import reference_counts, reference_in_use, reference_waiting
 
 
 def _proposal(db, kind, key, status):
@@ -58,9 +58,9 @@ def test_accept_all_reject_all_and_declined(db):
     assert (counts["accept_all"], counts["reject_all"], counts["declined"]) == (2, 4, 2)
 
 
-def test_waiting_is_the_sum_of_the_tabs(db):
-    _proposal(db, "glossary", "a", "pending"); _proposal(db, "audit", "b", "pending")
-    assert reference_waiting(db) == 2
+def test_waiting_gives_one_count_per_page(db):
+    _proposal(db, "glossary", "a", "pending"); _proposal(db, "audit", "b", "flagged")
+    assert reference_waiting(db) == {"glossary": 1, "characters": 0, "style_guide": 0, "audit": 1}
 
 
 def test_counts_have_exactly_the_documented_keys(db):
@@ -72,7 +72,7 @@ def test_an_open_family_name_counts_on_characters_and_reject_all_only(db):
     _proposal(db, "family_name", "鷺澤一登", "accepted"); _proposal(db, "family_name", "月一登", "rejected")
     counts = reference_counts(db)
     assert (counts["characters"], counts["reject_all"], counts["accept_all"]) == (2, 2, 0)
-    assert reference_waiting(db) == 2
+    assert sum(reference_waiting(db).values()) == 2
 
 
 def test_bulk_counts_leave_person_proposals_out(db):
@@ -96,3 +96,21 @@ def test_context_proposal_counts_in_style_tab_and_reject_all_but_not_accept_all(
     _proposal(db, "context", "context", "pending"); _proposal(db, "style_guide", "style_guide", "pending")
     counts = reference_counts(db)
     assert (counts["style_guide"], counts["reject_all"], counts["accept_all"]) == (2, 2, 0)
+
+
+def test_in_use_counts_what_the_pages_list(db, project):
+    script = ScriptFile(relative_path="a.ks", source_sha256="x")
+    db.add_all([script, Character(name_jp="a", auto_named=True), Character(name_jp="b"),
+                GlossaryEntry(source_term="s", target_term="t"),
+                GlossaryEntry(source_term="p", target_term="q", category="person")])
+    db.flush()
+    project.style_guide = "12345"
+    project.routes = [{"name": "Common", "before": [], "scripts": [script.id, 9999]}]  # 9999 left the project
+    db.flush()
+    assert reference_in_use(db) == {"glossary": 1, "characters": 2, "auto_named": 1, "style_guide_chars": 5,
+                                    "style_guide_max": 10500, "routes": 1, "route_scripts": 1}
+
+
+def test_in_use_is_all_zero_but_the_limit_in_a_new_project(db):
+    assert reference_in_use(db) == {"glossary": 0, "characters": 0, "auto_named": 0, "style_guide_chars": 0,
+                                    "style_guide_max": 10500, "routes": 0, "route_scripts": 0}

@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { overview } from '../../test/factories'
-import type { OverviewReference, OverviewRun } from '../../types'
+import type { OverviewRun } from '../../types'
 import { LastRunCard } from './LastRunCard'
 
 const run = (over: Partial<OverviewRun> = {}): OverviewRun => ({
@@ -16,12 +15,10 @@ const run = (over: Partial<OverviewRun> = {}): OverviewRun => ({
   tokens_out: 3_400,
   ...over,
 })
-const reference = (over: Partial<OverviewReference> = {}): OverviewReference => ({ ...overview().reference, ...over })
-
-const renderCard = (r: OverviewRun | null, ref = reference()) =>
+const renderCard = (r: OverviewRun | null) =>
   render(
     <MemoryRouter>
-      <LastRunCard slug="s" run={r} reference={ref} />
+      <LastRunCard slug="s" run={r} />
     </MemoryRouter>,
   )
 
@@ -51,30 +48,9 @@ test('a paused run whose last calls still run reads Pausing', () => {
   expect(screen.getByText('Pausing')).toBeInTheDocument()
 })
 
-test('no run reads No runs yet and still shows Reference', () => {
-  renderCard(null, reference({ characters: 4, glossary: 9, style_guide_chars: 120 }))
+test('no run reads No runs yet, and the card holds no Reference figures', () => {
+  renderCard(null)
   expect(screen.getByText('No runs yet.')).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 3, name: 'Reference' })).toBeInTheDocument()
-  expect(screen.getByText('4 characters')).toBeInTheDocument()
-  expect(screen.getByText('9 glossary entries')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Reference' })).toHaveAttribute('href', '/p/s/reference')
-})
-
-test('reference mentions automatic naming only when there is some and says No style guide when the length is 0', () => {
-  const { unmount } = renderCard(null, reference({ characters: 4, auto_named: 2, style_guide_chars: 0 }))
-  expect(screen.getByText('4 characters (2 named automatically)')).toBeInTheDocument()
-  expect(screen.getByText('No style guide')).toBeInTheDocument()
-  unmount()
-  renderCard(null, reference({ characters: 4, auto_named: 0, style_guide_chars: 1500 }))
-  expect(screen.getByText('4 characters')).toBeInTheDocument()
-  expect(screen.queryByText(/named automatically/)).not.toBeInTheDocument()
-  expect(screen.getByText('Style guide set (1500 characters)')).toBeInTheDocument()
-})
-
-test('a single character, glossary entry and style guide character read singular', () => {
-  renderCard(null, reference({ characters: 1, auto_named: 1, glossary: 1, style_guide_chars: 1 }))
-  expect(screen.getByText('1 character (1 named automatically)')).toBeInTheDocument()
-  expect(screen.getByText('1 glossary entry')).toBeInTheDocument()
-  expect(screen.getByText('Style guide set (1 character)')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Reference' })).toBeNull()
 })

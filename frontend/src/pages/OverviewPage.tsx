@@ -17,7 +17,7 @@ function Cards({ slug, data }: { slug: string; data: OverviewData }) {
       <ProgressCard progress={data.progress} />
       <div className={PAIR}>
         <WaitingCard slug={slug} items={data.waiting} />
-        <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
+        <LastRunCard slug={slug} run={data.last_run} />
       </div>
       <UsageCard usage={data.usage} />
       <FilesCard files={data.files} />
@@ -40,8 +40,8 @@ function CardsWait() {
     <>
       <CardWait title="Progress" height="min-h-[146px] @min-[640px]:min-h-[126px]" rows={2} />
       <div className={PAIR}>
-        <CardWait title="Waiting for you" height="@min-[860px]:min-h-[312px]" rows={2} />
-        <CardWait title="Last run" height="min-h-[312px]" rows={5} />
+        <CardWait title="Waiting for you" height="@min-[860px]:min-h-[180px]" rows={2} />
+        <CardWait title="Last run" height="min-h-[180px]" rows={5} />
       </div>
       <CardWait title="Usage" height="min-h-[238px]" rows={4} />
       <CardWait title="Files" height="min-h-[392px]" rows={8} />

@@ -481,7 +481,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, check
         </StageRow>
         <StageRow
           name="Link routes"
-          description="Finds which routes another route must read first, for the Routes tab of the Reference page."
+          description="Finds which routes another route must read first, for the Routes page."
         >
           <StageRunnerSelect
             label="Link routes runner"

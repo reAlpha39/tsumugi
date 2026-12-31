@@ -102,7 +102,7 @@ export function AuditDetail({ slug, item, busy, onAccept, onReject, onRollback, 
         </div>
       )}
       {isAccepted && entryId !== undefined && (
-        <Link to={`?item=e${entryId}`} className="mt-4 inline-block text-body text-indigo hover:underline">Open in Glossary</Link>
+        <Link to={`?tab=glossary&item=e${entryId}`} className="mt-4 inline-block text-body text-indigo hover:underline">Open in Glossary</Link>
       )}
     </div>
   )

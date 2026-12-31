@@ -120,7 +120,7 @@ test('a flagged term shows the crimson band with Flagged by the judge and the ga
 const acceptedItem = (over: Partial<AuditPayload> = {}) =>
   withPayload({ kind: 'flexible', accepted_by: 'judge', live: { state: 'same', entry: { id: 42 } as never }, ...over }, { status: 'accepted' })
 
-test('an accepted term shows Kind, Accepted and Lines, renderings without checkboxes, and Open in Glossary to ?item=e<id>', () => {
+test('an accepted term shows Kind, Accepted and Lines, renderings without checkboxes, and Open in Glossary to ?tab=glossary&item=e<id>', () => {
   show(acceptedItem())
   expect(screen.getByText('English')).toBeInTheDocument()
   expect(screen.getByText('Kind', { selector: 'dt' })).toBeInTheDocument()
@@ -129,7 +129,7 @@ test('an accepted term shows Kind, Accepted and Lines, renderings without checkb
   expect(screen.getByText('by the judge')).toBeInTheDocument()
   expect(screen.getByText('Lines', { selector: 'dt' })).toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Open in Glossary' })).toHaveAttribute('href', '/?item=e42')
+  expect(screen.getByRole('link', { name: 'Open in Glossary' })).toHaveAttribute('href', '/?tab=glossary&item=e42')
   expect(screen.queryByText('Not a term')).not.toBeInTheDocument()
 })
 
