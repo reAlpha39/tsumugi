@@ -1,4 +1,4 @@
-"""Tsumugi.exe's own script: release.sh puts it in python\\, and Tsumugi.exe (host.rs) runs it.
+"""Tsumugi.exe's own script: release.sh puts it in app\\python\\, and Tsumugi.exe (host.rs) runs it.
 
 It starts the server with a console nobody sees. The tools the server starts share that console, so none of them opens
 a window. Then it waits for the server, to show why one failed.
@@ -39,16 +39,21 @@ def show_error(text: str) -> None:
 
 
 def start() -> int:
-    from app.core.config import config_dir  # backend/app, on sys.path through python313._pth
+    from app.core.config import make_data_dir  # app\\backend\\app, on sys.path through python313._pth
 
-    folder = Path(sys.executable).parent
+    app = Path(sys.executable).parent / "app"
     # a program of its own: Windows gives a hidden console only to one that is not windowless like Tsumugi.exe
-    python = folder / "python" / "TsumugiServer.exe"
+    python = app / "python" / "TsumugiServer.exe"
     if not python.exists():
-        show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then unpack the zip again.")
+        show_error(f"{python} is missing. An antivirus may have removed it: allow the Tsumugi folder there, then replace the app folder with the zip's.")
         return 1
-    command = [str(python), str(folder / "backend" / "main.py"), "--tray", *sys.argv[1:]]
-    return run(command, config_dir() / "tsumugi.log", show_error)
+    try:
+        data = make_data_dir()
+    except SystemExit as e:
+        show_error(str(e))
+        return 1
+    command = [str(python), str(app / "backend" / "main.py"), "--tray", *sys.argv[1:]]
+    return run(command, data / "tsumugi.log", show_error)
 
 
 if __name__ == "__main__":

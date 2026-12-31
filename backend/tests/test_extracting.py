@@ -261,7 +261,7 @@ def test_run_extract_success(ctx, settings, sample_game, agy, start):
     [notes] = [e for e in events if e.kind == "extracted"]
     assert notes.decision and notes.data["note"] == "Used KrkrExtractForCxdecV2."
     assert [e.data["new"] for e in events if e.kind == "info" and "new" in e.data] == [2]
-    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert _extracted_dir(ctx) == "dump"
     assert not any(e.kind in ("guard", "failed") for e in events)
 
 
@@ -540,7 +540,7 @@ def test_checks_run_after_a_run_and_remove_the_leftovers(ctx, settings, agy, sta
     assert len([e for e in events if e.kind == "info" and e.message.startswith("The app removed ")]) == 2
     assert not (ctx.dir / "agent-extract" / "cxdec-in").exists()
     assert not (ctx.dir / "agent-extract" / "cxdec-out").exists()
-    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert _extracted_dir(ctx) == "dump"
 
 
 @pytest.mark.parametrize("case", ["stop", "timeout"])
@@ -611,7 +611,7 @@ def test_checks_failure_event_is_best_effort(ctx, settings, agy, start, monkeypa
     monkeypatch.setattr(extracting, "_log", fail_error_log)
     run_extract(ctx, settings, job_id)
     assert _job(ctx, job_id)[0].status == "done"
-    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert _extracted_dir(ctx) == "dump"
 
 
 def _extract_runner(ctx, settings, *, kind='api', batch=False):
@@ -670,7 +670,7 @@ def test_api_run_reports_imports_and_keeps_the_guard(ctx, settings, sample_game,
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert job.status == 'done'
-    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert _extracted_dir(ctx) == "dump"
     assert any('left no extract-notes.md' in e.message for e in events)
     assert not any(e.kind == 'guard' for e in events)
 

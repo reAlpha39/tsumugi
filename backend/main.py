@@ -11,21 +11,25 @@ import time
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 import uvicorn
 from fastapi import FastAPI
 
 from app import tray
-from app.core.config import SETTINGS_FILE, Settings, config_dir, load_settings
+from app.core.config import LOCK_FILE, SETTINGS_FILE, Settings, config_dir, load_settings, make_data_dir
+from app.core.old_data import copy_old_data
 from app.main_app import create_app
 
 _TOKEN_IN_LOG = re.compile(r"token=[^&\s\"']+")
-_PAGE_TITLE = b"<title>Game Translator</title>"  # frontend/index.html
+# frontend/index.html, and the title of builds until 2026-12-31, one of which may still run
+_PAGE_TITLES = (b"<title>Tsumugi</title>", b"<title>Game Translator</title>")
 # pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
 _TRUSTED_PROXY = "127.0.0.1"
 
-# --tray
 _START_WAIT_S = 15  # how long a start waits for another one that still comes up or goes down
+
+# --tray
 _GRACE_S = 3  # what Quit gives open requests; an open job stream would never end by itself
 _QUIT_LIMIT_S = 15  # Quit ends the process by then, whatever still hangs
 
@@ -63,7 +67,8 @@ def tsumugi_answers(port: int) -> bool | None:
     try:
         conn.sock.settimeout(5)
         conn.request("GET", "/")
-        return _PAGE_TITLE in conn.getresponse().read()
+        page = conn.getresponse().read()
+        return any(title in page for title in _PAGE_TITLES)
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -116,13 +121,44 @@ def lan_link(host: str, port: int, token: str) -> str | None:
 
 def joined_running(s: Settings, open_browser: bool) -> bool:
     """Opens the Tsumugi that already serves this port. False when the port is free; another program on it ends the
-    start. Comes before kill_orphans, which would end the agents of the running server."""
+    start."""
     running = tsumugi_answers(s.port)
     if running is False:
         sys.exit(f"Port {s.port} is used by another program, or by a Tsumugi that does not respond. Close it and start again.")
     if running and open_browser:
         webbrowser.open(local_url(s.port, s.access_token))
     return bool(running)
+
+
+def take_data(open_browser: bool) -> IO[bytes] | None:
+    """The lock on the data folder, to hold until this process ends. None when a running server holds it, which is
+    then opened: it has the same data. Comes before the settings are read, or two first starts would each make their own
+    token, and before kill_orphans, which would end the agents of the running server."""
+    path = make_data_dir() / LOCK_FILE
+    deadline = time.monotonic() + _START_WAIT_S
+    while not (lock := tray.hold_lock(path)):
+        if (config_dir() / SETTINGS_FILE).exists() and joined_running(load_settings(), open_browser):
+            return None
+        if time.monotonic() > deadline:
+            sys.exit("Tsumugi is still starting or closing. Try again in a moment.")
+        time.sleep(0.25)
+    return lock
+
+
+def first_settings(say: Callable[[str], None], ask: Callable[[str], bool]) -> Settings:
+    """The settings, for the start that holds the lock. Whatever answers on the port then has other data, even when it
+    takes the same token: an older build does, since the copy brings the token along."""
+    copy_old_data(say, ask)
+    s = load_settings()
+    if tsumugi_answers(s.port) is not None:
+        sys.exit(f"Port {s.port} is used by another program or another copy of Tsumugi. Close it and start again.")
+    return s
+
+
+def ask_in_terminal(question: str) -> bool:
+    if not (sys.stdin and sys.stdin.isatty()):
+        sys.exit(question)
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
 def log_to(path: Path) -> None:
@@ -163,17 +199,9 @@ def main_in_tray(open_browser: bool) -> None:
     from app.db.session import mark_server_process
 
     log_to(config_dir() / "tsumugi.log")
-    deadline = time.monotonic() + _START_WAIT_S
-    # held until this process ends, and taken before the settings: two first starts would each make their own token
-    while not (lock := tray.hold_lock(config_dir() / "tsumugi.lock")):
-        if (config_dir() / SETTINGS_FILE).exists() and joined_running(load_settings(), open_browser):
-            return
-        if time.monotonic() > deadline:
-            sys.exit("Tsumugi is still starting or closing. Try again in a moment.")
-        time.sleep(0.25)
-    s = load_settings()
-    if joined_running(s, open_browser):
+    if not (lock := take_data(open_browser)):
         return
+    s = first_settings(tray.tell, tray.confirm)
     kill_orphans()
     mark_server_process()
     app = create_app(s)
@@ -225,7 +253,7 @@ def main_in_tray(open_browser: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Game Translator server")
+    parser = argparse.ArgumentParser(description="Tsumugi server")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
     parser.add_argument("--tray", action="store_true", help="Windows: an icon near the clock and a log file instead of a terminal")
     args = parser.parse_args(argv)
@@ -236,11 +264,12 @@ def main(argv: list[str] | None = None) -> None:
     from app.core.proc import kill_orphans
     from app.db.session import mark_server_process
 
-    s = load_settings()
-    local = local_url(s.port, s.access_token)
-    if joined_running(s, open_browser=not args.no_browser):
-        print(f"Tsumugi is already running: {local}")
+    if not (lock := take_data(open_browser=not args.no_browser)):
+        s = load_settings()
+        print(f"Tsumugi is already running: {local_url(s.port, s.access_token)}")
         return
+    s = first_settings(print, ask_in_terminal)
+    local = local_url(s.port, s.access_token)
     kill_orphans()
     mark_server_process()
     print(f"Open this on this computer: {local}")

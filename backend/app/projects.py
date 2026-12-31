@@ -10,6 +10,7 @@ from app.db.session import open_db
 from app.engines import BY_ENGINE, detect
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.project_paths import stored_extracted
 from app.translation.prompt import DEFAULT_TEMPLATES
 
 DB_NAME = "project.db"
@@ -75,7 +76,7 @@ def create_project(
                 title=title,
                 game_path=str(game_path),
                 game_exe=game_exe,
-                extracted_dir=str(extracted_dir) if extracted_dir else None,
+                extracted_dir=stored_extracted(folder, extracted_dir),
                 engine=engine,
                 **starting,
             )

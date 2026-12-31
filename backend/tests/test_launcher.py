@@ -54,14 +54,27 @@ def test_a_big_log_is_put_aside(log, size, moved):
 
 def test_tsumugi_exe_starts_the_server_program_in_the_python_folder(tmp_path, monkeypatch):
     started = []
-    (tmp_path / "python").mkdir()
-    (tmp_path / "python" / "TsumugiServer.exe").touch()
+    (tmp_path / "app" / "python").mkdir(parents=True)
+    (tmp_path / "app" / "python" / "TsumugiServer.exe").touch()
     monkeypatch.setattr(sys, "executable", str(tmp_path / "Tsumugi.exe"))
     monkeypatch.setattr(sys, "argv", ["launcher.py", "--no-browser"])
     monkeypatch.setitem(start.__globals__, "run", lambda command, log, show: started.append(command) or 7)
     assert start() == 7
-    assert started == [[str(tmp_path / "python" / "TsumugiServer.exe"), str(tmp_path / "backend" / "main.py"),
+    assert started == [[str(tmp_path / "app" / "python" / "TsumugiServer.exe"), str(tmp_path / "app" / "backend" / "main.py"),
                         "--tray", "--no-browser"]]
+
+
+def test_a_folder_that_cannot_be_written_is_explained(tmp_path, monkeypatch):
+    """The log would be the first file in it, and its error says nothing to a user."""
+    shown = []
+    (tmp_path / "app" / "python").mkdir(parents=True)
+    (tmp_path / "app" / "python" / "TsumugiServer.exe").touch()
+    (tmp_path / "file").touch()
+    monkeypatch.setenv("GT_CONFIG_DIR", str(tmp_path / "file" / "data"))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Tsumugi.exe"))
+    monkeypatch.setitem(start.__globals__, "show_error", shown.append)
+    assert start() == 1
+    assert len(shown) == 1 and "cannot write to" in shown[0]
 
 
 def test_a_removed_server_program_is_explained(tmp_path, monkeypatch):

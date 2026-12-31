@@ -118,7 +118,7 @@ def test_a_run_writes_the_tree_sets_extracted_dir_and_imports(make, run_job):
     ]
     assert json.loads((dump_dir(ctx) / "archives.json").read_text()) == {"archives": [str(game / "pac" / "data.ypf")]}
     assert json.loads((dump_dir(ctx) / "ysbin/yst00001.ybn.json").read_text(encoding="utf-8")) == ENTRIES
-    assert extracted_dir(ctx) == str(dump_dir(ctx))
+    assert extracted_dir(ctx) == "dump"
     with ctx.Session() as db:
         assert {f.relative_path for f in db.query(ScriptFile).all()} == {"ysbin/yst00001.ybn"}
         assert db.query(Line).count() == 2

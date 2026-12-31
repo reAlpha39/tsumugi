@@ -138,7 +138,7 @@ def test_finish_collects_and_cleans(ctx, sample_game, launched):
     assert _tree(over) == ["mine.png", "old.ks.scn"]  # sub/ is gone too
     assert (over / "old.ks.scn").read_bytes() == b"old" and (over / "mine.png").read_bytes() == b"mine"
     project = _project(ctx)
-    assert project.dump_state is None and project.extracted_dir == str(dump_dir(ctx))
+    assert project.dump_state is None and project.extracted_dir == "dump"
     assert dump_status(ctx) == {"running": False, "started_at": None, "scripts_seen": 0}
 
 
@@ -182,7 +182,7 @@ def test_finish_when_the_game_folder_is_gone(ctx, sample_game, launched):  # del
     sample_game.rename(sample_game.with_name("unplugged"))
     assert finish_dump(ctx, load_settings()) == {"moved": 0, "copied": 0, "deleted": 0}
     project = _project(ctx)
-    assert project.dump_state is None and project.extracted_dir == str(dump_dir(ctx)) and dump_dir(ctx).is_dir()
+    assert project.dump_state is None and project.extracted_dir == "dump" and dump_dir(ctx).is_dir()
     with pytest.raises(DumpRefused):  # done, not stuck: a new dump can start once the folder is back
         finish_dump(ctx, load_settings())
 
@@ -304,4 +304,4 @@ def test_finish_seeds_the_dump_from_the_previous_extracted_folder(ctx, sample_ga
     start_dump(ctx, load_settings())
     _write(sample_game / "unencrypted", {"a.ks.scn": b"a"})
     assert finish_dump(ctx, load_settings()) == {"moved": 1, "copied": 0, "deleted": 0}
-    assert _tree(dump_dir(ctx)) == ["a.ks.scn", "b.ks.scn"] and _project(ctx).extracted_dir == str(dump_dir(ctx))
+    assert _tree(dump_dir(ctx)) == ["a.ks.scn", "b.ks.scn"] and _project(ctx).extracted_dir == "dump"

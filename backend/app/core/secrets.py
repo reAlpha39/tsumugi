@@ -9,7 +9,7 @@ import json
 import keyring
 from keyring.errors import PasswordDeleteError
 
-SERVICE = "GameTranslator"
+SERVICE = "GameTranslator"  # the app's old name: a new one would lose every saved key
 
 
 def set_key(runner: str, base_url: str, key: str) -> None:

@@ -14,11 +14,13 @@ import pytest
 import uvicorn
 from uvicorn.logging import AccessFormatter
 
+from app import tray
+from app.core.config import config_dir, load_settings, make_data_dir
 from app.core.proc import kill_tree_by_pid
 from app.core.security import SESSION_COOKIE
 from app.db.models import Job
 from frontend_stale import is_stale
-from main import RedactTokenFilter, Server, lan_urls, local_url, main, tsumugi_answers
+from main import RedactTokenFilter, Server, ask_in_terminal, lan_urls, local_url, main, tsumugi_answers
 
 
 def test_urls(monkeypatch):
@@ -100,8 +102,41 @@ def test_a_second_start_opens_the_running_server_and_kills_nothing(monkeypatch, 
     monkeypatch.setattr("app.core.proc.kill_orphans", lambda: calls.append("kill"))
     monkeypatch.setattr("main.serve", lambda config: calls.append("run"))
     monkeypatch.setattr("webbrowser.open", lambda url: calls.append("open"))
-    main(argv)
+    load_settings()
+    with tray.hold_lock(make_data_dir() / "tsumugi.lock"):
+        main(argv)
     assert calls == ["open"] * opened
+
+
+@pytest.mark.parametrize("argv", [[], ["--tray"]])
+def test_another_copy_on_the_port_ends_the_start(monkeypatch, argv):
+    """The lock is free, so what answers has other data: another folder, or an older build with the same token."""
+    monkeypatch.setattr("main.log_to", lambda path: None)
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: True)
+    monkeypatch.setattr("app.core.proc.kill_orphans", lambda: pytest.fail("killed"))
+    monkeypatch.setattr("webbrowser.open", lambda url: pytest.fail("opened"))
+    with pytest.raises(SystemExit, match="another copy of Tsumugi"):
+        main(argv)
+
+
+def test_the_old_data_is_copied_before_the_settings_are_made(monkeypatch):
+    did = []
+    monkeypatch.setattr("main.copy_old_data", lambda say, ask: did.append((config_dir() / "settings.json").exists()))
+    monkeypatch.setattr("main.tsumugi_answers", lambda port: None)
+    monkeypatch.setattr("app.core.proc.kill_orphans", lambda: None)
+    monkeypatch.setattr("main.serve", lambda config: did.append("run"))
+    main(["--no-browser"])
+    assert did == [False, "run"]
+
+
+@pytest.mark.parametrize("answer, expected", [("y", True), ("Yes", True), ("", False), ("n", False)])
+def test_a_question_in_the_terminal(monkeypatch, answer, expected):
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    with pytest.raises(SystemExit, match="Really"):  # nobody is there to answer
+        ask_in_terminal("Really?")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda text: answer)
+    assert ask_in_terminal("Really?") is expected
 
 
 def test_a_port_another_program_holds_stops_the_start(monkeypatch):
@@ -129,11 +164,13 @@ def _serve(body: bytes):
 def test_tsumugi_answers_tells_our_page_from_another_and_from_nothing():
     page = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_bytes()
     ours, other = _serve(page), _serve(b"<title>Router</title>")
+    older = _serve(b"<title>Game Translator</title>")  # a build from before the new title that still runs
     try:
         assert tsumugi_answers(ours.server_port) is True
+        assert tsumugi_answers(older.server_port) is True
         assert tsumugi_answers(other.server_port) is False
     finally:
-        for server in (ours, other):
+        for server in (ours, older, other):
             server.shutdown()
             server.server_close()
     assert tsumugi_answers(ours.server_port) is None

@@ -40,7 +40,7 @@ const encrypted = new ApiError(409, { detail: 'encrypted', message: 'The scripts
 
 test('LAN client sees no create button', () => {
   renderFlow(false)
-  expect(screen.getByText(/only on the PC running Game Translator/)).toBeInTheDocument()
+  expect(screen.getByText(/only on the PC running Tsumugi/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /create project/i })).toBeNull()
   expect(screen.queryByRole('list')).toBeNull()
   expect(screen.getByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toBeInTheDocument()

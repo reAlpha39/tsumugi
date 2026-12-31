@@ -38,7 +38,7 @@ _RECHECK = {"Cache-Control": "no-cache"}  # index.html must name the newest bund
 
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="Game Translator")
+    app = FastAPI(title="Tsumugi")
     app.state.assistant_turns = TurnRegistry()
     app.state.agy_usage = AgyUsageService()
     app.state.codex_usage = AgyUsageService(read_codex_usage, cli="Codex")

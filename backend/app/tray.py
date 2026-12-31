@@ -1,12 +1,13 @@
 """The icon near the Windows clock. Tsumugi.exe has no window, so this is where it is opened, linked and stopped.
 
-Only `main.py --tray` uses it, on Windows. The Windows libraries load inside the calls, so the module imports anywhere.
+Only `main.py --tray` uses it, on Windows, but for `hold_lock`, which every start uses. The Windows libraries load inside the calls, so the module imports anywhere.
 `tray.ico` is frontend/public/favicon.svg on a white plate, which shows on a dark taskbar too.
 """
 import ctypes
 import logging
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
@@ -158,6 +159,10 @@ def confirm(question: str) -> bool:
     return _library("user32", _USER32).MessageBoxW(None, question, "Tsumugi", flags) == 6  # IDYES
 
 
+def tell(text: str) -> None:
+    _library("user32", _USER32).MessageBoxW(None, text, "Tsumugi", 0x40 | 0x10000 | 0x40000)  # ICONINFORMATION | SETFOREGROUND | TOPMOST
+
+
 def copy_text(text: str) -> None:
     """Puts ASCII text on the clipboard; the text is not on a command line, where other programs could read it."""
     subprocess.run([Path(os.environ["SystemRoot"], "System32", "clip.exe")], input=text.encode("ascii"), check=True)
@@ -165,12 +170,17 @@ def copy_text(text: str) -> None:
 
 def hold_lock(path: Path) -> IO[bytes] | None:
     """The open file that keeps every other start out until this process ends; None while another one holds it."""
-    import msvcrt
-
     file = path.open("a+b")
     file.seek(0)
     try:
-        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         file.close()
         return None

@@ -30,7 +30,7 @@ export function NewProjectFlow() {
   }, [project])
 
   if (!hostActions) {
-    return <NoticeBox onPage>Creating projects works only on the PC running Game Translator. {LAN_HINT}</NoticeBox>
+    return <NoticeBox onPage>Creating projects works only on the PC running Tsumugi. {LAN_HINT}</NoticeBox>
   }
 
   const byJob = project ? extractsByJob(project.engine) || (project.engine === 'kirikiri' && !project.extracted_dir) : false

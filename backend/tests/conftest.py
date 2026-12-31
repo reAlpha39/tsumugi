@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 
 import keyring
@@ -35,6 +36,10 @@ def _load_local_env() -> None:
 
 
 _load_local_env()
+
+# Some test modules read the settings while they are imported, before `isolated_env`: never from the user's own folder.
+_import_folder = tempfile.TemporaryDirectory(prefix="tsumugi-tests-")
+os.environ["GT_CONFIG_DIR"], os.environ["GT_WORKSPACE"] = _import_folder.name, str(Path(_import_folder.name) / "ws")
 
 
 class MemoryKeyring(KeyringBackend):

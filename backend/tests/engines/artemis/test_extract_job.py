@@ -124,7 +124,7 @@ def test_extracts_into_dump_and_imports(make, run_job):
     ]
     assert json.loads((dump_dir(ctx) / "script/scene_a.ast.json").read_text(encoding="utf-8")) == SCENE_A
     assert json.loads((dump_dir(ctx) / "script/stub.ast.json").read_text(encoding="utf-8")) == []  # a stub keeps []
-    assert extracted_dir(ctx) == str(dump_dir(ctx))
+    assert extracted_dir(ctx) == "dump"
     with ctx.Session() as db:
         assert {f.relative_path for f in db.query(ScriptFile).all()} == {"script/scene_a.ast"}
         assert db.query(Line).count() == 4
