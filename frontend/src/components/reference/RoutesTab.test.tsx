@@ -10,6 +10,8 @@ import { findToast, mountToaster, toastTone } from '../../test/toast'
 import type { OrderCheck, StoryRoute } from '../../types'
 import { FILES, ROUTES } from '../routes/routeFixtures'
 
+vi.mock('./GlossaryTab', () => ({ GlossaryTab: () => <div>The glossary</div> }))
+
 const STATE = referenceState()
 
 const SUGGESTED: StoryRoute[] = [
@@ -37,6 +39,9 @@ async function renderPage(routes: StoryRoute[] = ROUTES, files = FILES, state = 
 }
 
 const button = (name: string) => screen.getByRole('button', { name })
+const title = () => screen.getByRole('heading', { level: 1, name: 'Routes' })
+/** Whether an element is out of reach while a request is out. */
+const isLocked = (element: HTMLElement) => element.closest('[inert]') !== null
 const list = () => within(screen.getByRole('region', { name: 'Route list' }))
 const cards = () => list().queryAllByRole('listitem').map((card) => within(card).getAllByRole('button')[0].firstElementChild?.textContent)
 const selected = () => list().getAllByRole('button').find((card) => card.getAttribute('aria-current') === 'true')
@@ -62,7 +67,7 @@ const expectUnsaved = (unsaved: boolean) => {
 
 test('Routes has its own title and opens on the first route', async () => {
   await renderPage()
-  expect(screen.getByRole('heading', { level: 1, name: 'Routes' })).toBeInTheDocument()
+  expect(title()).toBeInTheDocument()
   expect(cards()).toEqual(['Prologue', 'Nana A', 'Ran A'])
   expect(selected()).toHaveTextContent('Prologue')
   expect(nameField()).toHaveValue('Prologue')
@@ -93,8 +98,31 @@ test('says so when the scripts cannot be read', async () => {
   vi.spyOn(api, 'getProject').mockResolvedValue(project())
   vi.spyOn(api, 'getFiles').mockRejectedValue(new Error('down'))
   open()
-  expect(await screen.findByText('Could not load the routes.')).toBeInTheDocument()
+  const notice = await screen.findByText('Could not load the routes.')
+  expect(title().compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(screen.queryByRole('button', { name: 'Add route' })).not.toBeInTheDocument()
+})
+
+test('the title is there while the routes load, and the buttons come with them', async () => {
+  const files = deferred<typeof FILES>()
+  vi.spyOn(api, 'getReferenceState').mockResolvedValue(STATE)
+  vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes: ROUTES }))
+  vi.spyOn(api, 'getFiles').mockReturnValue(files.promise)
+  open()
+  expect(title()).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  await act(async () => files.resolve(FILES))
+  expect(title()).toBeInTheDocument()
+  expect(button('Save')).toBeInTheDocument()
+})
+
+test('a Reference state that fails to load does not stand above the title', async () => {
+  vi.spyOn(api, 'getReferenceState').mockRejectedValue(new Error('down'))
+  vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { routes: ROUTES }))
+  vi.spyOn(api, 'getFiles').mockResolvedValue(FILES)
+  open()
+  await screen.findByRole('region', { name: 'Route list' })
+  expect(screen.queryByText('Could not load Reference.')).not.toBeInTheDocument()
 })
 
 describe('editing', () => {
@@ -208,7 +236,11 @@ describe('Save and Discard', () => {
     await renderPage()
     await userEvent.type(nameField(), '1')
     await userEvent.click(button('Save'))
-    expect(nameField().closest('[inert]')).not.toBeNull()
+    expect(isLocked(nameField())).toBe(true)
+    expect(isLocked(button('Add route'))).toBe(true)
+    expect(isLocked(button('Save'))).toBe(false)
+    expect(isLocked(button('Group scripts'))).toBe(false)
+    expect(button('Save')).toHaveFocus()
     await userEvent.click(button('Save'))
     await userEvent.click(button('Discard'))
     await userEvent.click(button('Add route'))
@@ -217,7 +249,21 @@ describe('Save and Discard', () => {
     expect(cards()).toEqual(['Prologue1', 'Nana A', 'Ran A'])
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     await act(async () => answer.resolve(project({}, { routes: [{ ...ROUTES[0], name: 'Prologue1' }, ...ROUTES.slice(1)] })))
-    expect(nameField().closest('[inert]')).toBeNull()
+    expect(isLocked(nameField())).toBe(false)
+  })
+
+  test('a Save has the Reference state read again, but not the routes; a refused one has neither', async () => {
+    vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new api.ApiError(422, { detail: 'No.' }))
+      .mockImplementation(async (_, body) => project({}, { routes: body.routes }))
+    await renderPage()
+    await userEvent.type(nameField(), '1')
+    await userEvent.click(button('Save'))
+    await findToast()
+    expect(api.getReferenceState).toHaveBeenCalledTimes(1)
+    await userEvent.click(button('Save'))
+    await waitFor(() => expect(api.getReferenceState).toHaveBeenCalledTimes(2))
+    expect(api.getProject).toHaveBeenCalledTimes(1)
+    expect(api.getFiles).toHaveBeenCalledTimes(1)
   })
 
   test('an edit taken back by hand is no unsaved edit', async () => {
@@ -290,6 +336,20 @@ describe('Group scripts', () => {
     expect(button('Group scripts')).toHaveFocus()
   })
 
+  test('keeps the focus while the request is out, and only the routes are locked', async () => {
+    const answer = deferred<Awaited<ReturnType<typeof api.suggestRoutes>>>()
+    vi.spyOn(api, 'suggestRoutes').mockReturnValue(answer.promise)
+    await renderPage([])
+    await userEvent.click(button('Group scripts'))
+    expect(button('Group scripts')).toHaveFocus()
+    expect(isLocked(button('Group scripts'))).toBe(false)
+    expect(button('Group scripts')).toHaveAttribute('aria-disabled', 'true')
+    expect(isLocked(button('Add route'))).toBe(true)
+    await act(async () => answer.resolve({ routes: SUGGESTED }))
+    expect(button('Group scripts')).toHaveFocus()
+    expect(isLocked(button('Add route'))).toBe(false)
+  })
+
   test('an empty suggestion says so and changes nothing', async () => {
     suggest([])
     await renderPage()
@@ -353,7 +413,7 @@ describe('Link routes', () => {
     expect(line).toHaveTextContent('Open line')
     expect(line).toHaveAttribute('href', '/p/s/lines?line=402')
     expect(line).toHaveAttribute('target', '_blank') // the routes beside it are unsaved
-    expect(screen.getByRole('status')).toHaveTextContent('1 added: Ran A')
+    expect(screen.getByRole('status')).toHaveTextContent(/^1 link added: Ran A$/)
     expect(update).not.toHaveBeenCalled()
     expectUnsaved(true)
   })
@@ -362,6 +422,7 @@ describe('Link routes', () => {
     answers({ links: [{ ...LINK, route: 'Side' }, { ...LINK, route: 'Side', reads: 'Ran A' }], unproven: [] })
     await renderPage([...ROUTES, { name: 'Side', before: [], scripts: [] }])
     await check()
+    expect(screen.getByRole('status')).toHaveTextContent(/^2 links added: Side$/)
     expect(readBefore()).toEqual(['Nana A', 'Ran A'])
     expect(screen.getAllByRole('link', { name: 'Open line #402' })).toHaveLength(1)
     expect(button('Remove Nana A').closest('li')).toBe(button('Remove Ran A').closest('li'))
@@ -397,8 +458,7 @@ describe('Link routes', () => {
     expect(update).toHaveBeenCalledTimes(2)
     expect(readBefore()).toEqual(['Nana A'])
     expect(screen.queryByText('Looks back on Nana.')).not.toBeInTheDocument()
-    await userEvent.type(nameField(), '2')
-    expect(screen.queryByText(/1 added/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/link added/)).not.toBeInTheDocument()
   })
 
   test('says when nothing is missing and leaves the routes as they are', async () => {
@@ -407,6 +467,45 @@ describe('Link routes', () => {
     await check()
     expect(await screen.findByRole('status')).toHaveTextContent('Nothing missing')
     expectUnsaved(false)
+  })
+
+  test('a check that finds nothing after a Save says so', async () => {
+    answers({})
+    vi.spyOn(api, 'updateProject').mockResolvedValue(project({}, { routes: [{ ...ROUTES[0], name: 'Prologue1' }, ...ROUTES.slice(1)] }))
+    await renderPage()
+    await userEvent.type(nameField(), '1')
+    await userEvent.click(button('Save'))
+    await check()
+    expect(await screen.findByText('Nothing missing')).toHaveAttribute('role', 'status') // the toast of the Save is one too
+  })
+
+  test('the result names each route that got a link, then what is not proven', async () => {
+    answers({ links: [LINK, { ...LINK, route: 'Ran B' }], unproven: [{ route: 'Nana A', reads: 'Ran A' }] })
+    await renderPage([...ROUTES, { name: 'Ran B', before: [], scripts: [] }])
+    await check()
+    expect(screen.getByRole('status')).toHaveTextContent(/^2 links added: Ran A, Ran B\. Not proven: Nana A after Ran A$/)
+  })
+
+  test.each<[string, () => Promise<unknown>]>([
+    ['Save', () => userEvent.click(button('Save'))],
+    ['Discard', () => userEvent.click(button('Discard'))],
+    ['Group scripts', async () => {
+      await userEvent.click(button('Group scripts'))
+      await userEvent.click(button('Replace'))
+    }],
+    ['the next check', () => {
+      vi.mocked(api.getOrderCheck).mockResolvedValue({ done: false, answers: 0, error: null, links: [], unproven: [] })
+      return check()
+    }],
+  ])('the result goes at %s', async (_, leave) => {
+    answers({ links: [LINK] })
+    vi.spyOn(api, 'updateProject').mockImplementation(async (_, body) => project({}, { routes: body.routes }))
+    vi.spyOn(api, 'suggestRoutes').mockResolvedValue({ routes: SUGGESTED })
+    await renderPage()
+    await check()
+    expect(screen.getByText('1 link added: Ran A')).toBeInTheDocument()
+    await leave()
+    await waitFor(() => expect(screen.queryByText('1 link added: Ran A')).not.toBeInTheDocument())
   })
 
   test('names what the runner could not show, and does not tick it', async () => {
@@ -433,22 +532,57 @@ describe('Link routes', () => {
     await renderPage()
     await check()
     expect(await findToast()).toHaveTextContent('No Reference runner is set.')
-    expect(button('Link routes')).toHaveAttribute('aria-busy', 'false')
+    expect(button('Link routes')).toHaveFocus()
+    expect(screen.queryByText('Linking')).not.toBeInTheDocument()
   })
 
-  test('counts the answers while it runs, and Stop ends it and leaves the routes as they are', async () => {
-    answers({ done: false, answers: 4 })
+  test('Link routes turns into Stop under the same focus, and back', async () => {
+    answers({ done: false })
     const stop = vi.spyOn(api, 'stopOrderCheck').mockResolvedValue({ stopped: true })
     await renderPage()
+    const link = button('Link routes')
     await check()
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Answers: 4'))
+    expect(button('Stop')).toBe(link)
+    expect(link).toHaveFocus()
+    expect(isLocked(link)).toBe(false)
+    expect(isLocked(nameField())).toBe(true)
+    expect(isLocked(button('Add route'))).toBe(true)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Linking$/) // the time stands outside, or it would be read out each second
+    expect(screen.getByText(/^0 s, started \d\d:\d\d$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Answers/)).not.toBeInTheDocument()
     expect(button('Group scripts')).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.click(button('Stop'))
+    await userEvent.click(link)
     expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
-    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
-    expect(button('Link routes')).toHaveFocus()
+    expect(button('Link routes')).toBe(link)
+    expect(link).toHaveFocus()
+    expect(screen.queryByText('Linking')).not.toBeInTheDocument()
+    expect(screen.queryByText(/started/)).not.toBeInTheDocument()
+    expect(isLocked(nameField())).toBe(false)
     expect(button('Group scripts')).not.toHaveAttribute('aria-disabled')
     expectUnsaved(false)
+  })
+
+  test('a double-click starts the check and does not stop it', async () => {
+    answers({ done: false })
+    const stop = vi.spyOn(api, 'stopOrderCheck')
+    await renderPage()
+    await userEvent.dblClick(button('Link routes'))
+    expect(button('Stop')).toBeInTheDocument()
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  test('the focus stays on the button when a check ends by itself', async () => {
+    answers({})
+    const answer = deferred<OrderCheck>()
+    vi.mocked(api.getOrderCheck).mockReturnValue(answer.promise)
+    await renderPage()
+    await check()
+    const stop = button('Stop')
+    await act(async () => answer.resolve({ done: true, answers: 3, error: null, links: [LINK], unproven: [] }))
+    expect(selected()).toHaveTextContent('Ran A')
+    expect(button('Link routes')).toBe(stop)
+    expect(stop).toHaveFocus()
+    expect(isLocked(nameField())).toBe(false)
   })
 
   test('leaving the page stops a running check', async () => {
@@ -458,6 +592,16 @@ describe('Link routes', () => {
     await check()
     await waitFor(() => expect(button('Stop')).toBeInTheDocument())
     cleanup()
+    expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
+  })
+
+  test('leaving Routes for Glossary stops a running check', async () => {
+    answers({ done: false })
+    const stop = vi.spyOn(api, 'stopOrderCheck').mockResolvedValue({ stopped: true })
+    const router = await renderPage()
+    await check()
+    await act(() => router.navigate('/p/s/reference?tab=glossary'))
+    expect(screen.getByText('The glossary')).toBeInTheDocument()
     expect(stop).toHaveBeenCalledExactlyOnceWith('s', 'c1')
   })
 

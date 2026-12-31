@@ -29,12 +29,13 @@ export interface RouteEditorProps {
   nameRef?: Ref<HTMLInputElement>
   /** A fixed width; without it the editor takes what there is. */
   width?: number
+  isLocked: boolean
 }
 
 const NOWHERE = 'none' // the value of "Not in a route"; empty is no choice yet
 
 /** One route and its scripts, or the scripts in no route. Every change goes to `onChange`; nothing is saved here. */
-export function RouteEditor({ slug, draft, files, selected, ticked, onChange, onTick, onDelete, reasons, onEmptied, nameRef, width }: RouteEditorProps): JSX.Element {
+export function RouteEditor({ slug, draft, files, selected, ticked, onChange, onTick, onDelete, reasons, onEmptied, nameRef, width, isLocked }: RouteEditorProps): JSX.Element {
   const id = useId()
   const route = draft.find((r) => r.key === selected)
   const names = useMemo(() => scriptNames(files), [files])
@@ -68,6 +69,7 @@ export function RouteEditor({ slug, draft, files, selected, ticked, onChange, on
   return (
     // Clipped, not hidden: a hidden overflow would keep the scripts' heading from sticking to the top of that column.
     <Card
+      inert={isLocked}
       className={`@container flex min-h-0 min-w-0 flex-col overflow-clip ${width ? 'shrink-0' : 'flex-1 max-[720px]:flex-none'}`}
       style={{ width }}
     >

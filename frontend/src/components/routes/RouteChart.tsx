@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, type JSX, type Ref } from 'react'
+import { useEffect, useId, useMemo, useRef, type JSX, type ReactNode, type Ref } from 'react'
 import type { FileOut } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
@@ -17,6 +17,10 @@ export interface RouteChartProps {
   onAdd: (after: number | null) => void
   /** The button of the selected route, or of "Not in a route". */
   selectedRef?: Ref<HTMLButtonElement>
+  /** The right side of the bar; never locked. */
+  tools: ReactNode
+  /** Nothing can be selected or added. */
+  isLocked: boolean
   /** The width the chart may take, its padding not counted. */
   width: number
   /** One route a row, for a narrow screen. */
@@ -83,7 +87,7 @@ function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, bu
 }
 
 /** The scripts in no route, then the routes as a flowchart in story order. */
-export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRef, width, isTree, className = '' }: RouteChartProps): JSX.Element {
+export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRef, tools, isLocked, width, isTree, className = '' }: RouteChartProps): JSX.Element {
   const id = useId()
   const linesOf = useMemo(() => new Map(files.map((file) => [file.id, file.lines])), [files])
   const chart = useMemo(() => layOut(draft, width, isTree), [draft, width, isTree])
@@ -95,10 +99,11 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
   return (
     <Card as="section" aria-label="Route list" className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${className}`}>
       {/* Outside the scrolled part, so what is still to be sorted stays in view. */}
-      <div className="flex shrink-0 border-b border-rule px-5 py-2.5 max-[720px]:px-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule py-2.5 pr-3 pl-5 max-[720px]:px-4">
         <button
           ref={selected === null ? selectedRef : undefined}
           type="button"
+          inert={isLocked}
           aria-current={selected === null ? 'true' : undefined}
           onClick={() => onSelect(null)}
           className={`flex min-w-0 flex-wrap items-baseline gap-x-3 rounded-card text-left ${CARD_LOOK[selected === null ? 'selected' : 'other']} ${selected === null ? 'px-[11px] py-[5px]' : 'px-3 py-1.5'}`}
@@ -106,9 +111,10 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
           <span className="text-body font-medium">{NOT_IN_A_ROUTE}</span>
           {rest && <span className="text-meta text-muted">{rest}</span>}
         </button>
+        <div className="flex flex-wrap items-center gap-2">{tools}</div>
       </div>
       <ScrollRegion label="Flowchart" className="flex flex-auto overflow-x-auto p-5 max-[720px]:p-4">
-        <div className="relative m-auto shrink-0" style={{ width: chart.width, height: chart.height }}>
+        <div inert={isLocked} className="relative m-auto shrink-0" style={{ width: chart.width, height: chart.height }}>
           <svg aria-hidden="true" width={chart.width} height={chart.height} className="pointer-events-none absolute inset-0 overflow-visible">
             {[false, true].map((isOn) => (
               <marker key={String(isOn)} id={`${id}-${isOn}`} viewBox="0 0 6 8" refX="1" refY="4" markerWidth="6" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">

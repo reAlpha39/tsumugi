@@ -49,7 +49,7 @@ vi.mock('../components/reference/StyleGuideTab', async () => {
 vi.mock('../components/reference/GlossaryTab', () => ({ GlossaryTab: () => <div data-testid="glossary-tab" /> }))
 vi.mock('../components/reference/CharactersTab', () => ({ CharactersTab: () => <div data-testid="characters-tab" /> }))
 vi.mock('../components/reference/AuditTab', () => ({ AuditTab: () => <div data-testid="audit-tab" /> }))
-vi.mock('../components/reference/RoutesTab', () => ({ RoutesTab: () => <div data-testid="routes-tab" /> }))
+vi.mock('../components/reference/RoutesTab', () => ({ RoutesTab: () => <div data-testid="routes-tab"><h1>Routes</h1></div> })) // draws its own title
 
 function state(over: Partial<ReferenceState> = {}): ReferenceState {
   return referenceState({ tabs: { glossary: 4, characters: 0, style_guide: 1, audit: 3 }, accept_all: 2, reject_all: 2, ...over })

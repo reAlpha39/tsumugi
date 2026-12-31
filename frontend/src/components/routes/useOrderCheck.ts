@@ -4,17 +4,17 @@ import type { OrderCheck, StoryRoute } from '../../types'
 
 const POLL_MS = 2000
 
-/** `answers`: how many calls of the running check are done, null when none runs. `run` ends with the check's answer, or
+/** `begun`: when the running check began, null when none runs. `run` ends with the check's answer, or
  * with null after Stop. Leaving the page stops it: its calls would go on for minutes otherwise. */
 export function useOrderCheck(slug: string) {
-  const [answers, setAnswers] = useState<number | null>(null)
+  const [begun, setBegun] = useState<string | null>(null)
   const current = useRef<{ id: string | null; isStopped: boolean } | null>(null)
 
   const stop = useCallback(() => {
     const check = current.current
     if (!check || check.isStopped) return
     check.isStopped = true
-    setAnswers(null)
+    setBegun(null)
     if (check.id) stopOrderCheck(slug, check.id).catch(() => undefined)
   }, [slug])
 
@@ -23,7 +23,7 @@ export function useOrderCheck(slug: string) {
   const run = async (routes: StoryRoute[]): Promise<OrderCheck | null> => {
     const check: { id: string | null; isStopped: boolean } = { id: null, isStopped: false }
     current.current = check
-    setAnswers(0)
+    setBegun(new Date().toISOString())
     try {
       const { id } = await startOrderCheck(slug, routes)
       check.id = id
@@ -35,17 +35,16 @@ export function useOrderCheck(slug: string) {
         })
         if (check.isStopped) break
         if (state?.done) return state
-        if (state) setAnswers(state.answers)
         await new Promise((resolve) => setTimeout(resolve, POLL_MS))
       }
       return null
     } finally {
       if (current.current === check) {
         current.current = null
-        setAnswers(null)
+        setBegun(null)
       }
     }
   }
 
-  return { answers, run, stop }
+  return { begun, run, stop }
 }

@@ -141,20 +141,21 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
             showSuccess('Waiting proposals rejected.')
           }, 'Could not reject all proposals.')}
         />
-      ) : (
+      ) : view !== 'routes' && (
         <PageHead title={REFERENCE_PAGES.find(({ key }) => key === view)!.label}>
-          {view !== 'routes' && <ActivityPill slug={slug} view={view} state={state} />}
+          <ActivityPill slug={slug} view={view} state={state} />
         </PageHead>
       )}
 
-      {loadFailed && !state && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
+      {/* Routes draws its own title and shows nothing of the state. */}
+      {loadFailed && !state && view !== 'routes' && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
 
       {view === 'home' && !(loadFailed && !state) && <ReferenceHome key={slug} slug={slug} state={state} changeKey={changeKey} />}
       {view === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
       {view === 'characters' && <CharactersTab key={slug} {...tabProps} />}
       {view === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}
       {view === 'audit' && <AuditTab key={slug} {...tabProps} />}
-      {view === 'routes' && <RoutesTab key={slug} slug={slug} onDirtyChange={onDirtyChange} />}
+      {view === 'routes' && <RoutesTab key={slug} {...tabProps} />}
 
       {blocker.state === 'blocked' && (
         <UnsavedPrompt
