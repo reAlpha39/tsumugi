@@ -95,7 +95,7 @@ function runRoutesAnswer() {
     route('Aki', ['Common'], 123456, { review: 200, polish: 100, both: 250, blocks: true }),
     route('Haru', ['Common'], 98765, { blocks: true }),
     route('AkiHaruEpilogueCommonAkiHaruEpilogueCommonAkiHaruEpilogue', [], 654321),
-    ...Array.from({ length: 16 }, (_, i) => route(`Aki and Haru after the common days, part ${i + 1}`, [], 40000 + i)),
+    ...Array.from({ length: 17 }, (_, i) => route(`Aki and Haru after the common days, part ${i + 1}`, [], 40000 + i)),
     route('Epilogue', ['Aki', 'Haru'], 2500),
     route('Epilogue of Aki and Haru, after both of the common days', ['Aki', 'Haru', 'Common'], 1),
     route('Haru after the Epilogue', [], 0, { review: 1200, both: 1200 }),
@@ -2619,7 +2619,7 @@ test.describe('layout sweep', () => {
           await run.click()
           const dialog = page.getByRole('dialog', { name: 'Run pipeline' })
           const list = dialog.getByRole('region', { name: 'Routes' })
-          await expect(list.getByRole('checkbox')).toHaveCount(22) // 21 routes with lines left and the scripts in none
+          await expect(list.getByRole('checkbox')).toHaveCount(23) // 22 routes with lines left and the scripts in none
           if (width === 360) {
             const box = (await dialog.boundingBox())!
             for (const [got, want] of [[box.x, 0], [box.y, 0], [box.width, width], [box.height, 844]]) expect(Math.abs(got - want), `fills the phone at ${at}`).toBeLessThanOrEqual(1)
