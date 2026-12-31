@@ -2074,16 +2074,28 @@ test.describe('layout sweep', () => {
     }
   }
 
-  test('at 1280 x 600 the sidebar shows the current Reference page and keeps Settings in view', async ({ page }) => {
+  test('at 1280 x 600 the sidebar keeps the current Reference page in view when the run card arrives, and Settings stays', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.setViewportSize({ width: 1280, height: 600 })
+    let arrive!: () => void
+    const held = new Promise<void>(resolve => { arrive = resolve }) // the card must come after the page, as with a slow server
+    await page.route('**/api/projects/layout/jobs/latest', async route => {
+      await held
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), status: 'running', pausing: false, started_at: '2026-12-23T01:00:00Z', finished_at: null } })
+    })
     await page.goto('/p/layout/reference?tab=routes')
     const rail = page.getByRole('navigation', { name: 'Project' })
     const routes = rail.getByRole('link', { name: 'Routes' })
     await expect(routes).toHaveAttribute('aria-current', 'page')
     await expect(routes).toBeInViewport({ ratio: 0.99 })
+    const scrolled = () => routes.evaluate(el => el.closest('.overflow-y-auto')!.scrollTop)
+    expect(await scrolled(), 'the current item needs no scrolling yet').toBe(0)
+    arrive()
+    await expect(rail.getByRole('link').filter({ has: page.getByRole('progressbar', { name: 'Run progress' }) })).toBeInViewport({ ratio: 1 })
+    await expect.poll(scrolled, { message: 'the shorter list scrolls' }).toBeGreaterThan(0)
+    await expect(routes).toBeInViewport({ ratio: 0.99 })
     await expect(rail.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 })
-    expect(await routes.evaluate(el => { const list = el.closest('.overflow-y-auto')!; return list.scrollHeight - list.clientHeight }), 'the list is too long for the window').toBeGreaterThan(0)
   })
 
   test('reference: on a 390 px phone the drawer lists the five pages in one height', async ({ page }) => {
