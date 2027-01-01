@@ -68,10 +68,13 @@ test('without a story order it opens on Progress, and each heading sorts and tur
   expect(paths()).toEqual(['a_10', 'b_1', 'a_2'])
 })
 
-test('in story order it opens on Script', () => {
+test('in story order it opens on Script, and Progress then starts with the most first', async () => {
   render(ui([B, C, A], true))
   expect(paths()).toEqual(['a_2', 'b_1', 'a_10'])
   expect(heading('Script')).toHaveAttribute('aria-sort', 'ascending')
+  await sortBy('Progress')
+  expect(heading('Progress')).toHaveAttribute('aria-sort', 'descending')
+  expect(paths()).toEqual(['a_10', 'b_1', 'a_2'])
 })
 
 test('a new read keeps the sort and moves each row with its script, even with equal paths', async () => {
@@ -90,6 +93,17 @@ test('a script links to its lines, with its full path as the tooltip', () => {
   const link = screen.getByRole('link', { name: 'a_2' })
   expect(link).toHaveAttribute('href', '/p/s/lines?file=2')
   expect(link).toHaveAttribute('title', 'a_2')
+})
+
+test('the link stays in its row in WebKit, which takes a transform and not `relative` on a tr', () => {
+  render(ui([B]))
+  expect(row('a_2')).toHaveClass('[transform:translate(0)]')
+})
+
+test('the heading separates thousands in both counts, and a cut title reads in full on hover', () => {
+  render(ui(Array.from({ length: 1000 }, (_, i) => file(i + 1, `s_${i}`, 2))))
+  expect(screen.getByText('1,000 scripts, 2,000 lines')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Akari' })).toHaveAttribute('title', 'Akari')
 })
 
 test('no files show the empty text in place of the table', () => {
