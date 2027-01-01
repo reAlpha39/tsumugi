@@ -6,6 +6,7 @@ from contextlib import closing
 import pytest
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
+from app.qc import repair
 from app.qc.rules import apply_qc
 from app.translation import pipeline
 from app.translation.autofix import apply_fix, repair_hearts
@@ -74,6 +75,7 @@ def test_a_run_repairs_older_lines_before_it_asks_a_model(ctx_with_lines, make_j
         for line in lines[1:]:
             _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
         _prepared(db, by_code, '"Aah, great..."')
+        db.add(AiResponse(line_id=by_code, stage="review", author="x", action="kept"))
         _prepared(db, by_model, '"Ah, no."', source="「あっ❤　だめ」")
         _prepared(db, person, '"Aah."', status="reviewed")
     runner, reviewer = FakeRunner(), FakeReviewRunner()
@@ -93,6 +95,58 @@ def test_a_run_repairs_older_lines_before_it_asks_a_model(ctx_with_lines, make_j
             "Put the lost hearts back in 1 line"]
         assert db.get(Job, job_id).summary["autofix"]["selected"] == 1
     assert [i for request in runner.requests for i in request.line_ids] == [by_model]
+    assert by_code not in [i for request in reviewer.requests for i in request.line_ids]  # no Re-review for a heart
+
+
+def _files(client, slug, job_id):
+    return [(f["total"], f["processed"]) for f in client.get(f"/api/projects/{slug}/jobs/{job_id}").json()["files"]]
+
+
+@pytest.mark.parametrize(("model_lines", "expected"), [(0, [(2, 2)]), (1, [(3, 3)])])
+def test_repaired_lines_count_in_the_runs_files(client, ctx_with_lines, make_job_ctx, model_lines, expected):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
+        for line in lines[1:3]:
+            _prepared(db, line.id, '"Aah, great..."')
+        for line in lines[3:3 + model_lines]:
+            _prepared(db, line.id, '"Ah, no."', source="「あっ❤　だめ」")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    assert _files(client, ctx.slug, job_id) == expected
+
+
+def test_a_repair_keeps_flags_and_stays_in_the_scope_of_the_run(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    flag = {"stage": "review", "author": "x", "note": "who speaks?", "created_at": "2027-01-01T10:00:00Z"}
+    with ctx.Session() as db:
+        line = _prepared(db, lines[1].id, '"Aah, great..."')
+        line.flags = [flag]
+        db.commit()
+        assert repair_hearts(db, {"file_ids": [line.file_id + 1]}, None) == []
+        assert repair_hearts(db, {"file_ids": [line.file_id]}, None) == [line]
+        assert (line.status, line.flags, line.qc_status) == ("drafted", [flag], "clean")
+
+
+def test_a_repair_reads_the_project_once_for_all_lines(ctx_with_lines, monkeypatch):
+    """It holds the write lock meanwhile."""
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:4]:
+            _prepared(db, line.id, '"Aah, great..."')
+        monkeypatch.setattr(repair, "qc_env", lambda db: pytest.fail("built again for one line"))
+        assert len(repair_hearts(db, {}, None)) == 3
+
+
+def test_a_new_draft_is_not_judged_by_what_was_dismissed_on_the_old_one(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = _prepared(db, lines[1].id, '"Aah."')
+        line.qc_ignored = ["MISSING_HEART"]
+        db.commit()
+        _draft(db, line, Reply('"Aah, amazing..."', None))
+        assert (line.translation, line.qc_status) == ('"Aah, amazing...❤"', "clean")
 
 
 def test_a_run_with_no_lost_heart_says_nothing(ctx_with_lines, make_job_ctx):

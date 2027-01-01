@@ -23,6 +23,7 @@ def test_hearts_at_the_end_go_to_the_end(source, text, expected):
     ("「あっ❤　だめ！」", '"Ah! No!"', '"Ah!❤ No!"'),
     ("「あっ❤　んっ❤❤　いい……❤」", '"Ah! Mm. So good..."', '"Ah!❤ Mm.❤❤ So good...❤"'),
     ("すき❤もっと。", "I love it. More.", "I love it.❤ More."),
+    ("「先生❤　だめです！」", '"Dr. Tanaka! Mrs. Sato, no!"', '"Dr. Tanaka!❤ Mrs. Sato, no!"'),
     # A pause inside a sentence is not its end: two sentences in both languages.
     ("「あ……いい❤　もっと」", '"Ah... so good. More."', '"Ah... so good.❤ More."'),
 ])
@@ -33,6 +34,7 @@ def test_hearts_inside_go_after_the_same_sentence(source, text, expected):
 @pytest.mark.parametrize(("source", "text"), [
     ("「あっ❤　だめ」", '"Ah, no."'),  # one sentence for two
     ("「あっ❤　だめ」", '"Ah. No. Stop."'),
+    ("「先生❤　だめです！」", '"Mr. Tanaka, no!"'),  # the stop of a title ends no sentence
     ("「❤だめ」", '"No."'),  # before the text
     ("「あっ❤」", '"Ah[font color=red]..."'),  # a code inside: the heart may need the font before or after it
     ("「あっ❤」", '"Ah..."[font face=user]'),

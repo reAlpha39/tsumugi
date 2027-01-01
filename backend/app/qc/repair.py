@@ -10,14 +10,15 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import effective_config
 from app.qc.address import line_issues
 from app.qc.punctuation import _TAG, with_dialogue_quotes
-from app.qc.rules import glossary_source, qc_env
+from app.qc.rules import QcEnv, glossary_source, qc_env
 from app.wrap import visible_text
 
 _CLOSING = re.compile(r'[」』）)"”\s]*$')
 _LAST_HEARTS = re.compile("[❤♥♡\ufe0f]+$")
 _SENTENCE_JP = re.compile(r"[^。！？!?\s❤♥♡]+[。！？!?\s❤♥♡\ufe0f]*")
-# A stop ends a sentence only before a capital, so the pause of "Ah... so good" does not.
-_SENTENCE_EN = re.compile(r".*?[.!?…]+(?=\s+[^a-z\s]|\s*$)\s*|.+$", re.S)
+# A stop ends a sentence only before a capital, so the pause of "Ah... so good" does not, nor does a title's ("Mr. Sato").
+_TITLES = "".join(rf"(?<!\b{title})" for title in ("Mr", "Mrs", "Ms", "Dr", "St"))
+_SENTENCE_EN = re.compile(rf".*?{_TITLES}[.!?…]+(?=\s+[^a-z\s]|\s*$)\s*|.+$", re.S)
 
 
 def _hearts(text: str) -> str:
@@ -49,12 +50,12 @@ def put_hearts(source: str, text: str) -> str | None:
     return text[:codes] + "".join(_with(en, _hearts(jp)) for jp, en in zip(wanted, sentences)) + text[close:]
 
 
-def with_hearts(db: Session, line: Line, text: str, config: ParserConfig) -> str:
+def with_hearts(db: Session, line: Line, text: str, config: ParserConfig, env: QcEnv | None = None) -> str:
     """`text` with the hearts it lost against the line's Japanese. Unchanged when it kept any (a model has to say where the
     rest go), when their place is not certain, and when QC would not ask for them or finds another issue once they are in."""
     if not HEART.search(line.source_raw) or HEART.search(text):
         return text
-    env = qc_env(db)
+    env = env or qc_env(db)
     source = glossary_source(line.source_raw, effective_config(config, engine=env.engine, line_type=line.line_type))
     candidate = put_hearts(source or "", text)
     if candidate is None:

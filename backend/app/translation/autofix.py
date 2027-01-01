@@ -72,16 +72,16 @@ def select_autofix_lines(db: Session, scope: dict, *, retry_tried: bool = False)
     return lines, skipped
 
 
-def repair_hearts(db: Session, scope: dict, job_id: int) -> list[int]:
+def repair_hearts(db: Session, scope: dict, job_id: int | None) -> list[Line]:
     """Puts hearts back into the drafted lines QC found without theirs, before a model is asked about them. Saved as a
-    rule's work, which no later stage has to read again. Returns the lines changed. The caller commits."""
+    rule's work, which needs no Re-review. Returns the lines changed. The caller commits."""
     config = parser_config(db.query(Project).one())
     env = qc_env(db)
-    changed: list[int] = []
+    changed: list[Line] = []
     for line in select_autofix_lines(db, scope, retry_tried=True)[0]:
         if all(issue["rule"] != MISSING_HEART for issue in line.qc_issues or []):
             continue
-        text = with_hearts(db, line, line.translation, config)
+        text = with_hearts(db, line, line.translation, config, env)
         if text == line.translation:
             continue
         revision = Revision(line_id=line.id, stage="qc", author="rule", job_id=job_id, text=text)
@@ -91,7 +91,7 @@ def repair_hearts(db: Session, scope: dict, job_id: int) -> list[int]:
         apply_qc(line, config, env=env)
         db.add(AiResponse(line_id=line.id, job_id=job_id, stage="qc", author="rule", action="fixed",
                           note="Put back the hearts of the Japanese", revision_id=revision.id))
-        changed.append(line.id)
+        changed.append(line)
     return changed
 
 

@@ -258,6 +258,7 @@ def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
     masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
+    line.qc_ignored = []  # what was dismissed on the old text says nothing about this one
     text = repaired(db, line, unmask(reply.text, masked), config)  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
@@ -266,7 +267,6 @@ def save_translation(
     line.translation = text
     line.status = "drafted"
     line.flags = [f for f in (line.flags or []) if f.get("stage") not in AGENT_FLAG_STAGES]
-    line.qc_ignored = []
     apply_qc(line, config)
     db.add(
         AiResponse(
@@ -2465,6 +2465,20 @@ def _report_copies(db: Session, job: Job, copied: Copied) -> None:
         job.log = [*job.log, {"line_ids": copied.missing, "error": NOT_COPIED}]  # one entry: Logs counts entries
 
 
+def _put_hearts_back(db: Session, job: Job) -> None:
+    """Repairs the lost hearts code can place. The lines count in the run's files like any other it worked on."""
+    answered = set(db.scalars(select(AiResponse.line_id).where(AiResponse.job_id == job.id)))
+    lines = repair_hearts(db, job.scope, job.id)
+    if not lines:
+        return
+    new = Counter(line.file_id for line in lines if line.id not in answered)
+    paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(new)).all())
+    files = Counter(job.summary.get("files", {})) + Counter({paths[file_id]: count for file_id, count in new.items()})
+    job.summary = {**job.summary, "files": dict(files)}
+    record(db, job.id, "qc", "qc", f"Put the lost hearts back in {len(lines)} {'line' if len(lines) == 1 else 'lines'}",
+           line_ids=[line.id for line in lines])
+
+
 def _finish_pipeline(
     db: Session,
     job: Job,
@@ -2801,9 +2815,8 @@ def run_pipeline(
 
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a person's edit cannot land between reading a line and writing its hearts
-            if due("autofix") and job.status != "cancelled" and (hearts := repair_hearts(db, job.scope, job_id)):
-                record(db, job_id, "qc", "qc", f"Put the lost hearts back in {len(hearts)} {'line' if len(hearts) == 1 else 'lines'}",
-                       line_ids=hearts)
+            if due("autofix") and job.status != "cancelled":
+                _put_hearts_back(db, job)
             db.commit()
             autofix_lines = select_autofix_lines(db, job.scope)[0] if due("autofix") else []
 
