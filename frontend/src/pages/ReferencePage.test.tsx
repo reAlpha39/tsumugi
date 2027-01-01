@@ -7,7 +7,7 @@ import { AssistantContext, useAssistant } from '../components/assistant/assistan
 import { REFERENCE_PAGES } from '../components/reference/referencePages'
 import { referencePath } from '../components/reference/referenceUrl'
 import * as api from '../services/api'
-import { prepareJob, referenceState } from '../test/factories'
+import { prepareJob, referenceHome, referenceState } from '../test/factories'
 import type { ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
 import { findToast, mountToaster, toastTone } from '../test/toast'
@@ -94,6 +94,7 @@ describe('ReferencePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     serveWaiting()
+    vi.spyOn(api, 'getReferenceHome').mockResolvedValue(referenceHome())
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -197,7 +198,7 @@ describe('ReferencePage', () => {
   test('Reference has its cards, with their titles while the state loads, and no other page has them', async () => {
     vi.spyOn(api, 'getReferenceState').mockReturnValue(new Promise(() => {}))
     renderPage()
-    expect(cardTitles()).toEqual(['Waiting for you', 'Last Reference run', 'Last term audit', 'In use now'])
+    expect(cardTitles()).toEqual(['Decisions', 'In use now', 'Last Reference run', 'Last term audit', 'Missing details'])
     await goTo('Glossary')
     expect(cardTitles()).toEqual([])
   })
@@ -278,7 +279,7 @@ describe('ReferencePage', () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
     const reads = vi.mocked(api.getPendingForms)
     renderPage()
-    await screen.findByRole('heading', { name: 'Waiting for you 8' })
+    await screen.findByRole('button', { name: 'Accept 2 waiting' })
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
 
     vi.spyOn(api, 'acceptAllProposals').mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ accepted: 0, skipped: 2 } as never)

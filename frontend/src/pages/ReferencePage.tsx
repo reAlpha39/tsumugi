@@ -116,9 +116,9 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
 
   const tabProps = { slug, reloadKey, onChanged, onDirtyChange }
 
-  // Reference itself scrolls with the window's main area; the five pages fill it and scroll inside.
+  // Every page fills the window and scrolls inside; under 1000 px of width Reference itself scrolls with the window's main area.
   return (
-    <div className={`flex flex-col gap-3.5 p-5 max-[720px]:p-4 ${view === 'home' ? 'min-h-full' : 'h-full min-h-0'}`}>
+    <div className={`flex h-full min-h-0 flex-col gap-3.5 p-5 max-[720px]:p-4 ${view === 'home' ? 'max-[1000px]:h-auto max-[1000px]:min-h-full' : ''}`}>
       {view === 'home' ? (
         <ReferenceHeader
           slug={slug}
