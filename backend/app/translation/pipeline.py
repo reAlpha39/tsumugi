@@ -109,7 +109,7 @@ from app.translation.rereview_check import (
 from app.translation.response_schemas import translation_item, typed
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, stable_chars
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
-from app.translation.route_select import route_line_ids, settled_in_run, unread_route_lines
+from app.translation.route_select import route_line_ids, select_route_lines, settled_in_run, unread_route_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
     ApiRunner,
@@ -297,6 +297,8 @@ def _keep_blank_sources(db: Session, job: Job, lines: list[Line]) -> None:
             line.status = "accepted"
         db.add(AiResponse(line_id=line.id, job_id=job.id, stage="draft", author="rule", action="kept",
                           note="The source holds no text; kept as it is.", revision_id=revision.id))
+    if accepted := sum(line.status == "accepted" for line in lines):  # the end of the run adds to it
+        job.summary = {**job.summary, "accepted": job.summary.get("accepted", 0) + accepted}
     if lines:
         count = "1 line" if len(lines) == 1 else f"{len(lines)} lines"
         record(db, job.id, job.stage, "info", f"Kept {count} whose source holds no text ({_ids([l.id for l in lines])})",
@@ -1786,14 +1788,23 @@ def _left_to_do(job: Job, stage: str, lines: list[Line], continued: _Continued |
     return left
 
 
+def _last_answer(db: Session) -> int:
+    return db.query(func.max(AiResponse.id)).scalar() or 0
+
+
 def _stage_files(
-    db: Session, job: Job, key: str, lines: list[Line], paths: dict[int, str], continued: _Continued | None = None
+    db: Session, job: Job, key: str, lines: list[Line], paths: dict[int, str], continued: _Continued | None = None,
+    *, after: int | None = None,
 ) -> dict:
     """The stage's lines per file, and the last answer before it, so the Pipeline page's Files list counts each
     file's progress through the stage that is running (the stages run one after another). `stage_starts` keeps
     every stage's start, so the strip can tell Re-review's answers (saved as `review`) from first Review's.
-    `stage_order` starts empty, which is story order; `_longest_first` fills it."""
-    after = continued.start if continued else db.query(func.max(AiResponse.id)).scalar() or 0
+    `stage_order` starts empty, which is story order; `_longest_first` fills it. `after` is for a stage that has
+    written answers before this call."""
+    if continued:
+        after = continued.start
+    elif after is None:
+        after = _last_answer(db)
     answered = continued.answered.values() if continued else ()
     return {
         "stage_files": dict(Counter(paths[file_id] for file_id in (*answered, *(line.file_id for line in lines)))),
@@ -2091,10 +2102,10 @@ def _start(
             )
         elif stage == "draft":
             lines, skipped = select_lines(db, job)
+            before_blanks = _last_answer(db)
             # a blank source kept by an earlier run is left alone, so a redraft writes no new History entry
-            _keep_blank_sources(
-                db, job, [line for line in lines if blank_source(line.source_raw) and line.translation != line.source_raw]
-            )
+            blanks = [line for line in lines if blank_source(line.source_raw) and line.translation != line.source_raw]
+            _keep_blank_sources(db, job, blanks)
             lines = [line for line in lines if not blank_source(line.source_raw)]
             continued = _continued(db, job, "draft")
             lines = _left_to_do(job, stage, lines, continued)
@@ -2108,7 +2119,9 @@ def _start(
                 record(db, job_id, job.stage, "info", f"Held {lines_word} the first copy's English when the run ends")
             start_index = (job.chunks_total or 0) + 1
             job.chunks_total = (job.chunks_total or 0) + len(chunks)
-            stage_files = _stage_files(db, job, "draft", lines, paths, continued)
+            # a continued Draft finds the blanks among its answers
+            drafted = lines if continued else [*blanks, *lines]
+            stage_files = _stage_files(db, job, "draft", drafted, paths, continued, after=before_blanks)
             job.summary = {
                 **job.summary,
                 "files": stage_files["stage_files"],
@@ -2450,13 +2463,23 @@ def _held_spots(held: dict[int, HeldLine]) -> set[tuple[int, int]]:
     return {(line.file_id, line.ordinal) for line in held.values()}
 
 
-def _copy_held(db: Session, job: Job) -> tuple[Copied, dict[str, int]]:
-    """Copies the held lines; returns what was done and the copies per file."""
-    held = _held(db, job)
-    copied = copy_repeats(db, job.id, held)
-    per_file = Counter(held[line_id].file_id for line_id in copied.line_ids)
-    paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(per_file)).all())
-    return copied, {paths[file_id]: count for file_id, count in per_file.items()}
+def _files_of_finished_run(db: Session, job: Job) -> dict[str, int]:
+    """The lines of a finished run per file, each once: those it answered, those it failed on, and those its log names
+    as left by Read-through that still need work. Counted from what happened, because the lines a stage has can change
+    between a Stop and Continue. A halted run keeps the sum of its stages: it has lines that no call has reached yet."""
+    ids = set(db.scalars(select(AiResponse.line_id).where(AiResponse.job_id == job.id)))
+    ids.update(line_id for entry in job.log if entry["error"] != NOT_COPIED for line_id in entry["line_ids"])
+    told = db.scalars(select(JobEvent.line_ids).where(JobEvent.job_id == job.id, JobEvent.stage == "route_review"))
+    if left := {line_id for line_ids in told for line_id in line_ids} - ids:
+        ids.update(line.id for line in select_route_lines(db, job)[0] if line.id in left)
+    rows = (
+        db.query(ScriptFile.relative_path, func.count(Line.id))
+        .join(Line, Line.file_id == ScriptFile.id)
+        .filter(line_id_in(ids, "worked_on_ids"))
+        .group_by(ScriptFile.id)
+        .order_by(ScriptFile.id)
+    )
+    return {path: count for path, count in rows}
 
 
 def _report_copies(db: Session, job: Job, copied: Copied) -> None:
@@ -2508,15 +2531,12 @@ def _finish_pipeline(
         require_polished=require_polished,
         route_ids=route_ids,
     )
-    copied, copied_files = Copied([], 0, []), {}
-    if outcome != "failed":
-        copied, copied_files = _copy_held(db, job)
+    is_halted = outcome == "failed"
+    copied = Copied([], 0, []) if is_halted else copy_repeats(db, job.id, _held(db, job))
     # a run that halted in Auto-fix or Escalate accepted lines before it was continued
     summary_updates: dict[str, Any] = {"accepted": accepted + copied.accepted + job.summary.get("accepted", 0)}
-    if copied_files:
-        files = Counter(job.summary.get("files", {}))
-        files.update(copied_files)
-        summary_updates["files"] = dict(files)
+    if not is_halted:
+        summary_updates["files"] = _files_of_finished_run(db, job)
     unreviewed = 0
     if require_reviewed or route_ids:
         unreviewed_query = db.query(func.count(Line.id)).filter(

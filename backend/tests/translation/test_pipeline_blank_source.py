@@ -1,6 +1,8 @@
 """A line whose source holds no text (a blank message box) is kept as it is, never sent to a runner."""
 
+from app.api.jobs import job_out
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
+from app.run_strip import strip_stages
 from app.translation.pipeline import run_job, run_pipeline
 from tests.fakes import FakeRunner
 
@@ -29,8 +31,14 @@ def test_draft_keeps_a_blank_source_and_never_sends_it(ctx_with_lines, make_job_
         assert (rev.stage, rev.author, rev.text, rev.job_id) == ("draft", "rule", "　", job_id)
         resp = db.query(AiResponse).filter_by(line_id=blank_id).one()
         assert (resp.action, resp.revision_id, resp.job_id) == ("kept", rev.id, job_id)
-        assert db.get(Job, job_id).status == "done"
+        job = db.get(Job, job_id)
+        assert job.status == "done"
         assert db.query(JobEvent).filter_by(job_id=job_id, kind="failed").count() == 0
+        # the line is part of the run's figures like any other: 6 drafted, 1 approved before, 1 kept
+        assert job.summary["files"] == {"scenario/first.ks": 7} and job.summary["draft"]["selected"] == 7
+        assert job.summary["accepted"] == db.query(Line).filter_by(status="accepted").count()
+        assert [(f["total"], f["processed"]) for f in job_out(db, job, ctx.slug)["files"]] == [(7, 7)]
+        assert [(s["done"], s["total"]) for s in strip_stages(db, job) if s["key"] == "draft"] == [(7, 7)]
 
 
 def test_a_draft_of_only_blank_sources_makes_no_call(ctx_with_lines, make_job_ctx):
