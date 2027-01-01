@@ -70,7 +70,7 @@ def test_an_import_that_finds_the_heart_reports_the_lines_that_lost_theirs(clien
 
     _reimport(client, tmp_path, slug, scene)
 
-    assert _lines(db_for, slug) == {0: ("drafted", "warning", ["MISSING_HEART"]), 1: ("accepted", "clean", [])}
+    assert _lines(db_for, slug) == {0: ("drafted", "warning", ["MISSING_SYMBOL"]), 1: ("accepted", "clean", [])}
 
 
 def test_a_symbol_the_game_no_longer_uses_is_refused_again(client, db_for, tmp_path):

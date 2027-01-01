@@ -84,5 +84,5 @@ def test_a_heart_that_brings_another_issue_stays_out(imported_lines, db):
 
 
 def test_a_dismissed_warning_puts_nothing_back(imported_lines, db):
-    line = _line(db, "すごい♥", qc_ignored=["MISSING_HEART"])
+    line = _line(db, "すごい♥", qc_ignored=["MISSING_SYMBOL"])
     assert with_hearts(db, line, "Amazing", SAMPLE_CONFIG) == "Amazing"

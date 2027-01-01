@@ -155,7 +155,7 @@ def test_a_copy_gets_the_heart_its_first_copy_lacks_when_the_place_is_certain(db
 
 
 def test_a_copy_goes_without_a_heart_a_person_dismissed(db, make_job):
-    first = {"source_raw": "「あっ❤」", "status": "accepted", "translation": "Ah.", "qc_ignored": ["MISSING_HEART"]}
+    first = {"source_raw": "「あっ❤」", "status": "accepted", "translation": "Ah.", "qc_ignored": ["MISSING_SYMBOL"]}
     _, copy = pair(db, first, {"source_raw": "「あっ❤」"})
     copied(db, make_job)
     assert (copy.translation, copy.status) == ("Ah.", "accepted")

@@ -16,7 +16,7 @@ from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.address import line_issues
-from app.qc.rules import BOX_OVERFLOW, MISSING_HEART, TAG_PRESERVATION, apply_qc, qc_env, qc_label
+from app.qc.rules import BOX_OVERFLOW, MISSING_SYMBOL, TAG_PRESERVATION, apply_qc, qc_env, qc_label
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.earlier import restore_block, restores
 from app.translation.explicit import is_explicit
@@ -79,7 +79,7 @@ def repair_hearts(db: Session, scope: dict, job_id: int | None) -> list[Line]:
     env = qc_env(db)
     changed: list[Line] = []
     for line in select_autofix_lines(db, scope, retry_tried=True)[0]:
-        if all(issue["rule"] != MISSING_HEART for issue in line.qc_issues or []):
+        if all(issue["rule"] != MISSING_SYMBOL for issue in line.qc_issues or []):
             continue
         text = with_hearts(db, line, line.translation, config, env)
         if text == line.translation:
@@ -136,7 +136,7 @@ def is_progress(old: list[dict], new: list[dict]) -> bool:
     """True if the new issues are a strict sub-multiset of the old ones. A lost heart does not count against a rewrite that
     clears the last error: a line with an error stays Japanese in the game, one without a heart does not."""
     if _has_error(old) and not _has_error(new):
-        new = [issue for issue in new if issue["rule"] != MISSING_HEART]
+        new = [issue for issue in new if issue["rule"] != MISSING_SYMBOL]
     old_ids, new_ids = issue_ids(old), issue_ids(new)
     return new_ids <= old_ids and new_ids != old_ids
 
@@ -258,7 +258,7 @@ def _was_restored(db: Session, line: Line, candidate: str) -> bool:
 
 def _overflows_only(issues: list[dict]) -> bool:
     """Too long and nothing else, a lost heart aside: shortening is what drops one."""
-    return {issue["rule"] for issue in issues} - {MISSING_HEART} == {BOX_OVERFLOW}
+    return {issue["rule"] for issue in issues} - {MISSING_SYMBOL} == {BOX_OVERFLOW}
 
 
 def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfig) -> dict | None:

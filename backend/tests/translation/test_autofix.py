@@ -10,7 +10,7 @@ from app.qc.rules import (
     BOX_OVERFLOW,
     GLOSSARY_CONSISTENCY,
     JP_PUNCTUATION,
-    MISSING_HEART,
+    MISSING_SYMBOL,
     TAG_PRESERVATION,
     apply_qc,
     qc_env,
@@ -761,7 +761,7 @@ def test_autofix_puts_lost_hearts_back(ctx_with_lines):
 
         assert fix('"Aah...❤ Mm."').action == "kept"  # one of two is still a lost heart
         fixed = fix('"Aah...❤ Mm❤"')
-        assert (fixed.action, fixed.cleared, line.qc_status) == ("fixed", ["Missing heart"], "clean")
+        assert (fixed.action, fixed.cleared, line.qc_status) == ("fixed", ["Missing symbol"], "clean")
 
 
 def _issue(rule, severity="warning"):
@@ -770,7 +770,7 @@ def _issue(rule, severity="warning"):
 
 def test_a_lost_heart_does_not_hold_back_a_fix_that_clears_the_last_error():
     """An error keeps the whole line Japanese in the game; a lost heart does not."""
-    error, heart = _issue(BOX_OVERFLOW, "error"), _issue(MISSING_HEART)
+    error, heart = _issue(BOX_OVERFLOW, "error"), _issue(MISSING_SYMBOL)
     assert is_progress([error], [heart])
     assert not is_progress([_issue(BOX_OVERFLOW)], [heart])  # one warning for another
     assert not is_progress([error], [error, heart])
@@ -793,7 +793,7 @@ def test_a_shorter_line_without_its_heart_is_saved_where_overflow_stops_the_game
         fixed = apply_fix(db, line, Reply(text="Aah... amazing now!", note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
 
         assert line.translation == "Aah... amazing now!"
-        assert (fixed.action, fixed.cleared, fixed.remaining) == ("fixed", ["Too long for box"], ["Missing heart"])
+        assert (fixed.action, fixed.cleared, fixed.remaining) == ("fixed", ["Too long for box"], ["Missing symbol"])
         assert line.qc_status == "warning"  # the heart is still reported
 
 

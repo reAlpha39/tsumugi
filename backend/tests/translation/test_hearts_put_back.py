@@ -162,7 +162,7 @@ def test_a_new_draft_is_not_judged_by_what_was_dismissed_on_the_old_one(ctx_with
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         line = _prepared(db, lines[1].id, '"Aah."')
-        line.qc_ignored = ["MISSING_HEART"]
+        line.qc_ignored = ["MISSING_SYMBOL"]
         db.commit()
         _draft(db, line, Reply('"Aah, amazing..."', None))
         assert (line.translation, line.qc_status) == ('"Aah, amazing...❤"', "clean")

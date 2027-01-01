@@ -26,7 +26,7 @@ TAG_PRESERVATION = "TAG_PRESERVATION"
 EMPTY_TRANSLATION = "EMPTY_TRANSLATION"
 RESIDUAL_JAPANESE = "RESIDUAL_JAPANESE"
 JP_PUNCTUATION = "JP_PUNCTUATION"
-MISSING_HEART = "MISSING_HEART"
+MISSING_SYMBOL = "MISSING_SYMBOL"
 BOX_OVERFLOW = "BOX_OVERFLOW"
 GLOSSARY_CONSISTENCY = "GLOSSARY_CONSISTENCY"
 ENCODING = "ENCODING"
@@ -152,7 +152,7 @@ def _heart_issues(source_raw: str, translation: str, config: ParserConfig, env: 
     else:
         kept = not (env.cp932 and unstorable("".join(want), env.symbols))
     message = f"Missing {want[0]}: {len(want)} in the Japanese, {len(got)} in the English"
-    return [Issue(MISSING_HEART, message, "warning")] if kept else []
+    return [Issue(MISSING_SYMBOL, message, "warning")] if kept else []
 
 
 def glossary_source(source_raw: str, config: ParserConfig) -> str | None:
@@ -218,7 +218,7 @@ def run_qc(
                 )
             )
 
-    if MISSING_HEART not in ignored:
+    if MISSING_SYMBOL not in ignored:
         issues += _heart_issues(source_raw, translation, config, env, line_type)
 
     width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
@@ -294,8 +294,8 @@ def qc_label(issue: dict) -> str:
         return "Japanese left"
     if rule == JP_PUNCTUATION:
         return "Punctuation"
-    if rule == MISSING_HEART:
-        return "Missing heart"
+    if rule == MISSING_SYMBOL:
+        return "Missing symbol"
     if rule == BOX_OVERFLOW:
         return "Too long for box"
     if rule == GLOSSARY_CONSISTENCY:

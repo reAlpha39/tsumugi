@@ -944,5 +944,5 @@ def test_a_rewrite_that_drops_a_heart_is_not_applied(ctx_with_lines):
         outcome = _rewrite(db, line, text='"Ahh, no."')  # one sentence for two: code cannot place the heart
 
         assert (outcome.action, line.translation) == ("kept", '"Aah...❤ no."')
-        assert outcome.note == "QC: would add Missing heart (MISSING_HEART)"
+        assert outcome.note == "QC: would add Missing symbol (MISSING_SYMBOL)"
         assert _rewrite(db, line, text='"Ahh...❤ no."').action == "rewrote"

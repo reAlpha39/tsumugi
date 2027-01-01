@@ -453,4 +453,4 @@ def test_a_rewrite_that_clears_the_last_error_may_lose_a_heart(ctx_with_lines, f
         outcome = _apply(db, line, job, _reply("rewrite", "[[T0]]Shirou, get down!"))
 
         assert (outcome.action, line.translation) == ("rewrote", SEL)
-        assert [i["rule"] for i in line.qc_issues] == ["MISSING_HEART"]
+        assert [i["rule"] for i in line.qc_issues] == ["MISSING_SYMBOL"]
