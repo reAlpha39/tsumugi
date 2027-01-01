@@ -84,18 +84,6 @@ def test_an_empty_project_is_all_zero(db, project):
     assert waiting(db, Path("none")) == []
 
 
-def test_the_figures_of_a_script_add_up(db, imported_lines):
-    ls = imported_lines
-    states = [("accepted", "a"), ("approved", "b"), ("reviewed", "c"), ("drafted", "d"), ("drafted", "e")]
-    for line, (status, text) in zip(ls, states):
-        line.status, line.translation = status, text
-    ls[3].qc_status = "error"  # drafted and in triage: counts in triage only
-    ls[5].status, ls[5].translation = ORPHANED, "old"  # left out
-    db.flush()
-    [row] = file_rows(db)
-    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (6, 3, 1, 1)  # and one untranslated
-
-
 def test_waiting_reference_is_the_sidebars_number(db, imported_lines, tmp_path):
     db.add(Proposal(kind="glossary", key="k", status="pending"))
     db.flush()

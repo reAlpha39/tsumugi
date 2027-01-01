@@ -18,20 +18,15 @@ from app.translation.events import event_figures
 _LIVE = Line.status != ORPHANED
 
 
-# The status behind each segment; a line in triage is in triage only, whatever its status.
-_STATUS = {"accepted": "accepted", "approved": "approved", "edited": "reviewed", "drafted": "drafted",
-           "untranslated": "untranslated"}
+# The segment of each status; a line in triage is in triage only, whatever its status.
+_SEGMENT = {"accepted": "done", "approved": "done", "reviewed": "done", "drafted": "drafted"}
 
 
 def _segment(db: Session) -> ColumnElement[str | None]:
     """The one segment a line counts in; group by its name, "segment". A CASE asks the Triage rule once per line, but a
     filter for each status, or the CASE itself in GROUP BY, asks it again, which took SQLite 3.50 ten times as long."""
-    by_status = [(Line.status == status, name) for name, status in _STATUS.items()]
+    by_status = [(Line.status == status, name) for status, name in _SEGMENT.items()]
     return case((needs_you_filter(db), "triage"), *by_status).label("segment")
-
-
-def _done(counts: dict[str | None, int]) -> int:
-    return sum(counts.get(name, 0) for name in ("accepted", "approved", "edited"))
 
 
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
@@ -78,7 +73,7 @@ def file_rows(db: Session) -> list[dict]:
     for file_id, name, n in db.execute(query):
         by_file[file_id][name] = n
     rows = [
-        {"id": fid, "path": path, "lines": sum(by_file[fid].values()), "done": _done(by_file[fid]),
+        {"id": fid, "path": path, "lines": sum(by_file[fid].values()), "done": by_file[fid].get("done", 0),
          "drafted": by_file[fid].get("drafted", 0), "triage": by_file[fid].get("triage", 0)}
         for fid, path in db.execute(select(ScriptFile.id, ScriptFile.relative_path))
     ]
