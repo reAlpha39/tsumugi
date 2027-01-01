@@ -9,7 +9,7 @@ from app.run_strip import strip_stages
 from app.translation.pipeline import run_job, run_pipeline
 from app.translation.runners import Reply, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
-from tests.fakes import FakeFluencyRunner, FakeReviewRunner, FakeRunner
+from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner, FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -435,6 +435,27 @@ def test_distinct_line_counting_in_files_summary_across_stages(ctx_with_lines, m
         job = db.get(Job, job_id)
         # target_id already has an AiResponse from review, so autofix must not double-count it
         assert job.summary["files"][path] == 1
+
+
+def test_a_line_whose_review_failed_counts_once_when_escalate_takes_it(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    with ctx.Session() as db:
+        for line in db.query(Line).filter(Line.id != target):
+            line.status, line.translation = "accepted", "Accepted text"
+        line = db.get(Line, target)
+        line.status, line.translation = "drafted", "Too long text " * 20
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    failing = FakeReviewRunner(fail=lambda request, n: "invalid")
+    run_job(ctx, job_id, failing, finish=False, stage="review", sleep=lambda s: None)
+    escalate = FakeEscalateRunner()
+    run_job(ctx, job_id, escalate, finish=False, stage="escalate", sleep=lambda s: None)
+
+    assert failing.requests and [i for request in escalate.requests for i in request.line_ids] == [target]
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).summary["files"] == {"scenario/first.ks": 1}
 
 
 def test_each_stage_records_its_lines_per_file_and_where_its_answers_start(ctx_with_lines, make_job_ctx):

@@ -1803,6 +1803,15 @@ def _stage_files(
     }
 
 
+def _counted(db: Session, job: Job) -> set[int]:
+    """The lines that an earlier stage of the run already added to its files. An answer alone does not tell: a failed
+    call leaves a line without one, and so does Read-through when a route has too few lines for a session."""
+    answered = db.scalars(select(AiResponse.line_id).where(AiResponse.job_id == job.id))
+    failed = (line_id for entry in job.log for line_id in entry["line_ids"])
+    offered = route_line_ids(db, job) if "route_review" in job.summary.get("stage_starts", {}) else ()
+    return {*answered, *failed, *offered}
+
+
 def _prepare_pipeline_stage(
     db: Session,
     job: Job,
@@ -1825,13 +1834,9 @@ def _prepare_pipeline_stage(
     job.chunks_total = new_chunks_total
     record(db, job.id, stage, f"{stage}_queued", queued_message)
 
-    already_counted = set(
-        db.scalars(
-            select(AiResponse.line_id).where(AiResponse.job_id == job.id)
-        ).all()
-    )
     # a continued stage's lines were counted when it first started
-    new_lines = [] if continued else [line for line in lines if line.id not in already_counted]
+    counted = frozenset() if continued else _counted(db, job)
+    new_lines = [] if continued else [line for line in lines if line.id not in counted]
     files_summary = dict(job.summary.get("files", {}))
     for path, count in Counter(paths[line.file_id] for line in new_lines).items():
         files_summary[path] = files_summary.get(path, 0) + count
@@ -2467,17 +2472,17 @@ def _report_copies(db: Session, job: Job, copied: Copied) -> None:
 
 def _put_hearts_back(db: Session, job: Job) -> None:
     """Repairs the lost hearts code can place. The lines count in the run's files like any other it worked on."""
-    answered = select(AiResponse.line_id).where(AiResponse.job_id == job.id)
-    before = set(db.scalars(answered))
+    counted = _counted(db, job)
     lines = repair_hearts(db, job.scope, job.id)
     if not lines:
         return
-    new = Counter(line.file_id for line in lines if line.id not in before)
+    new = Counter(line.file_id for line in lines if line.id not in counted)
     paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(new)).all())
     files = dict(job.summary.get("files", {}))
     for file_id, count in new.items():
         total = files.get(paths[file_id], 0)
         if job.summary.get("continue_from") == "autofix":  # it counted its lines when it first started, maybe these too
+            answered = select(AiResponse.line_id).where(AiResponse.job_id == job.id)
             done = db.query(func.count(Line.id)).filter(Line.file_id == file_id, Line.id.in_(answered)).scalar()
             files[paths[file_id]] = max(total, done)
         else:
