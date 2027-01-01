@@ -8,6 +8,7 @@ export interface ScrollRegionProps {
   innerRef?: Ref<HTMLDivElement>
   style?: CSSProperties
   'aria-live'?: 'polite' | 'assertive'
+  'data-layout-scroll'?: boolean // it is meant to scroll sideways; the layout sweep of the browser tests reads this
 }
 
 export function ScrollRegion({
@@ -18,12 +19,14 @@ export function ScrollRegion({
   innerRef,
   style,
   'aria-live': ariaLive,
+  'data-layout-scroll': layoutScroll,
 }: ScrollRegionProps): JSX.Element {
   return (
     <div
       role="region"
       aria-label={label}
       aria-live={ariaLive}
+      data-layout-scroll={layoutScroll || undefined}
       tabIndex={0}
       ref={innerRef}
       onScroll={onScroll}

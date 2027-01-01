@@ -75,10 +75,10 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS, 2027-01-01): backend 10,648 passed, 9 failed (all Siglus, below), 17 skipped; frontend 3,358 passed, lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`. e2e 339 passed; a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS, 2027-01-01): backend 10,650 passed, 9 failed (all Siglus, below), 17 skipped; frontend 3,458 passed; lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`; e2e 342 passed; a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
-- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
+- **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_processes_opening_one_fresh_database_all_succeed`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
 
 ## Code conventions that matter here
 
@@ -167,13 +167,13 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `04d475a5` (2027-01-01). No experiment is scheduled; next are the checks below.
+- The Windows server runs `9f5421a6` (2027-01-01). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
 ### Open field checks
 
-Each bold name starts an entry in `docs/status-log.md` that has the steps. All of it is deployed. When one is checked, delete it here and add the result at the end of its entry.
+Each bold name starts an entry in `docs/status-log.md` that has the steps. All but **Overview by route** and the glossary note wordings is deployed. When one is checked, delete it here and add the result at the end of its entry.
 
 **Play or patch a game**
 
@@ -190,7 +190,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **Kirikiri eval choices**, **Kirikiri `.ks` speaker detection**: display and branch of a choice; Detect speakers on `clayedpain` and `s-tran-c-xe`.
 - **Meaningful first-person macros**: read them in the game after the first Install of `niizumalc`.
 - **Patch page in two cards**: Launch (host only).
-- **Artemis scenario Lua**: first find out whether the engine reads a loose `scenario/*.lua`.
+- **Artemis scenario Lua**: first check whether the engine reads a loose `scenario/*.lua`.
 - **Siglus full-game import**, **SiglusEngine parts 1 and 2**: the case-renamed scenes. (Sana-chan, the trial and the full anemoi were extracted again on 2026-12-26: see the `siglus-ssu` 0.6.1 entry.)
 - **X3**, **X4**, **X5**, **Project deletion**: extraction by an API agent, the tool chain, xp3-brute on `rearo`; deleting a project.
 - **GARbro-Mod in place of GARbro**: a game no tool could open before; an extract agent run that uses msg-tool.
@@ -198,18 +198,18 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Server and runners**
 
-- **One portable data folder**: set `GT_CONFIG_DIR` first, then the first start of the server on this build with no job running (it copies 2.4 GB); a project's Import again.
-- **Run pipeline by route**: one short route, with its name in the Routes row; an accepted-line option ticked on a project that has such lines; the popup on a real phone.
+- **One portable data folder**: set `GT_CONFIG_DIR` first; the server's first start on this build, no job running (copies 2.4 GB); a project's Import again.
+- **Run pipeline by route**: one short route, with its name in the Routes row; an accepted-line option ticked on a project with such lines; the popup on a real phone.
 - **The stage list names Review and Read-through only when they have lines**: a run with every script on a route shows no Review from Draft on.
-- **Read-through asks the Judge**: the next run with Read-through and the Judge on; read each `Judge allowed` row of the log and the new wording on Reference, Glossary.
-- **Route review on API and agy runners**: one route without h-scenes on the server with an agy runner and agy's content guard on, with the weekly limit read before and after.
+- **Read-through asks the Judge**: the next run with both on; read each `Judge allowed` log row and the new wording on Reference, Glossary.
+- **Route review on API and agy runners**: on the server, one route without h-scenes, agy runner and content guard on; read the weekly limit before and after.
 - **Group scripts, Link routes and a clearer route panel**: the panel on the server; its arrows and "Move" on a real phone or tablet.
 - **Check reading order** (the button is now Link routes): a press on the page itself with whole routes, then on a game with a harem or epilogue route.
-- **Scripts of a route are numbered and dragged**: a drag with a real mouse, and by a long press on a phone.
+- **Scripts of a route are numbered and dragged**: a drag with a real mouse; a long-press drag on a phone.
 - **The release zip has no `python.exe`**: a patched game started from the zip keeps running after Quit; the Windows Firewall question says Tsumugi.
 - **Ctrl+C stops the server at once**: during a run with its Pipeline page open; no `agy` or `codex` process stays, and Resume continues.
-- **Host settings apply on Save**: the pages in a browser, and a Save on the owner's server.
-- **Context line from spread samples**: the block check first, before any Reference run relies on it; the `context` slot should be `vertex-gemini-3.8-flash`, because an empty slot sends the samples to the Reference runner.
+- **Host settings apply on Save**: the pages in a browser and a Save on the owner's server.
+- **Context line from spread samples**: the block check first, before a Reference run relies on it; set the `context` slot to `vertex-gemini-3.8-flash` (empty sends the samples to the Reference runner).
 - **Review and Fluency by OpenRouter batch**, **Error details for every failure**, **Runner salvage**, **Faster box and parser saves**: the steps in each entry.
 - **agy calls through a bare agent**: with Custom agent on, count blocked calls per 1,000; stop if it doubles.
 
@@ -235,12 +235,13 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 
 **Screens, Light and Dark at 896 and 1440 px**
 
-- **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC is left).
-- **Empty Triage and Spot-check pages, and Re-check QC in a popup**: Re-check QC on a real project; press Cancel, then Move.
-- **Include explicit scripts is a setting of Read-through**: Group scripts on a real project, then a run of one route with the switch off (its log names the switch), and the notice on a phone.
-- **Reference as six pages**, **The Reference group folds**: pills and "Waiting for you" in a real Reference run, audit and Link routes, each stopped once; on Windows the icon sidebar (hidden scrollbar), arrow and menu; on a real phone the drawer, its arrow, a double tap on Link routes; on a tablet or sideways phone the first tap on the icon only opens the menu.
-- **The Live log stays on its newest row past 500 rows**: a real live run (a replayed one passed).
-- On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**, **Every button answers with a toast** (whether one is in the way).
+- **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC left).
+- **Empty Triage and Spot-check pages, and Re-check QC in a popup**: on a real project, Cancel, then Move.
+- **Include explicit scripts is a setting of Read-through**: Group scripts on a real project; a one-route run with the switch off (log names it); the notice on a phone.
+- **Reference as six pages**, **The Reference group folds**: pills and "Waiting for you" in a real Reference run, audit and Link routes, each stopped once; Windows: icon sidebar (hidden scrollbar), arrow, menu; real phone: drawer, its arrow, double tap on Link routes; tablet or sideways phone: first tap on the icon only opens the menu.
+- **Overview by route**: projects with and without saved routes, and a fresh one; time `GET /overview` on the server during a run.
+- **The Live log stays on its newest row past 500 rows**: a live run (a replayed one passed).
+- On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**, **Every button answers with a toast** (is one in the way).
 
 ## Keeping this file true
 

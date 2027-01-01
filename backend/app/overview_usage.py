@@ -134,9 +134,11 @@ def _run_seconds(jobs: list[Job]) -> float:
 
 
 def usage(db: Session) -> dict:
+    # Neither extraction nor the standing Assistant job is a run; the Assistant's usage is assistant_usage().
     jobs = [j for j in db.scalars(select(Job).order_by(Job.id)) if not (j.options or {}).get("extract")]
+    runs = [j for j in jobs if not (j.options or {}).get("assistant")]
     rows: dict[str, _Row] = {}
-    for job in (j for j in jobs if not (j.options or {}).get("assistant")):  # its usage is assistant_usage()
+    for job in runs:
         _add_job(db, rows, job)
     if (assistant := _assistant_row(db)) is not None:
         rows["assistant"] = assistant
@@ -145,8 +147,8 @@ def usage(db: Session) -> dict:
     costs = [r["cost"] for r in out if r["cost"] is not None]
     return {
         "totals": {
-            "runs": sum(1 for j in jobs if (j.options or {}).get("pipeline")),
-            "run_seconds": float(_run_seconds(jobs)),
+            "runs": sum(1 for j in runs if j.started_at),
+            "run_seconds": float(_run_seconds(runs)),
             "tokens_in": sum(r["tokens_in"] for r in out), "tokens_out": sum(r["tokens_out"] for r in out),
             "cost": sum(costs) if costs else None,
             "cost_complete": not any(r.unpriced for r in kept),

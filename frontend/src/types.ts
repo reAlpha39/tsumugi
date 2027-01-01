@@ -1034,13 +1034,12 @@ export type AssistantSettingsOut = AssistantSettings & { runner_ok: boolean }
 export interface BaseStyleGuideOut { text: string; default_text: string; is_default: boolean }
 
 // Project overview (GET /projects/{slug}/overview)
-export interface OverviewProgress { total: number; done: number; accepted: number; approved: number; edited: number; triage: number; drafted: number; untranslated: number }
 export interface UsageRow { id: string; label: string; detail: string | null; kind: 'api' | 'agy' | 'codex' | null; stages: string[]; calls: number | null; tokens_in: number; tokens_out: number; cost: number | null; cost_label: 'subscription' | 'not_reported' | null }
 export interface UsageTotals { runs: number; run_seconds: number; tokens_in: number; tokens_out: number; cost: number | null; cost_complete: boolean }
 export interface WaitingItem { kind: 'triage' | 'reference' | 'spot_check' | 'patch'; count: number | null; reason: 'not_built' | 'stale' | null }
 export interface OverviewRun { id: number; status: JobStatus; pausing: boolean; created_at: string; started_at: string | null; finished_at: string | null; lines: number; tokens_in: number | null; tokens_out: number | null }
-export interface OverviewFile { id: number; path: string; lines: number; done: number; triage: number }
-export interface OverviewData { progress: OverviewProgress; usage: { totals: UsageTotals; rows: UsageRow[] }; waiting: WaitingItem[]; last_run: OverviewRun | null; files: OverviewFile[] }
+export interface OverviewFile { id: number; path: string; lines: number; done: number; drafted: number; triage: number }
+export interface OverviewData { usage: { totals: UsageTotals; rows: UsageRow[] }; waiting: WaitingItem[]; last_run: OverviewRun | null; files: OverviewFile[]; routes: StoryRoute[] }
 
 export interface AgyUsageLimit {
   name: string

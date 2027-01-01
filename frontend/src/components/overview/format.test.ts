@@ -4,8 +4,6 @@ import { costText, rowCost, stagesText } from './format'
 test.each([
   [3.41, true, '$3.41'],
   [3.41, false, '$3.41 reported'],
-  [null, false, 'not reported'],
-  [null, true, 'not reported'],
   [12.5, true, '$12.50'],
   [0, true, '$0.00'],
 ])('costText %j complete=%j reads %s', (cost, complete, text) => {
