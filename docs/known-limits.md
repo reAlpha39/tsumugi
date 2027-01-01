@@ -586,7 +586,6 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The assistant's card for starting a run does not name Route review.
 - **The Routes tab:** on a phone a tap on a route changes the editor below the chart, which can be out of view with many routes; by keyboard "Move" stands before the first script, far from the last ones of a route with hundreds; no search or range selection. A script is dragged inside its own route only, one at a time, also when several are ticked; to another route it goes with the ticks and "Move". Dragging uses the browser's own drag and drop, which on a phone starts with a long press and is not tested there; the arrows do the same.
 - **The flowchart scrolls sideways** when more routes stand side by side than fit: beside the panel that is over seven at 1280 px and over eight at 1440 px (the "Add route" card in the first row counts as one). Branches side by side stand, and are read by a route that joins them, in the order they were added; there is no way to change it but to add them again.
-- The stage list shows Read-through with a tick and "0 of 67" when every route had too few lines for a session. The figures are true, and the log says "none read".
 
 ## Resume a stopped or failed run
 
