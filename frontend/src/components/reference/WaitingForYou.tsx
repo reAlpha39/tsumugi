@@ -28,6 +28,7 @@ function once<T>(read: () => T): () => T {
 }
 
 function Row({ slug, page, row }: { slug: string; page: WaitingPage; row: WaitingRow }): JSX.Element {
+  const second = row.japanese ? row.english || row.why : row.why
   // The spaces between the texts keep them apart in the link's name.
   return (
     <li>
@@ -36,8 +37,8 @@ function Row({ slug, page, row }: { slug: string; page: WaitingPage; row: Waitin
         data-layout-multiline
         className="grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)_auto] @max-[480px]:grid-cols-[minmax(90px,2fr)_minmax(0,3fr)_auto] items-center gap-3 border-b border-rule px-5 py-1.5 text-ink hover:bg-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo"
       >
-        <span>{row.isJapanese ? <JaName text={row.first} /> : row.first}</span>{' '}
-        <span className="truncate text-[13px] text-muted" title={row.second}>{row.second}</span>{' '}
+        <span>{row.japanese ? <JaName text={row.japanese} /> : row.english}</span>{' '}
+        <span className="truncate text-[13px] text-muted" title={second}>{second}</span>{' '}
         {row.pill && <RefPill label={row.pill.label} tone={row.pill.tone} />}
       </Link>
     </li>

@@ -7,6 +7,7 @@ from app.reference_home import added, agent_note, missing_details
 
 STARTED = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
 
+# The same sentences as in frontend/src/components/reference/notes.test.ts: a new one goes in both files.
 APP_SENTENCES = [
     '(Accepted automatically: 5 of 5 lines say "lamp keeper".)', "(Accepted by the judge: Fine.)", "(Flagged by the judge: Two renderings.)",
     "(Flagged by the name check: Unknown name.)", "(Answered by b: a refused it.)", "(Answered with the fallback.)", "(English from character 澪)",
