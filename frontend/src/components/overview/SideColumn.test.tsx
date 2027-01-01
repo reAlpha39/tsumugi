@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import { formatStarted } from '../logs/format'
 import type { OverviewData, OverviewRun, UsageRow, UsageTotals, WaitingItem } from '../../types'
 import { SideColumn } from './SideColumn'
 
@@ -99,8 +100,7 @@ test('last run shows state, start, duration, lines and tokens, without number or
   expect(card('Last run').getByText('Finished')).toBeInTheDocument()
   expect(card('Last run').getAllByRole('term').map((t) => t.textContent)).toEqual(['Started', 'Took', 'Lines', 'Tokens'])
   const values = pairs('Last run').map(([, value]) => value)
-  expect(values[0]).toMatch(/^30 Oct( 2026)? \d\d:\d\d$|^Today \d\d:\d\d$/)
-  expect(values.slice(1, 3)).toEqual(['2 min 5 s', '1,240'])
+  expect(values.slice(0, 3)).toEqual([formatStarted('2026-10-30T10:00:00Z'), '2 min 5 s', '1,240'])
   expect(card('Last run').getByTitle('Input tokens')).toHaveTextContent('12.5k in')
   expect(card('Last run').getByTitle('Output tokens')).toHaveTextContent('3.4k out')
   expect(card('Last run').queryByText(/12$|Run 12/)).not.toBeInTheDocument()
@@ -116,7 +116,7 @@ test('a live run has a dash for Took, and a dash for unknown tokens', () => {
 
 test('a run that never started has a dash for Took and its creation time as Started', () => {
   renderColumn(overview({ last_run: run({ status: 'cancelled', started_at: null }) }))
-  expect(pairs('Last run')[0][1]).toMatch(/\d\d:\d\d$/)
+  expect(pairs('Last run')[0][1]).toBe(formatStarted('2026-10-30T09:59:00Z'))
   expect(pairs('Last run')[1]).toEqual(['Took', '–'])
 })
 
@@ -148,6 +148,26 @@ test('the total cost says reported while a runner reports none, and is left out 
   expect(pairs('Usage').map(([label]) => label)).toEqual(['Total runs', 'Total time', 'Total tokens'])
 })
 
+test('a total time under a second is left out, and shows from one second on', () => {
+  const under = renderColumn(usage([row()], totals({ run_seconds: 0.4 })))
+  expect(pairs('Usage').map(([label]) => label)).toEqual(['Total runs', 'Total tokens', 'Total cost'])
+  under.unmount()
+  renderColumn(usage([row()], totals({ run_seconds: 1 })))
+  expect(pairs('Usage')[1]).toEqual(['Total time', '1 s'])
+})
+
+test.each([0, 0.004])('a cost of %s is not shown, in the total or in its row', (cost) => {
+  renderColumn(usage([row({ cost })], totals({ cost, cost_complete: false })))
+  expect(pairs('Usage').map(([label]) => label)).toEqual(['Total runs', 'Total time', 'Total tokens'])
+  expect(card('Usage').queryByText(/\$|not reported|subscription/)).not.toBeInTheDocument()
+})
+
+test('a cost of half a cent is shown, in the total and in its row', () => {
+  renderColumn(usage([row({ cost: 0.005 })], totals({ cost: 0.005 })))
+  expect(pairs('Usage')[3]).toEqual(['Total cost', '$0.01'])
+  expect(within(rowOf('index')).getByText('$0.01')).toBeInTheDocument()
+})
+
 test('a usage row has the runner, cost, stages and tokens, and no number of calls', () => {
   renderColumn(usage([row({ stages: ['draft', 'autofix'] })]))
   const first = within(rowOf('index'))
@@ -175,6 +195,11 @@ test('a row without stages shows its detail', () => {
   expect(within(rowOf('Scan')).getByText('gemini-flash')).toBeInTheDocument()
 })
 
+test('a row with neither stages nor detail has an empty note', () => {
+  renderColumn(usage([row({ label: 'Assistant', detail: null, stages: [] })]))
+  expect(rowOf('Assistant').querySelector('.text-meta > :first-child')).toHaveTextContent(/^$/)
+})
+
 test('a long runner name is cut and whole in its title', () => {
   const name = 'a-very-long-runner-name-'.repeat(3)
   renderColumn(usage([row({ label: name })]))
@@ -189,11 +214,21 @@ test('a project without usage has no totals and reads No usage yet', () => {
   expect(card('Usage').queryByRole('list')).not.toBeInTheDocument()
 })
 
+test('a total that is 0 is left out beside one that is not', () => {
+  renderColumn(usage([], totals({ runs: 1, run_seconds: 0, tokens_in: 0, tokens_out: 0, cost: null })))
+  expect(pairs('Usage')).toEqual([['Total runs', '1']])
+  expect(card('Usage').getByText('No usage yet.')).toBeInTheDocument()
+})
+
 test('before the data the titles stand with no text, pill or rows', () => {
   renderColumn(null)
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Waiting for you', 'Last run', 'Usage'])
   expect(screen.queryByText(/Nothing is waiting|No runs yet|No usage yet|Finished/)).not.toBeInTheDocument()
   expect(screen.queryByRole('term')).not.toBeInTheDocument()
+  for (const name of ['Waiting for you', 'Last run', 'Usage']) {
+    // The bars are hidden from screen readers, so there is no role to find them by.
+    expect(screen.getAllByRole('region', { name })[0].querySelector('.shown-late')).toBeInTheDocument()
+  }
   // Usage keeps its list region, so the card does not change its height when the data lands.
   expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(2)
 })

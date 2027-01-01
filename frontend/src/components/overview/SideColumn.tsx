@@ -7,7 +7,7 @@ import { TokenFigure, TokenFigures } from '../common/TokenFigures'
 import { WaitBars } from '../common/WaitBars'
 import { elapsedOf, formatStarted, runPill, startedOf } from '../logs/format'
 import { DASH, formatElapsed } from '../run/figures'
-import { costText, rowCost, stagesText } from './format'
+import { costText, readsAsZero, rowCost, stagesText } from './format'
 
 const WAITING: Record<WaitingItem['kind'], [label: string, page: string]> = {
   triage: ['Triage', 'triage'],
@@ -52,9 +52,9 @@ function LastRun({ data }: { data: OverviewData | null }) {
 function usageTotals({ totals }: OverviewData['usage']): SideRow[] {
   const rows: SideRow[] = []
   if (totals.runs) rows.push(['Total runs', totals.runs.toLocaleString('en-US')])
-  if (totals.run_seconds) rows.push(['Total time', formatElapsed(totals.run_seconds * 1000)])
+  if (totals.run_seconds >= 1) rows.push(['Total time', formatElapsed(totals.run_seconds * 1000)])
   if (totals.tokens_in || totals.tokens_out) rows.push(['Total tokens', <TokenFigures key="tokens" stats={totals} empty={DASH} />])
-  if (totals.cost !== null) rows.push(['Total cost', costText(totals.cost, totals.cost_complete)])
+  if (totals.cost !== null && !readsAsZero(totals.cost)) rows.push(['Total cost', costText(totals.cost, totals.cost_complete)])
   return rows
 }
 
@@ -64,7 +64,7 @@ function UsageLine({ row }: { row: UsageRow }) {
     <li className="py-2">
       <div className="flex justify-between gap-3">
         <span className="truncate" title={row.label}>{row.label}</span>
-        <span className="shrink-0">{rowCost(row)}</span>
+        <span className="shrink-0">{!readsAsZero(row.cost) && rowCost(row)}</span>
       </div>
       <div className="flex justify-between gap-3 text-meta text-muted">
         <span className="truncate" title={note}>{note}</span>
