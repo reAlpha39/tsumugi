@@ -144,6 +144,23 @@ def test_a_copy_takes_the_text_and_is_at_most_accepted(db, make_job, status, exp
     assert (response.job_id, response.revision_id) == (job.id, revision.id)
 
 
+@pytest.mark.parametrize("status", ["approved", "reviewed", "accepted"])
+@pytest.mark.parametrize("source, expected", [("「あっ❤」", ("Ah.❤", "accepted")), ("「あ❤っ」", ("Ah.", "drafted"))])
+def test_a_copy_gets_the_heart_its_first_copy_lacks_when_the_place_is_certain(db, make_job, status, source, expected):
+    first, copy = pair(db, {"source_raw": source, "status": status, "translation": "Ah."}, {"source_raw": source})
+    copied(db, make_job)
+    assert (copy.translation, copy.status) == expected
+    assert db.query(Revision).filter_by(line_id=copy.id).one().text == copy.translation
+    assert (first.translation, first.status) == ("Ah.", status)
+
+
+def test_a_copy_goes_without_a_heart_a_person_dismissed(db, make_job):
+    first = {"source_raw": "「あっ❤」", "status": "accepted", "translation": "Ah.", "qc_ignored": ["MISSING_HEART"]}
+    _, copy = pair(db, first, {"source_raw": "「あっ❤」"})
+    copied(db, make_job)
+    assert (copy.translation, copy.status) == ("Ah.", "accepted")
+
+
 def test_a_flag_goes_with_a_draft(db, make_job):
     first, copy = pair(db, {"status": "drafted", "translation": "English.", "flags": [FLAG]}, {})
     copied(db, make_job)

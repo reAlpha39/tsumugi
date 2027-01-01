@@ -382,6 +382,12 @@ def test_the_quotes_that_saving_a_speech_adds_do_not_hide_a_clash(saved, reply):
     assert seen.clash(2, reply, "「かきくけこ」") == 1
 
 
+def test_a_heart_that_saving_puts_back_does_not_hide_a_clash():
+    seen = SameText()
+    assert seen.clash(1, '"Sure.❤"', "「正臣と話す❤」") is None
+    assert seen.clash(2, "Sure.", "「かきくけこ」") == 1
+
+
 def test_an_apostrophe_tells_two_texts_apart():
     seen = SameText()
     assert seen.clash(1, "Well.", "正臣と話す") is None

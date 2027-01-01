@@ -2467,14 +2467,22 @@ def _report_copies(db: Session, job: Job, copied: Copied) -> None:
 
 def _put_hearts_back(db: Session, job: Job) -> None:
     """Repairs the lost hearts code can place. The lines count in the run's files like any other it worked on."""
-    answered = set(db.scalars(select(AiResponse.line_id).where(AiResponse.job_id == job.id)))
+    answered = select(AiResponse.line_id).where(AiResponse.job_id == job.id)
+    before = set(db.scalars(answered))
     lines = repair_hearts(db, job.scope, job.id)
     if not lines:
         return
-    new = Counter(line.file_id for line in lines if line.id not in answered)
+    new = Counter(line.file_id for line in lines if line.id not in before)
     paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(new)).all())
-    files = Counter(job.summary.get("files", {})) + Counter({paths[file_id]: count for file_id, count in new.items()})
-    job.summary = {**job.summary, "files": dict(files)}
+    files = dict(job.summary.get("files", {}))
+    for file_id, count in new.items():
+        total = files.get(paths[file_id], 0)
+        if job.summary.get("continue_from") == "autofix":  # it counted its lines when it first started, maybe these too
+            done = db.query(func.count(Line.id)).filter(Line.file_id == file_id, Line.id.in_(answered)).scalar()
+            files[paths[file_id]] = max(total, done)
+        else:
+            files[paths[file_id]] = total + count
+    job.summary = {**job.summary, "files": files}
     record(db, job.id, "qc", "qc", f"Put the lost hearts back in {len(lines)} {'line' if len(lines) == 1 else 'lines'}",
            line_ids=[line.id for line in lines])
 

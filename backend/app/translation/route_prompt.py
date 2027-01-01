@@ -14,6 +14,7 @@ from difflib import SequenceMatcher
 from itertools import groupby
 from typing import NamedTuple
 
+from app.engines.bgi.encoding import HEART
 from app.translation.runners import InvalidReply, Reply, _line_id
 
 MESSAGE_ROWS = 90
@@ -298,15 +299,15 @@ def parse_closing(reply: str, ids: tuple[int, ...]) -> dict[int, Reply]:
 
 
 class SameText:
-    """Catches a change whose text belongs to another line of the session. Quote marks do not count, because saving a
-    speech adds them: a text read back from the database has some that the session's answer has not."""
+    """Catches a change whose text belongs to another line of the session. Quote marks and hearts do not count, because
+    saving a line adds them: a text read back from the database has some that the session's answer has not."""
 
     def __init__(self) -> None:
         self._first: dict[str, tuple[int, str]] = {}  # text -> the first line that used it and its Japanese
 
     def clash(self, line_id: int, text: str, source: str) -> int | None:
         """The first line changed to the same text, when its Japanese says something else."""
-        first_id, first_source = self._first.setdefault(QUOTES.sub("", text), (line_id, source))
+        first_id, first_source = self._first.setdefault(HEART.sub("", QUOTES.sub("", text)), (line_id, source))
         if first_id == line_id or SequenceMatcher(None, first_source, source).ratio() >= ALIKE:
             return None
         return first_id

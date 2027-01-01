@@ -5,7 +5,7 @@ from contextlib import closing
 
 import pytest
 
-from app.db.models import AiResponse, Job, JobEvent, Line, Revision
+from app.db.models import AiResponse, Job, JobEvent, Line, Revision, ScriptFile
 from app.qc import repair
 from app.qc.rules import apply_qc
 from app.translation import pipeline
@@ -115,6 +115,25 @@ def test_repaired_lines_count_in_the_runs_files(client, ctx_with_lines, make_job
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     run_pipeline(ctx, job_id, FakeRunner())
     assert _files(client, ctx.slug, job_id) == expected
+
+
+def test_a_continued_run_does_not_count_a_repaired_line_twice(client, ctx_with_lines, make_job_ctx):
+    """Auto-fix counted its three lines when it first started, before the stop."""
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
+        for line in lines[1:3]:
+            _prepared(db, line.id, '"Aah, great..."')
+        _prepared(db, lines[3].id, '"Ah, no."', source="「あっ❤　だめ」")
+        path = db.get(ScriptFile, lines[1].file_id).relative_path
+    job_id = make_job_ctx(ctx, stage="autofix", options={"pipeline": True})
+    with ctx.Session() as db:
+        db.get(Job, job_id).summary = {
+            "files": {path: 3}, "autofix": {"selected": 3}, "continue_from": "autofix", "stage_starts": {"autofix": 0}}
+        db.commit()
+    run_pipeline(ctx, job_id, FakeRunner())
+    assert _files(client, ctx.slug, job_id) == [(3, 3)]
 
 
 def test_a_repair_keeps_flags_and_stays_in_the_scope_of_the_run(ctx_with_lines):

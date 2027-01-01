@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Line, Project, Revision
 from app.importer import ORPHANED
 from app.projects import parser_config
+from app.qc.repair import with_hearts
 from app.qc.rules import apply_qc, qc_env
 from app.translation.chunker import _parses
 
@@ -99,7 +100,8 @@ def held_lines(db: Session, scope: dict) -> dict[int, HeldLine]:
 
 
 def copy_repeats(db: Session, job_id: int, held: Mapping[int, HeldLine]) -> Copied:
-    """Writes each first copy's English into its held copies, with QC of their own. Does not commit."""
+    """Writes each first copy's English, with any heart it lost, into its held copies, with QC of their own. Does not
+    commit."""
     config = parser_config(db.query(Project).one())
     env = qc_env(db)
     line_ids, missing, accepted = [], [], 0
@@ -110,11 +112,11 @@ def copy_repeats(db: Session, job_id: int, held: Mapping[int, HeldLine]) -> Copi
             missing.append(line_id)
             continue
         line = db.get(Line, line_id)
-        line.translation = first.translation
         line.status = "drafted"
         line.flags = list(first.flags) if first.status == "drafted" else []
         # a dismissed box warning says nothing about a larger font
         line.qc_ignored = list(first.qc_ignored) if line.font_size == first.font_size else []
+        line.translation = with_hearts(db, line, first.translation, config, env)
         apply_qc(line, config, env)
         if first.status in ("accepted", "reviewed", "approved") and line.qc_status == "clean":
             line.status = "accepted"
