@@ -10,7 +10,9 @@ from app.answer_stages import answer_stages
 from app.db.models import Character, Job, Line, Project
 from app.translation import route_prompt, route_rows
 from app.translation.codex_runner import BASE_ENDING
+from app.translation.pipeline import _finish_pipeline, run_job
 from app.translation.route_prompt import CODEX_TOKENS, READ_NOTE, tokens
+from tests.fakes import FakeReviewRunner
 from tests.repeat_helpers import add_script
 from tests.translation.route_world import MACROS, NOTE, World, codex, nana, rewrite, world  # noqa: F401  3 fixtures
 from tests.translation.test_route_select import BROKEN, FAILING, FLAG, change, polish
@@ -233,6 +235,31 @@ def test_a_route_with_40_lines_to_check_makes_no_call(world, codex):
     told, _summary = world.log()
     assert told.startswith("Nana: 40 lines not read with the route: too few for a session, which would read ~")
     assert world.accounted(ids) == ids
+
+
+def test_lines_left_unread_count_once_when_the_next_stage_takes_them(world, codex):
+    ids = world.script("nana_01.ks", 40)
+    world.route("Nana", ids, world.script("nana_02.ks", status="accepted"))
+    world.run()
+    assert world.job.summary["files"] == {"nana_01.ks": 40}
+    review = FakeReviewRunner()
+    run_job(world.ctx, world.job.id, review, finish=False, stage="review", repairs_only=True)
+    world.db.expire_all()
+    assert sorted(i for request in review.requests for i in request.line_ids) == ids
+    assert world.job.summary["files"] == {"nana_01.ks": 40}
+
+
+def test_a_finished_run_counts_the_lines_it_left_but_not_one_sent_back_meanwhile(world, codex):
+    """Without Escalate no stage takes the flagged lines that Read-through leaves."""
+    flags = [{"stage": "review", "note": "Who speaks?", "author": "api:x"}]
+    left, accepted = world.script("nana_01.ks", 40, flags=flags), world.script("nana_02.ks", 3, status="accepted")
+    world.route("Nana", left, accepted)
+    world.run()
+    world.edit(accepted[0], status="drafted", flags=flags)
+    with world.ctx.Session() as db:
+        _finish_pipeline(db, db.get(Job, world.job.id), "done")
+        db.commit()
+        assert db.get(Job, world.job.id).summary["files"] == {"nana_01.ks": 40}
 
 
 def test_a_route_with_nothing_to_check_makes_no_call_and_can_still_be_read_first(world, codex):

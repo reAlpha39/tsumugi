@@ -8,6 +8,7 @@ from app.core import proc as procs
 from app.db.models import Job, JobEvent, Line, Project
 from app.db.session import _fail_interrupted_jobs
 from app.queries import review_failed_line_ids
+from app.translation import ladder
 from app.translation.pipeline import run_pipeline
 from app.translation.runners import RunnerError
 from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner, FakeRunner
@@ -142,6 +143,69 @@ def test_a_run_stopped_in_draft_drafts_only_what_is_left(run):
     assert sorted(first + run.asked("draft")) == sorted(run.ids)
     assert _strip(run.job(jid))["draft"] == (len(run.ids), len(run.ids))
     assert run.job(jid)["files"][0]["total"] == len(run.ids)
+
+
+def test_a_blank_source_stays_in_the_figures_of_a_continued_run(run):
+    with run.ctx.Session() as db:
+        last = db.get(Line, run.ids[-1])
+        db.add(Line(file_id=last.file_id, ordinal=last.ordinal + 1, line_type="narration", source_raw="　",
+                    source_hash="blank"))
+        db.commit()
+    everything = len(run.ids) + 1
+    draft = Draft()
+    draft.after = 1
+    run.use(draft=draft)
+    jid = run.start()
+    stopped = run.job(jid)
+    assert stopped["files"][0]["total"] == everything and _strip(stopped)["draft"] == (1 + 2, everything)
+
+    run.use()
+    assert run.go_on(jid).status_code == 200
+
+    done = run.job(jid)
+    assert [(f["total"], f["processed"]) for f in done["files"]] == [(everything, everything)]
+    assert _strip(done)["draft"] == (everything, everything)
+
+
+def test_the_files_of_a_continued_run_follow_what_changed_in_between(run):
+    """Review is switched off after the stop, so its lines go to Fluency: still each line once."""
+    run.use(review=None, fluency=None)
+    run.start()
+    with run.ctx.Session() as db:
+        db.query(Line).filter(Line.id.in_(run.ids)).update({"status": "drafted"})
+        db.commit()
+    review = Review()
+    review.after = 1
+    run.use(review=review)
+    jid = run.start()
+    assert run.job(jid)["status"] == "cancelled"
+    sent = {i for stage in run.runners for i in run.asked(stage)}
+
+    run.use(review=None)
+    assert run.go_on(jid).status_code == 200
+
+    sent |= {i for stage in ("draft", "autofix", "fluency", "escalate") for i in run.asked(stage)}
+    assert [(f["total"], f["processed"]) for f in run.job(jid)["files"]] == [(len(sent), len(sent))]
+
+
+def test_a_halted_run_keeps_the_lines_no_call_reached_in_its_files(run, monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    with run.ctx.Session() as db:
+        db.query(Line).filter(Line.id.in_(run.ids)).update(
+            {"status": "drafted", "translation": "Text.", "flags": [{"note": "Who speaks?"}]})
+        db.query(Project).update({"escalate_group_size": 1})
+        db.commit()
+
+    def boom(req, on_retry=None):
+        raise RunnerError("boom", reason="failed")
+    escalate = Escalate()
+    escalate.translate = boom
+    run.use(review=None, fluency=None, escalate=escalate)
+    jid = run.start()
+
+    job = run.job(jid)
+    assert job["status"] == "failed" and len(job["log"]) < len(run.ids)
+    assert job["summary"]["files"] == {"scenario/first.ks": len(run.ids)}
 
 
 def test_again_options_do_not_ask_a_line_twice(run):
