@@ -2289,6 +2289,30 @@ test.describe('layout sweep', () => {
     await expect(side.getByRole('heading', { level: 2, name: 'Missing details' })).toBeInViewport({ ratio: 1 })
   })
 
+  test('Reference: Back returns to the same place in the Decision list', async ({ page }) => {
+    await mockReferenceHome(page, NO_RUN)
+    // More rows than a group shows at first.
+    const rows = Array.from({ length: 60 }, (_, i) => ({ id: 300 + i, page: 'glossary', item: `e${300 + i}`, japanese: `坂道${i + 1}`, english: `Slope ${i + 1}`, why: 'A fixed name.' }))
+    await page.route('**/api/projects/layout/reference/home', route => route.fulfill({ json: { added: [{ job_id: 12, kind: 'prepare', started_at: '2026-12-22T10:20:00Z', rows }], missing: [] } }))
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('/p/layout/reference')
+    const list = page.getByRole('main').locator('[role="region"][aria-label="Decision list"]')
+    const chip = page.getByRole('group', { name: 'Filter decisions' }).getByRole('button', { name: 'Glossary' })
+    await chip.click()
+    await list.getByRole('button', { name: 'Show all 60' }).click()
+    const shown = await list.getByRole('link').count()
+    const row = list.getByRole('link').filter({ hasText: 'Slope 55' })
+    await row.scrollIntoViewIfNeeded()
+    const top = await list.evaluate(el => el.scrollTop)
+    expect(top).toBeGreaterThan(0)
+    await row.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    await page.goBack()
+    await expect(chip).toHaveAttribute('aria-pressed', 'true')
+    await expect(list.getByRole('link')).toHaveCount(shown)
+    await expect.poll(async () => Math.abs(await list.evaluate(el => el.scrollTop) - top)).toBeLessThanOrEqual(3)
+  })
+
   async function expectArrowInLine(nav: PwLocator) {
     const centre = async (target: PwLocator) => { const box = (await target.boundingBox())!; return box.x + box.width / 2 }
     const number = nav.locator('a > span').filter({ hasText: /^\d$/ }).first()

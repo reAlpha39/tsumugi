@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { Activity, useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { NoticeBox } from '../components/common/NoticeBox'
 import { useBlocker } from 'react-router'
 import { useAssistantChanges } from '../components/assistant/assistantContext'
@@ -36,6 +36,11 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
   // Goes up when a header action or the assistant changed something, not on a poll.
   const [changeKey, setChangeKey] = useState(0)
   const reloadKey = pollKey + changeKey
+  // How often Reference itself has been shown for this project; 0: it is not mounted at all.
+  const [shown, setShown] = useState(() => ({ slug, view, visits: view === 'home' ? 1 : 0 }))
+  if (shown.slug !== slug || shown.view !== view) {
+    setShown({ slug, view, visits: (shown.slug === slug ? shown.visits : 0) + (view === 'home' ? 1 : 0) })
+  }
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
 
@@ -150,7 +155,13 @@ export function ReferencePage({ slug }: { slug: string }): JSX.Element {
       {/* Routes draws its own title and shows nothing of the state. */}
       {loadFailed && !state && view !== 'routes' && <NoticeBox tone="error">Could not load Reference.</NoticeBox>}
 
-      {view === 'home' && !(loadFailed && !state) && <ReferenceHome key={slug} slug={slug} state={state} changeKey={changeKey} />}
+      {/* Hidden, not unmounted, so Back finds the same place. No effects run while hidden; a new visit changes the key, so it reads anew. */}
+      {shown.visits > 0 && !(loadFailed && !state) && (
+        <Activity mode={view === 'home' ? 'visible' : 'hidden'}>
+          {/* The key is inside: beside the pages, which are keyed by slug too, two siblings would share one. */}
+          <ReferenceHome key={slug} slug={slug} state={state} changeKey={changeKey + shown.visits} />
+        </Activity>
+      )}
       {view === 'glossary' && <GlossaryTab key={slug} {...tabProps} />}
       {view === 'characters' && <CharactersTab key={slug} {...tabProps} />}
       {view === 'style-guide' && <StyleGuideTab key={slug} {...tabProps} />}
