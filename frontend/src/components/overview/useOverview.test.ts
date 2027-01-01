@@ -1,8 +1,10 @@
 import { act, renderHook } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
 import { RUN_POLL_MS } from '../../context'
 import * as api from '../../services/api'
 import { deferred } from '../../test/deferred'
 import { overview } from '../../test/factories'
+import { AssistantContext, type AssistantApi } from '../assistant/assistantContext'
 import type { OverviewData, OverviewRun } from '../../types'
 import { useOverview } from './useOverview'
 
@@ -159,4 +161,54 @@ test('a failed first load reports failed with no data', async () => {
   const { result } = renderHook(() => useOverview('s'))
   await tick(0)
   expect(result.current).toEqual({ data: null, failed: true })
+})
+
+/** The hook under an assistant whose change count the test raises. */
+function renderUnderAssistant() {
+  let changes = 0
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(AssistantContext.Provider, { value: { changes } as AssistantApi }, children)
+  const view = renderHook(() => useOverview('s'), { wrapper })
+  return { ...view, assistantChanges: () => { changes += 1; view.rerender() } }
+}
+
+test('an assistant change reads again: the old data stays until the new answer, and a run it started is polled', async () => {
+  const before = overview()
+  const next = deferred<OverviewData>()
+  const spy = vi.spyOn(api, 'getOverview').mockResolvedValueOnce(before).mockReturnValueOnce(next.promise).mockResolvedValue(withRun('running'))
+  const { result, assistantChanges } = renderUnderAssistant()
+  await tick(0)
+  act(assistantChanges)
+  expect(spy).toHaveBeenCalledTimes(2)
+  expect(result.current).toEqual({ data: before, failed: false })
+  const after = withRun('running')
+  await act(async () => next.resolve(after))
+  expect(result.current.data).toBe(after)
+  await tick(RUN_POLL_MS)
+  expect(spy).toHaveBeenCalledTimes(3)
+})
+
+test('an answer that was out before an assistant change does not land, the new one does', async () => {
+  const old = deferred<OverviewData>()
+  const next = deferred<OverviewData>()
+  const before = withRun('running')
+  const spy = vi.spyOn(api, 'getOverview').mockResolvedValueOnce(before).mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise)
+  const { result, assistantChanges } = renderUnderAssistant()
+  await tick(0)
+  await tick(RUN_POLL_MS) // the poll is out
+  act(assistantChanges)
+  expect(spy).toHaveBeenCalledTimes(3)
+  await act(async () => old.resolve(withRun('paused')))
+  expect(result.current.data).toBe(before)
+  const after = withRun('done')
+  await act(async () => next.resolve(after))
+  expect(result.current.data).toBe(after)
+})
+
+test('a failed read after an assistant change leaves a live run polled', async () => {
+  const spy = vi.spyOn(api, 'getOverview').mockResolvedValueOnce(withRun('running')).mockRejectedValue(new Error('offline'))
+  const { assistantChanges } = renderUnderAssistant()
+  await tick(0)
+  act(assistantChanges)
+  await tick(RUN_POLL_MS)
+  expect(spy).toHaveBeenCalledTimes(3)
 })
