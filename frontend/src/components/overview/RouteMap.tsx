@@ -93,7 +93,7 @@ export function RouteMap({ slug, draft, files, restCount, picked, onPick }: Rout
         </div>
       </div>
       <div ref={sizeRef} className="flex min-h-0 flex-col">
-        <ScrollRegion label="Route map" innerRef={regionRef} className={`flex overflow-x-auto ${isTree ? 'p-4' : 'p-5'}`}>
+        <ScrollRegion label="Route map" data-layout-scroll innerRef={regionRef} className={`flex overflow-x-auto ${isTree ? 'p-4' : 'p-5'}`}>
           <div className="relative m-auto shrink-0" style={{ width: chart.width, height: chart.height }}>
             <RouteArrows chart={chart} isRead={isRead} />
             <ul>

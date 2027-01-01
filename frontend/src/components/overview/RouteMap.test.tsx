@@ -143,3 +143,8 @@ test('before the width is known nothing is scrolled: that layout is not the one 
   show({ picked: 'Empty scripts' })
   expect(mapRegion().scrollTop).toBe(0)
 })
+
+test('the map is marked as one that may scroll sideways, for the layout sweep', () => {
+  show()
+  expect(screen.getByRole('region', { name: 'Route map' })).toHaveAttribute('data-layout-scroll')
+})
