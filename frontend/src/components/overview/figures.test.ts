@@ -55,6 +55,12 @@ test('a route without scripts never wins over one with work', () => {
   expect(firstRoute([route(0, 'Empty', [99]), route(1, 'Stuck', [3])], FILES)).toBe('Stuck')
 })
 
+test('with nothing left anywhere, a route with lines stands before an empty one, then story order decides', () => {
+  const drafted = file(5, 'drafted', 10, 0, 10)
+  const routes = [route(0, 'Empty', []), route(1, 'Later', [4], [2]), route(2, 'Drafted', [5])]
+  expect(firstRoute(routes, byId(DONE, drafted))).toBe('Drafted')
+})
+
 test('no routes give null', () => {
   expect(firstRoute([], FILES)).toBeNull()
 })

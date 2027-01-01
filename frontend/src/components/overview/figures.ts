@@ -37,9 +37,11 @@ export function sortScripts(files: OverviewFile[], { key, dir }: ScriptSort): Ov
   })
 }
 
-/** The name of the route the page opens on: most untranslated, then most in Triage, then the first in story order. */
+/** The name of the route the page opens on: most untranslated, then most in Triage, then one with lines before one without, then the first in story order. */
 export function firstRoute(draft: DraftRoute[], files: Map<number, OverviewFile>): string | null {
   const routes = storyOrder(draft).map(({ name, scripts }) => ({ name, sum: sumOf(scripts.flatMap((id) => files.get(id) ?? [])) }))
-  const [first] = routes.toSorted((a, b) => untranslated(b.sum) - untranslated(a.sum) || b.sum.triage - a.sum.triage)
+  const [first] = routes.toSorted(
+    (a, b) => untranslated(b.sum) - untranslated(a.sum) || b.sum.triage - a.sum.triage || Number(b.sum.lines > 0) - Number(a.sum.lines > 0),
+  )
   return first?.name ?? null
 }
