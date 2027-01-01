@@ -78,6 +78,7 @@ panel and is titled "Scripts". A script without lines is left out of the table, 
   and for "not in a route", it opens sorted by Progress, and Script sorts by path. Progress puts the most untranslated first,
   then the most Drafted, then goes by path, because a finished draft leaves nothing untranslated.
 - A row opens the script in Scripts.
+- **Under 1000 px of width**, where the columns stack, the table is at most 620 px high and scrolls inside.
 - **On a phone** Drafted goes away, and the bar stands under the script's name.
 
 **Right column**
@@ -86,7 +87,7 @@ panel and is titled "Scripts". A script without lines is left out of the table, 
 |---|---|
 | Waiting for you | Triage, Reference, Spot-check and Patch, each only when something waits, with its number ("Not built" or "Out of date" for Patch) and a link. "Nothing is waiting for you." when empty |
 | Last run | State, Started, Took, Lines, Tokens. "No runs yet." when empty |
-| Usage | Total runs, Total time, Total tokens, Total cost (left out when no runner reported one), then one row per runner: name, cost, stages, tokens. The cost texts stay as today: "$2.19 reported" while some runner reports none, and "subscription" or "not reported" on a row. Fills the rest of the column and scrolls |
+| Usage | Total runs, Total time, Total tokens, Total cost (left out when no runner reported one), then one row per runner: name, cost, stages, tokens. The cost texts stay as today: "$2.19 reported" while some runner reports none, and "subscription" or "not reported" on a row. A cost that would read "$0.00" is left out, on a row and as the total, and so is a total of 0. Fills the rest of the column and scrolls |
 
 **What goes away:** the Progress card with its split into accepted, approved and edited; the Files list; the number of calls
 in Usage; the run number and the links to Pipeline and Logs on Last run, which are both in the sidebar.
