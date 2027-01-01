@@ -61,7 +61,7 @@ export function ScriptTable({ slug, title, files, isStory, empty }: ScriptTableP
   const { lines } = sumOf(files)
 
   return (
-    <Card as="section" aria-labelledby={headingId} className="flex min-h-[260px] flex-1 flex-col overflow-hidden">
+    <Card as="section" aria-labelledby={headingId} className="flex min-h-[260px] flex-1 flex-col overflow-hidden max-[1000px]:max-h-[620px] max-[1000px]:flex-none">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-rule px-4 py-3">
         <h2 id={headingId} title={title} className="truncate text-pane font-semibold">{title}</h2>
         {files.length > 0 && (

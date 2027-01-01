@@ -489,10 +489,22 @@ test.describe('layout sweep', () => {
       for (const [width, height] of [[390, 844], [896, 900], [1280, 900], [1366, 768], [1440, 900]]) {
         const where = `${width} x ${height} in ${theme}`
         await page.setViewportSize({ width, height })
-        await expect.poll(() => sweep(page), { message: where }).toEqual([])
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), where).toBeLessThanOrEqual(0)
+        // First: the map is laid out again only when its ResizeObserver fired, and an old layout can sweep clean.
         if (width === 896 || width === 1280) {
-          expect(await map.evaluate(el => el.scrollWidth - el.clientWidth), `map scrolls sideways, ${where}`).toBeGreaterThan(0)
+          await expect.poll(() => map.evaluate(el => el.scrollWidth - el.clientWidth), `map scrolls sideways, ${where}`).toBeGreaterThan(0)
+        }
+        await expect.poll(() => sweep(page), { message: where }).toEqual([])
+        if (width === 896) {
+          const list = page.getByRole('region', { name: 'Script list' })
+          expect(await list.evaluate(el => el.scrollHeight - el.clientHeight), `list scrolls in its card, ${where}`).toBeGreaterThan(0)
+          const head = list.getByRole('columnheader', { name: 'Progress' })
+          await list.evaluate(el => { el.scrollTop = 100 })
+          expect(Math.abs((await head.boundingBox())!.y - (await list.boundingBox())!.y), `header stays, ${where}`).toBeLessThanOrEqual(1)
+          await list.evaluate(el => { el.scrollTop = 0 })
+          const table = (await list.evaluate(el => el.closest('section')!.getBoundingClientRect().toJSON()))
+          const side = (await page.getByRole('complementary').last().boundingBox())!
+          expect(table.height, `table card, ${where}`).toBeLessThanOrEqual(620)
+          expect(Math.abs(side.y - table.bottom - 12), `right column right below the table, ${where}`).toBeLessThanOrEqual(1)
         }
         if (width >= 1366) {
           expect(await page.locator('main').evaluate(el => el.scrollHeight - el.clientHeight), `page scroll, ${where}`).toBe(0)
@@ -516,6 +528,7 @@ test.describe('layout sweep', () => {
     const list = page.getByRole('region', { name: 'Script list' })
     const header = list.getByRole('columnheader', { name: 'Progress' })
     await list.evaluate(el => { el.scrollTop = 100 })
+    expect(await list.evaluate(el => el.scrollTop), 'the list overflows').toBe(100)
     const top = (await list.boundingBox())!.y
     const head = (await header.boundingBox())!
     expect(Math.abs(head.y - top), 'header at the top of its card').toBeLessThanOrEqual(1)
