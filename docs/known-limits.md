@@ -828,6 +828,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 - Missing details knows a narrator by the name ナレーション only, so a narrator with another name is listed once they have enough lines.
 - A term that a Reference run and a later term audit both accepted stands under both in Decisions.
 - An accepted proposal that no run made is not listed in Decisions.
+- On a project with thousands of accepted terms the read behind Decisions takes longer (made-up data with 5,000 audit terms: about 0.4 s and 1.1 MB on a Mac), and it is made again whenever a count changes during a run.
 - A sentence the app adds to a proposal's note must be added to both lists (`agent_note` in `app/reference_home.py`, `agentNote` in `components/reference/notes.ts`), else it shows as the agent's reason.
 - When an audit is stopped and Reference is started at once, the pill says Stopping until the audit has ended, then Running.
 - Link routes and Stop are one button. The second click of a double-click is ignored, so a click on Stop within about half a second of the start does nothing; two quick presses of Enter start and stop the check. How phones count a double tap is not checked.

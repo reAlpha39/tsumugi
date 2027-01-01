@@ -238,8 +238,8 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All b
 - **Logs lists every run kind**, **Projects table header sort**, **Runner type in runner selection**, **Collapsible nav rail**, **CLI custom agent switch**, **Control refresh**, **U3**, **R2**, **Source-aware Fluency**, **Triage lists glossary lines by term** (only Re-check QC left).
 - **Empty Triage and Spot-check pages, and Re-check QC in a popup**: on a real project, Cancel, then Move.
 - **Include explicit scripts is a setting of Read-through**: Group scripts on a real project; a one-route run with the switch off (log names it); the notice on a phone.
-- **Reference as six pages**, **The Reference group folds**, **Reference shows its decisions**: pills and Decisions in a Reference run, audit and Link routes, each stopped once; Windows: icon sidebar (hidden scrollbar), arrow, menu; real phone: drawer, its arrow, double tap on Link routes; tablet/sideways phone: first tap on the icon only opens the menu.
-- **Overview by route**: routes saved, none, fresh; time `GET /overview` and `GET /reference/home` during a run.
+- **Reference as six pages**, **The Reference group folds**, **Reference shows its decisions**: pills and Decisions in a Reference run (time `GET /reference/home`), audit and Link routes, each stopped once; Windows: icon sidebar (hidden scrollbar), arrow, menu; real phone: drawer, its arrow, double tap on Link routes; tablet/sideways phone: first tap on the icon only opens the menu.
+- **Overview by route**: routes saved, none, fresh; time `GET /overview` during a run.
 - **The Live log stays on its newest row past 500 rows**: a live run (a replayed one passed).
 - On a real phone: **Phone layout pass**, **Pipeline page on a phone** during a run, **Name popup on Characters**, **Every button answers with a toast** (is one in the way).
 
