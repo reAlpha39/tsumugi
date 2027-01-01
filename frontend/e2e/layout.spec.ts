@@ -1981,7 +1981,7 @@ test.describe('layout sweep', () => {
   const HOME_LONG_NAME = '霧ヶ原灯里'.repeat(4) // 20 characters, no ・
 
   /** The Reference page with 4, 2 and 7 waiting. `state` is its run or runs; the sidebar's counts come with the project. */
-  async function mockReferenceHome(page: PwPage, state: { job: object; audit_job: object | null }) {
+  async function mockReferenceHome(page: PwPage, state: { job: object | null; audit_job: object | null }) {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const base = '**/api/projects/layout'
     const tabs = { glossary: 4, characters: 2, style_guide: 0, audit: 7 }
@@ -2076,6 +2076,14 @@ test.describe('layout sweep', () => {
     }
   }
 
+  async function expectArrowInLine(nav: PwLocator) {
+    const centre = async (target: PwLocator) => { const box = (await target.boundingBox())!; return box.x + box.width / 2 }
+    const number = nav.locator('a > span').filter({ hasText: /^\d$/ }).first()
+    const arrow = nav.getByRole('button', { name: 'Reference pages' })
+    const [at, under] = [await centre(arrow), await centre(number)]
+    expect(Math.abs(at - under), `arrow at ${at}, number at ${under}`).toBeLessThanOrEqual(1)
+  }
+
   for (const folded of [false, true]) {
   test(`at 1280 x 600 the sidebar keeps the current Reference ${folded ? 'row, folded,' : 'page'} in view when the run card arrives, and Settings stays`, async ({ page }) => {
     if (folded) await page.addInitScript(() => localStorage.setItem('tsumugi.nav.reference-folded', 'true'))
@@ -2093,7 +2101,10 @@ test.describe('layout sweep', () => {
     // Folded, the page's own row is gone and Reference stands for it.
     const current = rail.getByRole('link', { name: folded ? /^Reference/ : 'Routes' })
     await expect(current).toHaveAttribute('aria-current', folded ? 'true' : 'page')
-    if (folded) await expect(rail.getByRole('link', { name: 'Routes' })).toHaveCount(0)
+    if (folded) {
+      await expect(rail.getByRole('link', { name: 'Routes' })).toHaveCount(0)
+      await expectArrowInLine(rail)
+    }
     await expect(current).toBeInViewport({ ratio: 0.99 })
     const scrolled = () => current.evaluate(el => el.closest('.overflow-y-auto')!.scrollTop)
     expect(await scrolled(), 'the current item needs no scrolling yet').toBe(0)
@@ -2107,7 +2118,7 @@ test.describe('layout sweep', () => {
   }
 
   const NAV_PAGES = [/^Reference/, /^Glossary/, /^Characters/, /^Style guide/, /^Audit/, /^Routes/]
-  const NO_RUN = { job: null as unknown as object, audit_job: null }
+  const NO_RUN = { job: null, audit_job: null }
 
   /** The sidebar with icons only: Reference's icon, and the menu it opens. */
   function referenceIcon(page: PwPage) {
@@ -2171,7 +2182,7 @@ test.describe('layout sweep', () => {
     await context.close()
   })
 
-  test('reference: on a 390 px phone the drawer lists the five pages in one height', async ({ page }) => {
+  test('reference: on a 390 px phone the drawer lists the five pages in one height, and folds them', async ({ page }) => {
     await mockAuditTab(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/p/layout/reference?tab=audit')
@@ -2192,6 +2203,7 @@ test.describe('layout sweep', () => {
     await expect(pages).toHaveCount(0)
     await expect(drawer).toBeVisible()
     await expect(reference).toHaveAttribute('aria-current', 'true')
+    await expectArrowInLine(drawer)
 
     await page.reload()
     await page.getByRole('button', { name: 'Open navigation' }).click()

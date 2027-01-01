@@ -84,7 +84,7 @@ export function NavDrawer({ slug, title, items, isFolded, onFold, assistant }: N
               <Fragment key={item.to}>
                 <div className="relative flex shrink-0 flex-col">
                   {row(item, 'h-10 pr-12')}
-                  <button type="button" title={isFolded ? 'Show Reference pages' : 'Hide Reference pages'} aria-label="Reference pages" aria-expanded={!isFolded} onClick={onFold} className="absolute right-0 top-0 flex size-10 items-center justify-center rounded-control text-muted hover:text-ink">
+                  <button type="button" title={isFolded ? 'Show Reference pages' : 'Hide Reference pages'} aria-label="Reference pages" aria-expanded={!isFolded} onClick={onFold} className="absolute right-0.5 top-0 flex size-10 items-center justify-center rounded-control text-muted hover:text-ink">
                     <FoldIcon size={16} aria-hidden="true" />
                   </button>
                 </div>

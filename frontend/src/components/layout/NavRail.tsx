@@ -159,7 +159,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
           <Fragment key={item.to}>
             <div className="relative flex shrink-0 flex-col">
               {row(item, 'h-8 pl-2.5 pr-9')}
-              <button type="button" title={isFolded ? 'Show Reference pages' : 'Hide Reference pages'} aria-label="Reference pages" aria-expanded={!isFolded} onClick={toggleFolded} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-control text-muted hover:text-ink">
+              <button type="button" title={isFolded ? 'Show Reference pages' : 'Hide Reference pages'} aria-label="Reference pages" aria-expanded={!isFolded} onClick={toggleFolded} className="absolute right-2 top-1 flex size-6 items-center justify-center rounded-control text-muted hover:text-ink">
                 <FoldIcon size={14} aria-hidden="true" />
               </button>
             </div>
