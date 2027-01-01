@@ -662,6 +662,18 @@ def test_a_listed_owner_form_reads_edited_live_and_a_pending_form_does_not(clien
     assert live["entry"]["forms"][1] == {"text": "Auntie", "when_note": "warm", "status": "listed", "origin": "owner"}
 
 
+def test_a_wording_read_from_the_note_is_no_edit_until_the_owner_changes_it(client, project_slug, db_for):
+    read = accepted_live(client, db_for, project_slug)
+    with db_for(project_slug) as db:
+        form = GlossaryForm(entry_id=db.query(GlossaryEntry).one().id, text="Auntie", status="listed", origin="note")
+        db.add(form)
+        db.commit()
+        form_id = form.id
+    assert read()["live"]["state"] == "same"
+    changed = client.patch(f"/api/projects/{project_slug}/glossary/forms/{form_id}", json={"when_note": "warm"})
+    assert changed.json()["origin"] == "owner" and read()["live"]["state"] == "edited"
+
+
 def test_a_renamed_entry_reads_edited_live_with_the_renamed_entry(client, project_slug, db_for):
     read = accepted_live(client, db_for, project_slug, key="主くん")
     edit_entry(db_for, project_slug, source_term="飼い主くん")

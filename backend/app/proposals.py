@@ -20,7 +20,7 @@ from app.characters import (
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
 from app.family_names import accept_family_name
 from app.identities import accept_identity, rollback_identity
-from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
+from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, NOTE_ORIGIN, delete_entry_children
 from app.style_guide_history import record_version, seed_versions
 from app.style_guide_text import CONTEXT_OPENING, with_context, with_project_rules
 
@@ -338,10 +338,11 @@ def glossary_fields_edited(entry: GlossaryEntry, payload: Mapping[str, Any]) -> 
 
 def glossary_edited_since_accept(db: Session, entry: GlossaryEntry, payload: Mapping[str, Any]) -> bool:
     """Accept wrote those fields and no form, so a changed field or a listed form (the owner added or kept it) is the
-    owner's edit. Pending forms and term notes are the pipeline's and go with the entry."""
+    owner's edit. Pending forms, forms read out of the note and term notes are the app's and go with the entry."""
     if glossary_fields_edited(entry, payload):
         return True
-    return db.query(GlossaryForm).filter_by(entry_id=entry.id, status="listed").first() is not None
+    listed = db.query(GlossaryForm).filter_by(entry_id=entry.id, status="listed")
+    return listed.filter(GlossaryForm.origin != NOTE_ORIGIN).first() is not None
 
 
 def overlapping_glossary_entry(db: Session, key: str) -> GlossaryEntry | None:

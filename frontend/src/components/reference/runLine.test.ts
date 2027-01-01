@@ -14,6 +14,9 @@ test.each([
   [{ kind: 'judge_styles', count: 1 }, ['Step', 'Judging 1 speaking style']],
   [{ kind: 'judge_styles', count: 4 }, ['Step', 'Judging 4 speaking styles']],
   [{ kind: 'judge_styles' }, ['Step', 'Judging speaking styles']],
+  [{ kind: 'notes', count: 1 }, ['Step', 'Reading 1 glossary note']],
+  [{ kind: 'notes', count: 12 }, ['Step', 'Reading 12 glossary notes']],
+  [{ kind: 'notes' }, ['Step', 'Reading glossary notes']],
 ])('the step row of %o is %o', (step, row) => {
   expect(stepRow(job({ status: 'running', chunks_done: 3, chunks_total: 1200, summary: { step: { runner: 'neon', count: null, ...step } as never } }))).toEqual(row)
 })
