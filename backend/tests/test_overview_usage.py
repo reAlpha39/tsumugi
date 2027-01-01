@@ -52,6 +52,15 @@ def test_route_review_counts_for_the_review_runner_that_reads_the_routes(db, mak
     assert "earlier" not in _rows(db)
 
 
+def test_the_check_of_the_rereview_counts_for_the_escalate_runner_that_does_it(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, {"review": A, "escalate": B}, {"review": _stage(2, 20, 2), "rereview_check": _stage(3, 300, 30)})
+    db.flush()
+    b = _rows(db)["runner:b:agy"]
+    assert (b["stages"], b["calls"], b["tokens_in"]) == (["rereview_check"], 3, 300)
+    assert "earlier" not in _rows(db)
+
+
 def test_a_mixed_cost_run_reports_what_it_can_and_says_so(db, make_job):
     job = make_job(stage="draft", options={"pipeline": True})
     _finish(job, {"draft": A, "review": B}, {"draft": _stage(1, 10, 1, 0.4), "review": _stage(1, 10, 1)})

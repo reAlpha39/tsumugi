@@ -65,6 +65,9 @@ export interface RunPill {
   label: string
 }
 
+/** How many entries the run's Failures view lists. Not chunks: a line that a reply left out has an entry of its own. */
+export const failuresText = (count: number): string => `${count} ${count === 1 ? 'failure' : 'failures'}`
+
 export function runPill(run: Pick<RunListItem, 'status' | 'pausing' | 'finished_at' | 'failed_chunks'>): RunPill {
   switch (run.status) {
     case 'queued':
@@ -80,7 +83,7 @@ export function runPill(run: Pick<RunListItem, 'status' | 'pausing' | 'finished_
       }
       return {
         tone: 'ochre',
-        label: `${run.failed_chunks} ${run.failed_chunks === 1 ? 'chunk failed' : 'chunks failed'}`,
+        label: failuresText(run.failed_chunks),
       }
     case 'cancelled':
       if (run.finished_at === null) {

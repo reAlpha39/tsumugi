@@ -11,6 +11,7 @@ import { EventList } from '../run/EventList'
 import { FailureCard } from './FailureCard'
 import { buildFailures } from './failures'
 import {
+  failuresText,
   formatStarted,
   isTrimmed,
   linesOf,
@@ -88,9 +89,9 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
     const failed = failures.filter((f) => f.kind !== 'recovered').length
     const recovered = failures.filter((f) => f.kind === 'recovered').length
     countText =
-      job.chunks_total > 0
-        ? `${failed} of ${job.chunks_total} ${job.kind === 'prepare' || job.kind === 'audit' ? 'batches' : 'chunks'} failed`
-        : `${failed} failed`
+      job.chunks_total > 0 && (job.kind === 'prepare' || job.kind === 'audit')
+        ? `${failed} of ${job.chunks_total} batches failed`
+        : failuresText(failed)
     if (recovered > 0) {
       countText += `, ${recovered} recovered`
     }
@@ -131,7 +132,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
               <dd className="break-normal text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
             </div>
             <div className="border-r border-rule p-3">
-              <dt className="text-meta text-muted">Failed chunks</dt>
+              <dt className="text-meta text-muted">Failures</dt>
               <dd className={`break-normal text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
                 {job.log.length}
               </dd>

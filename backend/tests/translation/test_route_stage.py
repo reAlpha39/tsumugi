@@ -242,11 +242,19 @@ def test_lines_left_unread_count_once_when_the_next_stage_takes_them(world, code
     world.route("Nana", ids, world.script("nana_02.ks", status="accepted"))
     world.run()
     assert world.job.summary["files"] == {"nana_01.ks": 40}
+    assert world.log()[-1] == "Read-through: 40 lines, none read"
     review = FakeReviewRunner()
     run_job(world.ctx, world.job.id, review, finish=False, stage="review", repairs_only=True)
     world.db.expire_all()
     assert sorted(i for request in review.requests for i in request.line_ids) == ids
     assert world.job.summary["files"] == {"nana_01.ks": 40}
+
+
+def test_the_log_says_how_many_lines_were_not_read(world, codex):
+    world.route("Nana", world.script("nana_01.ks", 100))
+    world.route("Rei", world.script("rei_01.ks", 40), world.script("rei_02.ks", status="accepted"))
+    world.run()
+    assert world.log()[-1] == "Read-through: 140 lines, 100 kept, 0 rewritten, 0 restored, 0 flagged, 40 not read"
 
 
 def test_a_finished_run_counts_the_lines_it_left_but_not_one_sent_back_meanwhile(world, codex):

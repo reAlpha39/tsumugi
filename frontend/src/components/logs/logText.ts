@@ -36,7 +36,7 @@ export function logText(input: {
   const figures = `average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}, cost ${costText(job.stats)}`
   const result = pipeline || job.kind === null ? [] : resultCells(job.kind, job.summary)
   const counts = pipeline
-    ? `Lines ${linesOf(job)}, failed chunks ${job.log.length}`
+    ? `Lines ${linesOf(job)}, failures ${job.log.length}`
     : result.map((c, i) => `${i === 0 ? c.label : c.label.toLowerCase()} ${c.value}`).join(', ')
   const line2 = counts ? `${counts}, ${figures}` : figures.charAt(0).toUpperCase() + figures.slice(1)
   const batched = job.kind === 'prepare' || job.kind === 'audit' || job.kind === 'names'

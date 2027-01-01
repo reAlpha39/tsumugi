@@ -57,7 +57,7 @@ describe('RunDetail', () => {
 
   it('a pipeline run keeps its strip', async () => {
     showRun(job({ id: 30, status: 'done' }))
-    const strip = await screen.findByText('Failed chunks')
+    const strip = await screen.findByText('Failures', { selector: 'dt' })
     expect(strip).toBeInTheDocument()
     for (const label of ['Lines', 'Average reply', 'Tokens']) expect(screen.getByText(label)).toBeInTheDocument()
   })
@@ -67,7 +67,7 @@ describe('RunDetail', () => {
       summary: { audit: { checked: 846, accepted: 22, judged: 8, declined: 3, waiting: 15, sent_back: 16 } } }))
     expect(await screen.findByText('Sent back')).toBeInTheDocument()
     expect(screen.getByText('846')).toBeInTheDocument()
-    expect(screen.queryByText('Failed chunks')).toBeNull()
+    expect(screen.queryByText('Failures', { selector: 'dt' })).toBeNull()
     expect(screen.queryByText('Lines')).toBeNull()
   })
 
@@ -114,7 +114,7 @@ describe('RunDetail', () => {
     expect(screen.getByText('Runner').nextElementSibling).toHaveTextContent('agy-gemini')
     expect(screen.getByText('Lines', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3,556')
 
-    const failedChunksDd = screen.getByText('Failed chunks').nextElementSibling
+    const failedChunksDd = screen.getByText('Failures', { selector: 'dt' }).nextElementSibling
     expect(failedChunksDd).toHaveTextContent('7')
     expect(failedChunksDd).toHaveClass('text-crimson')
 
@@ -123,14 +123,14 @@ describe('RunDetail', () => {
     expect(screen.getByTitle('Input tokens')).toHaveTextContent('1.2M in')
     expect(screen.getByTitle('Output tokens')).toHaveTextContent('88k out')
 
-    // With no failed chunks: 0 and not crimson
+    // With no failures: 0 and not crimson
     const jClean = job({
       id: 13,
       log: [],
     })
     const { unmount } = showRun(jClean)
     await waitFor(() => expect(screen.getAllByRole('region', { name: 'Run entries' }).length).toBe(2))
-    const cleanDd = screen.getAllByText('Failed chunks')[1].nextElementSibling
+    const cleanDd = screen.getAllByText('Failures', { selector: 'dt' })[1].nextElementSibling
     expect(cleanDd).toHaveTextContent('0')
     expect(cleanDd).not.toHaveClass('text-crimson')
     unmount()
@@ -259,7 +259,7 @@ describe('RunDetail', () => {
     showRun(j, events)
     await waitFor(() => expect(entries()).toBeInTheDocument())
 
-    expect(screen.getByText('1 of 132 chunks failed, 1 recovered')).toBeInTheDocument()
+    expect(screen.getByText('1 failure, 1 recovered')).toBeInTheDocument()
     expect(screen.getByText('Runner error: x')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Error details'))
     expect(screen.getByText('Runner: runner-a')).toBeInTheDocument()
@@ -268,7 +268,7 @@ describe('RunDetail', () => {
     expect(screen.getByText('Recovered')).toBeInTheDocument()
     expect(screen.getByText(/Chunk 9/)).toBeInTheDocument()
 
-    const failedChunksDd = screen.getByText('Failed chunks').nextElementSibling
+    const failedChunksDd = screen.getByText('Failures', { selector: 'dt' }).nextElementSibling
     expect(failedChunksDd).toHaveTextContent('1')
 
     // With chunks_total: 0
@@ -278,7 +278,7 @@ describe('RunDetail', () => {
       log: [{ line_ids: [1], error: 'failed item' }],
     })
     const { unmount } = showRun(jZero)
-    await waitFor(() => expect(screen.getByText('1 failed')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('1 failure')).toBeInTheDocument())
     unmount()
   })
 

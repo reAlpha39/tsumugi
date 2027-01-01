@@ -9,8 +9,9 @@ from app.assistant.usage import assistant_usage
 from app.db.models import Job
 from app.translation.events import figures_with_stages, stage_figures
 
-STAGE_ORDER = ["draft", "autofix", "review", "fluency", "route_review", "escalate", "judge", "fallback"]
+STAGE_ORDER = ["draft", "autofix", "review", "fluency", "route_review", "rereview_check", "escalate", "judge", "fallback"]
 SPECIAL = {"prepare": ("scan", "Reference"), "names": ("naming", "Speaker naming")}
+RUNNER_OF = {"route_review": "review", "rereview_check": "escalate"}  # a stage that runs on another one's runner
 EARLIER = ("earlier", "Earlier runs (runner not recorded)")
 TAIL = ["scan", "naming", "assistant", "earlier"]
 
@@ -112,7 +113,7 @@ def _add_job(db: Session, rows: dict[str, _Row], job: Job) -> None:
     for stage, part in by_stage.items():
         if stage in SPECIAL:
             row = _special_row(rows, job, stage, records)
-        elif record := records.get("review" if stage == "route_review" else stage):  # one runner does both
+        elif record := records.get(RUNNER_OF.get(stage, stage)):
             row = _runner_row(rows, record, stage)
         else:
             row = _row(rows, *EARLIER)

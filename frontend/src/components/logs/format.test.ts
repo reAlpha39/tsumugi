@@ -134,14 +134,14 @@ describe('format', () => {
       expect(runPill({ status: 'paused', pausing: true, finished_at: null, failed_chunks: 0 })).toEqual({ tone: 'ochre', label: 'Pausing' })
     })
 
-    it('formats done_with_errors with failed chunk counts', () => {
+    it('formats done_with_errors with how many failures its log lists', () => {
       expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 1 })).toEqual({
         tone: 'ochre',
-        label: '1 chunk failed',
+        label: '1 failure',
       })
       expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 3 })).toEqual({
         tone: 'ochre',
-        label: '3 chunks failed',
+        label: '3 failures',
       })
       expect(runPill({ status: 'done_with_errors', pausing: false, finished_at: '2026-10-22T00:00:26Z', failed_chunks: 0 })).toEqual({
         tone: 'ochre',

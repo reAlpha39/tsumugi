@@ -720,6 +720,25 @@ def test_jobs_list_passes_every_status_through(client, project_slug, ctx_for, st
     assert item["status"] == status
 
 
+def test_a_finished_run_keeps_the_number_of_lines_it_accepted(client, project_slug, ctx_for, monkeypatch):
+    """Approving one of its lines, or sending it back, does not change what the run did."""
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    accepted = lambda: client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]["accepted"]  # noqa: E731
+    before = accepted()
+    assert before > 0
+    ctx = ctx_for(project_slug)
+    with ctx.Session() as db:
+        db.query(Line).filter_by(status="accepted").update({"status": "approved"})
+        db.commit()
+    assert accepted() == before
+    with ctx.Session() as db:  # a stopped run has accepted nothing yet: its figure is what stands now
+        db.get(Job, jid).status = "cancelled"
+        db.commit()
+    assert accepted() == 0
+
+
 def test_failed_chunks_counts_run_level_log_entries_too(client, project_slug, ctx_for):
     ctx = ctx_for(project_slug)
     add_job(

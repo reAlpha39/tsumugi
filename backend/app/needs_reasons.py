@@ -20,6 +20,7 @@ REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("japanese-left", "Japanese left"),
     ("punctuation", "Punctuation"),
     ("missing-symbol", "Missing symbol"),
+    ("encoding", "Encoding"),
     ("too-long", "Too long for box"),
     (GLOSSARY_GROUP, "Glossary"),
     ("empty-translation", "Empty translation"),
