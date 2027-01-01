@@ -4,11 +4,11 @@ import type { OverviewFile } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { SortHeading } from '../common/SortHeading'
+import { linesText, scriptsText } from '../routes/routeText'
 import { sortScripts, sumOf, type ScriptSort, type SortKey } from './figures'
 import { LinesBar } from './LinesBar'
 
 const count = (n: number): string => n.toLocaleString('en-US')
-const counted = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`
 const countOrBlank = (n: number): string => (n ? count(n) : '')
 
 // The header stays while the list scrolls; above the rows, whose links are positioned.
@@ -34,7 +34,11 @@ function Row({ slug, file }: { slug: string; file: OverviewFile }) {
         </span>
       </td>
       <td className={`${CELL} text-right max-[720px]:hidden`}>{countOrBlank(file.drafted)}</td>
-      <td className={`${CELL} pr-4 text-right font-semibold text-ochre-ink max-[720px]:col-start-2 max-[720px]:row-start-1`}>{countOrBlank(file.triage)}</td>
+      <td className={`${CELL} pr-4 text-right font-semibold text-ochre-ink max-[720px]:col-start-2 max-[720px]:row-start-1`}>
+        {countOrBlank(file.triage)}
+        {/* Where the header is hidden, the number has to say what it counts. */}
+        {file.triage > 0 && <span className="sr-only min-[720px]:hidden"> in Triage</span>}
+      </td>
     </tr>
   )
 }
@@ -66,7 +70,7 @@ export function ScriptTable({ slug, title, files, isStory, empty }: ScriptTableP
         <h2 id={headingId} title={title} className="truncate text-pane font-semibold">{title}</h2>
         {files.length > 0 && (
           <span className="shrink-0 text-meta text-muted">
-            {`${counted(files.length, 'script')}, ${counted(lines, 'line')}`}
+            {`${scriptsText(files.length)}, ${linesText(lines)}`}
           </span>
         )}
       </div>

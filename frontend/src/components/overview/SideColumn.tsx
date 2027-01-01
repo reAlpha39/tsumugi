@@ -35,8 +35,9 @@ function LastRun({ data }: { data: OverviewData | null }) {
         ['Started', formatStarted(startedOf(run))],
         // Without a start, elapsedOf would count from the creation time.
         ['Took', (run.started_at && elapsedOf(run)) || DASH],
-        ['Lines', run.lines.toLocaleString('en-US')],
-        ['Tokens', <TokenFigures key="tokens" stats={run} empty={DASH} />],
+        // A run that has just started has counted nothing yet.
+        ['Lines', run.lines ? run.lines.toLocaleString('en-US') : DASH],
+        ['Tokens', run.tokens_in || run.tokens_out ? <TokenFigures key="tokens" stats={run} empty={DASH} /> : DASH],
       ]
     : []
   return (

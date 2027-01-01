@@ -33,9 +33,11 @@ test('the card is named by its title and counts its scripts and lines', () => {
 
 test('a row reads done of lines, and a zero is blank', () => {
   render(ui([A, B, file(4, 'big', 4400, 1200, 2000, 1100)]))
-  expect(cells('a_2')).toEqual(['a_2', '74 of 78', '', '4'])
+  expect(cells('a_2')).toEqual(['a_2', '74 of 78', '', '4 in Triage'])
   expect(cells('a_10')).toEqual(['a_10', '12 of 90', '70', ''])
-  expect(cells('big')).toEqual(['big', '1,200 of 4,400', '2,000', '1,100'])
+  expect(cells('big')).toEqual(['big', '1,200 of 4,400', '2,000', '1,100 in Triage'])
+  // from 720 px up the column's header says it, so the words go
+  expect(within(row('a_2')).getByText('in Triage')).toHaveClass('sr-only', 'min-[720px]:hidden')
 })
 
 test('without a story order it opens on Progress, and each heading sorts and turns round', async () => {

@@ -39,9 +39,9 @@ test('shows the title with the lines done, the scripts and the right column', as
 })
 
 test.each([
-  [[file(1, 1)], '1 of 1 line done'],
-  [[file(9400, 8120)], '8,120 of 9,400 lines done'],
-])('the title reads %#', async (files, text) => {
+  { files: [file(1, 1)], text: '1 of 1 line done' },
+  { files: [file(9400, 8120)], text: '8,120 of 9,400 lines done' },
+])('the title reads $text', async ({ files, text }) => {
   vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ files }))
   renderPage()
   expect(await screen.findByText(text)).toBeInTheDocument()

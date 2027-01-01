@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, type JSX } from 'react'
+import { useEffect, useId, useRef, type JSX } from 'react'
 import { Link } from 'react-router'
 import type { OverviewFile } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { RouteArrows } from '../routes/RouteArrows'
+import { linesText, scriptsText } from '../routes/routeText'
 import { CARD_LOOK, layOut, MAP_SIZES } from '../routes/routeLayout'
 import { above, type DraftRoute } from '../routes/routesDraft'
 import { useWidth } from '../routes/useWidth'
@@ -14,6 +15,8 @@ import { LinesBar } from './LinesBar'
 const FLOWCHART = 560
 /** Room left beside a card that is brought into view. */
 const MARGIN = 20
+/** Kept free for a scrollbar that takes width (Windows), or scrolling down also scrolls sideways. */
+const SCROLLBAR = 12
 
 const count = (n: number): string => n.toLocaleString('en-US')
 
@@ -29,12 +32,17 @@ function CardBody({ name, sum }: { name: string; sum: Sum }) {
     <>
       <span className="flex w-full justify-between gap-2 text-body">
         <span title={name} className="truncate font-medium">{name}</span>
-        {sum.triage > 0 && <span className="font-semibold text-ochre-ink" title={`${count(sum.triage)} in Triage`}>{count(sum.triage)}</span>}
+        {sum.triage > 0 && (
+          <span className="font-semibold text-ochre-ink" title={`${count(sum.triage)} in Triage`}>
+            {count(sum.triage)}
+            <span className="sr-only"> in Triage</span>
+          </span>
+        )}
       </span>
       {sum.lines > 0 && (
         <>
           <LinesBar sum={sum} className="mt-1 mb-[5px] shrink-0" />
-          <span className="w-full truncate text-meta text-muted">{`${count(sum.lines)} ${sum.lines === 1 ? 'line' : 'lines'}`}</span>
+          <span className="w-full truncate text-meta text-muted">{linesText(sum.lines)}</span>
         </>
       )}
     </>
@@ -60,7 +68,7 @@ export function RouteMap({ slug, draft, files, restCount, picked, onPick }: Rout
   const pickedRef = useRef<HTMLLIElement>(null)
   const isTree = width < FLOWCHART
   const padding = isTree ? 16 : 20
-  const chart = useMemo(() => layOut(draft, Math.max(280, width - 2 * padding), isTree, MAP_SIZES), [draft, width, padding, isTree])
+  const chart = layOut(draft, Math.max(280, width - 2 * padding - SCROLLBAR), isTree, MAP_SIZES)
   const byKey = new Map(draft.map((route) => [route.key, route]))
   const pickedKey = draft.find((route) => route.name === picked)?.key
   const earlier = pickedKey === undefined ? new Set<number>() : above(draft, pickedKey)
@@ -86,7 +94,7 @@ export function RouteMap({ slug, draft, files, restCount, picked, onPick }: Rout
         <div className="flex items-center gap-4 text-meta text-muted">
           {restCount > 0 && (
             <button type="button" aria-pressed={picked === null} onClick={() => onPick(null)} className={picked === null ? 'font-medium text-indigo' : 'hover:text-ink'}>
-              {`${count(restCount)} ${restCount === 1 ? 'script' : 'scripts'} not in a route`}
+              {`${scriptsText(restCount)} not in a route`}
             </button>
           )}
           <Link to={`/p/${slug}/reference?tab=routes`} className="font-medium text-indigo hover:underline">Edit</Link>

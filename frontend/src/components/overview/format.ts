@@ -8,8 +8,7 @@ const dollars = (cost: number): string => `$${cost.toFixed(2)}`
 export const readsAsZero = (cost: number | null): boolean => cost !== null && cost < 0.005
 
 /** A total; when some spend was not reported it is only a lower bound, so it says "reported". */
-export function costText(cost: number | null, complete: boolean): string {
-  if (cost === null) return NOT_REPORTED
+export function costText(cost: number, complete: boolean): string {
   return complete ? dollars(cost) : `${dollars(cost)} reported`
 }
 

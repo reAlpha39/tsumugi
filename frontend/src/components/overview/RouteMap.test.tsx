@@ -37,13 +37,16 @@ const card = (name: RegExp) => screen.getByRole('button', { name })
 const names = () => screen.getAllByRole('listitem').map((item) => within(item).getByRole('button').firstElementChild!.firstElementChild!.textContent)
 
 beforeEach(() => { size.width = 900 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.restoreAllMocks()
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+})
 
 test('a card has its route, its Triage number, its lines and a tooltip', () => {
   show({ picked: 'Akari' })
   expect(card(/^Akari\s*4/)).toHaveAttribute('aria-pressed', 'true')
   expect(card(/^Akari\s*4/)).toHaveAttribute('title', '85 of 90 lines done')
-  expect(card(/^Akari\s*4/)).toHaveTextContent(/^Akari\s*4\s*90 lines$/)
+  expect(card(/^Akari\s*4/)).toHaveTextContent(/^Akari\s*4 in Triage\s*90 lines$/)
   expect(screen.getByTitle('4 in Triage')).toHaveTextContent('4')
   expect(screen.getByTitle('Akari')).toHaveTextContent('Akari') // a cut name can be read in full
   expect(card(/^Mio/)).toHaveTextContent(/^Mio\s*1,200 lines$/) // nothing in Triage
@@ -92,6 +95,13 @@ test('without scripts outside the routes there is no button for them; Edit opens
   expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/p/s/reference?tab=routes')
 })
 
+test('the chart leaves room for the padding and a scrollbar that takes width', () => {
+  size.width = 600 // a flowchart whose columns fill the width they are given
+  show()
+  const chart = screen.getByRole('region', { name: 'Route map' }).firstElementChild as HTMLElement
+  expect(parseFloat(chart.style.width)).toBeLessThanOrEqual(600 - 2 * 20 - 12)
+})
+
 test('under 560 px of width it is the list with one route a row', () => {
   const tops = () => new Set(screen.getAllByRole('listitem').map((item) => item.style.top)).size
   const wide = show()
@@ -123,7 +133,14 @@ test('the picked card is brought into view inside the map, without moving the pa
   update({ picked: 'Common' })
   expect(mapRegion().scrollTop).toBeLessThan(down)
   expect(scrollPage).not.toHaveBeenCalled()
-  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+})
+
+test('a picked card off to the side is brought into view sideways too', () => {
+  fakeLayout() // 900 px of chart behind a view 200 px wide
+  const { update } = show({ picked: 'Common' })
+  const across = mapRegion().scrollLeft
+  update({ picked: 'Mio' }) // the right-hand card of its row
+  expect(mapRegion().scrollLeft).toBeGreaterThan(across)
 })
 
 test('a live read with the same content leaves a map scrolled by hand where it is; a card that moved is shown again', () => {

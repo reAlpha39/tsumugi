@@ -113,6 +113,12 @@ test('a live run has a dash for Took, and a dash for unknown tokens', () => {
   expect(pairs('Last run')[3]).toEqual(['Tokens', '–'])
 })
 
+test('a run that has just started has a dash for its lines and tokens, not zeros', () => {
+  renderColumn(overview({ last_run: run({ status: 'running', finished_at: null, lines: 0, tokens_in: 0, tokens_out: 0 }) }))
+  expect(pairs('Last run')[2]).toEqual(['Lines', '–'])
+  expect(pairs('Last run')[3]).toEqual(['Tokens', '–'])
+})
+
 test('a run that never started has a dash for Took and its creation time as Started', () => {
   renderColumn(overview({ last_run: run({ status: 'cancelled', started_at: null }) }))
   expect(pairs('Last run')[0][1]).toBe(formatStarted('2026-10-30T09:59:00Z'))
