@@ -2059,17 +2059,16 @@ test.describe('layout sweep', () => {
           if (width === 390) expect(second, `the English column ${at}`).toBeGreaterThan(japanese)
           else expect(japanese, `the Japanese column ${at}`).toBe(160)
 
-          if (width === 896) { // icons only: every count is whole inside the list that holds it
+          if (width === 896) { // icons only: one Reference count, the sum of 4, 2 and 7, whole inside the list that holds it
             const rail = page.getByRole('navigation', { name: 'Project' })
-            for (const [label, count] of [['Glossary', '4'], ['Characters', '2'], ['Audit', '7']]) {
-              const badge = rail.getByRole('link', { name: new RegExp(`^${label}`) }).getByText(count, { exact: true })
-              await expect(badge).toBeInViewport({ ratio: 1 })
-              const cut = await badge.evaluate(el => {
-                const own = el.getBoundingClientRect(), box = el.closest('.overflow-y-auto')!.getBoundingClientRect()
-                return Math.max(box.left - own.left, own.right - box.right, box.top - own.top, own.bottom - box.bottom)
-              })
-              expect(cut, `${label} count cut ${at}`).toBeLessThanOrEqual(0)
-            }
+            await expect(rail.getByRole('link', { name: /^Glossary/ })).toHaveCount(0)
+            const badge = rail.getByRole('link', { name: /^Reference/ }).getByText('13', { exact: true })
+            await expect(badge).toBeInViewport({ ratio: 1 })
+            const cut = await badge.evaluate(el => {
+              const own = el.getBoundingClientRect(), box = el.closest('.overflow-y-auto')!.getBoundingClientRect()
+              return Math.max(box.left - own.left, own.right - box.right, box.top - own.top, own.bottom - box.bottom)
+            })
+            expect(cut, `Reference count cut ${at}`).toBeLessThanOrEqual(0)
           }
           if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reference-${name.replaceAll(' ', '-')}-${theme}-${width}.png` })
         }
@@ -2077,7 +2076,9 @@ test.describe('layout sweep', () => {
     }
   }
 
-  test('at 1280 x 600 the sidebar keeps the current Reference page in view when the run card arrives, and Settings stays', async ({ page }) => {
+  for (const folded of [false, true]) {
+  test(`at 1280 x 600 the sidebar keeps the current Reference ${folded ? 'row, folded,' : 'page'} in view when the run card arrives, and Settings stays`, async ({ page }) => {
+    if (folded) await page.addInitScript(() => localStorage.setItem('tsumugi.nav.reference-folded', 'true'))
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.setViewportSize({ width: 1280, height: 600 })
     let arrive!: () => void
@@ -2089,16 +2090,85 @@ test.describe('layout sweep', () => {
     })
     await page.goto('/p/layout/reference?tab=routes')
     const rail = page.getByRole('navigation', { name: 'Project' })
-    const routes = rail.getByRole('link', { name: 'Routes' })
-    await expect(routes).toHaveAttribute('aria-current', 'page')
-    await expect(routes).toBeInViewport({ ratio: 0.99 })
-    const scrolled = () => routes.evaluate(el => el.closest('.overflow-y-auto')!.scrollTop)
+    // Folded, the page's own row is gone and Reference stands for it.
+    const current = rail.getByRole('link', { name: folded ? /^Reference/ : 'Routes' })
+    await expect(current).toHaveAttribute('aria-current', folded ? 'true' : 'page')
+    if (folded) await expect(rail.getByRole('link', { name: 'Routes' })).toHaveCount(0)
+    await expect(current).toBeInViewport({ ratio: 0.99 })
+    const scrolled = () => current.evaluate(el => el.closest('.overflow-y-auto')!.scrollTop)
     expect(await scrolled(), 'the current item needs no scrolling yet').toBe(0)
     arrive()
     await expect(rail.getByRole('link').filter({ has: page.getByRole('progressbar', { name: 'Run progress' }) })).toBeInViewport({ ratio: 1 })
-    await expect.poll(scrolled, { message: 'the shorter list scrolls' }).toBeGreaterThan(0)
-    await expect(routes).toBeInViewport({ ratio: 0.99 })
+    // The folded list is short enough to need no scrolling.
+    if (!folded) await expect.poll(scrolled, { message: 'the shorter list scrolls' }).toBeGreaterThan(0)
+    await expect(current).toBeInViewport({ ratio: 0.99 })
     await expect(rail.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 })
+  })
+  }
+
+  const NAV_PAGES = [/^Reference/, /^Glossary/, /^Characters/, /^Style guide/, /^Audit/, /^Routes/]
+  const NO_RUN = { job: null as unknown as object, audit_job: null }
+
+  /** The sidebar with icons only: Reference's icon, and the menu it opens. */
+  function referenceIcon(page: PwPage) {
+    const rail = page.getByRole('navigation', { name: 'Project' })
+    const menu = rail.getByRole('group', { name: 'Reference', exact: true })
+    return { icon: rail.locator('a[aria-expanded]'), menu, links: menu.getByRole('link') }
+  }
+
+  async function expectAllInWindow(links: PwLocator) {
+    await expect(links).toHaveText(NAV_PAGES)
+    for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 })
+  }
+
+  test('reference: at 896 x 500 hovering the icon opens the menu, and the pointer can go into it', async ({ page }) => {
+    await mockReferenceHome(page, NO_RUN)
+    await page.setViewportSize({ width: 896, height: 500 })
+    await page.goto('/p/layout/reference?tab=glossary')
+    await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    const { icon, menu, links } = referenceIcon(page)
+    await expect(menu).toHaveCount(0)
+    await icon.hover()
+    await expectAllInWindow(links)
+    const routes = menu.getByRole('link', { name: /^Routes/ })
+    const box = (await routes.boundingBox())!
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    await page.mouse.move(x, y, { steps: 10 })
+    await page.waitForTimeout(400) // twice the time the menu waits before it closes
+    await expect(menu).toBeVisible()
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(page).toHaveURL(/\?tab=routes$/)
+    await expect(menu).toHaveCount(0)
+  })
+
+  test('reference: in a low window the menu moves up so that all of it is inside', async ({ page }) => {
+    await mockReferenceHome(page, NO_RUN)
+    // The list is then only a few pixels high and the icon sits near the top: a menu beside it would end below the window.
+    const height = 230
+    await page.setViewportSize({ width: 896, height })
+    await page.goto('/p/layout/reference?tab=glossary')
+    await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    const { icon, menu, links } = referenceIcon(page)
+    await icon.scrollIntoViewIfNeeded()
+    await icon.hover()
+    await expectAllInWindow(links)
+    const iconTop = (await icon.boundingBox())!.y
+    const menuHeight = (await menu.boundingBox())!.height
+    expect(iconTop - 5 + menuHeight, 'the menu beside the icon would run past the window').toBeGreaterThan(height)
+  })
+
+  test('reference: a first tap on the icon opens the menu and stays on the page', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 896, height: 500 } })
+    const page = await context.newPage()
+    await mockReferenceHome(page, NO_RUN)
+    await page.goto('/p/layout/reference?tab=glossary')
+    await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    const { icon, links } = referenceIcon(page)
+    await icon.tap()
+    await expectAllInWindow(links)
+    await expect(page).toHaveURL(/\?tab=glossary$/)
+    await context.close()
   })
 
   test('reference: on a 390 px phone the drawer lists the five pages in one height', async ({ page }) => {
@@ -2115,6 +2185,19 @@ test.describe('layout sweep', () => {
     const current = pages.filter({ hasText: 'Audit' })
     await expect(current).toHaveAttribute('aria-current', 'page')
     await expect(current).toBeInViewport({ ratio: 0.99 })
+
+    const drawer = page.getByRole('dialog', { name: 'Project navigation' })
+    const reference = drawer.getByRole('link', { name: /^Reference/ })
+    await drawer.getByRole('button', { name: 'Reference pages' }).click()
+    await expect(pages).toHaveCount(0)
+    await expect(drawer).toBeVisible()
+    await expect(reference).toHaveAttribute('aria-current', 'true')
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await expect(drawer.getByRole('button', { name: 'Reference pages' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(pages).toHaveCount(0)
+    await expect(reference).toHaveAttribute('aria-current', 'true')
   })
 
   test('reference: a sidebar click with unsaved edits asks first, in the rail and in the phone drawer', async ({ page }) => {
