@@ -122,6 +122,7 @@ function overviewAnswer() {
   const files = Array.from({ length: 40 }, (_, i) => ({
     id: 101 + i, path: `scenario/chapter_${101 + i}.ks`, lines: 120, done: i < 17 ? 20 : 90, drafted: i < 17 ? 10 : 20, triage: 1 + (i % 4),
   }))
+  Object.assign(files[20], { lines: 10_446, done: 10_416 }) // Route 4: as many lines as a long route really has
   const names = ['Common', ...Array.from({ length: 23 }, (_, i) => `Route ${i + 1}`)]
   names[2] = 'A route with a long made-up name that goes on to sixty letter'
   // Common reads 17 scripts, so the page opens on it and its table scrolls; the last three routes have none yet.
@@ -505,6 +506,9 @@ test.describe('layout sweep', () => {
           await expect.poll(() => map.evaluate(el => el.scrollWidth - el.clientWidth), `map scrolls sideways, ${where}`).toBeGreaterThan(0)
         }
         await expect.poll(() => sweep(page), { message: where }).toEqual([])
+        const lineCounts = map.getByText(/^[\d,]+ lines$/)
+        await expect(lineCounts, where).toHaveCount(21)
+        expect(await lineCounts.evaluateAll(all => all.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent)), `line counts cut short, ${where}`).toEqual([])
         if (width === 896) {
           const list = page.getByRole('region', { name: 'Script list' })
           expect(await list.evaluate(el => el.scrollHeight - el.clientHeight), `list scrolls in its card, ${where}`).toBeGreaterThan(0)

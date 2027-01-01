@@ -17,14 +17,16 @@ export interface RouteLayout {
 
 export interface ChartSizes {
   cardHeight: number
+  minCard: number
   maxCard: number
   rowGap: number
   /** An "Add route" card, and room for the plus that the selected card has. */
   hasAdd: boolean
 }
 
-export const EDITOR_SIZES: ChartSizes = { cardHeight: 48, maxCard: 168, rowGap: 38, hasAdd: true }
-export const MAP_SIZES: ChartSizes = { cardHeight: 66, maxCard: 184, rowGap: 28, hasAdd: false }
+export const EDITOR_SIZES: ChartSizes = { cardHeight: 48, minCard: 80, maxCard: 168, rowGap: 38, hasAdd: true }
+/** A card of the map also shows its number of lines: "10,446 lines" has to fit. */
+export const MAP_SIZES: ChartSizes = { cardHeight: 66, minCard: 96, maxCard: 184, rowGap: 28, hasAdd: false }
 
 /** The selected one's border is a pixel wider, so a card gives it a pixel less padding. */
 export const CARD_LOOK = {
@@ -33,7 +35,6 @@ export const CARD_LOOK = {
   other: 'border border-rule bg-paper hover:border-indigo-line',
 }
 
-const MIN_CARD = 80
 const COLUMN_GAP = 10
 /** Between two lines that run side by side. */
 const TRACK = 8
@@ -60,7 +61,7 @@ interface Slot {
 }
 
 /** The routes in rows, each below all it reads first. */
-function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, maxCard, rowGap, hasAdd }: ChartSizes): RouteLayout {
+function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, minCard, maxCard, rowGap, hasAdd }: ChartSizes): RouteLayout {
   const rows: Slot[][] = []
   const slots = new Map<number, Slot>()
   const passing = new Map<string, Slot>()
@@ -113,7 +114,7 @@ function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardH
   const count = Math.max(0, ...columns) - first + 1
   const plus = hasAdd ? PLUS : 0
   const fits = Math.floor((avail - plus - COLUMN_GAP * (count - 1)) / count)
-  const cardWidth = Math.max(MIN_CARD, Math.min(maxCard, fits))
+  const cardWidth = Math.max(minCard, Math.min(maxCard, fits))
   // The small addition keeps two equal columns equal when one of them was reached through a sum of fractions.
   const left = (column: number) => Math.round((column - first) * (cardWidth + COLUMN_GAP) + 1e-6)
 
@@ -158,7 +159,7 @@ function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardH
 }
 
 /** One route a row, set in under what it reads first: for a narrow screen. */
-function tree(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, hasAdd }: ChartSizes): RouteLayout {
+function tree(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, minCard, hasAdd }: ChartSizes): RouteLayout {
   const levels = new Map<number, number>()
   for (const route of order) levels.set(route.key, Math.max(-1, ...needsOf(route).map((key) => levels.get(key)!)) + 1)
   const deepest = Math.max(0, ...levels.values()) * TREE_INDENT
@@ -166,7 +167,7 @@ function tree(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight
   // Between the cards and the first arrow that goes round them; it has the plus in it.
   const gap = hasAdd ? PLUS : TRACK
   const margin = joins.length > 0 ? gap + (joins.length - (hasAdd ? 0 : 1)) * TRACK : hasAdd ? PLUS : 0
-  const cardWidth = Math.max(MIN_CARD, Math.min(TREE_CARD, avail - deepest - margin))
+  const cardWidth = Math.max(minCard, Math.min(TREE_CARD, avail - deepest - margin))
   const right = deepest + cardWidth
   const row = cardHeight + TREE_GAP
   const cards = new Map<number, Point>(order.map(({ key }, i) => [key, [levels.get(key)! * TREE_INDENT, i * row]]))

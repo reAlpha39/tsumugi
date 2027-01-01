@@ -115,6 +115,7 @@ test('a route that depends on nothing stands beside the first ones, where the br
 test('a card is never wider than it needs to be, nor too narrow to read', () => {
   expect(layOut(story(['Prologue']), 1200, false).cardWidth).toBe(168)
   expect(layOut(DC5, 300, false).cardWidth).toBe(80)
+  expect(layOut(DC5, 300, false, MAP_SIZES).cardWidth, 'room for the number of lines').toBe(96)
 })
 
 test('routes that join never share a line with the branches beside them', () => {
