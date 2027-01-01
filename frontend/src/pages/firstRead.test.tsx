@@ -11,7 +11,7 @@ import { SpotCheckPage } from './SpotCheckPage'
 
 /** `cards`: the headings that stand from the start, where the layout does not depend on the data. */
 const PAGES = [
-  { title: 'Overview', Page: OverviewPage, read: 'getOverview', error: 'Could not load the overview.', cards: ['Progress', 'Waiting for you', 'Last run', 'Usage', 'Files'] },
+  { title: 'Overview', Page: OverviewPage, read: 'getOverview', error: 'Could not load the overview.', cards: ['Waiting for you', 'Last run', 'Usage'] },
   { title: 'Patch', Page: PatchPage, read: 'getReadiness', error: 'Could not load the patch readiness.', cards: ['Game'] },
   { title: 'Triage', Page: NeedsYouPage, read: 'getLines', error: 'Could not load the queue.', cards: [] },
   { title: 'Spot-check', Page: SpotCheckPage, read: 'getSpotCheck', error: 'Could not load the spot-check.', cards: [] },

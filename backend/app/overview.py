@@ -1,4 +1,4 @@
-"""The Overview page's progress, waiting, last run, files and routes sections (read-only)."""
+"""The Overview page's waiting, last run, files and routes sections (read-only)."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -32,13 +32,6 @@ def _segment(db: Session) -> ColumnElement[str | None]:
 
 def _done(counts: dict[str | None, int]) -> int:
     return sum(counts.get(name, 0) for name in ("accepted", "approved", "edited"))
-
-
-def progress_segments(db: Session) -> dict[str, int]:
-    query = select(_segment(db), func.count()).select_from(Line).where(_LIVE).group_by("segment")
-    counts = {name: n for name, n in db.execute(query)}
-    shown = {name: counts.get(name, 0) for name in ("triage", *_STATUS)}
-    return {"total": sum(counts.values()), **shown, "done": _done(counts)}
 
 
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
@@ -94,7 +87,6 @@ def file_rows(db: Session) -> list[dict]:
 
 def build_overview(db: Session, patch_file: Path) -> dict:
     return {
-        "progress": progress_segments(db),
         "usage": usage(db),
         "waiting": waiting(db, patch_file),
         "last_run": last_run(db),

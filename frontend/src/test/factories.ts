@@ -394,7 +394,6 @@ export function referenceState(over: Partial<ReferenceState> = {}): ReferenceSta
 
 export function overview(over: Partial<OverviewData> = {}): OverviewData {
   return {
-    progress: { total: 10, done: 8, accepted: 5, approved: 2, edited: 1, triage: 1, drafted: 1, untranslated: 0 },
     usage: { totals: { runs: 0, run_seconds: 0, tokens_in: 0, tokens_out: 0, cost: null, cost_complete: true }, rows: [] },
     waiting: [],
     last_run: null,

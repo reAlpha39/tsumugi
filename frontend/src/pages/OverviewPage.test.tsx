@@ -1,57 +1,92 @@
-import { render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { act, render, screen } from '@testing-library/react'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
+import { RUN_POLL_MS } from '../context'
 import * as api from '../services/api'
 import { overview } from '../test/factories'
+import type { OverviewData, OverviewFile, OverviewRun } from '../types'
 import { OverviewPage } from './OverviewPage'
 
-const renderPage = () =>
+const file = (lines: number, done: number, id = 1): OverviewFile => ({ id, path: `scn/${id}.ks`, lines, done, drafted: 0, triage: 0 })
+const live: OverviewRun = {
+  id: 1, status: 'running', pausing: false, created_at: '2026-10-31T00:00:00Z', started_at: null, finished_at: null, lines: 0, tokens_in: null, tokens_out: null,
+}
+
+const renderPage = (refresh = () => {}) =>
   render(
     <MemoryRouter>
-      <OverviewPage slug="s" />
+      <Routes>
+        <Route element={<Outlet context={{ refresh }} />}>
+          <Route path="*" element={<OverviewPage slug="s" />} />
+        </Route>
+      </Routes>
     </MemoryRouter>,
   )
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
-test('shows the title and the Progress card once loaded', async () => {
-  vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
-  renderPage()
-  expect(await screen.findByRole('region', { name: 'Progress' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
-  expect(screen.getByText('8 of 10 lines')).toBeInTheDocument()
+afterEach(() => {
+  vi.useRealTimers()
 })
 
-test('the page shows an error when the first load fails', async () => {
+test('shows the title with the lines done, the scripts and the right column', async () => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ files: [file(6, 5), file(4, 3, 2)] }))
+  renderPage()
+  expect(await screen.findByText('8 of 10 lines done')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Scripts' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Waiting for you' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Last run' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Usage' })).toBeInTheDocument()
+})
+
+test.each([
+  [[file(1, 1)], '1 of 1 line done'],
+  [[file(9400, 8120)], '8,120 of 9,400 lines done'],
+])('the title reads %#', async (files, text) => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ files }))
+  renderPage()
+  expect(await screen.findByText(text)).toBeInTheDocument()
+})
+
+test('a project without scripts says so and counts no lines', async () => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
+  renderPage()
+  expect(await screen.findByText('No script files yet.')).toBeInTheDocument()
+  expect(screen.queryByText(/lines? done/)).not.toBeInTheDocument()
+})
+
+test('a failed first read shows only the error under the title', async () => {
   vi.spyOn(api, 'getOverview').mockRejectedValue(new Error('offline'))
   renderPage()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the overview.')
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
 })
 
-test('the page shows both cards in a container-query grid', async () => {
-  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ waiting: [{ kind: 'triage', count: 2, reason: null }] }))
+test('a later failure keeps the page', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getOverview')
+    .mockResolvedValueOnce(overview({ last_run: live, files: [file(10, 8)] }))
+    .mockRejectedValue(new Error('offline'))
   renderPage()
-  const waiting = await screen.findByRole('region', { name: 'Waiting for you' })
-  const last = screen.getByRole('region', { name: 'Last run' })
-  expect(waiting.parentElement).toBe(last.parentElement)
-  expect(waiting.parentElement?.className).toContain('@min-[860px]:grid-cols-2')
-  expect(screen.getByText('No runs yet.')).toBeInTheDocument()
+  await tick(0)
+  await tick(RUN_POLL_MS)
+  expect(screen.getByText('8 of 10 lines done')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-test('the Usage card sits below the grid and shows the totals', async () => {
-  vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
-  renderPage()
-  const usage = await screen.findByRole('region', { name: 'Usage' })
-  const last = screen.getByRole('region', { name: 'Last run' })
-  const grid = last.parentElement as HTMLElement
-  expect(grid.nextElementSibling).toBe(usage)
-  expect(within(usage).getByRole('heading').nextElementSibling).toHaveTextContent(/^0 runs, 0 s, 0 in ?0 out$/)
-  expect(screen.getByText('No usage yet.')).toBeInTheDocument()
-})
-
-test('the Files card sits last, below Usage', async () => {
-  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ files: [{ id: 1, path: 'scn/a.ks.scn', lines: 4, done: 2, triage: 0 }] }))
-  renderPage()
-  const files = await screen.findByRole('region', { name: 'Files' })
-  const usage = screen.getByRole('region', { name: 'Usage' })
-  expect(usage.nextElementSibling).toBe(files)
-  expect(files.nextElementSibling).toBeNull()
-  expect(screen.getByText('scn/a.ks.scn')).toBeInTheDocument()
+test('the sidebar is read again only when a number under Waiting for you changes', async () => {
+  vi.useFakeTimers()
+  const read = (count: number): OverviewData => overview({ last_run: live, waiting: [{ kind: 'triage', count, reason: null }] })
+  vi.spyOn(api, 'getOverview')
+    .mockResolvedValueOnce(read(2))
+    .mockResolvedValueOnce(read(2))
+    .mockResolvedValue(read(3))
+  const refresh = vi.fn()
+  renderPage(refresh)
+  await tick(0)
+  await tick(RUN_POLL_MS)
+  expect(refresh).not.toHaveBeenCalled()
+  await tick(RUN_POLL_MS)
+  expect(refresh).toHaveBeenCalledTimes(1)
+  await tick(RUN_POLL_MS)
+  expect(refresh).toHaveBeenCalledTimes(1)
 })

@@ -133,8 +133,9 @@ def _run_seconds(jobs: list[Job]) -> float:
 
 
 def usage(db: Session) -> dict:
+    # Neither extraction nor the standing Assistant job is a run; the Assistant's usage is assistant_usage().
     jobs = [j for j in db.scalars(select(Job).order_by(Job.id)) if not (j.options or {}).get("extract")]
-    runs = [j for j in jobs if not (j.options or {}).get("assistant")]  # its usage is assistant_usage()
+    runs = [j for j in jobs if not (j.options or {}).get("assistant")]
     rows: dict[str, _Row] = {}
     for job in runs:
         _add_job(db, rows, job)

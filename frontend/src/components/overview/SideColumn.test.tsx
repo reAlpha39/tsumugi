@@ -39,7 +39,6 @@ const row = (over: Partial<UsageRow> = {}): UsageRow => ({
   ...over,
 })
 const overview = (over: Partial<OverviewData> = {}): OverviewData => ({
-  progress: {} as OverviewData['progress'], // the column does not read it
   usage: { totals: totals(), rows: [row()] },
   waiting: [],
   last_run: run(),

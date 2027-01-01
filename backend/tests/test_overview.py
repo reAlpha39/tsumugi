@@ -7,7 +7,7 @@ from sqlalchemy import event
 
 from app.db.models import Character, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
 from app.importer import ORPHANED
-from app.overview import file_rows, last_run, progress_segments, waiting
+from app.overview import file_rows, last_run, waiting
 from app.patch_state import ships
 from app.reference_counts import reference_waiting
 
@@ -18,7 +18,7 @@ def _kinds(db, tmp_path, name="p.zip"):
     return {item["kind"]: item for item in waiting(db, tmp_path / name)}
 
 
-def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_lines, make_job):
+def test_the_counts_of_a_script_leave_orphans_out_and_put_failures_in_triage(db, imported_lines, make_job):
     ls = imported_lines
     states = [("accepted", "a"), ("approved", "b"), ("reviewed", "c"), ("drafted", "d"), ("drafted", "e")]
     for line, (status, text) in zip(ls, states):
@@ -28,12 +28,8 @@ def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_
     job = make_job(stage="draft", options={"pipeline": True})
     job.log = [{"line_ids": [ls[6].id], "error": "boom"}]  # untranslated, failed: triage
     db.flush()
-    s = progress_segments(db)
-    assert s["total"] == 7 - 1
-    assert (s["accepted"], s["approved"], s["edited"]) == (1, 1, 1)
-    assert (s["triage"], s["drafted"], s["untranslated"]) == (2, 1, 0)
-    assert s["accepted"] + s["approved"] + s["edited"] + s["triage"] + s["drafted"] + s["untranslated"] == s["total"]
-    assert s["done"] == s["accepted"] + s["approved"] + s["edited"]
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7 - 1, 3, 1, 2)
 
 
 def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
@@ -41,12 +37,11 @@ def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
     flagged.status, flagged.translation, flagged.flags = "drafted", "a", [{"stage": "review"}]
     accepted.status, accepted.translation, accepted.flags = "accepted", "b", [{"stage": "review"}]  # triage ignores accepted lines
     db.flush()
-    s = progress_segments(db)
-    assert (s["triage"], s["drafted"], s["accepted"], s["done"], s["untranslated"]) == (1, 0, 1, 1, 5)
-    assert s["total"] == 7
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7, 1, 0, 1)
 
 
-@pytest.mark.parametrize("count", [progress_segments, file_rows, ships])
+@pytest.mark.parametrize("count", [file_rows, ships])
 def test_a_count_asks_the_triage_rule_once_per_line(count, db, imported_lines):
     """Asked again for every status, it made each of these queries ten times slower on SQLite 3.50."""
     asked = []
@@ -63,14 +58,10 @@ def test_a_count_asks_the_triage_rule_once_per_line(count, db, imported_lines):
 
 
 def test_a_line_of_no_known_status_still_counts_in_the_totals(db, imported_lines):
-    line = imported_lines[0]
-    before = progress_segments(db)
-    line.status = "other"
+    imported_lines[0].status = "other"
     db.flush()
-    after = progress_segments(db)
-    assert after == before | {"untranslated": before["untranslated"] - 1}
-    row = next(r for r in file_rows(db) if r["id"] == line.file_id)
-    assert (row["lines"], row["done"], row["triage"]) == (len([x for x in imported_lines if x.file_id == line.file_id]), 0, 0)
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7, 0, 0, 0)
 
 
 def test_a_translation_only_on_an_orphaned_line_has_no_patch_item(db, imported_lines, tmp_path):
@@ -84,11 +75,10 @@ def test_waiting_triage_counts_orphans_as_the_triage_page_does(db, imported_line
     imported_lines[1].status, imported_lines[1].translation = ORPHANED, "old"  # listed in Triage until discarded
     db.flush()
     assert _kinds(db, tmp_path)["triage"]["count"] == 2
-    assert progress_segments(db)["triage"] == 1  # Progress still leaves orphans out
+    assert file_rows(db)[0]["triage"] == 1  # a script's count still leaves orphans out
 
 
 def test_an_empty_project_is_all_zero(db, project):
-    assert set(progress_segments(db).values()) == {0}
     assert file_rows(db) == []
     assert last_run(db) is None
     assert waiting(db, Path("none")) == []

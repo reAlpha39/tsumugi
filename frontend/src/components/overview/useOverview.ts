@@ -16,28 +16,39 @@ interface Snapshot {
 /** The overview of a project, read on mount and on a slug change, and again every `RUN_POLL_MS` while its latest run is live. */
 export function useOverview(slug: string): { data: OverviewData | null; failed: boolean } {
   const [snapshot, setSnapshot] = useState<Snapshot>({ slug, data: null, failed: false })
-  const [reads, setReads] = useState(0)
   const mine = snapshot.slug === slug ? snapshot : { data: null, failed: false } // another project's data is not this one's
-  const live = isLive(mine.data?.last_run ?? null)
 
-  // ponytail: a bump cancels the read in flight, so a read slower than RUN_POLL_MS never lands during a live run; skip the tick while a read is in flight if that bites
   useEffect(() => {
     let current = true
-    getOverview(slug).then(
-      (data) => current && setSnapshot({ slug, data, failed: false }),
-      // a failed poll keeps what is on screen; only a first load shows the error
-      () => current && setSnapshot((prev) => (prev.slug === slug && prev.data ? prev : { slug, data: null, failed: true })),
-    )
+    let isReading = false
+    let live = false
+    const read = () => {
+      isReading = true
+      getOverview(slug).then(
+        (data) => {
+          if (!current) return
+          isReading = false
+          live = isLive(data.last_run)
+          setSnapshot({ slug, data, failed: false })
+        },
+        // a failed poll keeps what is on screen; only a first load shows the error
+        () => {
+          if (!current) return
+          isReading = false
+          setSnapshot((prev) => (prev.slug === slug && prev.data ? prev : { slug, data: null, failed: true }))
+        },
+      )
+    }
+    read()
+    // A tick is skipped while a read is out: it is the page's heaviest query, and reads must not pile up on a slow server.
+    const timer = setInterval(() => {
+      if (live && !isReading) read()
+    }, RUN_POLL_MS)
     return () => {
       current = false
+      clearInterval(timer)
     }
-  }, [slug, reads])
-
-  useEffect(() => {
-    if (!live) return
-    const timer = setInterval(() => setReads((n) => n + 1), RUN_POLL_MS)
-    return () => clearInterval(timer)
-  }, [live, slug])
+  }, [slug])
 
   return { data: mine.data, failed: mine.failed }
 }
