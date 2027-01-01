@@ -102,6 +102,14 @@ describe('a row of each kind', () => {
     expect((await read('audit'))[0]).toMatchObject({ why: 'Two rooms.', pill: { label: 'Flagged', tone: 'crimson' } })
   })
 
+  test.each([
+    ['Runs the shop.', 'Runs the shop.'],
+    ['(Answered with the fallback.)', 'Answered with the fallback.'],
+  ])('a character proposal without a style gives the reason its note %j holds', async (note, why) => {
+    serveWaiting({ proposals: [characterProposal({ id: 1, key: '店主', note }, { style: '' })] })
+    expect((await read('characters'))[0].why).toBe(why)
+  })
+
   test('a style guide proposal without a note shows its first rule, an old one the first line of its text, and has no item', async () => {
     serveWaiting({
       proposals: [

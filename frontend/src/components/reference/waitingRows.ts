@@ -51,7 +51,7 @@ async function glossaryRows(slug: string, glossary: Promise<GlossaryProposal[]>)
 /** The English name and the reason. */
 function characterTexts(row: CharacterRow): [english: string, why: string] {
   switch (row.kind) {
-    case 'proposal': return [proposedName(row), whyOf(row.proposal, row.proposal.payload.style)]
+    case 'proposal': return [proposedName(row), whyOf(row.proposal, row.proposal.payload.style || undefined)]
     case 'personProposal': return [row.proposal.payload.english, whyOf(row.proposal)]
     case 'familyName': return [row.proposal.payload.family_en, whyOf(row.proposal)]
     case 'identity': return ['', whyOf(row.proposal)]
