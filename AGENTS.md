@@ -167,7 +167,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ## Where things stand
 
-- The Windows server runs `d42afd80` (2026-12-31). No experiment is scheduled; next are the checks below.
+- The Windows server runs `04d475a5` (2027-01-01). No experiment is scheduled; next are the checks below.
 - **Local branches not on `main`:** `feat/escalate-meaning-check` and `feat/overflow-glossary-part-c` (measured, kept unmerged), `feat/ai-studio-web-runner` (last commit 2026-11-25).
 - **Parked by the owner:** F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory across projects). Later candidates: X1 part 2, the "Name these speakers" button, a restore bar in Prompt Studio.
 
@@ -228,7 +228,6 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All o
 - **Review keeps a heroine's narration as "I"**, **Material-only restore rule**: after the first Hydrogen Review, read lines whose person changed and some kept rewrites.
 - **Draft narrator sentence**: after a new project's Draft, run `pov_all.py` again. If "I" stands where "he" or "she" belongs, revert the template.
 - **Certainty rule in first Review**, **Narration quotes**, **Fluency guard follows the line's Japanese**: hedged lines, quotes around narration, "Dropped ..." notes.
-- **QC finds lost hearts**: Re-check QC on a game with hearts, then a run: code, then Auto-fix, puts them back.
 - **Auto-fix skips lines it already kept**, **A source with no text is kept at Draft**, **Codex quota reset**: their log lines appear.
 - **The re-review check (Verify)**: a full pass, and with Custom agent on.
 
