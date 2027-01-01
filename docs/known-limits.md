@@ -243,8 +243,9 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - Code puts hearts back (`put_hearts` in `app/qc/repair.py`) only where their place is certain: they all end the Japanese, or both languages hold the same number of sentences. A line that kept some of its hearts, one with an engine code inside its English (a font the heart may need), and one whose sentences do not match are left to the model.
 - A full stop ends an English sentence only before a capital. So "Ah... So good" counts as two, and when that makes the numbers match by chance a heart lands one sentence off. Measured on 694 real lines of three games: 2 of them. QC does not see it, because it only counts.
-- A heart stays out when it would bring another issue, such as a second row in a box of one; the line then keeps the Missing heart warning.
+- A heart stays out when it would bring another issue, such as a second row in a box of one; the line then keeps the Missing heart warning. A line already over its box may get one more row, because QC reports the overflow once.
 - Older lines are repaired when a run reaches Auto-fix, not by Re-check QC itself, and only drafted ones. Review's restore puts an earlier text back as it was, without its lost hearts.
+- A copy of a repeated scene gets the heart its first copy lacks. A first copy that a person reviewed or approved keeps its own text, so the two may differ by a heart.
 - A repair of an older line is a new revision. So Re-review cannot restore the text from before a Fluency rewrite it had not read yet (a run stopped before this change and continued after it), Auto-fix may once more propose a shortening Review had rejected, and a flagged line Escalate had answered is asked once more.
 - The place at a closing mark is simple: a heart goes inside the last `"` or `)` of the English, also for a smiley or a closing "(gasp)".
 - The QC rule counts hearts and does not look at their place: a line with as many hearts as its Japanese passes wherever they stand. Only `❤ ♥ ♡` count; other marks a model may drop (`♪`, `☆`, `💕`, `❣`) are not checked.
