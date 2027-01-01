@@ -1,14 +1,15 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, Outlet, RouterProvider, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AssistantContext, useAssistant } from '../components/assistant/assistantContext'
 import { REFERENCE_PAGES } from '../components/reference/referencePages'
 import { referencePath } from '../components/reference/referenceUrl'
 import * as api from '../services/api'
-import { prepareJob, referenceState } from '../test/factories'
-import type { ReferenceState } from '../types'
+import { deferred } from '../test/deferred'
+import { prepareJob, proposal, referenceHome, referenceState } from '../test/factories'
+import type { ReferenceHomeData, ReferenceState } from '../types'
 import { ReferencePage } from './ReferencePage'
 import { findToast, mountToaster, toastTone } from '../test/toast'
 import { serveWaiting } from '../test/waiting'
@@ -75,13 +76,18 @@ const goTo = (label: string) =>
   userEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: label }))
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 
+// Without a key, as `WithSlug` in App.tsx: the page stays when the project changes.
+function Page() {
+  return <ReferencePage slug={useParams().slug!} />
+}
+
 function renderPage(entry = '/p/s/reference', refresh: () => void = () => {}) {
   const router = createMemoryRouter(
     [
       {
         path: '/p/:slug',
         element: <Shell refresh={refresh} />,
-        children: [{ path: 'reference', element: <ReferencePage slug="s" /> }],
+        children: [{ path: 'reference', element: <Page /> }],
       },
     ],
     { initialEntries: [entry] },
@@ -94,6 +100,7 @@ describe('ReferencePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     serveWaiting()
+    vi.spyOn(api, 'getReferenceHome').mockResolvedValue(referenceHome())
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -197,7 +204,7 @@ describe('ReferencePage', () => {
   test('Reference has its cards, with their titles while the state loads, and no other page has them', async () => {
     vi.spyOn(api, 'getReferenceState').mockReturnValue(new Promise(() => {}))
     renderPage()
-    expect(cardTitles()).toEqual(['Waiting for you', 'Last Reference run', 'Last term audit', 'In use now'])
+    expect(cardTitles()).toEqual(['Decisions', 'In use now', 'Last Reference run', 'Last term audit', 'Missing details'])
     await goTo('Glossary')
     expect(cardTitles()).toEqual([])
   })
@@ -278,7 +285,7 @@ describe('ReferencePage', () => {
     vi.spyOn(api, 'getReferenceState').mockResolvedValue(state())
     const reads = vi.mocked(api.getPendingForms)
     renderPage()
-    await screen.findByRole('heading', { name: 'Waiting for you 8' })
+    await screen.findByRole('button', { name: 'Accept 2 waiting' })
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
 
     vi.spyOn(api, 'acceptAllProposals').mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ accepted: 0, skipped: 2 } as never)
@@ -381,3 +388,96 @@ describe('ReferencePage', () => {
 })
 
 beforeEach(mountToaster)
+
+describe('Reference stays while one of its pages shows', () => {
+  const tabs = { glossary: 60, characters: 1, style_guide: 1, audit: 1 }
+  const many = Array.from({ length: 60 }, (_, i) => proposal(i + 1, 'glossary', { key: `語${i + 1}` }))
+  const added = (japanese: string): ReferenceHomeData =>
+    referenceHome({ added: [{ job_id: 3, kind: 'prepare', started_at: '2026-12-28T10:20:00Z', rows: [{ id: 1, page: 'glossary', item: 'e1', japanese, english: 'added', why: 'Why.' }] }] })
+
+  /** How often each read behind Decisions has been made. */
+  const reads = () =>
+    [api.getReferenceHome, api.getProposals, api.getPendingForms, api.getEntryFlags, api.getSpeakers, api.getCharacters, api.getAudit]
+      .map((read) => vi.mocked(read).mock.calls.length)
+  const chip = (name: string) => within(screen.getByRole('group', { name: 'Filter decisions' })).getByRole('button', { name })
+  const rows = () => within(screen.getByRole('region', { name: 'Decision list' })).queryAllByRole('link')
+  // A hidden page is still in the document, so a query by role would not find it either way.
+  const decisions = () => document.getElementById('decisions')
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    serveWaiting({ proposals: many })
+    vi.spyOn(api, 'getReferenceHome').mockResolvedValue(added('潮見坂'))
+    vi.spyOn(api, 'getReferenceState').mockResolvedValue(state({ tabs }))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('Back finds the filter and every row again, and reads each once more while they stand', async () => {
+    const router = renderPage()
+    await userEvent.click(chip('Glossary'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all 60' }))
+    expect(rows()).toHaveLength(61)
+    const before = reads()
+    expect(before).not.toContain(0)
+    await goTo('Glossary')
+    expect(decisions()).not.toBeNull()
+    expect(screen.queryByRole('region', { name: 'Decision list' })).toBeNull()
+    vi.mocked(api.getReferenceHome).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.getProposals).mockReturnValue(new Promise(() => {}))
+    await act(() => router.navigate(-1))
+    expect(chip('Glossary')).toHaveAttribute('aria-pressed', 'true')
+    expect(rows()).toHaveLength(61)
+    expect(reads()).toEqual(before.map((n) => n * 2))
+  })
+
+  test('nothing is asked while it is hidden, and the next visit asks once', async () => {
+    vi.useFakeTimers()
+    const running = (glossary: number) => state({ tabs: { ...tabs, glossary }, job: prepareJob({ status: 'running' }) })
+    const get = vi.mocked(api.getReferenceState).mockResolvedValue(running(60))
+    const router = renderPage()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const before = reads()
+    await act(() => router.navigate('?tab=glossary'))
+    get.mockResolvedValue(running(61))
+    const polls = get.mock.calls.length
+    for (let i = 0; i < 2; i++) await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get.mock.calls.length).toBeGreaterThan(polls + 1)
+    expect(reads()).toEqual(before)
+    await act(() => router.navigate(-1))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    // The proposals are asked per kind: 6 calls a round.
+    expect(reads()).toEqual(before.map((n, i) => n + before[i]))
+  })
+
+  test('an answer that lands while it is hidden is left, and the next visit reads anew', async () => {
+    const first = deferred<ReferenceHomeData>()
+    vi.mocked(api.getReferenceHome).mockReturnValueOnce(first.promise)
+    const router = renderPage()
+    await screen.findByRole('button', { name: 'Accept 2 waiting' })
+    await goTo('Glossary')
+    await act(async () => first.resolve(added('古い町')))
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('潮見坂')).toBeInTheDocument()
+    expect(screen.queryByText('古い町')).toBeNull()
+  })
+
+  test('a page opened directly has no Reference behind it', async () => {
+    renderPage('/p/s/reference?tab=glossary')
+    await screen.findByTestId('glossary-tab')
+    await act(async () => {})
+    expect(decisions()).toBeNull()
+    expect(api.getReferenceHome).not.toHaveBeenCalled()
+  })
+
+  test('another project starts with All, and has no Reference behind a page opened directly', async () => {
+    const router = renderPage()
+    await userEvent.click(chip('Glossary'))
+    await act(() => router.navigate('/p/t/reference'))
+    expect(chip('All')).toHaveAttribute('aria-pressed', 'true')
+    await act(() => router.navigate('/p/u/reference?tab=glossary'))
+    expect(decisions()).toBeNull()
+    expect(api.getReferenceHome).not.toHaveBeenCalledWith('u')
+  })
+})

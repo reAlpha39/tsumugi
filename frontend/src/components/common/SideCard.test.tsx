@@ -58,6 +58,24 @@ describe('SideCard', () => {
     expect(within(card).getByText('Runs')).toBeInTheDocument()
   })
 
+  it('takes another height for a card with a list, in place of the usual one', () => {
+    render(
+      <>
+        <SideCard title="Usage">
+          <p>First entry</p>
+        </SideCard>
+        <SideCard title="Missing" heightClass="min-h-[150px]">
+          <p>Second entry</p>
+        </SideCard>
+      </>,
+    )
+    const [usage] = screen.getAllByRole('region', { name: 'Usage' })
+    const [missing] = screen.getAllByRole('region', { name: 'Missing' })
+    expect(usage).toHaveClass('min-h-[260px]')
+    expect(missing).toHaveClass('flex-1', 'min-h-[150px]')
+    expect(missing).not.toHaveClass('min-h-[260px]')
+  })
+
   it('shows only the title and the list when it has children and no rows', () => {
     const { container } = render(
       <SideCard title="Usage" empty="Nothing here.">

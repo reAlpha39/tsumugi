@@ -19,49 +19,72 @@ const read = (page: WaitingPage) => loadWaiting('s', all)[page]!
 
 describe('a row of each kind', () => {
   test('a glossary proposal', async () => {
-    serveWaiting({ proposals: [term(1, '灯守り', 'lamp keeper', { status: 'flagged' }), term(2, '星見坂', 'Hoshimizaka')] })
+    serveWaiting({
+      proposals: [
+        term(1, '灯守り', 'lamp keeper', { status: 'flagged', note: 'A job. (Flagged by the judge: Two renderings.)' }),
+        term(2, '星見坂', 'Hoshimizaka', { note: 'A slope. (澪 answers 3 of 4 calls)' }),
+      ],
+    })
     expect(await read('glossary')).toEqual([
-      { id: 'p1', item: 'p1', first: '灯守り', isJapanese: true, second: 'lamp keeper', pill: { label: 'Flagged', tone: 'crimson' } },
-      { id: 'p2', item: 'p2', first: '星見坂', isJapanese: true, second: 'Hoshimizaka', pill: { label: 'Proposed', tone: 'ochre' } },
+      { id: 'p1', item: 'p1', japanese: '灯守り', english: 'lamp keeper', why: 'Two renderings.', pill: { label: 'Flagged', tone: 'crimson' } },
+      { id: 'p2', item: 'p2', japanese: '星見坂', english: 'Hoshimizaka', why: 'A slope.', pill: { label: 'Proposed', tone: 'ochre' } },
     ])
   })
 
   test('a new form and a flagged form', async () => {
-    serveWaiting({ forms: [pendingForm(4, 'patron')], flags: [flag(5, 'guest')] })
+    serveWaiting({ forms: [pendingForm(4, 'patron', { reason: 'A paying one.' }), pendingForm(6, 'regular one')], flags: [flag(5, 'guest')] })
     expect(await read('glossary')).toEqual([
-      { id: 'f4', item: 'f4', first: '常連さん', isJapanese: true, second: 'patron', pill: { label: 'New form', tone: 'ochre' } },
-      { id: 'x5', item: 'x5', first: '常連さん', isJapanese: true, second: 'guest', pill: { label: 'Flagged', tone: 'crimson' } },
+      { id: 'f4', item: 'f4', japanese: '常連さん', english: 'patron', why: 'A paying one.', pill: { label: 'New form', tone: 'ochre' } },
+      { id: 'f6', item: 'f6', japanese: '常連さん', english: 'regular one', why: '', pill: { label: 'New form', tone: 'ochre' } },
+      { id: 'x5', item: 'x5', japanese: '常連さん', english: 'guest', why: 'Not the same person', pill: { label: 'Flagged', tone: 'crimson' } },
     ])
   })
 
   test('a character proposal shows the English name, for a style the one the character has today', async () => {
     serveWaiting({
       proposals: [
-        characterProposal({ id: 1, key: '店主' }, { is_new: true, name: 'Shopkeeper', line_count: 18 }),
-        characterProposal({ id: 2, key: '澪' }, { held: { name_en: 'Mio (old)', gender: '', notes: '' }, line_count: 1204 }),
-        characterProposal({ id: 3, key: '凪', status: 'flagged' }, { held: { name_en: 'Nagi', gender: '', notes: '' } }),
+        characterProposal({ id: 1, key: '店主' }, { is_new: true, name: 'Shopkeeper', style: 'Polite.', line_count: 18 }),
+        characterProposal({ id: 2, key: '澪' }, { held: { name_en: 'Mio (old)', gender: '', notes: '' }, style: 'Brisk.', line_count: 1204 }),
+        characterProposal({ id: 3, key: '凪', status: 'flagged' }, { style: 'Curt.', held: { name_en: 'Nagi', gender: '', notes: '' }, judged: { verdict: 'flag', reason: 'She is not curt.' } }),
       ],
       characters: [character({ id: 8, name_jp: '澪', name_en: 'Mio' })],
     })
     expect(await read('characters')).toEqual([
-      { id: 'p1', item: 'p1', first: '店主', isJapanese: true, second: 'Shopkeeper', pill: { label: 'New character', tone: 'ochre' } },
-      { id: 'p2', item: 'p2', first: '澪', isJapanese: true, second: 'Mio', pill: { label: 'Style proposed', tone: 'ochre' } },
-      { id: 'p3', item: 'p3', first: '凪', isJapanese: true, second: 'Nagi', pill: { label: 'Flagged', tone: 'crimson' } },
+      { id: 'p1', item: 'p1', japanese: '店主', english: 'Shopkeeper', why: 'Polite.', pill: { label: 'New character', tone: 'ochre' } },
+      { id: 'p2', item: 'p2', japanese: '澪', english: 'Mio', why: 'Brisk.', pill: { label: 'Style proposed', tone: 'ochre' } },
+      { id: 'p3', item: 'p3', japanese: '凪', english: 'Nagi', why: 'She is not curt.', pill: { label: 'Flagged', tone: 'crimson' } },
     ])
   })
 
   test('a family name, the same person, a person’s name and a speaker without a character', async () => {
     serveWaiting({
-      proposals: [familyProposal({ id: 1 }), identityProposal({ id: 2 }), term(3, '由岐子', 'Yukiko', {}, 'person')],
+      proposals: [familyProposal({ id: 1, note: 'From the roll call.' }), identityProposal({ id: 2 }), term(3, '由岐子', 'Yukiko', { note: 'A girl.' }, 'person')],
       speakers: [speakerTag('常連', 1204), speakerTag('猫', 1)],
     })
     expect(await read('characters')).toEqual([
-      { id: 'n1', item: 'n1', first: '常坂一登', isJapanese: true, second: 'Tokisaka', pill: { label: 'Family name', tone: 'ochre' } },
-      { id: 'i2', item: 'i2', first: '桜来 瑞花 = 由岐子', isJapanese: true, second: '2 lines', pill: { label: 'Same person', tone: 'ochre' } },
-      { id: 'g3', item: 'g3', first: '由岐子', isJapanese: true, second: 'Yukiko', pill: { label: 'Proposed', tone: 'ochre' } },
-      { id: 't常連', item: 't常連', first: '常連', isJapanese: true, second: '1,204 lines', pill: { label: 'Unnamed', tone: 'crimson' } },
-      { id: 't猫', item: 't猫', first: '猫', isJapanese: true, second: '1 line', pill: { label: 'Unnamed', tone: 'crimson' } },
+      { id: 'n1', item: 'n1', japanese: '常坂一登', english: 'Tokisaka', why: 'From the roll call.', pill: { label: 'Family name', tone: 'ochre' } },
+      { id: 'i2', item: 'i2', japanese: '桜来 瑞花 = 由岐子', english: '', why: '#5 says so.', pill: { label: 'Same person', tone: 'ochre' } },
+      { id: 'g3', item: 'g3', japanese: '由岐子', english: 'Yukiko', why: 'A girl.', pill: { label: 'Proposed', tone: 'ochre' } },
+      { id: 't常連', item: 't常連', japanese: '常連', english: '', why: '1,204 lines', pill: { label: 'Unnamed', tone: 'crimson' } },
+      { id: 't猫', item: 't猫', japanese: '猫', english: '', why: '1 line', pill: { label: 'Unnamed', tone: 'crimson' } },
     ])
+  })
+
+  test('a flagged family name and a flagged same person give the objection', async () => {
+    serveWaiting({
+      proposals: [
+        familyProposal({ id: 1, status: 'flagged', note: '(Flagged by the name check: Unknown name.)' }),
+        identityProposal({ id: 2, status: 'flagged', note: '#5 says so. (Flagged by the judge: Two people.)' }),
+      ],
+    })
+    expect((await read('characters')).map((r) => r.why)).toEqual(['Unknown name.', 'Two people.'])
+  })
+
+  test('a proposal the Judge flagged without a reason says what it would while it only waits', async () => {
+    serveWaiting({
+      proposals: [characterProposal({ id: 1, key: '凪', status: 'flagged' }, { style: 'Curt.', judged: { verdict: 'flag', reason: '' } })],
+    })
+    expect((await read('characters'))[0].why).toBe('Curt.')
   })
 
   test.each([
@@ -69,36 +92,59 @@ describe('a row of each kind', () => {
     [['clubroom', 'club room'], 'clubroom, 1 other rendering'],
     [['clubroom'], 'clubroom'],
     [[], ''],
-  ])('an audit term with the renderings %j says "%s"', async (spellings, second) => {
+  ])('an audit term with the renderings %j says "%s"', async (spellings, english) => {
     serveWaiting({ audit: [audited(1, spellings, { key: '部室' })] })
-    expect(await read('audit')).toEqual([{ id: 'a1', item: 'a1', first: '部室', isJapanese: true, second, pill: null }])
+    expect(await read('audit')).toEqual([{ id: 'a1', item: 'a1', japanese: '部室', english, why: 'No rendering has a clear majority.', pill: null }])
   })
 
   test('a flagged audit term', async () => {
-    serveWaiting({ audit: [audited(1, ['clubroom'], { status: 'flagged' })] })
-    expect((await read('audit'))[0].pill).toEqual({ label: 'Flagged', tone: 'crimson' })
+    serveWaiting({ audit: [audited(1, ['clubroom'], { status: 'flagged', note: '(Flagged by the judge: Two rooms.)' })] })
+    expect((await read('audit'))[0]).toMatchObject({ why: 'Two rooms.', pill: { label: 'Flagged', tone: 'crimson' } })
   })
 
-  test('a style guide proposal shows its first rule, an old one the first line of its text, and has no item', async () => {
+  test.each([
+    ['Runs the shop.', 'Runs the shop.'],
+    ['(Answered with the fallback.)', 'Answered with the fallback.'],
+  ])('a character proposal without a style gives the reason its note %j holds', async (note, why) => {
+    serveWaiting({ proposals: [characterProposal({ id: 1, key: '店主', note }, { style: '' })] })
+    expect((await read('characters'))[0].why).toBe(why)
+  })
+
+  test('a style guide proposal without a note shows its first rule, an old one the first line of its text, and has no item', async () => {
     serveWaiting({
       proposals: [
         // A rolled-back addition keeps an old text beside its rules.
         styleGuideProposal(1, { payload: { rules: ['- Keep honorifics.', '- No slang.'], text: 'Old guide', sample_line_ids: [] } }),
         styleGuideProposal(2, { status: 'flagged', payload: { text: '\nUse British spelling.\nNo slang.', sample_line_ids: [] } }),
+        styleGuideProposal(3, { note: 'The text is British.' }),
+        styleGuideProposal(4, { status: 'flagged', note: 'x (Flagged by the judge: Too broad.)' }),
       ],
     })
     expect(await read('style-guide')).toEqual([
-      { id: 'p1', item: null, first: 'Style guide', isJapanese: false, second: 'Keep honorifics.', pill: { label: 'Proposed', tone: 'ochre' } },
-      { id: 'p2', item: null, first: 'Style guide', isJapanese: false, second: 'Use British spelling.', pill: { label: 'Flagged', tone: 'crimson' } },
+      { id: 'p1', item: null, japanese: '', english: 'Style guide', why: 'Keep honorifics.', pill: { label: 'Proposed', tone: 'ochre' } },
+      { id: 'p2', item: null, japanese: '', english: 'Style guide', why: 'Use British spelling.', pill: { label: 'Flagged', tone: 'crimson' } },
+      { id: 'p3', item: null, japanese: '', english: 'Style guide', why: 'The text is British.', pill: { label: 'Proposed', tone: 'ochre' } },
+      { id: 'p4', item: null, japanese: '', english: 'Style guide', why: 'Too broad.', pill: { label: 'Flagged', tone: 'crimson' } },
     ])
+  })
+
+  test('a sentence of the app gives way to the first rule of a style guide proposal, and stands when there is none', async () => {
+    const note = '(Answered with the fallback.)'
+    serveWaiting({
+      proposals: [
+        styleGuideProposal(1, { note, payload: { rules: ['- Keep honorifics.'], sample_line_ids: [] } }),
+        styleGuideProposal(2, { note, payload: { text: '', sample_line_ids: [] } }),
+      ],
+    })
+    expect((await read('style-guide')).map((r) => r.why)).toEqual(['Keep honorifics.', 'Answered with the fallback.'])
   })
 
   test('a Context proposal shows the first line of its text and stands first, as on its page', async () => {
     const payload = { text: 'A romance by the sea.\nIt is summer.', replaces: '', sample_line_ids: [] }
     serveWaiting({ proposals: [styleGuideProposal(1), contextProposal(2, { payload })] })
     const rows = await read('style-guide')
-    expect(rows.map((r) => r.first)).toEqual(['Context', 'Style guide'])
-    expect(rows[0]).toEqual({ id: 'p2', item: null, first: 'Context', isJapanese: false, second: 'A romance by the sea.', pill: { label: 'Proposed', tone: 'ochre' } })
+    expect(rows.map((r) => r.english)).toEqual(['Context', 'Style guide'])
+    expect(rows[0]).toEqual({ id: 'p2', item: null, japanese: '', english: 'Context', why: 'A romance by the sea.', pill: { label: 'Proposed', tone: 'ochre' } })
   })
 })
 

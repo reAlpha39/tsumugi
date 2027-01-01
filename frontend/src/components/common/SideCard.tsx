@@ -12,10 +12,11 @@ interface SideCardProps {
   empty?: string // in place of no rows
   /** A list under the rows. With one the card fills the rest of its column and the list scrolls. */
   children?: ReactNode
+  heightClass?: string // the least height of a card with a list, and the most where one is wanted
 }
 
 /** A card of a page's right column. */
-export function SideCard({ title, aside, rows, empty, children }: SideCardProps): JSX.Element {
+export function SideCard({ title, aside, rows, empty, children, heightClass = 'min-h-[260px]' }: SideCardProps): JSX.Element {
   const headingId = useId()
   const fills = Boolean(children)
 
@@ -36,7 +37,7 @@ export function SideCard({ title, aside, rows, empty, children }: SideCardProps)
   }
 
   return (
-    <Card as="section" aria-labelledby={headingId} className={fills ? 'flex min-h-[260px] flex-1 flex-col' : 'shrink-0 p-4'}>
+    <Card as="section" aria-labelledby={headingId} className={fills ? `flex flex-1 flex-col overflow-hidden ${heightClass}` : 'shrink-0 p-4'}>
       <div className={`flex shrink-0 items-center justify-between gap-2 border-b border-rule ${fills ? 'px-4 py-3' : 'pb-2'}`}>
         <h2 id={headingId} className="text-pane font-semibold">{title}</h2>
         {aside}
@@ -44,7 +45,7 @@ export function SideCard({ title, aside, rows, empty, children }: SideCardProps)
       {fills ? (
         <>
           {rows !== undefined && <div className="shrink-0 border-b border-rule px-4 py-2">{body}</div>}
-          <ScrollRegion label={title} className="px-4">{children}</ScrollRegion>
+          <ScrollRegion label={title} className="flex grow flex-col px-4 focus-visible:-outline-offset-2">{children}</ScrollRegion>
         </>
       ) : (
         <div className="mt-2">{body}</div>

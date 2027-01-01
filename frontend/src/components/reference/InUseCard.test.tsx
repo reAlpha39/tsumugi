@@ -1,11 +1,18 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { referenceState } from '../../test/factories'
 import type { ReferenceInUse } from '../../types'
 import { InUseCard } from './InUseCard'
 
 const none = referenceState().in_use
+const card = (inUse: ReferenceInUse | null) =>
+  render(
+    <MemoryRouter>
+      <InUseCard slug="s" inUse={inUse} />
+    </MemoryRouter>,
+  )
 const rows = (over: Partial<ReferenceInUse>) => {
-  const { container, unmount } = render(<InUseCard inUse={{ ...none, ...over }} />)
+  const { container, unmount } = card({ ...none, ...over })
   const out = [...container.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent])
   unmount()
   return out
@@ -26,7 +33,17 @@ test('single and missing things', () => {
 })
 
 test('has its title while the state loads', () => {
-  const { container } = render(<InUseCard inUse={null} />)
+  const { container } = card(null)
   expect(container.querySelector('.shown-late')).not.toBeNull()
   expect(screen.getByRole('heading', { name: 'In use now' })).toBeInTheDocument()
+})
+
+test('each label is a link to its page', () => {
+  card(none)
+  expect(screen.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    ['Glossary', '/p/s/reference?tab=glossary'],
+    ['Characters', '/p/s/reference?tab=characters'],
+    ['Style guide', '/p/s/reference?tab=style-guide'],
+    ['Routes', '/p/s/reference?tab=routes'],
+  ])
 })

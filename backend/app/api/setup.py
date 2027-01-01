@@ -25,6 +25,7 @@ from app.proposals import (
     ProposalInvalid,
     accept,
     accept_all,
+    frequency_order,
     glossary_fields_edited,
     overlapping_glossary_entry,
     reject,
@@ -35,6 +36,7 @@ from app.proposals import (
 from app.qc.recheck import recheck_terms
 from app.queries import latest_audit_job, latest_prepare_job
 from app.reference_counts import TABS, reference_counts, reference_in_use
+from app.reference_home import added, missing_details
 from app.routes import StoryRoute, check_routes
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
@@ -74,15 +76,6 @@ class ProposalEditIn(BaseModel):
     family_en: str | None = None
     note_a: str | None = None
     note_b: str | None = None
-
-
-def _frequency_order(prop: Proposal) -> tuple[int, int]:
-    """Most frequent term first, then the older row: batches finish in any order, so ids do not say which is common."""
-    payload = prop.payload or {}
-    evidence = payload.get("evidence")
-    term_lines = evidence.get("term_lines") if isinstance(evidence, dict) else None
-    count = term_lines if term_lines is not None else payload.get("line_count")
-    return -(count or 0), prop.id
 
 
 def _entry_live(entry: GlossaryEntry, forms: Sequence[GlossaryForm]) -> dict:
@@ -418,7 +411,7 @@ def get_proposals(
             .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
             .all()
         )
-        items = _proposals_out(db, project, sorted(props, key=_frequency_order))
+        items = _proposals_out(db, project, sorted(props, key=frequency_order))
 
         return {
             "job": job_out,
@@ -444,6 +437,13 @@ def get_reference_state(ctx: ProjectContext = Depends(project_ctx)) -> dict:
             "reject_all": counts["reject_all"],
             "declined": counts["declined"],
         }
+
+
+@router.get("/reference/home")
+def get_reference_home(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        _project(db, ctx)
+        return {"added": added(db), "missing": missing_details(db)}
 
 
 def _audit_order(prop: Proposal) -> tuple[bool, int, int]:

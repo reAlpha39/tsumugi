@@ -23,6 +23,8 @@ export async function sweep(page: Page, deferred?: 'lines'): Promise<string[]> {
         problems.push(`button overflow ${name(el)} scroll ${el.scrollWidth}x${el.scrollHeight} > client ${el.clientWidth}x${el.clientHeight}`)
       }
       if (!el.matches('button, a, [role=tab], h1, h2') || el.getBoundingClientRect().height > 80) continue
+      // Japanese, English and reason of a decision wrap on purpose; the Reference test checks what must not.
+      if (el.matches('[role=region][aria-label="Decision list"] a')) continue
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       const tops: number[] = []
       while (walker.nextNode()) {

@@ -167,12 +167,16 @@ project would open the wrong entry.
 2. Added by the Judge: `judged.reason`. That is when the note ends in "(Accepted by the judge: ...)". The stored verdict cannot
    tell, because it stays after the owner rolls the term back and accepts it again.
 3. Otherwise the agent's own note, cut at the first sentence the app added. Those stand at the end and start with "(Accepted
-   automatically:", "(Accepted by", "(Flagged by", "(Answered by", "(Answered with", "(English from character", "(Merged into" or
-   "(Now the speaking style for". Any other bracket is the agent's and stays.
+   automatically:", "(Accepted by", "(Flagged by", "(Answered by", "(Answered with", "(English from character", "(Merged into",
+   "(Now the speaking style for", or is "(... answers N of M calls)". Any other bracket is the agent's and stays. With nothing
+   left, the text inside the first of the app's brackets shows; a style guide or Context row shows its first rule before that.
 
-A row the Judge flagged and the owner accepted later shows the agent's note, not the objection the owner overruled.
+A row the Judge flagged and the owner accepted later shows the agent's note, not the objection the owner overruled,
+unless the note holds nothing else.
 
 ### Right column
+
+In a window too low for the right column, that column scrolls itself and the page does not.
 
 **In use now** is today's card, each label a link to its page.
 

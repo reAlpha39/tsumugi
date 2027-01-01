@@ -824,8 +824,12 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 ## Reference pages (2026-12-31)
 
 - A write that ends while the code of the next page is still loading undoes the click: Glossary, say, stays on screen instead of Logs, and a second click is needed. It needs a page not opened yet since the app was loaded and a write that ends in that moment. Seen in a unit test with the app's real routes; older than the split. No text is at risk.
-- A group of "Waiting for you" that could not load has no Retry. Its page has one; opening Reference again reads it too.
-- Right after an action "N more in ..." can be wrong until the new counts land, under a second.
+- What could not load on Reference (a part of "Waiting for you", what the runs added, Missing details) has no Retry. A waiting row's page has one; opening Reference again reads all of them.
+- Missing details knows a narrator by the name ナレーション only, so a narrator with another name is listed once they have enough lines.
+- A term that a Reference run and a later term audit both accepted stands under both in Decisions.
+- An accepted proposal that no run made is not listed in Decisions.
+- On a project with thousands of accepted terms the read behind Decisions takes longer (made-up data with 5,000 audit terms: about 0.4 s and 1.1 MB on a Mac), and it is made again whenever a count changes during a run.
+- A sentence the app adds to a proposal's note must be added to both lists (`agent_note` in `app/reference_home.py`, `agentNote` in `components/reference/notes.ts`), else it shows as the agent's reason.
 - When an audit is stopped and Reference is started at once, the pill says Stopping until the audit has ended, then Running.
 - Link routes and Stop are one button. The second click of a double-click is ignored, so a click on Stop within about half a second of the start does nothing; two quick presses of Enter start and stop the check. How phones count a double tap is not checked.
 - After the route that got a link is deleted, the result reads "1 link added: " without a name.

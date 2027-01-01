@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Card } from '../components/common/Card'
+import { COLUMNS } from '../components/common/columns'
 import { NoticeBox } from '../components/common/NoticeBox'
 import { WaitBars } from '../components/common/WaitBars'
 import { sumOf } from '../components/overview/figures'
@@ -13,7 +14,6 @@ import type { OverviewFile, WaitingItem } from '../types'
 // The page fills the window; the right column needs the least height, so a lower window scrolls the page instead.
 // Under 1000 px of width the columns stack and the page always scrolls.
 const PAGE = 'flex h-full min-h-[740px] flex-col gap-3.5 p-5 max-[1000px]:h-auto max-[1000px]:min-h-full max-[720px]:p-4'
-const COLUMNS = 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3 max-[1000px]:flex max-[1000px]:flex-col'
 
 /** The sidebar does not poll: read the project again when what waits is not what it was at the read before. */
 function useSidebarSync(waiting: WaitingItem[] | undefined) {

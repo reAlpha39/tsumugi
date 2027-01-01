@@ -31,7 +31,7 @@ export function stepRow(job: PrepareJob): [label: string, value: string] {
 
 /** Why a run did not end well; null when it did, or has not ended. */
 export function failText(job: PrepareJob): string | null {
-  if (job.status === 'failed') return job.error || 'Failed'
+  if (job.status === 'failed') return job.error || null
   if (job.status === 'done_with_errors' && job.errors > 0) return plural(job.errors, 'batch failed', 'batches failed')
   return null
 }
