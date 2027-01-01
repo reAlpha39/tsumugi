@@ -79,6 +79,20 @@ def test_a_changed_note_is_read_again_and_its_wordings_replace_the_old_ones(proj
     assert [(f[0], f[3]) for f in _forms(project_ctx)] == [("college", "owner"), ("the school", "note")]
 
 
+def test_lines_that_used_a_wording_the_note_no_longer_gives_are_stopped_again(project_ctx):
+    def setup(db):
+        _seed()(db)
+        db.query(Line).update({"status": "drafted", "qc_status": "warning"})
+
+    run_prepare_job(project_ctx, ROWS, _notes("evening classes"), setup=setup)
+    with project_ctx.Session() as db:
+        db.query(GlossaryEntry).one().notes = "Use 'the school' for the building."
+        db.commit()
+    run_prepare_job(project_ctx, ROWS, _notes("the school"))
+    with project_ctx.Session() as db:
+        assert {line.qc_status for line in db.query(Line)} == {"warning"}
+
+
 @pytest.mark.parametrize("fields", [{"kind": "fixed"}, {"notes": " "}])
 def test_a_fixed_entry_or_an_empty_note_is_not_asked_about(project_ctx, fields):
     calls = []
@@ -90,7 +104,7 @@ def test_a_failed_call_is_logged_and_asked_again_in_the_next_run(project_ctx):
     runner = PrepareRunner(lambda req: RunnerError("busy") if req.system == NOTE_SYSTEM else by_kind()(req))
     job = run_prepare_job(project_ctx, ROWS, runner, setup=_seed())
     assert job.status == "done" and _forms(project_ctx) == []
-    assert "Could not read 1 glossary note (busy). The next Reference run asks again." in _events(project_ctx, "warning")
+    assert f'Could not read the note of "{TERM}" (busy). The next Reference run asks again.' in _events(project_ctx, "warning")
     run_prepare_job(project_ctx, ROWS, _notes("evening classes"))
     assert [f[0] for f in _forms(project_ctx)] == ["evening classes"]
 
@@ -101,7 +115,66 @@ def test_the_fallback_reads_the_notes_the_reference_runner_could_not(project_ctx
     fallback.author, fallback.name = "api:spare", "spare"
     job = run_prepare_job(project_ctx, ROWS, runner, setup=_seed(), fallback=fallback)
     assert job.status == "done" and [f[0] for f in _forms(project_ctx)] == ["evening classes"]
-    assert "fake could not read 1 glossary note (refused). Sending it to spare" in _events(project_ctx, "fallback")
+    assert f'fake could not read the note of "{TERM}" (refused). Sending it to spare' in _events(project_ctx, "fallback")
+
+
+def test_the_fallback_is_asked_when_the_reply_holds_nothing(project_ctx):
+    runner = PrepareRunner(lambda req: {} if req.system == NOTE_SYSTEM else by_kind()(req))
+    fallback = _notes("evening classes")
+    fallback.author, fallback.name = "api:spare", "spare"
+    run_prepare_job(project_ctx, ROWS, runner, setup=_seed(), fallback=fallback)
+    assert [f[0] for f in _forms(project_ctx)] == ["evening classes"]
+
+
+def _many(count):
+    def setup(db):
+        for i in range(count):
+            db.add(GlossaryEntry(source_term=f"{TERM}{i}号", target_term=f"Night {i}", kind="flexible", notes=NOTE))
+
+    return setup
+
+
+def _refusing(calls, *terms):
+    """Refuses every request that holds one of the terms, and answers the others."""
+
+    def answer(req):
+        if req.system != NOTE_SYSTEM:
+            return by_kind()(req)
+        calls.append(len(req.line_ids))
+        if any(f" {term} = " in req.user for term in terms):
+            return RunnerError("refused")
+        return {n: Reply("ok", None, {"forms": [{"form": "evening classes", "when": ""}]}) for n in req.line_ids}
+
+    return PrepareRunner(answer)
+
+
+def test_one_refused_note_leaves_the_others_read(project_ctx):
+    calls, refused = [], f"{TERM}30号"
+    run_prepare_job(project_ctx, ROWS, _refusing(calls, refused), setup=_many(45))
+    with project_ctx.Session() as db:
+        assert [e.source_term for e in db.query(GlossaryEntry) if not e.notes_read] == [refused]
+    assert calls == [20, *[1] * 20, 20, 5]
+    warnings = _events(project_ctx, "warning")
+    assert "Could not read 20 glossary notes (refused). Asking about them one at a time." in warnings
+    assert f'Could not read the note of "{refused}" (refused). The next Reference run asks again.' in warnings
+
+
+def test_the_step_ends_after_three_failed_calls_in_a_row(project_ctx):
+    calls = []
+    job = run_prepare_job(project_ctx, ROWS, _refusing(calls, *(f"{TERM}{i}号" for i in range(45))), setup=_many(45))
+    assert job.status == "done" and calls == [20, 1, 1, 1]
+    assert "Stopped reading glossary notes after several failed replies. The next Reference run asks again." in _events(project_ctx, "warning")
+
+
+def test_notes_refused_before_do_not_keep_a_new_one_from_being_read(project_ctx):
+    old = [f"{TERM}{i}号" for i in range(3)]
+    run_prepare_job(project_ctx, ROWS, _refusing([], *old), setup=_many(3))
+    with project_ctx.Session() as db:
+        db.add(GlossaryEntry(source_term="夜間部", target_term="Night", kind="flexible", notes=NOTE))
+        db.commit()
+    run_prepare_job(project_ctx, ROWS, _refusing([], *old))
+    with project_ctx.Session() as db:
+        assert [e.source_term for e in db.query(GlossaryEntry) if e.notes_read] == ["夜間部"]
 
 
 def test_when_the_fallback_fails_too_both_reasons_are_logged(project_ctx):
@@ -113,7 +186,7 @@ def test_when_the_fallback_fails_too_both_reasons_are_logged(project_ctx):
     job = run_prepare_job(project_ctx, ROWS, failing("fake", "refused"), setup=_seed(), fallback=failing("spare", "busy"))
     assert job.status == "done" and _forms(project_ctx) == []
     reason = "refused; fallback spare also failed: busy"
-    assert f"Could not read 1 glossary note ({reason}). The next Reference run asks again." in _events(project_ctx, "warning")
+    assert f'Could not read the note of "{TERM}" ({reason}). The next Reference run asks again.' in _events(project_ctx, "warning")
 
 
 def test_an_unusable_answer_is_asked_again_and_an_empty_one_is_not(project_ctx):
@@ -153,6 +226,24 @@ def test_a_note_changed_during_the_call_is_left_for_the_next_run(project_ctx):
         assert db.query(GlossaryEntry).one().notes_read == ""
 
 
+@pytest.mark.parametrize("change", ["fixed", "deleted"])
+def test_an_entry_made_fixed_or_deleted_during_the_call_gets_no_wordings(project_ctx, change):
+    def answer(req):
+        if req.system != NOTE_SYSTEM:
+            return by_kind()(req)
+        with project_ctx.Session() as db:
+            entry = db.query(GlossaryEntry).one()
+            if change == "fixed":
+                entry.kind = "fixed"
+            else:
+                db.delete(entry)
+            db.commit()
+        return {1: Reply("ok", None, {"forms": [{"form": "evening classes", "when": ""}]})}
+
+    job = run_prepare_job(project_ctx, ROWS, PrepareRunner(answer), setup=_seed())
+    assert job.status == "done" and _forms(project_ctx) == []
+
+
 def test_an_entry_the_judge_accepts_in_this_run_is_read_too(project_ctx):
     def setup(db):
         glossary_proposal(db, TERM, english="night school", kind="flexible", entry_note=NOTE)
@@ -164,12 +255,7 @@ def test_an_entry_the_judge_accepts_in_this_run_is_read_too(project_ctx):
 
 def test_notes_are_asked_about_twenty_at_a_time(project_ctx):
     calls = []
-
-    def setup(db):
-        for i in range(21):
-            db.add(GlossaryEntry(source_term=f"{TERM}{i}号", target_term=f"Night {i}", kind="flexible", notes=NOTE))
-
-    run_prepare_job(project_ctx, ROWS, _notes(calls=calls), setup=setup)
+    run_prepare_job(project_ctx, ROWS, _notes(calls=calls), setup=_many(21))
     assert [len(c.line_ids) for c in calls] == [20, 1]
 
 

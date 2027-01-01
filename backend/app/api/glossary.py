@@ -194,6 +194,9 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
             entry.link_settled = True  # the owner's word on whose name it is: call_owner leaves the row alone
         entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
+        if not entry.notes.strip():  # no Reference run reads an empty note, so its wordings go now
+            db.query(GlossaryForm).filter_by(entry_id=entry.id, origin=NOTE_ORIGIN).delete()
+            entry.notes_read = ""
         if changes.keys() - {"character_id"} or category == "person":  # the link alone changes no English, but a person row's holder decides "you"
             cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
             recheck_terms(db, {old_source_term, entry.source_term}, cause)

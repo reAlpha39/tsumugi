@@ -1,7 +1,7 @@
 """Prepare: the glossary, character and style guide requests, reply parsing, and the job runner (spec 2.1-2.3)."""
 
 import threading
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -523,16 +523,26 @@ def _link_call_owners(env: _Env) -> None:
 
 def _read_notes(env: _Env) -> None:
     """Lists the other wordings the notes of the flexible entries allow (`note_forms`), this run's new entries among
-    them. An optional step: a failed call is logged, and its notes are asked about in the next run."""
+    them. An optional step: the notes of a failed call are asked about one at a time, since one of them can make a
+    runner refuse the others, and a note that fails alone is left for the next run."""
     with env.ctx.Session() as db:
-        if not (count := len(notes_to_read(db))):
+        if not (waiting := notes_to_read(db)):
             return
-        _put_step(db.get(Job, env.job_id), "notes", env.runner.name, count)
+        _put_step(db.get(Job, env.job_id), "notes", env.runner.name, len(waiting))
         db.commit()
-        waiting = notes_to_read(db)  # after the commit, which expires what was read before it
-        db.expunge_all()
-    for start in range(0, len(waiting), NOTE_BATCH):
-        if _is_stopped(env) or not _read_note_batch(env, waiting[start : start + NOTE_BATCH]):
+    batches = deque(waiting[start : start + NOTE_BATCH] for start in range(0, len(waiting), NOTE_BATCH))
+    failed_in_a_row = 0
+    while batches and not _is_stopped(env):
+        asked = batches.popleft()
+        if _read_note_batch(env, asked):
+            failed_in_a_row = 0
+        elif len(asked) > 1:
+            batches.extendleft([entry] for entry in reversed(asked))
+        elif (failed_in_a_row := failed_in_a_row + 1) >= FAILED_LIMIT:
+            with env.ctx.Session() as db:
+                message = "Stopped reading glossary notes after several failed replies. The next Reference run asks again."
+                record(db, env.job_id, PREPARE_STAGE, "warning", message)
+                db.commit()
             return
 
 
@@ -541,7 +551,10 @@ def _ask_notes(env: _Env, db: Session, asked: Sequence[GlossaryEntry], what: str
 
     def ask(runner: Runner) -> RunnerResult:
         with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the call's child process too
-            return runner.translate(note_request(asked), on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, runner))
+            res = runner.translate(note_request(asked), on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, runner))
+        if not res.replies:
+            raise RunnerError("no usable reply")
+        return res
 
     try:
         return ask(env.runner), None, ""
@@ -560,7 +573,8 @@ def _ask_notes(env: _Env, db: Session, asked: Sequence[GlossaryEntry], what: str
 
 def _read_note_batch(env: _Env, asked: Sequence[GlossaryEntry]) -> bool:
     """One call, and what it found written. False when a Stop landed or the call failed."""
-    what = f"{len(asked)} glossary note{'' if len(asked) == 1 else 's'}"
+    alone = len(asked) == 1
+    what = f'the note of "{asked[0].source_term}"' if alone else f"{len(asked)} glossary notes"
     with env.ctx.Session() as db:
         res, fallback, error = _ask_notes(env, db, asked, what)
         db.rollback()
@@ -568,7 +582,8 @@ def _read_note_batch(env: _Env, asked: Sequence[GlossaryEntry]) -> bool:
             db.rollback()
             return False
         if res is None:
-            record(db, env.job_id, PREPARE_STAGE, "warning", f"Could not read {what} ({error}). The next Reference run asks again.")
+            then = "The next Reference run asks again." if alone else "Asking about them one at a time."
+            record(db, env.job_id, PREPARE_STAGE, "warning", f"Could not read {what} ({error}). {then}")
             db.commit()
             return False
         entries = db.query(GlossaryEntry).all()

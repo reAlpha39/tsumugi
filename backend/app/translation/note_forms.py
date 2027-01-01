@@ -35,9 +35,19 @@ Reply with only one JSON object from each entry number to:
 
 _LETTERS = re.compile(r"[^\W\d_]+")
 _QUOTES = str.maketrans("“”‘’", "\"\"''")
-_CLAUSE_END = re.compile(r"[.;()]")
-_BAN = re.compile(r"\b(?:never|not|no|don't|drop|avoid|instead of|rather than)\b")
-_FOR_JAPANESE = re.compile(r"[\"',]*\s*(?:for|in)\s+([ぁ-ヿ一-鿿々]+)")
+_ASIDE = re.compile(r"\([^()]*\)")
+_ABBREVIATION = re.compile(r"\b(?:mrs?|ms|dr|e\.g|i\.e)\.")
+_CLAUSE_END = re.compile(r"[.(]|;(?!\s*[\"'])")  # a semicolon before a quoted wording goes on with a list
+_BAN = re.compile(
+    r"\b(?:never|not|no|cannot|drop|avoid|instead of|rather than)\b|n't\b|\bprefer\b.*\bover\b|\bwithout\s+[\"']?$"
+)
+_BANNED_AFTER = re.compile(
+    r"[\"']?\s+(?:never\b(?!\s*[\"'])|(?:(?:is|are)\s+(?:not|never|wrong|forbidden)|(?:isn|aren|shouldn|mustn)'t"
+    r"|(?:should|must)\s+(?:not|never|be\s+avoided))\b)"
+)
+_JAPANESE = "([ぁ-ヿ一-鿿々]+)"
+_FOR_JAPANESE = re.compile(rf"[\"',]*\s*(?:(?:is\s+)?(?:for|in)\b|=|(?=\())\s*[\"'「『(]*{_JAPANESE}")
+_JAPANESE_IS = re.compile(rf"{_JAPANESE}[\"'」』)]*\s*(?:=|→|:|\b(?:is|as)\b)\s*[\"']?$")
 
 
 @dataclass(frozen=True)
@@ -64,10 +74,15 @@ def _plain(text: str) -> str:
 def _allowed_by(note: str, form: str, term: str) -> bool:
     """True when the note holds the wording as whole words, in one place at least that does not forbid it, and nowhere
     gives it for another Japanese word."""
-    places = list(re.finditer(rf"(?<![\w-]){re.escape(form)}(?![\w-])", note))
-    if any((other := _FOR_JAPANESE.match(note, m.end())) and term not in other[1] for m in places):
-        return False
-    return any(not _BAN.search(_CLAUSE_END.split(note[: m.start()])[-1]) for m in places)
+    allowed = False
+    for place in re.finditer(rf"(?<![\w-]){re.escape(form)}(?![\w-])", note):
+        before = note[: place.start()]
+        words = (_FOR_JAPANESE.match(note, place.end()), _JAPANESE_IS.search(before))
+        if any(word and term not in word[1] for word in words):
+            return False
+        clause = _CLAUSE_END.split(_ABBREVIATION.sub("", _ASIDE.sub("", before)))[-1]
+        allowed = allowed or not (_BAN.search(clause) or _BANNED_AFTER.match(note, place.end()))
+    return allowed
 
 
 def kept_forms(
@@ -102,9 +117,10 @@ def kept_forms(
 
 
 def notes_to_read(db: Session) -> list[GlossaryEntry]:
-    """The flexible entries whose note has not been read as it stands now."""
+    """The flexible entries whose note has not been read as it stands now, the newest first: a note the runner refuses
+    in every run then does not stand before the new ones."""
     rows = db.query(GlossaryEntry).filter(GlossaryEntry.kind == KIND_FLEXIBLE, GlossaryEntry.notes != GlossaryEntry.notes_read)
-    return [e for e in rows.order_by(GlossaryEntry.id) if e.notes.strip()]
+    return [e for e in rows.order_by(GlossaryEntry.id.desc()) if e.notes.strip()]
 
 
 def save_note_forms(

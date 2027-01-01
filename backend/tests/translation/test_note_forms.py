@@ -35,6 +35,18 @@ def test_a_wording_that_is_not_in_the_note_is_dropped():
     "Do not use 'evening school' for the address form.",
     "Use it everywhere (not evening school).",
     "Use the main wording rather than 'evening school', or 'college'.",
+    "Never 'cram school' (too narrow) or 'evening school'.",
+    "Never use 'Mr.' or 'evening school'.",
+    "Do not use a free wording, e.g. 'evening school' or 'college'.",
+    "Never use: 'college'; 'evening school'.",
+    "You cannot use 'evening school' here.",
+    "It isn't 'evening school'.",
+    "Keep the English, without 'evening school'.",
+    "Prefer the main wording over 'evening school'.",
+    "'Evening school' is not allowed.",
+    "'Evening school' is wrong here.",
+    "'Evening school' should be avoided.",
+    "Use 'evening school' never.",
 ])
 def test_a_wording_the_note_forbids_is_dropped(note):
     assert _kept(_entry(notes=note), "evening school", "college") == []
@@ -43,6 +55,17 @@ def test_a_wording_the_note_forbids_is_dropped(note):
 def test_a_ban_ends_with_its_sentence_or_bracket():
     entry = _entry(notes="Never 'cram school'. Use 'evening classes' for lessons (not 'lectures') and 'the school' for the building.")
     assert _kept(entry, "cram school", "evening classes", "lectures", "the school") == ["evening classes", "the school"]
+
+
+@pytest.mark.parametrize("note", [
+    "Use 'evening classes', not 'cram school'.",
+    "Use 'evening classes' (never 'cram school').",
+    "Never 'cram school'; use 'evening classes' for the lessons.",
+    "Without a teacher's name, use 'evening classes'.",
+    "Never 'cram school'. 'Evening classes' is fine for the lessons.",
+])
+def test_a_ban_on_one_wording_leaves_the_allowed_one(note):
+    assert _kept(_entry(notes=note), "evening classes", "cram school") == ["evening classes"]
 
 
 def test_a_pronoun_is_dropped():
@@ -86,6 +109,19 @@ def test_a_wording_for_another_japanese_word_is_dropped():
     assert _kept(longer, "Onii-san", entries=(longer, own)) == []  # the longer word has its own entry
     joined = _entry("兄さん", "Nii-san", "After a name, -nii-san or -onii-san as written.")
     assert _kept(joined, "-onii-san", entries=(joined, own)) == []
+
+
+@pytest.mark.parametrize("given", [
+    "Use 'Dad' for 「お父さん」.", "Use 'Dad' for 'お父さん'.", "Dad (お父さん) stays.", "Dad = お父さん.", "'Dad' is for お父さん.",
+    "お父さん is Dad.", "「お父さん」 = 'Dad'.", "Translate お父さん as 'Dad'.",
+])
+def test_a_wording_for_another_japanese_word_is_dropped_however_it_is_written(given):
+    assert _kept(_entry("お母さん", "Mom", f"Mom in address. {given}"), "Dad") == []
+
+
+@pytest.mark.parametrize("given", ["'Mother' (お母さん) in reference.", "お母さん = 'mother' in reference.", "Render 「お母さん」 as 'mother'."])
+def test_a_wording_given_for_the_term_itself_is_kept(given):
+    assert _kept(_entry("お母さん", "Mom", given), "mother") == ["mother"]
 
 
 def test_no_more_wordings_than_an_entry_may_hold():
