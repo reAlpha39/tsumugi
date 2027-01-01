@@ -1,0 +1,139 @@
+"""What each Reference run and term audit added that is still in use."""
+
+import re
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from app.db.models import Character, GlossaryEntry, Job, Proposal
+from app.proposals import AUDIT_KIND, CONTEXT_KIND, STYLE_GUIDE_KEY, frequency_order
+from app.translation.family_detect import FAMILY_KIND
+from app.translation.identity_detect import IDENTITY_KIND
+from app.translation.style_scope import WALK_ON_NOTE
+
+PAGES = ("glossary", "characters", "style-guide")
+_JUDGE_OPENING = "(Accepted by the judge: "
+_ENGLISH_SOURCE = "English from character "
+_NAME = r"[^()]*[\u3040-\u30ff\u3400-\u9fff][^()]*"  # a name in the game: it holds kana or kanji
+# Where the app's own sentences start on a proposal's note; any other bracket is the agent's.
+_APP_SENTENCE = re.compile(
+    r"\((?:Accepted automatically:|Accepted by|Flagged by|Answered by|Answered with|Merged into|Now the speaking style for"
+    rf"|{_ENGLISH_SOURCE})"
+    rf"|\({re.escape(WALK_ON_NOTE)}\)"
+    r"|\([^()]* answers \d+ of \d+ calls\)"  # call_owner
+    rf"|\({_NAME} is {_NAME} now\)"  # auto_names
+    rf"|\A{_ENGLISH_SOURCE}"  # written bare when the agent gave no note
+)
+
+
+@dataclass(frozen=True)
+class _Held:
+    """The glossary and the characters as they are now, read once."""
+
+    entries: dict[str, GlossaryEntry]
+    names: dict[str, Character]  # by name and by alias
+    ids: dict[int, Character]
+
+    def character(self, character_id: int, name: str) -> Character | None:
+        """The character, when it still holds the name: SQLite can give an id again after a delete."""
+        c = self.ids.get(character_id)
+        return c if c is not None and name in (c.name_jp, *(c.aliases or [])) else None
+
+
+def _read_held(db: Session) -> _Held:
+    characters = db.query(Character).all()
+    aliases = {alias: c for c in characters for alias in c.aliases or []}
+    return _Held(
+        entries={e.source_term: e for e in db.query(GlossaryEntry)},
+        names=aliases | {c.name_jp: c for c in characters},
+        ids={c.id: c for c in characters},
+    )
+
+
+def agent_note(note: str | None) -> str:
+    """The agent's own words: the note up to the first sentence the app added."""
+    text = note or ""
+    added_by_app = _APP_SENTENCE.search(text)
+    return text[: added_by_app.start() if added_by_app else None].strip()
+
+
+def _why(proposal: Proposal) -> str:
+    """The Judge's reason when it added the row (the note ends in its sentence), else the agent's note."""
+    _, judge, tail = (proposal.note or "").rpartition(_JUDGE_OPENING)
+    if judge and tail.endswith(")"):
+        return (proposal.payload.get("judged") or {}).get("reason") or tail[:-1]
+    return agent_note(proposal.note)
+
+
+def _row(proposal: Proposal, page: str, item: str | None, japanese: str, english: str, why: str) -> dict:
+    return {"id": proposal.id, "page": page, "item": item, "japanese": japanese, "english": english, "why": why}
+
+
+def _term(proposal: Proposal, held: _Held) -> dict | None:
+    if (entry := held.entries.get(proposal.key)) is None:
+        return None
+    page = "characters" if entry.category == "person" else "glossary"
+    return _row(proposal, page, f"e{entry.id}", proposal.key, entry.target_term, _why(proposal))
+
+
+def _character(proposal: Proposal, held: _Held) -> dict | None:
+    if (c := held.names.get(proposal.key)) is None:
+        return None
+    style = (c.personality_prompt or "").strip()
+    if not style and not proposal.payload.get("is_new"):  # only the style was added, and it is gone
+        return None
+    return _row(proposal, "characters", f"c{c.id}", proposal.key, c.name_en or "", style or _why(proposal))
+
+
+def _family_name(proposal: Proposal, held: _Held) -> dict | None:
+    if (c := held.character(proposal.payload["character_id"], proposal.payload["name_jp"])) is None:
+        return None
+    return _row(proposal, "characters", f"c{c.id}", proposal.key, c.family_en or "", _why(proposal))
+
+
+def _same_person(proposal: Proposal, held: _Held) -> dict | None:
+    names = proposal.payload["names"]
+    both = [held.character(i, name) for i, name in zip(proposal.payload["character_ids"], names, strict=True)]
+    if None in both:
+        return None
+    return _row(proposal, "characters", f"c{both[0].id}", " = ".join(names), "", _why(proposal))
+
+
+def _guide(proposal: Proposal, held: _Held) -> dict:
+    payload = proposal.payload
+    rules = payload.get("rules")
+    first = rules[0].removeprefix("- ") if rules else next(iter((payload.get("text") or "").strip().splitlines()), "")
+    english = "Context" if proposal.kind == CONTEXT_KIND else "Style guide"
+    return _row(proposal, "style-guide", None, "", english, _why(proposal) or first)
+
+
+_ROW_OF: dict[str, Callable[[Proposal, _Held], dict | None]] = {
+    "glossary": _term,
+    AUDIT_KIND: _term,
+    "character": _character,
+    FAMILY_KIND: _family_name,
+    IDENTITY_KIND: _same_person,
+    STYLE_GUIDE_KEY: _guide,
+    CONTEXT_KIND: _guide,
+}
+
+
+def added(db: Session) -> list[dict]:
+    """One group per run that added something still in use, the newest run first."""
+    held = _read_held(db)
+    rows: defaultdict[int | None, list[dict]] = defaultdict(list)
+    for proposal in sorted(db.query(Proposal).filter(Proposal.status == "accepted"), key=frequency_order):
+        if row := _ROW_OF[proposal.kind](proposal, held):
+            rows[proposal.job_id].append(row)
+    jobs = db.query(Job.id, Job.options, Job.started_at, Job.created_at).filter(Job.id.in_(rows)).order_by(Job.id.desc())
+    return [
+        {
+            "job_id": job.id,
+            "kind": "audit" if job.options.get("audit") else "prepare",
+            "started_at": job.started_at or job.created_at,
+            "rows": sorted(rows[job.id], key=lambda row: PAGES.index(row["page"])),  # stable: frequency stays
+        }
+        for job in jobs
+    ]

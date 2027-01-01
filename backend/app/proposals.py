@@ -42,6 +42,16 @@ class ProposalInvalid(ValueError):
     """The owner's edit is unusable; message is the 422 text."""
 
 
+def frequency_order(prop: Proposal) -> tuple[int, int]:
+    """Most frequent term first, then the older row: batches finish in any order, so ids do not say which is common."""
+    payload = prop.payload or {}
+    evidence = payload.get("evidence")
+    # an audit keeps its count at the top of the payload
+    term_lines = evidence.get("term_lines") if isinstance(evidence, dict) else payload.get("term_lines")
+    count = term_lines if term_lines is not None else payload.get("line_count")
+    return -(count or 0), prop.id
+
+
 def _already_in_glossary(term: str, english: str | None = None) -> ProposalConflict:
     held = f' as "{english}"' if english else ""
     return ProposalConflict(f'"{term}" is already in the glossary{held}')

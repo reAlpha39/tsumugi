@@ -24,6 +24,7 @@ from app.proposals import (
     ProposalInvalid,
     accept,
     accept_all,
+    frequency_order,
     glossary_fields_edited,
     overlapping_glossary_entry,
     reject,
@@ -73,15 +74,6 @@ class ProposalEditIn(BaseModel):
     family_en: str | None = None
     note_a: str | None = None
     note_b: str | None = None
-
-
-def _frequency_order(prop: Proposal) -> tuple[int, int]:
-    """Most frequent term first, then the older row: batches finish in any order, so ids do not say which is common."""
-    payload = prop.payload or {}
-    evidence = payload.get("evidence")
-    term_lines = evidence.get("term_lines") if isinstance(evidence, dict) else None
-    count = term_lines if term_lines is not None else payload.get("line_count")
-    return -(count or 0), prop.id
 
 
 def _entry_live(entry: GlossaryEntry, forms: Sequence[GlossaryForm]) -> dict:
@@ -415,7 +407,7 @@ def get_proposals(
             .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
             .all()
         )
-        items = _proposals_out(db, project, sorted(props, key=_frequency_order))
+        items = _proposals_out(db, project, sorted(props, key=frequency_order))
 
         return {
             "job": job_out,
