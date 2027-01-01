@@ -649,3 +649,20 @@ def test_filing_a_term_as_a_person_leaves_its_owner_open(client, project_slug, d
     entry = client.post(_url(project_slug), json={"source_term": "いっくん", "target_term": "Ikkun", "category": before}).json()
     assert client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": after}).status_code == 200
     assert _settled(db_for, project_slug, entry["id"]) is settled
+
+
+@pytest.mark.parametrize("notes, left", [(" ", ["lessons"]), ("Use 'evening classes'.", ["evening classes", "lessons"])])
+def test_emptying_a_note_takes_its_wordings_away(client, project_slug, db_for, notes, left):
+    from app.db.models import GlossaryForm
+
+    entry = client.post(f"/api/projects/{project_slug}/glossary", json={
+        "source_term": "夜学", "target_term": "night school", "kind": "flexible", "notes": "Use 'evening classes' for the lessons."}).json()
+    with db_for(project_slug) as db:
+        db.add(GlossaryForm(entry_id=entry["id"], text="evening classes", status="listed", origin="note"))
+        db.add(GlossaryForm(entry_id=entry["id"], text="lessons", status="listed", origin="owner"))
+        db.get(GlossaryEntry, entry["id"]).notes_read = entry["notes"]
+        db.commit()
+    assert client.patch(f"/api/projects/{project_slug}/glossary/{entry['id']}", json={"notes": notes}).status_code == 200
+    with db_for(project_slug) as db:
+        assert sorted(f.text for f in db.query(GlossaryForm)) == left
+        assert (db.get(GlossaryEntry, entry["id"]).notes_read == "") is (left == ["lessons"])

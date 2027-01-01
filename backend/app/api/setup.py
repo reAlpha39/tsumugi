@@ -14,6 +14,7 @@ from app.api.projects import BUSY, _import_lock, _project, project_ctx
 from app.core.agy import AgyPathError
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
+from app.glossary_forms import NOTE_ORIGIN
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
     AUDIT_KIND,
@@ -120,7 +121,9 @@ class _LiveReader:
         payload = prop.payload or {}
         entry = self.entries.get(prop.key)
         if entry is not None:
-            edited = glossary_fields_edited(entry, payload) or any(f.status == "listed" for f in self.forms[entry.id])
+            edited = glossary_fields_edited(entry, payload) or any(
+                f.status == "listed" and f.origin != NOTE_ORIGIN for f in self.forms[entry.id]
+            )
             return {"state": "edited" if edited else "same", "entry": _entry_live(entry, self.forms[entry.id])}
         # A renamed entry is still the owner's edit: the one that now covers or sits inside the term.
         if other := overlapping_glossary_entry(self.db, prop.key):

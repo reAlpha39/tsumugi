@@ -118,6 +118,8 @@ def by_kind(
             return character(req)
         if req.system.startswith("You review the style guide"):
             return style(req)
+        if req.system.startswith("You read the glossary notes"):  # a note that allows nothing beside the main wording
+            return {k: Reply("ok", None, {"forms": []}) for k in req.line_ids}
         raise ValueError(f"Unknown system prefix in by_kind: {req.system[:50]}")
 
     return answer

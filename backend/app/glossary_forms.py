@@ -12,6 +12,7 @@ KIND_FIXED = "fixed"
 KIND_FLEXIBLE = "flexible"
 KINDS = (KIND_FIXED, KIND_FLEXIBLE)
 FORM_CAP = 4
+NOTE_ORIGIN = "note"  # a form read out of the entry's own note (app.translation.note_forms): nobody's edit
 NOTE_CUT = 300
 ENTRY_ACTIONS = ("add", "make_flexible", "suggest", "none")
 CHARACTER_NAME_REASON = "a character's name stays fixed"

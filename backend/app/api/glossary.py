@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.characters import CharacterBody, Required, Trimmed, add_character, _outs as character_outs
 from app.api.projects import project_ctx
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, TermNote
-from app.glossary_forms import FORM_CAP, add_owner_form, delete_entry_children, form_count, keep_form, remove_form
+from app.glossary_forms import FORM_CAP, NOTE_ORIGIN, add_owner_form, delete_entry_children, form_count, keep_form, remove_form
 from app.person_names import expected_english, is_group, name_kind, name_part, owners_of
 from app.projects import ProjectContext
 from app.qc.recheck import recheck_terms
@@ -194,6 +194,9 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
             entry.link_settled = True  # the owner's word on whose name it is: call_owner leaves the row alone
         entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
+        if not entry.notes.strip():  # no Reference run reads an empty note, so its wordings go now
+            db.query(GlossaryForm).filter_by(entry_id=entry.id, origin=NOTE_ORIGIN).delete()
+            entry.notes_read = ""
         if changes.keys() - {"character_id"} or category == "person":  # the link alone changes no English, but a person row's holder decides "you"
             cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
             recheck_terms(db, {old_source_term, entry.source_term}, cause)
@@ -286,6 +289,8 @@ def edit_glossary_form(form_id: int, body: WhenBody, ctx: ProjectContext = Depen
     with ctx.Session() as db:
         form = _form(db, form_id)
         form.when_note = body.when_note
+        if form.origin == NOTE_ORIGIN:  # the owner's from here on: a later read of the note leaves it alone
+            form.origin = "owner"
         entry = _entry(db, form.entry_id)
         recheck_terms(db, [entry.source_term], "Glossary form")
         db.commit()

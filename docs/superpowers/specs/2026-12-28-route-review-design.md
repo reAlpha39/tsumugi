@@ -74,6 +74,7 @@ Each line of the run belongs to one of two groups, fixed when the run starts by 
 - **Answer:** only the lines it changes, each marked meaning, term or wording, with a short reason. Wording is not used.
 - **Length:** at most 1,800 rows (tested: 1,797). A longer route is split between scripts, and the next session gets the
   part before it as story so far. **Splitting was never tested.** Each split pays a start again, up to 5 Sol credits.
+- *Changed on 2027-01-01, for Length and for the next point: see `2027-01-01-read-through-leftovers-design.md`.*
 - **Worth it or not:** a session is opened only for at least 90 lines to check and at least 3 of them per 1,000 tokens it
   has to read besides them. Under that a start costs more than it saves (D.C.5: 4.8 credits, about what today's order
   spends on 170 lines), and the lines count as unread. The log says so.

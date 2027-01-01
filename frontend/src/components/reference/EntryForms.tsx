@@ -22,7 +22,7 @@ interface Props {
   onDirtyChange?: (dirty: boolean) => void
 }
 
-const ADDED_BY: Record<string, string> = { owner: ' · added by you', judge: ' · added by the judge' }
+const ADDED_BY: Record<string, string> = { owner: ' · added by you', judge: ' · added by the judge', note: ' · from the note' }
 
 function NewFormBox({ slug, form, number, focused, busy, whenNote, onWhenNote, onKeep, onRollBackForm }: Pick<Props, 'slug' | 'busy' | 'onKeep' | 'onRollBackForm'> & { form: PendingForm; number: number; focused: boolean; whenNote: string; onWhenNote: (text: string) => void }): JSX.Element {
   const [line, setLine] = useState<LineOut | null>(null)

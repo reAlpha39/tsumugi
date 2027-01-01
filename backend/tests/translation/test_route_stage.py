@@ -8,7 +8,7 @@ import pytest
 
 from app.answer_stages import answer_stages
 from app.db.models import Character, Job, Line, Project
-from app.translation import route_prompt, route_rows
+from app.translation import route_prompt, route_rows, route_stage
 from app.translation.codex_runner import BASE_ENDING
 from app.translation.pipeline import _finish_pipeline, run_job
 from app.translation.route_prompt import CODEX_TOKENS, READ_NOTE, tokens
@@ -21,6 +21,7 @@ from tests.translation.test_route_select import BROKEN, FAILING, FLAG, change, p
 @pytest.fixture
 def short_sessions(monkeypatch):
     monkeypatch.setattr(route_prompt, "SESSION_ROWS", 180)
+    monkeypatch.setattr(route_prompt, "LEFTOVER_ROWS", 60)
 
 
 # --- order ---
@@ -227,8 +228,8 @@ def test_a_line_a_person_settles_meanwhile_is_not_in_the_closing_message(world, 
 # --- not worth a session ---
 
 
-def test_a_route_with_40_lines_to_check_makes_no_call(world, codex):
-    ids = world.script("nana_01.ks", 40)
+def test_a_few_lines_of_a_long_script_make_no_call(world, codex):
+    ids = world.script("nana_01.ks", 40, done=60)
     world.route("Nana", ids, world.script("nana_02.ks", status="accepted"))
     assert world.run() == "done"
     assert codex.calls == []
@@ -238,7 +239,7 @@ def test_a_route_with_40_lines_to_check_makes_no_call(world, codex):
 
 
 def test_lines_left_unread_count_once_when_the_next_stage_takes_them(world, codex):
-    ids = world.script("nana_01.ks", 40)
+    ids = world.script("nana_01.ks", 40, done=60)
     world.route("Nana", ids, world.script("nana_02.ks", status="accepted"))
     world.run()
     assert world.job.summary["files"] == {"nana_01.ks": 40}
@@ -252,7 +253,7 @@ def test_lines_left_unread_count_once_when_the_next_stage_takes_them(world, code
 
 def test_the_log_says_how_many_lines_were_skipped(world, codex):
     world.route("Nana", world.script("nana_01.ks", 100))
-    world.route("Rei", world.script("rei_01.ks", 40), world.script("rei_02.ks", status="accepted"))
+    world.route("Rei", world.script("rei_01.ks", 40, done=60), world.script("rei_02.ks", status="accepted"))
     world.run()
     assert world.log()[-1] == "Read-through: 140 lines, 100 kept, 0 rewritten, 0 restored, 0 flagged, 40 skipped"
 
@@ -260,7 +261,7 @@ def test_the_log_says_how_many_lines_were_skipped(world, codex):
 def test_a_finished_run_counts_the_lines_it_left_but_not_one_sent_back_meanwhile(world, codex):
     """Without Escalate no stage takes the flagged lines that Read-through leaves."""
     flags = [{"stage": "review", "note": "Who speaks?", "author": "api:x"}]
-    left, accepted = world.script("nana_01.ks", 40, flags=flags), world.script("nana_02.ks", 3, status="accepted")
+    left, accepted = world.script("nana_01.ks", 40, done=60, flags=flags), world.script("nana_02.ks", 3, status="accepted")
     world.route("Nana", left, accepted)
     world.run()
     world.edit(accepted[0], status="drafted", flags=flags)
@@ -312,13 +313,96 @@ def test_the_next_part_of_a_long_route_has_all_before_it_as_story(world, codex, 
 
 
 def test_a_part_that_is_not_worth_it_does_not_end_the_route(world, codex, short_sessions):
-    few, many = world.script("a_01.ks", 40), world.script("a_03.ks", 180)
+    few, many = world.script("a_01.ks", 40, done=60), world.script("a_03.ks", 180)
     scenes = world.script("a_02.ks", 170, status="accepted")
     world.route("Nana", few, scenes, many)
     world.run()
     assert world.asked() == [many[:90], many[90:]]
     assert "a_01.ks text 0." in world.start() and "a_02.ks text 0." in world.start()
     assert world.accounted(few + many) == few
+
+
+def test_a_small_leftover_joins_the_last_session(world, codex, short_sessions):
+    first, last = world.script("nana_01.ks", 180), world.script("nana_02.ks", 40)
+    world.route("Nana", first, last)
+    world.run()
+    assert world.kinds() == ["base", "message", "message", "message"]
+    assert world.asked() == [first[:90], first[90:], last]
+    assert world.accounted(first + last) == []
+
+
+def test_a_leftover_worth_its_own_start_gets_it(world, codex, short_sessions):
+    first, last = world.script("nana_01.ks", 150), world.script("nana_02.ks", 90)
+    world.route("Nana", first, last)
+    world.run()
+    assert world.kinds() == ["base", "message", "message", "base", "message"]
+    assert world.accounted(first + last) == []
+
+
+@pytest.mark.parametrize("count, starts", [(70, 2), (20, 1)])
+def test_a_leftover_too_long_to_join_is_read_alone_only_as_a_whole_script(world, codex, short_sessions, count, starts):
+    first, last = world.script("nana_01.ks", 180), world.script("nana_02.ks", count, done=70 - count)
+    world.route("Nana", first, last)
+    world.run()
+    assert world.kinds().count("base") == starts
+    assert world.accounted(first + last) == ([] if starts == 2 else last)
+
+
+def test_small_parts_on_both_sides_join_too(world, codex, short_sessions):
+    scripts = [world.script("a_01.ks", 40), world.script("a_02.ks", 160), world.script("a_03.ks", 40)]
+    world.route("Nana", *scripts)
+    world.run()
+    assert world.kinds().count("base") == 1
+    assert world.accounted(sum(scripts, [])) == []
+
+
+def test_a_few_lines_spread_over_two_parts_open_no_session(world, codex, short_sessions):
+    few = [world.script("a_01.ks", 3, done=117), world.script("a_02.ks", 3, done=117)]
+    world.route("Nana", *few)
+    world.run()
+    assert codex.calls == []
+    assert world.accounted(sum(few, [])) == sum(few, [])
+
+
+def test_a_good_part_is_read_also_when_the_leftover_makes_the_session_too_dear(
+    world, codex, short_sessions, monkeypatch,
+):
+    monkeypatch.setattr(route_stage, "worth_it", lambda ask, other: ask == 60)  # the first part alone
+    first = world.script("nana_01.ks", 60, done=100)
+    last = world.script("nana_02.ks", 2, done=48)
+    world.route("Nana", first, last)
+    world.run()
+    assert world.kinds().count("base") == 1
+    assert world.accounted(first + last) == []
+
+
+# --- a whole script ---
+
+
+def test_a_short_script_gets_a_session_of_its_own(world, codex):
+    ids = world.script("nana_01.ks", 3)
+    world.route("Nana", ids, world.script("nana_02.ks", status="accepted"))
+    world.run()
+    assert world.kinds() == ["base", "message"]
+    assert world.accounted(ids) == []
+
+
+@pytest.mark.parametrize("done, is_read", [(3, True), (4, False)])
+def test_a_script_counts_as_whole_from_half_of_its_lines_on(world, codex, done, is_read):
+    ids = world.script("nana_01.ks", 3, done=done)
+    world.route("Nana", ids)
+    world.run()
+    assert world.accounted(ids) == ([] if is_read else ids)
+
+
+@pytest.mark.parametrize("other", [{"status": "pending", "translation": None}, {"source_raw": "nakedの話"}])
+def test_copies_without_english_and_lines_kept_out_do_not_count(world, codex, other):
+    ids = world.script("nana_01.ks", 3, done=10)
+    world.route("Nana", ids)
+    for line_id in range(ids[-1] + 4, ids[-1] + 11):
+        change(world.db, line_id, **other)
+    world.run()
+    assert world.accounted(ids) == []
 
 
 def test_a_script_with_nothing_to_check_goes_along_in_english(world, codex):

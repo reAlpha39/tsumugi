@@ -91,6 +91,19 @@ class _Asked(NamedTuple):
     where: dict[str, Any]
 
 
+class _Plan(NamedTuple):
+    """One session before it is opened."""
+
+    spans: list[_Span]
+    ids: list[int]  # the lines it asks about
+    start: str
+    other: int  # the tokens it reads besides its lines
+
+    @property
+    def is_worth_it(self) -> bool:
+        return worth_it(len(self.ids), self.other)
+
+
 @dataclass(frozen=True)
 class _Stage:
     ctx: ProjectContext
@@ -129,6 +142,7 @@ class _Reader:
         ids = {i for (i,) in db.query(Line.id).filter(Line.file_id.in_([f for f, _ in self.files]))}
         self.left = set(stage.left & ids)  # still to ask
         self.read = set(answered_in_run(db, self.job, stage.line_ids & ids, "review"))  # also before a Stop
+        self.chosen = frozenset(self.left | self.read)  # fixed: a refused message must not make a script look half done
         self.at = Place(0, 0)  # what stands before it is dealt with: a new session gets it as story
         self.same = SameText()  # over all sessions of the route
         self.told: set[str] = set()  # the routes read before this one that have no English to show
@@ -228,28 +242,55 @@ class _Reader:
                     self.at = Place(script, at + 1)
 
     def _next_session(self, scripts: Scripts) -> None:
-        messages = plan_sessions(part(scripts[self.at.script:], self.at, Place(len(scripts), 0)))[0]
+        """Opens a session for the first part of what is left, or leaves that part unread."""
+        rest = part(scripts[self.at.script:], self.at, Place(len(scripts), 0))
+        parts, joined = plan_sessions(rest), plan_sessions(rest, with_leftover=True)
+        read_first = self._read_first()
+        plan = self._plan(scripts, parts[0], read_first)
+        is_worth_it = plan.is_worth_it
+        if len(joined) == 1 < len(parts):
+            worth = [is_worth_it, *(self._plan(scripts, messages, read_first).is_worth_it for messages in parts[1:])]
+            if not all(worth):  # one would be left unread, or pay a start for a few lines
+                plan = self._plan(scripts, joined[0], read_first)
+                is_worth_it = any(worth) or plan.is_worth_it
+        self.at = Place(plan.spans[0].script, plan.spans[0].first)
+        if is_worth_it or self._has_whole_script(scripts, plan.ids):
+            start_tokens = tokens(plan.start) + self._own_tokens()
+            self._log(f"a session for {_lines(len(plan.ids))} to check, start ~{start_tokens:,} tokens")
+            self.db.commit()
+            self._session(plan.start, plan.spans)
+        else:
+            self._unread(plan.ids, f"too few for a session, which would read ~{plan.other:,} tokens besides them")
+            self.at = Place(plan.spans[-1].script, plan.spans[-1].end)
+            self.db.commit()
+
+    def _own_tokens(self) -> int:
+        return CODEX_TOKENS if isinstance(self.run.runner, CodexRunner) else 0
+
+    def _has_whole_script(self, scripts: Scripts, ids: Iterable[int]) -> bool:
+        """Whether one of these lines is in a script this run checks as a whole, not only a few lines of: at least half
+        of it. A copy of a repeated scene has no English until the run ends, so it does not count."""
+        asked = set(ids)
+        for _, rows in scripts:
+            shown = [row.id for row in rows if row.english and not row.out]
+            if not asked.isdisjoint(shown) and 2 * len(self.chosen.intersection(shown)) >= len(shown):
+                return True
+        return False
+
+    def _plan(self, scripts: Scripts, messages: list[Message], read_first: Scripts) -> _Plan:
+        """A session of these messages, planned from where the route stands now."""
         position = {name: at for at, (name, _) in enumerate(scripts)}
         spans = []
         for message in messages:
             script = position[message.script]
             first = message.first_row - 1 + (self.at.row if script == self.at.script else 0)  # planned from `self.at`
             spans.append(_Span(script, first, first + len(message.rows), _asked_ids(message.rows)))
-        self.at = Place(spans[0].script, spans[0].first)
-        story = [*self._read_first(), *part(scripts, Place(0, 0), self.at)]
+        story = [*read_first, *part(scripts, Place(0, 0), Place(spans[0].script, spans[0].first))]
         start = start_of(self.db, self.project, self.stage.line_ids, story, guard=self.stage.guard)
         ids = [line_id for span in spans for line_id in span.ids]
         unasked = [message._replace(rows=[row for row in message.rows if not row.ask]) for message in messages]
-        own = CODEX_TOKENS if isinstance(self.run.runner, CodexRunner) else 0
-        other = own + sum(map(tokens, (start, self._instructions(), *map(message_text, unasked))))
-        if worth_it(len(ids), other):
-            self._log(f"a session for {_lines(len(ids))} to check, start ~{tokens(start) + own:,} tokens")
-            self.db.commit()
-            self._session(start, spans)
-        else:
-            self._unread(ids, f"too few for a session, which would read ~{other:,} tokens besides them")
-            self.at = Place(spans[-1].script, spans[-1].end)
-            self.db.commit()
+        other = self._own_tokens() + sum(map(tokens, (start, self._instructions(), *map(message_text, unasked))))
+        return _Plan(spans, ids, start, other)
 
     def _session(self, start: str, spans: list[_Span]) -> None:
         session = _open_session(self.run.runner, start, self.stage.saved)

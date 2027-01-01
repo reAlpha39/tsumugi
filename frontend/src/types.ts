@@ -883,7 +883,7 @@ export interface PrepareJob {
     /** The same for the speaking styles it judged. */
     style_judge?: Record<string, number>
     /** What the run is doing now; only worth showing while the job is queued, running or paused. */
-    step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles'; runner: string; count: number | null }
+    step?: { kind: 'naming' | 'batches' | 'judge_terms' | 'judge_styles' | 'notes'; runner: string; count: number | null }
   }
   errors: number
   error: string | null

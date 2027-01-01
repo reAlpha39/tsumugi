@@ -214,12 +214,18 @@ class CodexReview(Review, CodexRunner):
 
 
 class Play:
-    """A project with the sample script, which is in no route, and the route Nana."""
+    """A project with the sample script, which is in no route, and the route Nana, whose script holds `done` accepted
+    lines after the `count` to translate."""
 
-    def __init__(self, run, codex, count=270):
+    def __init__(self, run, codex, count=270, done=0):
         self.run, self.codex, self.ctx, self.plain = run, codex, run.ctx, run.ids
         with self.ctx.Session() as db:
-            self.nana = add_script(db, "nana_01.ks", [f"ナナの{n}行目" for n in range(count)])
+            ids = add_script(db, "nana_01.ks", [f"ナナの{n}行目" for n in range(count + done)])
+            self.nana = ids[:count]
+            for n, line_id in enumerate(ids[count:]):
+                line = db.get(Line, line_id)
+                line.status, line.translation = "accepted", f"Nana's old line {n}."
+            db.commit()
             self.script = db.get(Line, self.nana[0]).file_id
         self.set(route_review=True, routes=[{"name": "Nana", "before": [], "scripts": [self.script]}])
         self.use()
@@ -366,7 +372,7 @@ def test_another_review_runner_reads_the_route_and_its_lines_are_accepted(run, k
 
 def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, codex):  # noqa: F811
     """Nothing was repaired in this run, so without them there would be no Re-review."""
-    play = Play(run, codex, count=40)
+    play = Play(run, codex, count=40, done=60)
     jid = run.start()
     assert codex.calls == []
     assert play.asked("review") == [*play.plain, *play.nana]
@@ -383,12 +389,16 @@ def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, 
 def test_a_rereview_with_unread_lines_does_not_send_what_stands_around_a_copied_scene_as_one(run, codex):  # noqa: F811
     with run.ctx.Session() as db:
         add_script(db, "a.ks", SCENE)
-        around = add_script(db, "b.ks", ["朝だ。", "起きた。", *SCENE, "夜だ。", "寝た。"])
+        around = add_script(db, "b.ks", ["朝だ。", "起きた。", *SCENE, "夜だ。", "寝た。", *(f"昔の{n}" for n in range(5))])
+        for line_id in around[-5:]:  # done before, so the run has only a few lines of the script and opens no session
+            line = db.get(Line, line_id)
+            line.status, line.translation = "accepted", "Long ago."
+        db.commit()
         script = db.get(Line, around[0]).file_id
     play = Play(run, codex, count=1)
     play.set(routes=[{"name": "B", "before": [], "scripts": [script]}])
     run.start()
-    assert [ids for slot, ids in play.calls if slot == "review"][-2:] == [around[:2], around[-2:]]
+    assert [ids for slot, ids in play.calls if slot == "review"][-2:] == [around[:2], around[-7:-5]]
 
 
 def test_a_rereview_of_repairs_alone_sends_them_as_it_always_did(run, codex):  # noqa: F811
@@ -485,7 +495,7 @@ def test_a_line_whose_closing_message_a_stop_kept_back_goes_to_escalate(play, co
 
 @pytest.mark.parametrize("last_call", [False, True])
 def test_a_rereview_with_unread_lines_goes_on_where_it_was_stopped(run, codex, last_call):  # noqa: F811
-    play = Play(run, codex, count=40)
+    play = Play(run, codex, count=40, done=60)
     fluency = {} if last_call else {play.plain[4]: polish("One.")}
     review = CodexReview(codex)
     review.after = 3  # Review's only call, and two of the Re-review

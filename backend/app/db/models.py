@@ -171,6 +171,8 @@ class GlossaryEntry(Base):
     character_id: Mapped[int | None] = mapped_column(ForeignKey("character.id"), index=True, default=None)
     # Whose name it is was decided, by app.translation.call_owner or by the owner: the step leaves the row alone.
     link_settled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The notes as app.translation.note_forms last read them: an unchanged note is not read again.
+    notes_read: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class GlossaryForm(Base):
@@ -182,7 +184,7 @@ class GlossaryForm(Base):
     text: Mapped[str] = mapped_column(String)
     when_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     status: Mapped[str] = mapped_column(String)  # listed | pending
-    origin: Mapped[str] = mapped_column(String)  # owner | fluency | escalate | audit
+    origin: Mapped[str] = mapped_column(String)  # owner | fluency | escalate | judge | audit | note
     line_id: Mapped[int | None] = mapped_column(ForeignKey("line.id"), default=None)
     reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     draft_note: Mapped[str] = mapped_column(Text, default="", server_default="")

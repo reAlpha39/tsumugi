@@ -99,13 +99,18 @@ class World:
         self.action = "ask"
         self.scope, self.before_stage = {}, lambda job: None
 
-    def script(self, path, count=100, **fields):
-        """A script of drafted lines, each with its own English."""
-        ids = add_script(self.db, path, [f"{path}の{n}行目" for n in range(count)], **{"status": "drafted", **fields})
+    def script(self, path, count=100, *, done=0, **fields):
+        """A script of `count` drafted lines, each with its own English, and `done` accepted ones after them. The ids of
+        the drafted ones."""
+        sources = [f"{path}の{n}行目" for n in range(count + done)]
+        ids = add_script(self.db, path, sources, **{"status": "drafted", **fields})
         for n, line_id in enumerate(ids):
-            self.db.get(Line, line_id).translation = f"{path} text {n}."
+            line = self.db.get(Line, line_id)
+            line.translation = f"{path} text {n}."
+            if n >= count:
+                line.status, line.flags = "accepted", []
         self.db.commit()
-        return ids
+        return ids[:count]
 
     def route(self, name, *scripts, before=()):
         files = [self.db.get(Line, ids[0]).file_id for ids in scripts]

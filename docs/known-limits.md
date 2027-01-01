@@ -272,6 +272,20 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - With the Judge Off, a line whose flexible entry has forms of equal fit gets whichever form the runner picks.
 - e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.
 
+## Wordings read out of a glossary note (2027-01-01)
+
+- The step runs at the end of a Reference run. An entry the owner accepts or writes later, and a note the owner changes, is read in the next run.
+- The Reference runner reads the notes, whether the Judge is on or off, and the Fallback runner when that call fails. When both fail, its notes are asked about one at a time. Three failures in a row among those end the step, so three refused notes beside each other also leave the older notes for the next run, which can stop at the same place.
+- A wording is kept only when it stands in the note word for word. "Translate by context" gives nothing, and a line that follows it still stops.
+- The model sometimes takes a description for a wording ("a polite greeting"): once in the last two test runs of 80 notes. It lets no line through, because no translation holds those words, but it takes one of the entry's four places until the owner removes it.
+- A ban reaches to the end of its sentence, so an allowed wording later in the same sentence is lost ("not X but Y").
+- Code sees a ban before a wording or right after it. One further on is missed ("'X' sounds too distant, so never use it"), and so is a wording given for another Japanese word with a verb in between ("'X' translates" and the word). Then only the model keeps the wording out.
+- A wording the owner removed stays removed while the note stays as it is. Any change to the note has it read again, and the wording comes back if the note still gives it.
+- A wording that holds a character's English name is dropped, also when the name is a common word with a capital.
+- The check does not know when a wording fits. "that man" listed for a form of address passes in every line with that term, also where the note would want the address.
+- A note that changes drops the wordings the old note gave before the new ones are listed, and the lines that used them are checked again.
+- An entry holds four wordings at most, the main one included; what a note allows beyond that still stops a line.
+
 ## Glossary judge
 
 - A line's reply carries at most one question for the judge, so a line with two doubtful terms asks about one; the other keeps the form the stage wrote.
@@ -577,7 +591,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - **A line kept out only for a sexual English word still goes to today's stages as before,** also when their runner is Codex: the runner's own guard knows only the Japanese list.
 - **The pattern for h-scene script names is wider than before** (`nana_a_h01`, `03h_a`, `ゆりh`, `09ah` and a bare `h01` count now; `01h_after` and `02h後`, the scene after one, do not, and neither does `h01_01`, which can be a route). It also decides which scripts the Context line samples, so that changed too, with the switch off as well.
 - **A style guide that holds a word of the guard's list makes the guard refuse every start.** The log says so, and the lines take a first Review instead.
-- **Never tested:** a route of over 1,800 rows, which is split and pays a start again (up to 5 Sol credits); a session with many lines kept out; two routes side by side in one real run (one after the other was checked on Windows).
+- **A route of over 1,800 rows is split and pays a start again** (up to 5 Sol credits). Real runs of up to 12,000 lines went through that way; nobody measured whether the parts are read as well as a route in one session.
+- **A short script costs a whole start.** A script the run checks as a whole is always read, so a run of one short script, or what a Stop left of one, can pay up to 5 Sol credits for a few lines. One line redone in a script of two lines counts as whole too.
+- **The last session of a long route can hold up to 2,100 rows;** answers in one of over 1,800 were never measured.
+- **Never tested:** a session with many lines kept out; two routes side by side in one real run (one after the other was checked on Windows).
 - **A Stop costs a new start.** Continue opens a new session with everything read so far as story; in the real run that was about 1.8 Sol credits. On Codex the same holds after a Pause or a quota wait of over 25 minutes, because its cache is gone by then.
 - **Turned off between Stop and Continue,** the lines Route review had not read wait for Review and are not accepted, also with Review Off. The log says how many.
 - **A re-import between Stop and Continue** can move a line into or out of the route lines. It then stays drafted and counts as unreviewed.
@@ -799,7 +816,7 @@ A scene of 10 or more lines that a game stores twice is translated once, and the
 ## Run pipeline by route (2026-12-31)
 
 - **A finished route can still have h-scenes in Japanese.** Routes saved before 2026-12-31 hold no h-scene scripts, which then stand under Scripts not in a route, and neither does a route whose extras have a name of their own. Press Group scripts again, or add them by hand on Reference, Routes. In a route they are drafted with it; Read-through leaves them to the other stages while Include explicit scripts is off or the content guard is on (see "Route review").
-- **A route can stay at a small number.** Its number holds the flagged and failing lines a stage would still take. It does not fall for a line that fails in every run, a line the content guard refuses with no fallback, and, with Escalate off, the flagged lines of a route that Read-through does not read, because they are too few for a session or the guard keeps them out. Working the lines in Triage clears it.
+- **A route can stay at a small number.** Its number holds the flagged and failing lines a stage would still take. It does not fall for a line that fails in every run, a line the content guard refuses with no fallback, and, with Escalate off, the flagged lines of a route that Read-through does not read, because they are a few lines of a script done before or the guard keeps them out. Working the lines in Triage clears it.
 - **The number can be higher than what is sent**, because a copy of a repeated scene counts although it gets its English without a call. It is not lower. With the Judge on, a run can also accept a few Triage lines of its routes that the number did not hold (`_check_again` in `route_judge.py`); nothing more is sent.
 - **"Needs another route first" is stricter than Read-through.** The popup waits for every script of an earlier route to have some English; Read-through leaves a route out of the story only when the whole route has none it may show. A script that fails completely in every run keeps later routes there for good; they can still be run by ticking both.
 - **The numbers are read when the popup opens** and do not follow a run that starts or ends meanwhile. The server picks the lines again at Start.

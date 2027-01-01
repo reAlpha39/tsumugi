@@ -261,15 +261,54 @@ def test_a_first_message_that_waited_26_minutes_gets_its_start_again_and_no_new_
 
 
 def test_after_a_long_wait_the_rest_has_to_be_worth_a_session_too(world, codex):
+    ids = world.script("nana_01.ks", 300)
+    world.route("Nana", ids)
+    for n, line_id in enumerate(ids):
+        if n % 3:
+            world.line(line_id).status = "accepted"
+    world.db.commit()
+    few = ids[::3]  # 100 lines: worth a session, and a third of the script
+    world.reset_s = 26 * MIN
+    codex.steps["message"] = [{}, QUOTA]
+    world.run()
+    assert world.kinds() == ["base", "message", "message"]
+    waited, left = [m for m in world.log() if "more than 25 minutes" in m or "66 lines" in m]
+    assert waited.endswith("so the rest needs a new one") and "66 lines not read with the route: too few for" in left
+    assert world.accounted(few) == few[34:]
+
+
+def test_after_a_long_wait_the_rest_of_a_whole_script_gets_a_session(world, codex):
     ids = world.script("nana_01.ks", 170)
     world.route("Nana", ids)
     world.reset_s = 26 * MIN
     codex.steps["message"] = [{}, QUOTA]
     world.run()
-    assert world.kinds() == ["base", "message", "message"]
-    waited, left = [m for m in world.log() if "more than 25 minutes" in m or "85 lines" in m]
-    assert waited.endswith("so the rest needs a new one") and "85 lines not read with the route: too few for" in left
-    assert world.accounted(ids) == ids[85:]
+    assert world.kinds() == ["base", "message", "message", "base", "message"]
+    assert world.asked()[-1] == ids[85:]
+    assert world.accounted(ids) == []
+
+
+def test_a_script_stays_whole_when_its_messages_were_refused(world, codex):
+    ids = world.script("nana_01.ks", 425)
+    world.route("Nana", ids)
+    world.reset_s = 26 * MIN
+    codex.steps["message"] = [{}, REFUSED, REFUSED, REFUSED, QUOTA]
+    world.run()
+    assert world.kinds().count("base") == 2
+    assert world.asked()[-1] == ids[340:]
+    assert world.accounted(ids) == ids[85:340]
+
+
+def test_after_a_stop_the_rest_of_a_whole_script_gets_a_session(world, codex):
+    ids = world.script("nana_01.ks", 170)
+    world.route("Nana", ids)
+    codex.steps["message"] = [{"during": lambda call: world.set(status="cancelled")}]
+    assert world.run() == "cancelled"
+    codex.calls.clear()
+    assert world.run() == "done"
+    assert world.kinds() == ["base", "message"] and world.asked() == [ids[85:]]
+    assert "nana_01.ks text 84." in world.start()
+    assert world.accounted(ids) == []
 
 
 def test_a_closing_message_is_not_worth_a_new_session(world, codex, nana):
@@ -369,6 +408,7 @@ def test_a_run_stopped_before_the_closing_message_opens_no_session_for_it(world,
 
 def test_a_run_stopped_between_two_closing_messages_closes_the_rest_with_the_next_part(world, codex, monkeypatch):
     monkeypatch.setattr(route_prompt, "SESSION_ROWS", 180)
+    monkeypatch.setattr(route_prompt, "LEFTOVER_ROWS", 60)
     first, second = world.script("nana_01.ks", 180), world.script("nana_02.ks", 180)
     world.route("Nana", first, second)
     for line_id in first[:100]:
