@@ -9,7 +9,8 @@ export function agentNote(note: string | null): string {
 /** Why a flagged proposal is doubted: judged.gate, else judged.reason, else the text of "(Flagged by x: text)" at the end of the note. */
 export function objection({ note, payload }: { note: string | null; payload: object }): string {
   const { judged } = payload as { judged?: { gate?: string; reason?: string } }
-  if (judged?.gate || judged?.reason) return judged.gate || judged.reason || ''
+  const verdict = judged?.gate || judged?.reason
+  if (verdict) return verdict
   const [, ...flags] = (note ?? '').split(/\(Flagged by [^:]*: /)
   // Another app sentence can follow the flag's own bracket.
   return agentNote(flags.at(-1) ?? '').replace(/\)$/, '')

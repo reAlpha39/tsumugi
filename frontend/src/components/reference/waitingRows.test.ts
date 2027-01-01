@@ -15,7 +15,6 @@ const group = (spelling: string): AuditGroup => ({ spelling, spellings: [spellin
 const audited = (id: number, spellings: string[], over: Partial<AuditProposal> = {}, term_lines = 4) =>
   auditProposal(id, { ...over, payload: { ...auditProposal(id).payload, groups: spellings.map(group), term_lines } })
 
-// The sentences the app adds to a note are listed in notes.test.ts and backend/tests/test_reference_home.py.
 const read = (page: WaitingPage) => loadWaiting('s', all)[page]!
 
 describe('a row of each kind', () => {
@@ -79,6 +78,13 @@ describe('a row of each kind', () => {
       ],
     })
     expect((await read('characters')).map((r) => r.why)).toEqual(['Unknown name.', 'Two people.'])
+  })
+
+  test('a proposal the Judge flagged without a reason says what it would while it only waits', async () => {
+    serveWaiting({
+      proposals: [characterProposal({ id: 1, key: '凪', status: 'flagged' }, { style: 'Curt.', judged: { verdict: 'flag', reason: '' } })],
+    })
+    expect((await read('characters'))[0].why).toBe('Curt.')
   })
 
   test.each([

@@ -28,6 +28,7 @@ describe('objection', () => {
   test.each([
     [{ gate: 'The check refused it.', reason: 'All samples agree.' }, 'The check refused it.'],
     [{ reason: 'Two renderings.' }, 'Two renderings.'],
+    [{}, 'From the note.'],
     [undefined, 'From the note.'],
   ])('with the verdict %j is "%s"', (judged, text) => {
     expect(objection({ note, payload: { judged } })).toBe(text)

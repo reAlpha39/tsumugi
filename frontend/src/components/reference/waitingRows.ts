@@ -28,7 +28,7 @@ const itemRow = (id: string, japanese: string, english: string, why: string, pil
 
 /** A flagged proposal gives its objection; one that only waits gives `otherwise`. */
 const whyOf = (proposal: Proposal | AuditProposal, otherwise = agentNote(proposal.note)): string =>
-  proposal.status === 'flagged' ? objection(proposal) : otherwise
+  (proposal.status === 'flagged' && objection(proposal)) || otherwise
 
 const proposalsOf = async <K extends ProposalKind>(slug: string, kind: K) =>
   (await getProposals(slug, kind)).items.filter((p): p is Extract<Proposal, { kind: K }> => p.kind === kind)
