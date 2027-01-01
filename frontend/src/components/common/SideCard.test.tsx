@@ -34,10 +34,13 @@ describe('SideCard', () => {
     expect(container.querySelector('dl, .shown-late')).not.toBeInTheDocument()
   })
 
-  it('shows two rows that read the same', () => {
-    render(<SideCard title="Waiting" rows={[['Lines', '3'], ['Lines', '3']]} />)
+  it('drops equal rows when a later read no longer has them', () => {
+    const { rerender } = render(<SideCard title="Waiting" rows={[['Lines', '3'], ['Lines', '3']]} />)
     expect(screen.getAllByText('Lines')).toHaveLength(2)
     expect(screen.getAllByText('3')).toHaveLength(2)
+    rerender(<SideCard title="Waiting" rows={[['Triage', '1'], ['Lines', '3'], ['Lines', '3']]} />)
+    rerender(<SideCard title="Waiting" rows={[['Triage', '1']]} />)
+    expect(screen.getAllByRole('term').map((el) => el.textContent)).toEqual(['Triage'])
   })
 
   it('puts the children under the rows in a scrolling region named like the card', () => {
@@ -48,6 +51,7 @@ describe('SideCard', () => {
     )
     const [card, list] = screen.getAllByRole('region', { name: 'Usage' })
     expect(card).toContainElement(list)
+    expect(card).toHaveClass('flex-1')
     expect(list).toHaveAttribute('tabindex', '0')
     expect(within(list).getByText('First entry')).toBeInTheDocument()
     expect(within(list).queryByText('Runs')).not.toBeInTheDocument()
@@ -70,5 +74,6 @@ describe('SideCard', () => {
   it('has no scrolling region without children', () => {
     render(<SideCard title="Usage" rows={[['Runs', '4']]} />)
     expect(screen.getAllByRole('region', { name: 'Usage' })).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Usage' })).not.toHaveClass('flex-1')
   })
 })
