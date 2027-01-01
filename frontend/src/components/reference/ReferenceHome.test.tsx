@@ -51,6 +51,7 @@ test('Decisions comes first, then the cards of the right column', async () => {
   await show(waits({}))
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent))
     .toEqual(['Decisions', 'In use now', 'Last Reference run', 'Last term audit', 'Missing details'])
+  expect(screen.getByRole('complementary', { name: 'Reference details' })).toContainElement(card('Missing details'))
 })
 
 describe('what waits', () => {
@@ -281,6 +282,29 @@ describe('reading', () => {
     await show(null)
     expect(within(card('Missing details')).getByRole('alert')).toHaveTextContent('Could not load.')
     expect(bars(card('Missing details'))).toBeNull()
+  })
+
+  test('a missing row that is read shows before the state is there', async () => {
+    serveWaiting()
+    home.mockResolvedValue(referenceHome({ missing: [{ id: 4, name: '店主', lacks: ['gender'] }] }))
+    await show(null)
+    expect(within(card('Missing details')).getByRole('link', { name: '店主 Gender' })).toBeInTheDocument()
+    expect(bars(card('Missing details'))).toBeNull()
+  })
+
+  test('a read that fails after a good one leaves the old rows beside "Could not load."', async () => {
+    const api = serveWaiting({ proposals: terms(1) })
+    const missing = [{ id: 4, name: '店主', lacks: ['gender' as const] }]
+    home.mockResolvedValueOnce({ ...added('甲'), missing })
+    const { again } = await show(waits({ glossary: 1 }))
+    api.getProposals.mockRejectedValueOnce(new Error('down'))
+    home.mockRejectedValueOnce(new Error('down'))
+    await again(waits({ glossary: 1 }), 1)
+    // One for the waiting group, one for what was added.
+    expect(within(list()).getAllByRole('alert').map((a) => a.textContent)).toEqual(['Could not load.', 'Could not load.'])
+    expect(items()).toEqual(['p1', 'e1'])
+    expect(within(card('Missing details')).getByRole('alert')).toHaveTextContent('Could not load.')
+    expect(within(card('Missing details')).getByRole('link', { name: '店主 Gender' })).toBeInTheDocument()
   })
 
   test.each([[0, 'No characters yet'], [2, 'Nothing is missing']])(
