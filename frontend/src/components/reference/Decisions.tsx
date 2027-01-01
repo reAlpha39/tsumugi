@@ -1,4 +1,5 @@
-import { useState, type JSX, type ReactNode } from 'react'
+import { useRef, useState, type JSX, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router'
 import type { AddedGroup } from '../../types'
 import { Card } from '../common/Card'
@@ -26,8 +27,8 @@ const FILTERS = [{ key: 'all', label: 'All' }, ...REFERENCE_PAGES.filter(({ key 
 
 // Shares of the width, not `auto`: a long name would take all of it. Each row is its own grid, so the pill's column is fixed.
 const GRID = 'grid items-baseline gap-x-5 px-4 max-[720px]:gap-x-3'
-const WITH_PILL = `${GRID} grid-cols-[minmax(90px,1fr)_minmax(0,1.2fr)_minmax(0,2.6fr)_104px] max-[720px]:grid-cols-[minmax(90px,2fr)_minmax(0,3fr)_auto]`
-const NO_PILL = `${GRID} grid-cols-[minmax(90px,1fr)_minmax(0,1.2fr)_minmax(0,3fr)] max-[720px]:grid-cols-[minmax(90px,2fr)_minmax(0,3fr)]`
+const WITH_PILL = `${GRID} grid-cols-[minmax(90px,1fr)_minmax(0,1.2fr)_minmax(0,2.6fr)_104px] max-[720px]:grid-cols-[minmax(90px,32%)_minmax(0,1fr)_auto]`
+const NO_PILL = `${GRID} grid-cols-[minmax(90px,1fr)_minmax(0,1.2fr)_minmax(0,3fr)] max-[720px]:grid-cols-[minmax(90px,32%)_minmax(0,1fr)]`
 
 /** The Audit filter takes the audits' groups whole; the others take the rows that open their page. */
 function addedRows(group: AddedGroup, filter: Filter): Row[] {
@@ -74,17 +75,23 @@ function Group({ slug, heading, tone, rows, columns, isWhole, onShowAll, notice,
   notice?: ReactNode
   footer?: ReactNode
 }): JSX.Element {
+  const list = useRef<HTMLUListElement>(null)
+  // The button goes with its press, so the focus moves on to the first row it adds.
+  const showRest = () => {
+    flushSync(onShowAll)
+    list.current?.children[FIRST_ROWS]?.querySelector('a')?.focus()
+  }
   return (
     <section>
       <h3 className={`px-4 pt-3 pb-1 text-meta font-semibold ${tone}`}>{heading}</h3>
       {notice}
       {rows.length > 0 && (
-        <ul className="divide-y divide-rule border-b border-rule">
+        <ul ref={list} className="divide-y divide-rule border-b border-rule">
           {(isWhole ? rows : rows.slice(0, FIRST_ROWS)).map((row) => <DecisionRow key={row.key} slug={slug} row={row} columns={columns} />)}
         </ul>
       )}
       {!isWhole && rows.length > FIRST_ROWS && (
-        <button type="button" onClick={onShowAll} className="mx-4 my-2 text-body font-medium text-indigo hover:underline">
+        <button type="button" onClick={showRest} className="mx-4 my-2 text-body font-medium text-indigo hover:underline">
           {`Show all ${rows.length.toLocaleString('en-US')}`}
         </button>
       )}
@@ -103,6 +110,11 @@ export function Decisions({ slug, waiting, added, hasAddedFailed }: {
   const [filter, setFilter] = useState<Filter>('all')
   // By run, not by place: a new run arrives on top while the page is open.
   const [whole, setWhole] = useState<ReadonlySet<number | 'waiting'>>(new Set())
+  const list = useRef<HTMLDivElement>(null)
+  const pick = (key: string) => {
+    setFilter(key as Filter)
+    if (list.current) list.current.scrollTop = 0
+  }
   const showAll = (key: number | 'waiting') => () => setWhole((old) => new Set([...old, key]))
 
   const parts = (waiting ?? []).filter(({ page }) => filter === 'all' || page === filter)
@@ -120,9 +132,9 @@ export function Decisions({ slug, waiting, added, hasAddedFailed }: {
     <Card as="section" aria-labelledby="decisions" className="flex min-h-0 min-w-0 flex-col overflow-hidden max-[1000px]:h-[620px]">
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
         <h2 id="decisions" className="text-pane font-semibold">Decisions</h2>
-        <FilterChips label="Filter decisions" chips={FILTERS} active={filter} onChange={(key) => setFilter(key as Filter)} />
+        <FilterChips label="Filter decisions" chips={FILTERS} active={filter} onChange={pick} />
       </div>
-      <ScrollRegion label="Decision list" className="flex-1 scroll-pt-9 pb-2 max-[720px]:scroll-pt-0">
+      <ScrollRegion innerRef={list} label="Decision list" className="flex-1 scroll-pt-9 pb-2 max-[720px]:scroll-pt-0">
         <div aria-hidden="true" className={`${columns} sticky top-0 border-b border-rule bg-surface py-2 text-meta font-medium text-muted max-[720px]:hidden`}>
           <span>Japanese</span><span>English</span><span>Why</span>
         </div>

@@ -57,6 +57,12 @@ describe('long groups', () => {
     expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull()
   })
 
+  test('"Show all" hands the focus to the first row it adds', async () => {
+    show({ added: [group(1, 52)] })
+    await press('Show all 52')
+    expect(rowsOf(HEADING)[50]).toHaveFocus()
+  })
+
   test('the 50 count the waiting rows of all pages together', async () => {
     show({ waiting: [part('glossary', waits(30)), part('audit', waits(30, '監'), { count: 1012 })] })
     expect(rowsOf('Waiting for you 1,042')).toHaveLength(50)
@@ -148,7 +154,29 @@ describe('the filter pills', () => {
   })
 })
 
+test('changing the filter puts the list back to its top', async () => {
+  show({ added: [group(1, 3)] })
+  const list = screen.getByRole('region', { name: 'Decision list' })
+  Object.defineProperty(list, 'scrollTop', { value: 300, writable: true }) // jsdom does not scroll
+  await press('Glossary')
+  expect(list.scrollTop).toBe(0)
+})
+
+test('an added row has the columns of a waiting row once one has a pill', () => {
+  show({ waiting: [part('glossary', [{ ...waits(1)[0], pill: { label: 'Flagged', tone: 'crimson' } }])], added: [group(1, 1)] })
+  const [waiting, added] = screen.getAllByRole('link')
+  expect(added.className).toBe(waiting.className)
+})
+
 describe('loading and failing', () => {
+  test('when what waits fails, what was added still stands under the notice', () => {
+    show({ waiting: [part('glossary', null, { hasFailed: true })], added: [group(1, 1), group(2, 1)] })
+    expect(alerts()).toEqual(['Could not load.'])
+    expect(screen.getAllByRole('link')).toHaveLength(2)
+    for (const row of screen.getAllByRole('link'))
+      expect(screen.getByRole('alert').compareDocumentPosition(row)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   test('one notice and one set of bars however many parts fail or load, old rows staying', () => {
     show({
       waiting: [
