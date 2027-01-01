@@ -27,6 +27,11 @@ export function writeFlag(key: string, isOn: boolean): void {
   }
 }
 
+export const itemClass = ({ isActive }: { isActive: boolean }, size = 'h-8 px-2.5') =>
+  `relative flex ${size} shrink-0 items-center justify-center wide:justify-start gap-2 rounded-control text-body ${
+    isActive ? 'bg-indigo-tint text-indigo font-medium' : 'text-muted hover:bg-paper'
+  }`
+
 export const sumOf = (pages: NavItem[]): number => pages.reduce((sum, { count }) => sum + (count ?? 0), 0)
 
 /** What `aria-current` says on an item: 'page' when it is open itself, 'true' when one of its pages is open and not shown. */

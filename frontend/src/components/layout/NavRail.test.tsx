@@ -19,6 +19,7 @@ async function renderRail(ui: ReactElement) {
 
 describe('NavRail', () => {
   beforeEach(() => {
+    localStorage.clear()
     vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
   })
 
@@ -42,10 +43,13 @@ describe('NavRail', () => {
   })
 
   test('compact rail keeps named and titled navigation items', async () => {
+    localStorage.setItem(NAV_COLLAPSED_KEY, 'true')
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
     for (const label of ['Overview', 'Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
-      expect(link).toHaveAttribute('title', label)
+      // Reference's tooltip would lie over its menu.
+      if (label === 'Reference') expect(link).not.toHaveAttribute('title')
+      else expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'wide:not-sr-only')
     }
     expect(screen.queryByRole('heading')).toBeNull() // the page's own title is the heading
@@ -553,6 +557,59 @@ describe('the Reference group', () => {
     } finally {
       delete (Element.prototype as Partial<Element>).scrollIntoView
     }
+  })
+
+  const iconsOnly = [
+    ['collapsed', () => localStorage.setItem(NAV_COLLAPSED_KEY, 'true')],
+    ['below the wide breakpoint', () => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))],
+  ] as const
+
+  test.each(iconsOnly)('with icons only (%s) there is one Reference icon with the sum and no arrow', async (_, narrow) => {
+    narrow()
+    await show('/p/s/reference?tab=audit')
+    expect(screen.queryByRole('button', { name: 'Reference pages' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /^Audit/ })).toBeNull()
+    expect(marks()).toEqual([['Reference13', 'true']])
+    expect(screen.getByRole('link', { name: /^Reference/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('a window that becomes narrow turns the arrow and pages into the one icon', async () => {
+    let matches = true
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return matches },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }))
+    await show('/p/s/lines')
+    expect(screen.getByRole('group', { name: 'Reference pages' })).toBeInTheDocument()
+    await act(async () => {
+      matches = false
+      listeners.forEach((listener) => listener())
+    })
+    expect(screen.queryByRole('group', { name: 'Reference pages' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reference pages' })).toBeNull()
+  })
+
+  const scrolls = async (path: string, act_: () => Promise<void>) => {
+    let calls = 0
+    Element.prototype.scrollIntoView = () => { calls += 1 }
+    try {
+      await show(path)
+      expect(calls).toBe(1)
+      await act_()
+      return calls
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  }
+
+  test('folding on a page outside Reference does not scroll the list', async () => {
+    expect(await scrolls('/p/s/lines', () => userEvent.click(arrow()))).toBe(1)
+  })
+
+  test('collapsing the sidebar on a Reference page scrolls to its icon', async () => {
+    expect(await scrolls('/p/s/reference?tab=routes', () => userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' })))).toBe(2)
   })
 
   test('a storage that throws still folds', async () => {

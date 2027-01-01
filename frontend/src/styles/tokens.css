@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* At xl, unless inside a collapsed nav rail (the nav itself carries the attribute). */
+/* At xl, unless inside a collapsed nav rail (the nav itself carries the attribute).
+   NavRail.tsx asks the same in script (`isWide`): change both together. */
 @custom-variant wide {
   @media (width >= 80rem) {
     &:not([data-rail-collapsed], [data-rail-collapsed] *) {
