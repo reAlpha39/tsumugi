@@ -45,9 +45,16 @@ _BANNED_AFTER = re.compile(
     r"[\"']?\s+(?:never\b(?!\s*[\"'])|(?:(?:is|are)\s+(?:not|never|wrong|forbidden)|(?:isn|aren|shouldn|mustn)'t"
     r"|(?:should|must)\s+(?:not|never|be\s+avoided))\b)"
 )
+TITLE_WORDS = "lady|lord|liege|highness|majesty|grace|excellency"
+_POSSESSIVES = "his or her|my|your|his|her|our|their"
+# What is cut in front of a wording. A possessive stays in a title ("Your Highness", "my lady"), and a capital A can be
+# a grade ("A rank").
+_LEADING = re.compile(
+    rf"(?:(?:a|[Aa]n|[Tt]he)\s+|(?i:{_POSSESSIVES})\s+(?=[a-z])(?!(?:or|{TITLE_WORDS})\b))(?!(?:one|own|other|same)$)"
+)
 _JAPANESE = "([ぁ-ヿ一-鿿々]+)"
 _FOR_JAPANESE = re.compile(rf"[\"',]*\s*(?:(?:is\s+)?(?:for|in)\b|=|(?=\())\s*[\"'「『(]*{_JAPANESE}")
-_JAPANESE_IS = re.compile(rf"{_JAPANESE}[\"'」』)]*\s*(?:=|→|:|\b(?:is|as)\b)\s*[\"']?$")
+_JAPANESE_IS = re.compile(rf"{_JAPANESE}[\"'」』)]*\s*(?:=|→|:|\b(?:is|as)\b)\s*[\"']?(?:(?:an?|the|{_POSSESSIVES})\s+)?$")
 
 
 @dataclass(frozen=True)
@@ -71,18 +78,40 @@ def _plain(text: str) -> str:
     return _flat(text.translate(_QUOTES)).casefold()
 
 
-def _allowed_by(note: str, form: str, term: str) -> bool:
-    """True when the note holds the wording as whole words, in one place at least that does not forbid it, and nowhere
-    gives it for another Japanese word."""
-    allowed = False
+def _places(note: str, form: str, term: str) -> list[bool]:
+    """For each place where the note holds the wording as whole words, True when it does not forbid it there. Empty when
+    the note gives the wording for another Japanese word."""
+    places: list[bool] = []
     for place in re.finditer(rf"(?<![\w-]){re.escape(form)}(?![\w-])", note):
         before = note[: place.start()]
         words = (_FOR_JAPANESE.match(note, place.end()), _JAPANESE_IS.search(before))
         if any(word and term not in word[1] for word in words):
-            return False
+            return []
         clause = _CLAUSE_END.split(_ABBREVIATION.sub("", _ASIDE.sub("", before)))[-1]
-        allowed = allowed or not (_BAN.search(clause) or _BANNED_AFTER.match(note, place.end()))
-    return allowed
+        places.append(not (_BAN.search(clause) or _BANNED_AFTER.match(note, place.end())))
+    return places
+
+
+def _cut(text: str) -> str:
+    return text[found.end() :] if (found := _LEADING.match(text)) else text
+
+
+def _bare(note: str, text: str, term: str, taken: AbstractSet[str], answered: AbstractSet[str]) -> str:
+    """The wording without its leading article or possessive: "a guest" listed as "guest" also covers "what guest". It
+    stays whole when the note forbids the bare word somewhere or gives it for another term, holds it with a suffix
+    ("guest-san", which the check would accept too), or quotes it alone and the model did not list it."""
+    bare = _cut(text)
+    form = bare.casefold()
+    places = _places(note, form, term)
+    suffixed = re.search(rf"(?<![\w-]){re.escape(form)}-", note)
+    left_out = form not in answered and re.search(rf"[\"']{re.escape(form)}[\"']", note)
+    return bare if places and all(places) and form not in taken and not suffixed and not left_out else text
+
+
+def _answered(item: object) -> str:
+    """The wording of one item of the reply; empty when it has none."""
+    raw = item.get("form") if isinstance(item, dict) else None
+    return _flat(raw.translate(_QUOTES)).strip("\"' ") if isinstance(raw, str) else ""
 
 
 def kept_forms(
@@ -97,20 +126,23 @@ def kept_forms(
         return None
     note = _plain(entry.notes)
     # A longer term with its own entry (お兄さん beside 兄さん) is checked there, so its English is not allowed here.
-    taken = {_plain(e.target_term) for e in entries if e.source_term != entry.source_term and entry.source_term in e.source_term}
+    longer = [_plain(e.target_term) for e in entries if e.source_term != entry.source_term and entry.source_term in e.source_term]
+    taken = {*longer, *map(_cut, longer)}
+    answered = {_answered(item).casefold() for item in answer}
     accepted = [entry.target_term, *listed]
     kept: list[NoteForm] = []
     for item in answer:
-        raw = item.get("form") if isinstance(item, dict) else None
-        text = _flat(raw.translate(_QUOTES)).strip("\"' ") if isinstance(raw, str) else ""
+        text = _answered(item)
         form, words = text.casefold(), _LETTERS.findall(text)
         named = any(word[0].isupper() and word.casefold() in names for word in words)  # "the cook" is a role, Cook a name
         if len(accepted) >= FORM_CAP or not words or named or form.lstrip("-") in taken or _only_pronouns(text):
             continue
         if any(target_mentioned(form, known, hyphen_optional=True) for known in accepted):
             continue
-        if _allowed_by(note, form, entry.source_term.casefold()):
+        term = entry.source_term.casefold()
+        if any(_places(note, form, term)):
             when = item.get("when")
+            text = _bare(note, text, term, taken, answered)
             kept.append(NoteForm(text, _flat(when)[:WHEN_CUT] if isinstance(when, str) else ""))
             accepted.append(text)
     return kept

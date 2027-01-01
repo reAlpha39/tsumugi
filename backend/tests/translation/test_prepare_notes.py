@@ -76,7 +76,7 @@ def test_a_changed_note_is_read_again_and_its_wordings_replace_the_old_ones(proj
         db.add(GlossaryForm(entry_id=entry.id, text="college", status="listed", origin="owner"))
         db.commit()
     run_prepare_job(project_ctx, ROWS, _notes("the school", "evening classes"))
-    assert [(f[0], f[3]) for f in _forms(project_ctx)] == [("college", "owner"), ("the school", "note")]
+    assert [(f[0], f[3]) for f in _forms(project_ctx)] == [("college", "owner"), ("school", "note")]
 
 
 def test_lines_that_used_a_wording_the_note_no_longer_gives_are_stopped_again(project_ctx):

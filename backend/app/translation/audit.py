@@ -22,6 +22,7 @@ from app.translation.candidates import (
 )
 from app.proposals import CATEGORIES
 from app.translation.names import _flat
+from app.translation.note_forms import TITLE_WORDS
 from app.translation.prepare import request_header
 from app.translation.prepare_judge import split_to_fit
 from app.translation.runners import ChunkRequest, Reply
@@ -259,7 +260,7 @@ class Group:
 # A leading article, or a possessive pronoun before a lowercase word ("your little brother"); a possessive
 # before a capital is a title ("Your Highness") and stays, as does one in a form of address ("my lady").
 _LEADING_ARTICLE = re.compile(
-    r"^(?:(?i:the|an?) |(?i:my|your|our|his|her|their|its) (?=[a-z])(?!(?:lady|lord|liege|highness|majesty|grace|excellency)\b))"
+    r"^(?:(?i:the|an?) |(?i:my|your|our|his|her|their|its) (?=[a-z])(?!(?:" + TITLE_WORDS + r")\b))"
 )
 _POSSESSIVE = re.compile(r"['’]s?$")
 _PRONOUNS = frozenset(
