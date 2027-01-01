@@ -12,7 +12,7 @@ export function ReferenceHome({ slug, state, changeKey }: { slug: string; state:
         <WaitingForYou slug={slug} state={state} changeKey={changeKey} />
         <div className="flex min-w-0 flex-col gap-3.5">
           <RunCards slug={slug} state={state} />
-          <InUseCard inUse={state?.in_use ?? null} />
+          <InUseCard slug={slug} inUse={state?.in_use ?? null} />
         </div>
       </div>
     </div>

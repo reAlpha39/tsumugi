@@ -43,42 +43,37 @@ test('before the first run a card says Not run yet and nothing else', () => {
   }
 })
 
-test('a live run shows the bar, the batch, the runner and what is proposed so far', () => {
+test('a live run shows its batch and runner, and no bar, Logs or figure of 0', () => {
   cards({ job: prepareJob({ ...live, chunks_done: 3, chunks_total: 12, summary: { ...summary, proposed: 0 } }) })
-  const bar = card('Reference run').getByRole('progressbar')
-  expect(bar).toHaveAttribute('aria-valuenow', '3')
-  expect(bar).toHaveAttribute('aria-valuemax', '12')
-  expect(rows('Reference run')).toEqual([['Batch', '3 of 12'], ['Runner', 'ref-runner'], ['Proposed so far', '0']])
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(rows('Reference run')).toEqual([['Batch', '3 of 12'], ['Runner', 'ref-runner']])
   expect(card('Reference run').queryByRole('link')).toBeNull()
   expect(screen.queryByText('Running')).toBeNull()
 })
 
-test('a live audit shows the bar, the batch and the runner', () => {
+test('a live audit shows the batch and the runner', () => {
   cards({ audit_job: audit({ ...live, chunks_done: 1, chunks_total: 5, runner: { name: 'hy' } }) })
-  const bar = card('Term audit').getByRole('progressbar')
-  expect(bar).toHaveAttribute('aria-valuenow', '1')
-  expect(bar).toHaveAttribute('aria-valuemax', '5')
   expect(rows('Term audit')).toEqual([['Batch', '1 of 5'], ['Runner', 'hy']])
   expect(card('Term audit').queryByRole('link')).toBeNull()
 })
 
 test('a stopping run still counts as live', () => {
   cards({ job: prepareJob({ status: 'cancelled', finished_at: null }) })
-  expect(card('Reference run').getByRole('progressbar')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Reference run' })).toBeInTheDocument()
+  expect(card('Reference run').queryByRole('link')).toBeNull()
 })
 
 test('a finished run shows its runner, what it proposed and its own log', () => {
   cards({ job: prepareJob({ id: 7, summary, runner: { name: 'job-runner' } }) })
   expect(rows('Last Reference run')).toEqual([['Runner', 'job-runner'], ['Proposed', '35']])
   expect(card('Last Reference run').getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs?run=7')
-  expect(card('Last Reference run').queryByRole('progressbar')).toBeNull()
   expect(card('Last Reference run').queryByText('Finished')).toBeNull()
 })
 
-test('a finished audit shows its state, start, runner, terms checked and its own log', () => {
+test('a finished audit shows its start, runner, terms checked and its own log', () => {
   const job = audit({ summary: checked, runner: { name: 'hy' } })
   cards({ audit_job: job })
-  expect(card('Last term audit').getByText('Finished')).toBeInTheDocument()
+  expect(card('Last term audit').queryByText('Finished')).toBeNull()
   expect(rows('Last term audit')).toEqual([['Started', formatRun(job)], ['Runner', 'hy'], ['Terms checked', '1,086']])
   expect(card('Last term audit').getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/p/s/logs?run=9')
 })
@@ -87,8 +82,7 @@ test('a stopped run and audit show the batch they stopped at', () => {
   const stopped = { status: 'cancelled', chunks_done: 3, chunks_total: 12 } as const
   cards({ job: prepareJob({ ...stopped, summary }), audit_job: audit(stopped) })
   expect(rows('Last Reference run')).toEqual([['Batch', '3 of 12'], ['Runner', 'ref-runner'], ['Proposed', '35']])
-  expect(rows('Last term audit').map(([label]) => label)).toEqual(['Started', 'Batch'])
-  expect(card('Last term audit').getByText('Stopped')).toBeInTheDocument()
+  expect(rows('Last term audit').slice(1)).toEqual([['Status', 'Stopped'], ['Batch', '3 of 12']])
 })
 
 test.each([
@@ -109,35 +103,34 @@ test('an audit that finished with errors shows the terms checked', () => {
 test('a run stopped outside the batches names no batch and no step', () => {
   cards({ job: prepareJob({ status: 'cancelled', chunks_total: 0, summary: {} }) })
   expect(rows('Last Reference run')).toEqual([])
+  expect(card('Last Reference run').queryByText('Not run yet')).toBeNull()
+  expect(card('Last Reference run').getByRole('link', { name: 'Logs' })).toBeInTheDocument()
 })
 
 test.each([
   [{ status: 'done_with_errors', errors: 2 }, '2 batches failed'],
   [{ status: 'done_with_errors', errors: 1 }, '1 batch failed'],
   [{ status: 'failed', error: 'x'.repeat(200) }, 'x'.repeat(200)],
-])('both cards say %o in crimson above their Logs link', (over, text) => {
+])('both cards say %o as their error in crimson', (over, text) => {
   cards({ job: prepareJob({ id: 4, ...over }), audit_job: audit(over) })
   for (const [title, id] of [['Last Reference run', 4], ['Last term audit', 9]] as const) {
     const error = card(title).getByText(text)
     expect(error).toHaveClass('text-crimson', 'wrap-anywhere')
-    const link = card(title).getByRole('link', { name: 'Logs' })
-    expect(link).toHaveAttribute('href', `/p/s/logs?run=${id}`)
-    expect(error.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(error.previousElementSibling).toHaveTextContent('Error')
+    expect(card(title).getByRole('link', { name: 'Logs' })).toHaveAttribute('href', `/p/s/logs?run=${id}`)
   }
 })
 
 test('during a live audit the Reference card shows its own pill and start', () => {
   const job = prepareJob({ summary: { proposed: 1 } })
   cards({ job, audit_job: audit(live) })
-  expect(card('Last Reference run').getByText('Finished')).toBeInTheDocument()
   expect(rows('Last Reference run')).toEqual([['Started', formatRun(job)], ['Proposed', '1']])
 })
 
-test('a live run keeps its own pill while the audit is live too', () => {
+test('a live run keeps its own status and start while the audit is live too', () => {
   const job = prepareJob({ ...live, chunks_done: 3, chunks_total: 12, summary })
   cards({ job, audit_job: audit({ status: 'cancelled', finished_at: null }) })
-  expect(card('Reference run').getByText('Running')).toBeInTheDocument()
-  expect(rows('Reference run').map(([label]) => label)).toEqual(['Started', 'Batch', 'Runner', 'Proposed so far'])
+  expect(rows('Reference run')).toEqual([['Started', formatRun(job)], ['Status', 'Running'], ['Batch', '3 of 12'], ['Runner', 'ref-runner'], ['Proposed so far', '35']])
 })
 
 test('an ended run names its own runner, a live one the runner of the step', () => {
@@ -160,4 +153,34 @@ test('a job with an empty summary and no runner has neither row', () => {
   expect(rows('Last Reference run')).toEqual([])
   expect(rows('Last term audit').map(([label]) => label)).toEqual(['Started'])
   expect(document.body.textContent).not.toContain('undefined')
+})
+
+const judge = { asked: 48, accepted: 30, edited: 7, flagged: 4, failed: 7 }
+
+test('a finished run shows what it proposed and what the Judge did', () => {
+  cards({ job: prepareJob({ runner: { name: 'job-runner' }, summary: { proposed: 35, judge, style_judge: { asked: 9, accepted: 9 } } }) })
+  expect(rows('Last Reference run')).toEqual([
+    ['Runner', 'job-runner'], ['Proposed', '35'], ['Judged', '48'], ['Accepted by the Judge', '37'], ['Flagged by the Judge', '4']])
+})
+
+test('a live run shows the Judge figures as soon as the tally has them', () => {
+  cards({ job: prepareJob({ ...live, summary: { proposed: 35, judge: { asked: 12, accepted: 2 } } }) })
+  expect(rows('Reference run').slice(1)).toEqual([['Proposed so far', '35'], ['Judged', '12'], ['Accepted by the Judge', '2']])
+})
+
+test('Judged is left out when it equals Proposed, and so is a figure of 0 or none', () => {
+  cards({ job: prepareJob({ summary: { proposed: 48, judge: { asked: 48, edited: 3, flagged: 0 } } }) })
+  expect(rows('Last Reference run')).toEqual([['Proposed', '48'], ['Accepted by the Judge', '3']])
+})
+
+test.each([
+  [{ status: 'paused', finished_at: null }, 'Reference run', 'Paused'],
+  [{ status: 'paused', finished_at: null, pausing: true }, 'Reference run', 'Pausing'],
+  [{ status: 'cancelled', finished_at: null }, 'Reference run', 'Stopping'],
+  [{ status: 'failed' }, 'Last Reference run', 'Failed'],
+  [{ status: 'done_with_errors' }, 'Last Reference run', 'Finished with errors'],
+])('the status of %o has its row where the pill shows the audit', (over, title, word) => {
+  cards({ job: prepareJob(over), audit_job: audit(live) })
+  expect(rows(title)[1]).toEqual(['Status', word])
+  expect(card(title).queryByText('Error')).toBeNull()
 })

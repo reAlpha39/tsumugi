@@ -25,7 +25,7 @@ test('without a step the row is the batch when batches are counted, else Startin
 
 test.each([
   [{ status: 'failed', error: 'The runner said no', errors: 1 }, 'The runner said no'],
-  [{ status: 'failed' }, 'Failed'],
+  [{ status: 'failed' }, null],
   [{ status: 'done_with_errors', errors: 2 }, '2 batches failed'],
   [{ status: 'done_with_errors', errors: 1 }, '1 batch failed'],
   [{ status: 'done_with_errors' }, null],
