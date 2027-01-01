@@ -75,7 +75,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 `npm run dev` serves the frontend on Vite and proxies `/api` to the backend on `127.0.0.1:8765`. e2e starts its own backend (seeded by `e2e/seed.py`, config in the OS temp dir under `gt-e2e`, token `e2e-token`) and a fake OpenAI server (`e2e/fake_openai.py`, port 8799); see `playwright.config.ts`. Backend tests also read the repo-root `local.env` (git-ignored, `KEY=value`; copy `local.env.example`, which lists the keys; `HIBIKI_REAL_GAME` runs the hibiki tests against an installed game) — see `tools/README.md`, "Machine-local paths". Backend tests get an isolated `GT_CONFIG_DIR`, `GT_WORKSPACE` and an in-memory keyring from `tests/conftest.py`; fakes for the Windows tools (`fake_cxdec.py`, `fake_garbro.py`, `fake_xp3brute.py`) let them run on macOS and Linux.
 
-**Last test counts** (macOS, 2027-01-01): backend 10,579 passed, 5 failed (4 `differently_spelled` Siglus; `test_post_routes_honour_after` passes alone), 17 skipped; frontend 3,454 passed; lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`; e2e 342 passed; a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
+**Last test counts** (macOS, 2027-01-01): backend 10,650 passed, 9 failed (all Siglus, below), 17 skipped; frontend 3,458 passed; lint with three existing `set-state-in-effect` warnings in `GetScriptsPanel.tsx`; e2e 342 passed; a test that changes the project's own answer (Characters page, VNDB popup) sometimes fails in its request mock ("Response has been disposed", "Test ended").
 
 - **Known failures on macOS, all Siglus:** five extract-job tests that need `siglus-ssu` (three in `tests/api/test_siglus_extract_job_api.py`, two in `tests/engines/siglus/test_extract_job.py`) and the four `...differently_spelled_record` cases in `tests/engines/siglus/test_install.py`.
 - **Flakes under `-n auto`, run them alone before blaming a change:** `test_post_routes_honour_after`, `test_a_crash_ends_a_worker_waiting_out_a_pause`, `test_open_outside_the_server_leaves_jobs_and_live_processes_alone`, `test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop`, `test_two_files_meeting_the_quota_open_one_hit_wait_and_resend_unchanged`, `test_stop_during_msg_tool`, `test_processes_opening_one_fresh_database_all_succeed`, `test_a_stop_ends_an_open_job_stream`, `test_message_out_has_label_for_tool_and_card_rows`, and teardown errors all through `test_route_agy_session.py` when `test_codex_usage.py` ran on the same worker; in the frontend, the `NeedsYou.test.tsx` case under "Known limits", "a BGI extraction that fails" in `NewProjectFlow.test.tsx` and "a long log shows the newest rows" in `EventList.test.tsx` on a busy machine and "the router forgets ?token=" in `App.test.tsx` (1 of 20 runs on its own, 2026-12-26).
@@ -173,7 +173,7 @@ Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at 
 
 ### Open field checks
 
-Each bold name starts an entry in `docs/status-log.md` that has the steps. All but **Overview by route** is deployed. When one is checked, delete it here and add the result at the end of its entry.
+Each bold name starts an entry in `docs/status-log.md` that has the steps. All but **Overview by route** and the glossary note wordings is deployed. When one is checked, delete it here and add the result at the end of its entry.
 
 **Play or patch a game**
 
@@ -221,6 +221,7 @@ Each bold name starts an entry in `docs/status-log.md` that has the steps. All b
 - **A Reference run corrects the names and terms the app chose itself**: a run on a Siglus project with split tags; the name box in the game.
 - **Global Reference discovery**, **Base style guide**: a Reference run on a project with an empty guide.
 - **Import from VNDB in a popup**, **Reference fit fixes**: the popup; a new character from the form and from an unnamed tag; the Scripts speaker link.
+- **Wordings that only a glossary note allows**: a Rescan; read the new wordings.
 - **Glossary notes layer**, **Glossary judge**: a second form on entry 46 of `dc5`, then Keep and Roll back; a judge question in a run.
 
 **Read in the next run**

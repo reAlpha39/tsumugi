@@ -1,7 +1,7 @@
 """Prepare: the glossary, character and style guide requests, reply parsing, and the job runner (spec 2.1-2.3)."""
 
 import threading
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -16,7 +16,7 @@ from app.characters import name_part_english
 from app.core import proc as procs
 from app.core.config import Settings
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
-from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
+from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE, forms_of
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.person_names import all_owners, name_term_filter
@@ -48,6 +48,7 @@ from app.translation.identity_detect import IDENTITY_BATCH, IDENTITY_KIND, Ident
 from app.translation.long_phrases import lengthen_entries
 from app.translation.name_conflicts import flag_conflicts, project_readings
 from app.translation.names import _flat
+from app.translation.note_forms import NOTE_BATCH, english_names, note_request, notes_to_read, save_note_forms
 from app.translation.pipeline import (
     _fails_job_on_error,
     _fallback_for,
@@ -520,6 +521,90 @@ def _link_call_owners(env: _Env) -> None:
         db.commit()
 
 
+def _read_notes(env: _Env) -> None:
+    """Lists the other wordings the notes of the flexible entries allow (`note_forms`), this run's new entries among
+    them. An optional step: the notes of a failed call are asked about one at a time, since one of them can make a
+    runner refuse the others, and a note that fails alone is left for the next run."""
+    with env.ctx.Session() as db:
+        if not (waiting := notes_to_read(db)):
+            return
+        _put_step(db.get(Job, env.job_id), "notes", env.runner.name, len(waiting))
+        db.commit()
+    batches = deque(waiting[start : start + NOTE_BATCH] for start in range(0, len(waiting), NOTE_BATCH))
+    failed_in_a_row = 0
+    while batches and not _is_stopped(env):
+        asked = batches.popleft()
+        if _read_note_batch(env, asked):
+            failed_in_a_row = 0
+        elif len(asked) > 1:
+            batches.extendleft([entry] for entry in reversed(asked))
+        elif (failed_in_a_row := failed_in_a_row + 1) >= FAILED_LIMIT:
+            with env.ctx.Session() as db:
+                message = "Stopped reading glossary notes after several failed replies. The next Reference run asks again."
+                record(db, env.job_id, PREPARE_STAGE, "warning", message)
+                db.commit()
+            return
+
+
+def _ask_notes(env: _Env, db: Session, asked: Sequence[GlossaryEntry], what: str) -> tuple[RunnerResult | None, Runner | None, str]:
+    """The Reference runner's answer, else the fallback's with that runner beside it, else None and what went wrong."""
+
+    def ask(runner: Runner) -> RunnerResult:
+        with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the call's child process too
+            res = runner.translate(note_request(asked), on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, runner))
+        if not res.replies:
+            raise RunnerError("no usable reply")
+        return res
+
+    try:
+        return ask(env.runner), None, ""
+    except RunnerError as e:
+        error = str(e)[:ERROR_CUT]
+    if env.fallback is None or _is_stopped(env):
+        return None, None, error
+    message = f"{env.runner.name} could not read {what} ({error}). Sending it to {env.fallback.name}"
+    record(db, env.job_id, PREPARE_STAGE, "fallback", message, data={"kind": "failed", "fallback": env.fallback.name})
+    db.commit()
+    try:
+        return ask(env.fallback), env.fallback, ""
+    except RunnerError as e:
+        return None, None, f"{error}; fallback {env.fallback.name} also failed: {str(e)[:ERROR_CUT]}"
+
+
+def _read_note_batch(env: _Env, asked: Sequence[GlossaryEntry]) -> bool:
+    """One call, and what it found written. False when a Stop landed or the call failed."""
+    alone = len(asked) == 1
+    what = f'the note of "{asked[0].source_term}"' if alone else f"{len(asked)} glossary notes"
+    with env.ctx.Session() as db:
+        res, fallback, error = _ask_notes(env, db, asked, what)
+        db.rollback()
+        if _locked_job(db, env.job_id).status == "cancelled":
+            db.rollback()
+            return False
+        if res is None:
+            then = "The next Reference run asks again." if alone else "Asking about them one at a time."
+            record(db, env.job_id, PREPARE_STAGE, "warning", f"Could not read {what} ({error}). {then}")
+            db.commit()
+            return False
+        entries = db.query(GlossaryEntry).all()
+        by_id, names = {e.id: e for e in entries}, english_names(db.query(Character))
+        changed = []
+        for number, was in enumerate(asked, start=1):
+            entry, reply = by_id.get(was.id), res.replies.get(number)
+            if entry is None or reply is None or (entry.notes, entry.kind) != (was.notes, was.kind):
+                continue  # asked again in the next run
+            before = forms_of(db, entry)
+            texts = save_note_forms(db, entry, reply, names, entries)
+            if texts:
+                record(db, env.job_id, PREPARE_STAGE, "info", f'Listed for "{entry.source_term}", from its note: {", ".join(texts)}')
+            if forms_of(db, entry) != before:  # a changed note can also take a wording away
+                changed.append(entry.source_term)
+        recheck_terms(db, changed, "glossary note")
+        db.commit()
+    _record_reply_event(env, res, fallback=fallback)
+    return True
+
+
 def _ask_identities(env: _Env) -> bool:
     """Asks about the character pairs the script says may be one person. An optional step: its failures are
     logged but never fail the run or skip the judge, so it counts its own failures and clears the halt after."""
@@ -960,7 +1045,7 @@ def settled_keys(db: Session, entries: Sequence[GlossaryEntry]) -> set[str]:
     return {e.source_term for e in entries if e.source_term} | {key for (key,) in held}
 
 
-STEP_KINDS = ("naming", "batches", "judge_terms", "judge_styles")
+STEP_KINDS = ("naming", "batches", "judge_terms", "judge_styles", "notes")
 
 
 def _put_step(job: Job, kind: str, runner: str, count: int | None = None) -> None:
@@ -1807,4 +1892,6 @@ def run_prepare(
                 _judge_styles(judge_env, judge)
             if not _is_stopped(env):
                 _heal_styles(judge_env, judge)
+        if not hit_failed_limit and not _is_stopped(env):
+            _read_notes(env)
         _finish(ctx, job_id, hit_failed_limit)

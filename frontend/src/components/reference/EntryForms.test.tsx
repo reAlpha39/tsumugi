@@ -41,6 +41,11 @@ test('a flexible entry numbers its forms and marks main, added by you and added 
   expect(within(items[1]).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
 })
 
+test('a form read out of the note says so', () => {
+  show({ entry: entry({ kind: 'flexible', forms: [listed(1, 'patron', { origin: 'note', when_note: 'in a shop' })] }) })
+  expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('2patron · from the notein a shop')
+})
+
 test('Remove on a listed form calls onRemoveForm with it', async () => {
   const h = show({ entry: entry({ kind: 'flexible', forms: [listed(1, 'patron')] }) })
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }))

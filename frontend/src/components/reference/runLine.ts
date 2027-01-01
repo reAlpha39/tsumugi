@@ -24,6 +24,8 @@ export function stepRow(job: PrepareJob): [label: string, value: string] {
     case 'judge_terms': return ['Step', count === null ? 'Judging terms' : `Judging ${plural(count, 'term', 'terms')}`]
     case 'judge_styles':
       return ['Step', count === null ? 'Judging speaking styles' : `Judging ${plural(count, 'speaking style', 'speaking styles')}`]
+    case 'notes':
+      return ['Step', count === null ? 'Reading glossary notes' : `Reading ${plural(count, 'glossary note', 'glossary notes')}`]
   }
 }
 
