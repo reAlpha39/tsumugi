@@ -38,7 +38,7 @@ def test_usage_groups_stages_by_the_runner_that_ran_them(db, make_job):
     a, b = u["rows"]
     assert (a["label"], a["kind"], a["stages"], a["calls"], a["tokens_in"], a["tokens_out"]) == ("a", "api", ["draft", "autofix"], 4, 400, 40)
     assert (b["stages"], b["calls"], b["tokens_in"]) == (["review"], 2, 200)
-    assert u["totals"]["tokens_in"] == 600 and u["totals"]["runs"] == 1
+    assert u["totals"]["tokens_in"] == 600 and u["totals"]["runs"] == 0  # the job never started
 
 
 def test_route_review_counts_for_the_review_runner_that_reads_the_routes(db, make_job):
@@ -168,7 +168,18 @@ def test_run_time_and_runs(db, make_job):
     scan.started_at, scan.finished_at = T, T + timedelta(seconds=10)
     db.flush()
     t = usage(db)["totals"]
-    assert t["runs"] == 2 and t["run_seconds"] == pytest.approx(100) and t["tokens_in"] == 0
+    assert t["runs"] == 3 and t["run_seconds"] == pytest.approx(100) and t["tokens_in"] == 0
+
+
+def test_runs_are_the_jobs_the_time_is_about(db, make_job):
+    single = make_job(stage="fluency", options={})
+    single.started_at, single.finished_at = T, T + timedelta(seconds=10)
+    make_job(stage="draft", options={"pipeline": True}, status="running").started_at = T  # counts, adds no time yet
+    make_job(stage="draft", options={"pipeline": True})  # never started
+    make_job(stage="assistant", options={"assistant": True}).started_at = T
+    db.flush()
+    totals = usage(db)["totals"]
+    assert (totals["runs"], totals["run_seconds"]) == (2, pytest.approx(10))
 
 
 def test_a_live_job_is_counted_from_its_events(db, make_job):

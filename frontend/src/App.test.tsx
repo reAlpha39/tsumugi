@@ -46,7 +46,7 @@ test('a project opens on its overview', async () => {
   const router = createMemoryRouter(appRoutes, { initialEntries: ['/p/s'] })
   render(<RouterProvider router={router} />)
 
-  expect(await screen.findByRole('region', { name: 'Progress' })).toBeInTheDocument() // the Overview's first card, loaded
+  expect(await screen.findByRole('region', { name: 'Scripts' })).toBeInTheDocument() // Overview's table, there only once loaded
   expect(router.state.location.pathname).toBe('/p/s/overview')
 })
 
@@ -62,7 +62,7 @@ test('a project page reads its project while the session check is still pending'
     render(<RouterProvider router={createMemoryRouter(appRoutes, { initialEntries: ['/p/s/overview'] })} />)
     expect(get).toHaveBeenCalledWith('s')
     answer({ ok: true, isHost: false, hostActions: false })
-    expect(await screen.findByRole('region', { name: 'Progress' })).toBeInTheDocument() // the Overview's first card, loaded
+    expect(await screen.findByRole('region', { name: 'Scripts' })).toBeInTheDocument() // Overview's table, there only once loaded
     expect(get).toHaveBeenCalledTimes(1)
   } finally {
     window.history.pushState({}, '', '/')
@@ -83,7 +83,7 @@ test('a project read primed for an address that opened no project page is not ha
     expect(get).toHaveBeenCalledTimes(1)
     await screen.findByRole('heading', { name: 'Projects' })
     await act(async () => router.navigate('/p/s/overview'))
-    expect(await screen.findByRole('region', { name: 'Progress' })).toBeInTheDocument() // the Overview's first card, loaded
+    expect(await screen.findByRole('region', { name: 'Scripts' })).toBeInTheDocument() // Overview's table, there only once loaded
     expect(get).toHaveBeenCalledTimes(2)
   } finally {
     window.history.pushState({}, '', '/')

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RUN_POLL_MS } from '../../context'
 import { getOverview } from '../../services/api'
 import type { OverviewData, OverviewRun } from '../../types'
+import { useAssistantChanges } from '../assistant/assistantContext'
 
 /** Mirrors the backend: a run is live while it runs, waits or pauses, and while a cancelled run has not finished stopping. */
 const isLive = (run: OverviewRun | null): boolean =>
@@ -13,31 +14,46 @@ interface Snapshot {
   failed: boolean
 }
 
-/** The overview of a project, read on mount and on a slug change, and again every `RUN_POLL_MS` while its latest run is live. */
+/** The overview of a project, read on mount, on a slug change and on an assistant change, and again every `RUN_POLL_MS` while its latest run is live. */
 export function useOverview(slug: string): { data: OverviewData | null; failed: boolean } {
   const [snapshot, setSnapshot] = useState<Snapshot>({ slug, data: null, failed: false })
-  const [reads, setReads] = useState(0)
   const mine = snapshot.slug === slug ? snapshot : { data: null, failed: false } // another project's data is not this one's
-  const live = isLive(mine.data?.last_run ?? null)
+  // A change starts the effect again, which drops a read that is out: its answer can be older than the change.
+  const [changes, setChanges] = useState(0)
+  useAssistantChanges(() => setChanges((n) => n + 1))
+  // The project whose last read found a live run. Kept outside the effect, so a failed read after a change polls on.
+  const liveSlug = useRef<string | null>(null)
 
-  // ponytail: a bump cancels the read in flight, so a read slower than RUN_POLL_MS never lands during a live run; skip the tick while a read is in flight if that bites
   useEffect(() => {
     let current = true
-    getOverview(slug).then(
-      (data) => current && setSnapshot({ slug, data, failed: false }),
-      // a failed poll keeps what is on screen; only a first load shows the error
-      () => current && setSnapshot((prev) => (prev.slug === slug && prev.data ? prev : { slug, data: null, failed: true })),
-    )
+    let isReading = false
+    const read = () => {
+      isReading = true
+      getOverview(slug).then(
+        (data) => {
+          if (!current) return
+          isReading = false
+          liveSlug.current = isLive(data.last_run) ? slug : null
+          setSnapshot({ slug, data, failed: false })
+        },
+        // a failed poll keeps what is on screen; only a first load shows the error
+        () => {
+          if (!current) return
+          isReading = false
+          setSnapshot((prev) => (prev.slug === slug && prev.data ? prev : { slug, data: null, failed: true }))
+        },
+      )
+    }
+    read()
+    // A tick is skipped while a read is out: it is the page's heaviest query, and reads must not pile up on a slow server.
+    const timer = setInterval(() => {
+      if (liveSlug.current === slug && !isReading) read()
+    }, RUN_POLL_MS)
     return () => {
       current = false
+      clearInterval(timer)
     }
-  }, [slug, reads])
-
-  useEffect(() => {
-    if (!live) return
-    const timer = setInterval(() => setReads((n) => n + 1), RUN_POLL_MS)
-    return () => clearInterval(timer)
-  }, [live, slug])
+  }, [slug, changes])
 
   return { data: mine.data, failed: mine.failed }
 }

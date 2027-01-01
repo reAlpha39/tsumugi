@@ -119,6 +119,7 @@ export const moveScripts = (draft: DraftRoute[], scripts: number[], to: number |
   })
 
 const byName = new Intl.Collator(undefined, { numeric: true }) // `0_2` before `0_10`
+export const comparePaths = byName.compare
 
 /** The scripts in no route, in natural name order. */
 export function unrouted(draft: DraftRoute[], files: FileOut[]): FileOut[] {

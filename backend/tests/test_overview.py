@@ -7,8 +7,9 @@ from sqlalchemy import event
 
 from app.db.models import Character, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
 from app.importer import ORPHANED
-from app.overview import file_rows, last_run, progress_segments, waiting
+from app.overview import file_rows, last_run, waiting
 from app.patch_state import ships
+from app.reference_counts import reference_waiting
 
 T = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -17,7 +18,7 @@ def _kinds(db, tmp_path, name="p.zip"):
     return {item["kind"]: item for item in waiting(db, tmp_path / name)}
 
 
-def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_lines, make_job):
+def test_the_counts_of_a_script_leave_orphans_out_and_put_failures_in_triage(db, imported_lines, make_job):
     ls = imported_lines
     states = [("accepted", "a"), ("approved", "b"), ("reviewed", "c"), ("drafted", "d"), ("drafted", "e")]
     for line, (status, text) in zip(ls, states):
@@ -27,12 +28,8 @@ def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_
     job = make_job(stage="draft", options={"pipeline": True})
     job.log = [{"line_ids": [ls[6].id], "error": "boom"}]  # untranslated, failed: triage
     db.flush()
-    s = progress_segments(db)
-    assert s["total"] == 7 - 1
-    assert (s["accepted"], s["approved"], s["edited"]) == (1, 1, 1)
-    assert (s["triage"], s["drafted"], s["untranslated"]) == (2, 1, 0)
-    assert s["accepted"] + s["approved"] + s["edited"] + s["triage"] + s["drafted"] + s["untranslated"] == s["total"]
-    assert s["done"] == s["accepted"] + s["approved"] + s["edited"]
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7 - 1, 3, 1, 2)
 
 
 def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
@@ -40,12 +37,11 @@ def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
     flagged.status, flagged.translation, flagged.flags = "drafted", "a", [{"stage": "review"}]
     accepted.status, accepted.translation, accepted.flags = "accepted", "b", [{"stage": "review"}]  # triage ignores accepted lines
     db.flush()
-    s = progress_segments(db)
-    assert (s["triage"], s["drafted"], s["accepted"], s["done"], s["untranslated"]) == (1, 0, 1, 1, 5)
-    assert s["total"] == 7
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7, 1, 0, 1)
 
 
-@pytest.mark.parametrize("count", [progress_segments, file_rows, ships])
+@pytest.mark.parametrize("count", [file_rows, ships])
 def test_a_count_asks_the_triage_rule_once_per_line(count, db, imported_lines):
     """Asked again for every status, it made each of these queries ten times slower on SQLite 3.50."""
     asked = []
@@ -62,14 +58,10 @@ def test_a_count_asks_the_triage_rule_once_per_line(count, db, imported_lines):
 
 
 def test_a_line_of_no_known_status_still_counts_in_the_totals(db, imported_lines):
-    line = imported_lines[0]
-    before = progress_segments(db)
-    line.status = "other"
+    imported_lines[0].status = "other"
     db.flush()
-    after = progress_segments(db)
-    assert after == before | {"untranslated": before["untranslated"] - 1}
-    row = next(r for r in file_rows(db) if r["id"] == line.file_id)
-    assert (row["lines"], row["done"], row["triage"]) == (len([x for x in imported_lines if x.file_id == line.file_id]), 0, 0)
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (7, 0, 0, 0)
 
 
 def test_a_translation_only_on_an_orphaned_line_has_no_patch_item(db, imported_lines, tmp_path):
@@ -83,17 +75,27 @@ def test_waiting_triage_counts_orphans_as_the_triage_page_does(db, imported_line
     imported_lines[1].status, imported_lines[1].translation = ORPHANED, "old"  # listed in Triage until discarded
     db.flush()
     assert _kinds(db, tmp_path)["triage"]["count"] == 2
-    assert progress_segments(db)["triage"] == 1  # Progress still leaves orphans out
+    assert file_rows(db)[0]["triage"] == 1  # a script's count still leaves orphans out
 
 
 def test_an_empty_project_is_all_zero(db, project):
-    assert set(progress_segments(db).values()) == {0}
     assert file_rows(db) == []
     assert last_run(db) is None
     assert waiting(db, Path("none")) == []
 
 
+def test_waiting_reference_is_the_sidebars_number(db, imported_lines, tmp_path):
+    db.add(Proposal(kind="glossary", key="k", status="pending"))
+    db.flush()
+    # the fixture's two speakers have no character: they wait on Reference and are no proposals
+    assert _kinds(db, tmp_path)["reference"]["count"] == sum(reference_waiting(db).values()) == 3
+
+
 def test_waiting_lists_only_what_has_something_waiting(db, imported_lines, tmp_path):
+    # the fixture's speakers need a character, or they wait on Reference by themselves
+    tags = {line.speaker_raw.strip() for line in imported_lines if line.speaker_raw}
+    db.add_all([Character(name_jp=tag) for tag in tags])
+    db.flush()
     assert waiting(db, tmp_path / "p.zip") == []
     imported_lines[0].status, imported_lines[0].translation, imported_lines[0].qc_status = "drafted", "x", "error"
     imported_lines[1].status, imported_lines[1].translation = "accepted", "y"
@@ -166,7 +168,7 @@ def test_last_run_reads_events_for_a_job_without_stored_figures(db, make_job):
     assert (got["tokens_in"], got["tokens_out"]) == (7, 2)
 
 
-def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
+def test_file_rows_are_in_path_order(db, imported_lines):
     a = ScriptFile(relative_path="a.ks", source_sha256="x")
     z = ScriptFile(relative_path="z.ks", source_sha256="x")
     db.add_all([a, z])
@@ -182,11 +184,12 @@ def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
     ])
     db.flush()
     rows = file_rows(db)
-    assert rows[0]["path"] == "z.ks"
-    assert (rows[0]["lines"], rows[0]["done"], rows[0]["triage"]) == (2, 1, 1)
-    assert [r["path"] for r in rows[1:]] == sorted(r["path"] for r in rows[1:])
+    assert [r["path"] for r in rows] == sorted(r["path"] for r in rows)  # triage does not move a file up
     assert {"a.ks"} <= {r["path"] for r in rows}  # a file with no lines still lists
-    assert set(rows[0]) == {"id", "path", "lines", "done", "triage"}
+    last = rows[-1]
+    assert last["path"] == "z.ks"
+    assert (last["lines"], last["done"], last["drafted"], last["triage"]) == (2, 1, 0, 1)
+    assert set(last) == {"id", "path", "lines", "done", "drafted", "triage"}
 
 
 def test_semantic_policy_without_sidecar_is_stale(db, imported_lines, project, tmp_path):

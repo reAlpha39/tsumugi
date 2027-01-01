@@ -21,11 +21,7 @@ def _run_pipeline(client, slug, monkeypatch):
 def test_overview_has_the_documented_shape(client, project_slug, monkeypatch):
     jid = _run_pipeline(client, project_slug, monkeypatch)
     body = client.get(_url(project_slug)).json()
-    assert set(body) == {"progress", "usage", "waiting", "last_run", "files"}
-    p = body["progress"]
-    assert set(p) == {"total", "done", "accepted", "approved", "edited", "triage", "drafted", "untranslated"}
-    assert p["total"] == 7 and p["accepted"] == 6 and p["triage"] == 1
-    assert p["done"] == p["accepted"] + p["approved"] + p["edited"]
+    assert set(body) == {"usage", "waiting", "last_run", "files", "routes"}
     assert set(body["usage"]) == {"totals", "rows"}
     assert set(body["usage"]["totals"]) == {"runs", "run_seconds", "tokens_in", "tokens_out", "cost", "cost_complete"}
     [row] = body["usage"]["rows"][:1]
@@ -37,7 +33,7 @@ def test_overview_has_the_documented_shape(client, project_slug, monkeypatch):
     assert last["id"] == jid and last["status"] == "done" and last["lines"] == 7
     assert isinstance(last["created_at"], str) and isinstance(last["finished_at"], str)
     [file] = body["files"]
-    assert set(file) == {"id", "path", "lines", "done", "triage"} and file["lines"] == 7
+    assert set(file) == {"id", "path", "lines", "done", "drafted", "triage"} and (file["lines"], file["done"], file["triage"]) == (7, 6, 1)
 
 
 def test_overview_of_a_project_with_no_jobs(client, project_slug):
@@ -45,7 +41,16 @@ def test_overview_of_a_project_with_no_jobs(client, project_slug):
     assert body["usage"]["rows"] == []
     t = body["usage"]["totals"]
     assert (t["runs"], t["run_seconds"], t["tokens_in"], t["tokens_out"], t["cost"]) == (0, 0, 0, 0, None)
-    assert body["last_run"] is None and body["progress"]["untranslated"] == 7
+    assert body["last_run"] is None and [f["lines"] for f in body["files"]] == [7]
+
+
+def test_overview_has_the_projects_routes_as_saved(client, project_slug, db_for):
+    assert client.get(_url(project_slug)).json()["routes"] == []
+    routes = [{"name": "Common", "before": [], "scripts": [1]}, {"name": "Aoi", "before": ["Common"], "scripts": []}]
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).routes = routes
+        db.commit()
+    assert client.get(_url(project_slug)).json()["routes"] == routes
 
 
 def test_overview_is_readable_from_the_lan_and_needs_a_session(app, lan_client, project_slug):
