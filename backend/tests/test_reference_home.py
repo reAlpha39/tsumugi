@@ -11,7 +11,7 @@ APP_SENTENCES = [
     '(Accepted automatically: 5 of 5 lines say "lamp keeper".)', "(Accepted by the judge: Fine.)", "(Flagged by the judge: Two renderings.)",
     "(Flagged by the name check: Unknown name.)", "(Answered by b: a refused it.)", "(Answered with the fallback.)", "(English from character 澪)",
     "(Merged into 澪: the speaker is that character now)", "(Now the speaking style for 澪)",
-    "(澪 answers 3 of 4 calls)",
+    "(澪 answers 3 of 4 calls)", "(澪(幼少) answers 3 of 4 calls)",
 ]
 
 
@@ -200,7 +200,9 @@ def test_the_judges_reason_may_open_like_an_app_sentence(db, run):
     assert _rows(db)[0]["why"] == reason
 
 
-def test_a_sentence_after_the_judges_is_not_part_of_the_reason(db, run):
+def test_a_term_two_runs_accepted_stands_in_both_groups(db, run):
+    audit = _job(db, audit=True, days=1)
     _entry(db, "a", "A")
-    _accepted(db, run, "glossary", "a", note="Seen. (Accepted by the judge: Fine.) (Merged into 澪: the speaker is that character now)")
-    assert _rows(db)[0]["why"] == "Fine."
+    _accepted(db, run, "glossary", "a")
+    _accepted(db, audit, "audit", "a")
+    assert [(g["job_id"], [r["japanese"] for r in g["rows"]]) for g in added(db)] == [(audit.id, ["a"]), (run.id, ["a"])]

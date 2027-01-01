@@ -18,7 +18,7 @@ _JUDGE_OPENING = "(Accepted by the judge: "
 _APP_SENTENCE = re.compile(
     r"\((?:Accepted automatically:|Accepted by|Flagged by|Answered by|Answered with|Merged into|Now the speaking style for"
     r"|English from character )"
-    r"|\([^()]* answers \d+ of \d+ calls\)"  # call_owner
+    r"|\((?:[^()]|\([^()]*\))* answers \d+ of \d+ calls\)"  # call_owner; the name may hold brackets
 )
 
 
@@ -57,8 +57,7 @@ def _why(proposal: Proposal) -> str:
     """The Judge's reason when it added the row (the note ends in its sentence), else the agent's note."""
     _, judge, tail = (proposal.note or "").rpartition(_JUDGE_OPENING)
     if judge and tail.endswith(")"):
-        # without a stored reason, read it off the note, where another sentence may follow the Judge's
-        return (proposal.payload.get("judged") or {}).get("reason") or agent_note(tail).removesuffix(")")
+        return (proposal.payload.get("judged") or {}).get("reason") or tail.removesuffix(")")
     return agent_note(proposal.note)
 
 
@@ -117,9 +116,11 @@ _ROW_OF: dict[str, Callable[[Proposal, _Held], dict | None]] = {
 
 def added(db: Session) -> list[dict]:
     """One group per run that added something still in use, the newest run first."""
+    # Read before the entries: accept commits both together, so what is accepted here has its entry below.
+    accepted = sorted(db.query(Proposal).filter(Proposal.status == "accepted"), key=frequency_order)
     held = _read_held(db)
     rows: defaultdict[int | None, list[dict]] = defaultdict(list)
-    for proposal in sorted(db.query(Proposal).filter(Proposal.status == "accepted"), key=frequency_order):
+    for proposal in accepted:
         if row := _ROW_OF[proposal.kind](proposal, held):
             rows[proposal.job_id].append(row)
     jobs = db.query(Job.id, Job.options, Job.started_at, Job.created_at).filter(Job.id.in_(rows)).order_by(Job.id.desc())
