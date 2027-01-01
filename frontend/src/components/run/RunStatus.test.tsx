@@ -42,6 +42,12 @@ test('a finished run says every stage is done', () => {
   expect(screen.getByText('1,500 lines')).toBeInTheDocument()
 })
 
+test('a finished run does not count a skipped stage as done', () => {
+  const done = [...stages('done').map((s) => ({ ...s, state: 'done' as const })), stage('route_review', 'Read-through', 'skipped', 0, 67)]
+  render(<RunStatus job={job({ status: 'done', stages: done })} />)
+  expect(screen.getByText('All 4 stages done')).toBeInTheDocument()
+})
+
 test('a finished run of one line says 1 line', () => {
   const done = stages('done').map((s) => ({ ...s, state: 'done' as const }))
   render(<RunStatus job={job({ status: 'done', stages: done, files: [{ path: 'a.ks', total: 1, processed: 1 }] })} />)

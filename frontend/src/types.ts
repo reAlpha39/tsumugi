@@ -345,7 +345,7 @@ export interface JobRunner {
 export interface JobStage {
   key: 'draft' | 'review' | 'fluency' | 'qc' | 'autofix' | 'route_review' | 'rereview' | 'escalate'
   label: string
-  state: 'waiting' | 'current' | 'done'
+  state: 'waiting' | 'current' | 'done' | 'skipped' // skipped: its turn is over and it read nothing (Read-through only)
   done: number | null
   total: number | null
 }

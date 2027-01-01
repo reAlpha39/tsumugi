@@ -967,6 +967,26 @@ def test_route_review_in_options_that_selected_zero_lines_has_no_item(db):
     assert "route_review" not in [s["key"] for s in strip_stages(db, job)]
 
 
+@pytest.mark.parametrize("status, stage, answers, state", [
+    ("running", "route_review", 0, "current"),  # its turn is not over
+    ("cancelled", "route_review", 0, "current"),
+    ("running", "rereview", 0, "skipped"),
+    ("done", "rereview", 0, "skipped"),
+    ("done", "rereview", 1, "done"),
+])
+def test_read_through_is_skipped_when_its_turn_is_over_and_it_read_no_line(db, status, stage, answers, state):
+    summary = {"draft": {"selected": 5}, "route_review": {"selected": 5}, "stage": stage,
+               "stage_starts": {"route_review": 0}}
+    job = Job(stage="draft", status=status, options=_ROUTE_OPTIONS, summary=summary)
+    db.add(job)
+    db.flush()
+    for line in _add_lines(db, answers):
+        db.add(AiResponse(job_id=job.id, line_id=line.id, stage="review", author="test", action="kept"))
+    db.flush()
+
+    assert [s["state"] for s in strip_stages(db, job) if s["key"] == "route_review"] == [state]
+
+
 @pytest.mark.parametrize("lines_for, waiting", [
     (["route_review"], ["fluency", "route_review"]),  # every line is on a route: Read-through reads it, not Review
     (["review"], ["review", "fluency"]),

@@ -594,6 +594,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - It uses the project's current runners. A stage turned on after the run had passed it does not run.
 - A Stop or a restart while a batch is out loses that batch's answers, which are still billed; Resume sends those lines again.
 - The elapsed time in the header counts from the first start, so it includes the time the run was stopped.
+- When a stage gets another runner before Resume, Overview counts all the run's calls of that stage under the new runner: a reply does not store which runner gave it.
 - The assistant can resume a paused run, not a stopped or failed one.
 
 ## Pause and Stop

@@ -2240,6 +2240,12 @@ def _record_stage_summary(
     message += f", {flagged} flagged"
     if stage == "escalate":
         message += f", {counts['blocked']} blocked"
+    if summary_key == "route_review":  # why a line was not read stands in the route's own rows
+        read = ai_query.with_entities(func.count(func.distinct(AiResponse.line_id))).scalar()
+        if not read:
+            message = f"{label}: {lines_word}, {'skipped' if selected == 1 else 'all skipped'}"
+        elif read < selected:
+            message += f", {selected - read} skipped"
     record(db, job.id, run.stage, "info", message)
     db.commit()
 

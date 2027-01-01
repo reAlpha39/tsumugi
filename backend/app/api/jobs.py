@@ -80,8 +80,11 @@ def _stats(db: Session, job_id: int) -> dict:
     if figures is None:
         figures = event_figures(db, job_id)
     processed = db.query(func.count(func.distinct(AiResponse.line_id))).filter(AiResponse.job_id == job_id).scalar()
-    responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
-    accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
+    # A finished run says what it accepted; its lines may have been approved or sent back since.
+    accepted = job.summary.get("accepted") if job and job.summary and job.status in COMPLETED else None
+    if accepted is None:
+        responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
+        accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
     return {
         "lines_processed": processed,
         "accepted": accepted,

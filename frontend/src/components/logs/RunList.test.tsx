@@ -134,12 +134,12 @@ describe('RunList', () => {
 
     const items = screen.getAllByRole('listitem')
     const row10Btn = within(items[0]).getByRole('button')
-    expect(row10Btn.textContent).toContain('7 chunks failed')
+    expect(row10Btn.textContent).toContain('7 failures')
     expect(row10Btn.textContent).toContain('24 Oct 12:38')
     expect(row10Btn.textContent).toContain('Draft, 1 file')
     expect(row10Btn.textContent).toContain('3,556 lines, 3,359 accepted')
 
-    const pill10 = within(items[0]).getByText('7 chunks failed')
+    const pill10 = within(items[0]).getByText('7 failures')
     expect(pill10).toHaveClass('bg-ochre-tint')
 
     const pillRunning = within(items[1]).getByText('Running')
