@@ -44,6 +44,16 @@ test('proposal rows allow their separate title and subtitle but catch a wrapped 
   expect(problems.some(p => p.includes('wrapped proposal title'))).toBe(true)
 })
 
+test('sweep lets a row of the Decision list wrap, and nothing else in or beside the list', async ({ page }) => {
+  await page.setContent(`<div role="region" aria-label="Decision list">
+      <a style="display:block;width:50px">wrapped decision row</a><button style="width:40px">wrapped list button</button></div>
+    <a style="display:block;width:50px">wrapped outside link</a>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('wrapped decision row'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped list button'))).toBe(true)
+  expect(problems.some(p => p.includes('wrapped outside link'))).toBe(true)
+})
+
 test('sweep detects overflow and wrapped text while allowing the message floor', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 900 })
   await page.setContent(`<div style="width:600px">wide</div>
@@ -2101,7 +2111,23 @@ test.describe('layout sweep', () => {
     expect((saved[0].routes[0] as Story & { scripts: number[] }).scripts).toEqual([12, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11])
   })
 
-  const HOME_LONG_NAME = '霧ヶ原灯里'.repeat(4) // 20 characters, no ・
+  const HOME_LONG_NAME = '霧ヶ原灯里'.repeat(6).slice(0, 28) // 28 letters, no ・
+  const HOME_LONG_WHY = 'The samples render this in two ways, and the story leans to the second of them. '.repeat(6)
+
+  /** What two Reference runs and one audit added, and 20 speakers who lack details. */
+  function referenceHomeAnswer() {
+    const row = (id: number, page: string, japanese: string, english: string) =>
+      ({ id, page, item: page === 'style-guide' ? null : `${page === 'glossary' ? 'e' : 'c'}${id}`, japanese, english, why: id % 2 ? HOME_LONG_WHY : 'A fixed name.' })
+    const group = (job_id: number, kind: string, rows: object[]) => ({ job_id, kind, started_at: `2026-12-${job_id + 10}T10:20:00Z`, rows })
+    return {
+      added: [
+        group(12, 'prepare', [row(101, 'glossary', '潮見坂', 'Shiomi Slope'), row(102, 'characters', '白瀬', 'Shirase'), row(103, 'style-guide', '', 'Style guide')]),
+        group(9, 'prepare', [row(104, 'glossary', '灯台通り', 'Lighthouse Street'), row(105, 'glossary', '夕凪祭', 'Evening Calm Festival')]),
+        group(7, 'audit', [row(106, 'glossary', '鐘楼', 'Bell Tower'), row(107, 'characters', '司書', 'Librarian')]),
+      ],
+      missing: Array.from({ length: 20 }, (_, i) => ({ id: 200 + i, name: `Neighbour ${i + 1}`, lacks: i % 2 ? ['gender'] : ['gender', 'style'] })),
+    }
+  }
 
   /** The Reference page with 4, 2 and 7 waiting. `state` is its run or runs; the sidebar's counts come with the project. */
   async function mockReferenceHome(page: PwPage, state: { job: object | null; audit_job: object | null }) {
@@ -2111,7 +2137,7 @@ test.describe('layout sweep', () => {
     const inUse = { glossary: 12040, characters: 138, auto_named: 112, style_guide_chars: 9876, style_guide_max: 10000, routes: 24, route_scripts: 1340 }
     const english = 'Kirigahara Akari of the third floor music room, who keeps the spare keys and never says where they are'
     const proposal = (id: number, kind: string, key: string, payload: object) => ({
-      id, kind, key, status: 'pending', note: null, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null, payload,
+      id, kind, key, status: 'pending', note: id === 1 ? HOME_LONG_WHY : null, samples: [], created_at: '2026-12-05T00:00:00Z', decided_at: null, payload,
     })
     const glossary = [HOME_LONG_NAME, '星見台', '灯守り', '放課後の会'].map((key, i) => proposal(i + 1, 'glossary', key, { english: i ? 'Hoshimidai Observatory' : english, category: 'concept', forms: [] }))
     const proposals: Record<string, object[]> = {
@@ -2123,6 +2149,7 @@ test.describe('layout sweep', () => {
     await page.route(base, route =>
       route.request().method() === 'GET' ? route.fulfill({ json: { ...project, reference_waiting: tabs } }) : route.continue())
     await page.route(`${base}/reference/state`, route => route.fulfill({ json: { ...state, tabs, in_use: inUse, accept_all: 3, reject_all: 5, declined: 0 } }))
+    await page.route(`${base}/reference/home`, route => route.fulfill({ json: referenceHomeAnswer() }))
     await page.route(`${base}/proposals?*`, route => {
       const items = proposals[new URL(route.request().url()).searchParams.get('kind')!] ?? []
       return route.fulfill({ json: { job: null, total: items.length, items } })
@@ -2153,34 +2180,82 @@ test.describe('layout sweep', () => {
     },
   ]
 
+  /** How many lines of text each element has. */
+  const lineCounts = (items: PwLocator) => items.evaluateAll(els => els.map(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const tops: number[] = []
+    for (const rect of range.getClientRects()) if (rect.width && !tops.some(top => Math.abs(top - rect.top) <= 6)) tops.push(rect.top)
+    return tops.length
+  }))
+  /** Japanese, English and reason of every row of the Decision list. */
+  const decisionCells = (list: PwLocator) => list.locator('li > a').evaluateAll(els => els.map(el => [...el.children].slice(0, 3).map(cell => {
+    const { x, y, right, bottom, height } = cell.getBoundingClientRect()
+    return { x, y, right, bottom, height, text: cell.textContent!, line: parseFloat(getComputedStyle(cell).lineHeight), hidden: cell.scrollHeight - cell.clientHeight }
+  })))
+  const overflowY = (box: PwLocator) => box.evaluate(el => el.scrollHeight - el.clientHeight)
+  const REFERENCE_SIZES = [[390, 900], [896, 900], [1280, 900], [1366, 768], [1440, 900]]
+
   for (const theme of ['light', 'dark']) {
     for (const { name, says, state } of REFERENCE_CASES) {
       test(`Reference with ${name} and work waiting fits from 390 to 1440 px in ${theme}`, async ({ page }) => {
         const terms = await mockReferenceHome(page, state)
-        for (const width of [390, 896, 1280, 1440]) {
-          const at = `at ${width}px`
-          await page.setViewportSize({ width, height: 900 })
+        for (const [width, height] of REFERENCE_SIZES) {
+          const at = `at ${width} x ${height}`
+          await page.setViewportSize({ width, height })
           await page.goto('/p/layout/reference')
           await setTheme(page, theme)
           const main = page.getByRole('main')
-          await expect(main.getByRole('link', { name: '4 more in Audit' })).toBeVisible()
-          await expect(main.getByRole('link', { name: /18 lines/ })).toBeVisible()
-          await expect(main.getByRole('link', { name: /放課後の会/ })).toBeVisible()
-          await expect(main.getByRole('link', { name: /店長の娘さん/ })).toBeVisible()
+          const list = main.locator('[role="region"][aria-label="Decision list"]')
+          const missing = main.locator('[role="region"][aria-label="Missing details"]')
+          const headings = list.getByRole('heading', { level: 3 })
+          await expect(headings).toHaveText(['Waiting for you 13', /^Added .*2026/, /^Added .*2026/, /^Added by the term audit /])
+          const waiting = list.locator('section').first()
+          await expect(waiting.getByRole('link')).toHaveCount(13)
+          await expect(waiting.locator('a[href*="tab=audit"]')).toHaveCount(7)
+          for (const term of terms) await expect(waiting.getByRole('link').filter({ hasText: term })).toHaveCount(1)
+          await expect(list.getByRole('link')).toHaveCount(20)
+          await expect(main.getByRole('link', { name: /more in/ })).toHaveCount(0)
+          await expect(missing.getByRole('link')).toHaveCount(20)
           await expect(main.getByText(says)).toBeVisible()
-          // A Japanese name too long for its column wraps on purpose (JaName), so the sweep's one-line rule does not
-          // hold for the two rows made to be that long. What stands beside each name must still be one line.
-          const problems = (await sweep(page)).filter(p => ![HOME_LONG_NAME, terms[0].slice(0, 20)].some(name => p.startsWith(`wrapped a "${name}`)))
-          expect(problems, at).toEqual([])
-          const tall = await main.locator('li > a > span:not(:first-child)').evaluateAll(els =>
-            els.filter(el => el.getBoundingClientRect().height >= 1.5 * parseFloat(getComputedStyle(el).lineHeight)).map(el => el.textContent))
-          expect(tall, `beside the name ${at}`).toEqual([])
-          expect(await main.evaluate(el => el.scrollWidth - el.clientWidth), `main sideways scroll ${at}`).toBeLessThanOrEqual(2)
 
-          // A narrow card gives the English the wider share; a wider one keeps the Japanese at 160 px.
-          const [japanese, second] = await main.getByRole('link', { name: /18 lines/ }).evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').map(parseFloat))
-          if (width === 390) expect(second, `the English column ${at}`).toBeGreaterThan(japanese)
-          else expect(japanese, `the Japanese column ${at}`).toBe(160)
+          expect(await sweep(page), at).toEqual([])
+          expect(await main.evaluate(el => el.scrollWidth - el.clientWidth), `main sideways scroll ${at}`).toBeLessThanOrEqual(2)
+          expect(await list.evaluate(el => el.scrollWidth - el.clientWidth), `list sideways scroll ${at}`).toBeLessThanOrEqual(0)
+
+          // What the sweep leaves to this test: pills, group headings and header cells stay on one line.
+          const pills = waiting.locator('a > span:nth-of-type(4) > span')
+          await expect(pills).toHaveCount(6) // 4 terms, a character and an unnamed speaker; a pending audit term has none
+          expect(await lineCounts(pills), `pills ${at}`).toEqual(Array(6).fill(1))
+          expect(await lineCounts(headings), `group headings ${at}`).toEqual(Array(4).fill(1))
+          const head = list.locator('div[aria-hidden="true"] > span')
+          await expect(head).toHaveText(['Japanese', 'English', 'Why'])
+          if (width > 720) expect(await lineCounts(head), `header cells ${at}`).toEqual([1, 1, 1])
+          else for (const cell of await head.all()) await expect(cell).toBeHidden()
+
+          const rows = await decisionCells(list)
+          expect(rows).toHaveLength(20)
+          // The columns of all groups start at the same places; on a phone the reason stands under the other two.
+          const [first] = rows
+          for (const [japanese, english, why] of rows) {
+            expect(Math.abs(english.x - first[1].x), `English of ${japanese.text} ${at}`).toBeLessThanOrEqual(1)
+            expect(Math.abs(why.x - (width > 720 ? first[2].x : first[0].x)), `reason of ${japanese.text} ${at}`).toBeLessThanOrEqual(1)
+            expect(why.height, `reason in two lines ${at}`).toBeLessThanOrEqual(2 * why.line + 1)
+            if (japanese.text && english.text) expect(Math.abs(japanese.y - english.y), `Japanese beside English, ${japanese.text} ${at}`).toBeLessThanOrEqual(6)
+            if (width <= 720) expect(why.y, `reason below, ${japanese.text} ${at}`).toBeGreaterThanOrEqual(Math.max(japanese.bottom, english.bottom) - 1)
+          }
+          const long = rows.filter(([, , why]) => why.text === HOME_LONG_WHY.trim() || why.text === HOME_LONG_WHY)
+          expect(long.length, `long reasons ${at}`).toBeGreaterThan(1)
+          for (const [, , why] of long) expect(why.hidden, `the long reason is cut ${at}`).toBeGreaterThan(0)
+          const [japanese, english] = rows.find(([cell]) => cell.text === HOME_LONG_NAME)!
+          expect(japanese.height, `the long name wraps ${at}`).toBeGreaterThanOrEqual(1.5 * japanese.line)
+          expect(japanese.right, `inside its column ${at}`).toBeLessThanOrEqual(english.x)
+
+          if (width >= 1366) {
+            expect(await overflowY(main), `page scroll ${at}`).toBe(0)
+            expect(await overflowY(list), `the decisions scroll ${at}`).toBeGreaterThan(0)
+            expect(await overflowY(missing), `Missing details scrolls ${at}`).toBeGreaterThan(0)
+          }
 
           if (width === 896) { // icons only: one Reference count, the sum of 4, 2 and 7, whole inside the list that holds it
             const rail = page.getByRole('navigation', { name: 'Project' })
@@ -2198,6 +2273,21 @@ test.describe('layout sweep', () => {
       })
     }
   }
+
+  test('Reference: in a low window the right column scrolls and the page does not', async ({ page }) => {
+    await mockReferenceHome(page, REFERENCE_CASES[1].state)
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.goto('/p/layout/reference')
+    const main = page.getByRole('main')
+    const side = main.getByRole('complementary', { name: 'Reference details' })
+    await expect(side.locator('[role="region"][aria-label="Missing details"] a')).toHaveCount(20)
+    await expect(side.getByText('Proposed so far')).toBeVisible()
+    await expect(side.getByText('Terms checked')).toBeVisible()
+    expect(await overflowY(side), 'the right column scrolls').toBeGreaterThan(0)
+    expect(await overflowY(main), 'the page does not').toBe(0)
+    await side.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(side.getByRole('heading', { level: 2, name: 'Missing details' })).toBeInViewport({ ratio: 1 })
+  })
 
   async function expectArrowInLine(nav: PwLocator) {
     const centre = async (target: PwLocator) => { const box = (await target.boundingBox())!; return box.x + box.width / 2 }
