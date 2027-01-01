@@ -22,7 +22,7 @@ from typing import Any, Literal, NamedTuple
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.qc.punctuation import with_dialogue_quotes
+from app.qc.repair import repaired
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.codex import NO_CODEX, CodexPathError, resolve_codex
@@ -55,6 +55,7 @@ from app.translation.autofix import (
     build_autofix_request,
     make_autofix_chunks,
     overflow_feedback,
+    repair_hearts,
     select_autofix_lines,
 )
 from app.translation.chunker import (
@@ -256,7 +257,8 @@ def _build_escalate_request(
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask_for_line(line, config, engine=db.query(Project.engine).scalar())), line.speaker_raw)  # raw LLM output
+    masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
+    text = repaired(db, line, unmask(reply.text, masked), config)  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id
@@ -2798,7 +2800,11 @@ def run_pipeline(
                 return
 
         with ctx.Session() as db:
-            job = db.get(Job, job_id)
+            job = _locked_job(db, job_id)  # a person's edit cannot land between reading a line and writing its hearts
+            if due("autofix") and job.status != "cancelled" and (hearts := repair_hearts(db, job.scope, job_id)):
+                record(db, job_id, "qc", "qc", f"Put the lost hearts back in {len(hearts)} {'line' if len(hearts) == 1 else 'lines'}",
+                       line_ids=hearts)
+            db.commit()
             autofix_lines = select_autofix_lines(db, job.scope)[0] if due("autofix") else []
 
         if autofix_lines or continue_from == "autofix":

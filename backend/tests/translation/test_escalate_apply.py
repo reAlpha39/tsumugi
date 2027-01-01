@@ -445,7 +445,8 @@ def test_a_rewrite_that_clears_the_last_error_may_lose_a_heart(ctx_with_lines, f
     """Refused, the line would stay Japanese in the game."""
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
-        db.get(Line, lines[0].id).source_raw += "♥"
+        first = db.get(Line, lines[0].id)
+        first.source_raw = first.source_raw.replace("「", "「♥")  # before the text: code cannot place it
         line, job = _prepare(db, lines, flags=flags, translation="Shirou, get down!♥")  # its voice tag is missing
         assert line.qc_status == "error"
 

@@ -938,11 +938,11 @@ def test_a_rewrite_that_drops_a_heart_is_not_applied(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         line = db.get(Line, lines[1].id)
-        line.source_raw, line.status, line.translation = "「あぁ……❤」", "drafted", '"Aah...❤"'
+        line.source_raw, line.status, line.translation = "「あぁ……❤　だめ」", "drafted", '"Aah...❤ no."'
         db.commit()
 
-        outcome = _rewrite(db, line, text='"Ahh..."')
+        outcome = _rewrite(db, line, text='"Ahh, no."')  # one sentence for two: code cannot place the heart
 
-        assert (outcome.action, line.translation) == ("kept", '"Aah...❤"')
+        assert (outcome.action, line.translation) == ("kept", '"Aah...❤ no."')
         assert outcome.note == "QC: would add Missing heart (MISSING_HEART)"
-        assert _rewrite(db, line, text='"Ahh...❤"').action == "rewrote"
+        assert _rewrite(db, line, text='"Ahh...❤ no."').action == "rewrote"

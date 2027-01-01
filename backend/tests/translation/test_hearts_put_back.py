@@ -1,0 +1,129 @@
+"""Every stage puts a dropped heart back when it saves, and a run repairs older lines before it asks a model."""
+
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from app.db.models import AiResponse, Job, JobEvent, Line, Revision
+from app.qc.rules import apply_qc
+from app.translation import pipeline
+from app.translation.autofix import apply_fix, repair_hearts
+from app.translation.escalate_apply import apply_escalate
+from app.translation.fluency import apply_fluency
+from app.translation.pipeline import run_pipeline, save_translation
+from app.translation.review import apply_review
+from app.translation.runners import Reply
+from tests.fakes import FakeReviewRunner, FakeRunner
+from tests.fixtures import SAMPLE_CONFIG
+
+SOURCE = "「あぁ、すごい……❤」"
+
+
+def _prepared(db, line_id, text, *, source=SOURCE, status="drafted"):
+    line = db.get(Line, line_id)
+    line.source_raw, line.translation, line.status, line.flags, line.qc_ignored = source, text, status, [], []
+    apply_qc(line, SAMPLE_CONFIG)
+    line.status = status
+    db.commit()
+    return line
+
+
+def _draft(db, line, reply):
+    save_translation(db, line, reply, stage="draft", author="x", job_id=None, config=SAMPLE_CONFIG)
+
+
+def _review(db, line, reply):
+    apply_review(db, line, reply, selected=line.translation, author="x", job_id=None, config=SAMPLE_CONFIG,
+                 include_accepted=False)
+
+
+def _fluency(db, line, reply):
+    apply_fluency(db, line, reply, selected=line.translation, author="x", job_id=None, config=SAMPLE_CONFIG,
+                  include_accepted=False, glossary_targets=(), standalone_honorifics=True)
+
+
+def _escalate(db, line, reply):
+    apply_escalate(db, line, reply, selected=line.translation, author="x", job_id=None, config=SAMPLE_CONFIG)
+
+
+def _autofix(db, line, reply):
+    apply_fix(db, line, reply, author="x", job_id=None, config=SAMPLE_CONFIG)
+
+
+@pytest.mark.parametrize(("save", "before"), [
+    (_draft, None),
+    (_review, '"Aah, great...❤"'),
+    (_fluency, '"Aah, great...❤"'),
+    (_escalate, '"Aah, great...❤"'),
+    (_autofix, '"Aah、 great...❤"'),
+])
+def test_every_stage_puts_the_heart_back(ctx_with_lines, save, before):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = _prepared(db, lines[1].id, before, status="drafted" if before else "untranslated")
+        save(db, line, Reply('"Aah, amazing..."', "Why.", {"action": "rewrite"}))
+        assert (line.translation, line.qc_status) == ('"Aah, amazing...❤"', "clean")
+        assert db.query(Revision).filter_by(line_id=line.id).one().text == line.translation
+
+
+def test_a_run_repairs_older_lines_before_it_asks_a_model(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    by_code, by_model, person = (lines[i].id for i in (1, 2, 3))
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
+        _prepared(db, by_code, '"Aah, great..."')
+        _prepared(db, by_model, '"Ah, no."', source="「あっ❤　だめ」")
+        _prepared(db, person, '"Aah."', status="reviewed")
+    runner, reviewer = FakeRunner(), FakeReviewRunner()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, review_runner=reviewer)
+
+    with ctx.Session() as db:
+        line = db.get(Line, by_code)
+        assert line.translation == '"Aah, great...❤"'
+        revision = db.query(Revision).filter_by(line_id=by_code).one()
+        assert (revision.stage, revision.author, revision.job_id) == ("qc", "rule", job_id)
+        why = db.query(AiResponse).filter_by(line_id=by_code, revision_id=revision.id).one()
+        assert (why.stage, why.author, why.action, why.note) == ("qc", "rule", "fixed", "Put back the hearts of the Japanese")
+        assert db.get(Line, person).translation == '"Aah."'
+        assert [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, stage="qc") if "heart" in e.message] == [
+            "Put the lost hearts back in 1 line"]
+        assert db.get(Job, job_id).summary["autofix"]["selected"] == 1
+    assert [i for request in runner.requests for i in request.line_ids] == [by_model]
+
+
+def test_a_run_with_no_lost_heart_says_nothing(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert not [e for e in db.query(JobEvent).filter_by(job_id=job_id) if "heart" in e.message]
+
+
+def test_no_approval_lands_between_reading_a_line_and_putting_its_heart_back(ctx_with_lines, make_job_ctx, monkeypatch):
+    """A line a person approved meanwhile would be overwritten."""
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            _prepared(db, line.id, "Fine.", source="はい。", status="accepted")
+        _prepared(db, lines[1].id, '"Aah, great..."')
+        path = db.get_bind().url.database
+    refused = []
+
+    def approve_first(db, scope, job_id):
+        with closing(sqlite3.connect(path, timeout=0)) as other:
+            try:
+                other.execute("update line set status = 'approved' where id = ?", (lines[1].id,))
+            except sqlite3.OperationalError as e:
+                refused.append(str(e))
+        return repair_hearts(db, scope, job_id)
+
+    monkeypatch.setattr(pipeline, "repair_hearts", approve_first)
+    run_pipeline(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}), FakeRunner())
+    assert refused == ["database is locked"]

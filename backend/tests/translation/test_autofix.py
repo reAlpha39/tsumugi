@@ -789,8 +789,10 @@ def test_a_shorter_line_without_its_heart_is_saved_where_overflow_stops_the_game
         db.commit()
         assert (line.qc_status, [i["rule"] for i in line.qc_issues]) == ("error", [BOX_OVERFLOW])
 
-        fixed = apply_fix(db, line, Reply(text="Aah... amazing", note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
+        # 19 of 20 cells: the heart, two cells wide here, would overflow again, so it is not put back.
+        fixed = apply_fix(db, line, Reply(text="Aah... amazing now!", note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
 
+        assert line.translation == "Aah... amazing now!"
         assert (fixed.action, fixed.cleared, fixed.remaining) == ("fixed", ["Too long for box"], ["Missing heart"])
         assert line.qc_status == "warning"  # the heart is still reported
 
@@ -801,7 +803,7 @@ def test_a_shortening_that_also_drops_a_heart_keeps_its_second_try(ctx_with_line
         project = db.query(Project).one()
         project.chars_per_line, project.lines_per_box = 10, 2
         line = db.get(Line, lines[1].id)
-        line.source_raw, line.status, line.translation = "すごい♥", "drafted", LONG + "♥"
+        line.source_raw, line.status, line.translation = "あっ♥　すごい", "drafted", LONG + "♥"
         apply_qc(line, SAMPLE_CONFIG)
         db.commit()
 
