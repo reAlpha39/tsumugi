@@ -55,7 +55,7 @@ export function runSummary(run: RunListItem): string {
   return parts.join(', ')
 }
 
-export function elapsedOf(run: RunListItem): string | null {
+export function elapsedOf(run: Pick<RunListItem, 'started_at' | 'created_at' | 'finished_at'>): string | null {
   if (run.finished_at === null) return null
   return formatElapsed(new Date(run.finished_at).getTime() - new Date(startedOf(run)).getTime())
 }
