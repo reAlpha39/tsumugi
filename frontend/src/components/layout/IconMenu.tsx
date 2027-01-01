@@ -22,12 +22,18 @@ export function IconMenu({ item, pages, icon }: { item: NavItem; pages: NavItem[
   const open = () => {
     stay()
     const rect = box.current!.getBoundingClientRect()
+    // 5: the card's 1px rule and 4px padding, so the first row stands beside the icon.
     setAt({ left: rect.right, top: rect.top - 5 })
   }
-  const close = () => { stay(); setAt(null) }
+  const close = () => {
+    stay()
+    // The focus would drop to <body> with the menu.
+    if (menu.current?.contains(document.activeElement)) link.current?.focus()
+    setAt(null)
+  }
   const closeSoon = () => {
     stay()
-    closing.current = window.setTimeout(() => setAt(null), CLOSE_AFTER_MS)
+    closing.current = window.setTimeout(close, CLOSE_AFTER_MS)
   }
 
   // A leave can start the timer before the menu it closes has rendered.

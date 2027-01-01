@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
@@ -156,6 +157,29 @@ describe('IconMenu', () => {
     show()
     fireEvent.keyDown(icon(), { key: 'ArrowRight', altKey: true })
     expect(menu()).toBeNull()
+  })
+
+  test('Enter on a page in the menu goes there and closes with the focus on the icon', async () => {
+    vi.useRealTimers() // user-event waits on a timer that vitest's fake ones never run
+    show('/p/s/lines')
+    focus(icon())
+    fireEvent.keyDown(icon(), { key: 'ArrowRight' })
+    focus(inMenu(/^Glossary/))
+    await userEvent.setup({ delay: null }).keyboard('{Enter}')
+    expect(address()).toBe('/p/s/reference?tab=glossary')
+    expect(menu()).toBeNull()
+    expect(icon()).toHaveFocus()
+  })
+
+  test('the mouse crossing a menu opened by key closes it with the focus on the icon', () => {
+    show()
+    focus(icon())
+    fireEvent.keyDown(icon(), { key: 'ArrowRight' })
+    hover()
+    leave()
+    wait(200)
+    expect(menu()).toBeNull()
+    expect(icon()).toHaveFocus()
   })
 
   test('Esc closes it with the focus back on the icon, and the key does not reach window', () => {

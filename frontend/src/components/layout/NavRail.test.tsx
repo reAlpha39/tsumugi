@@ -508,7 +508,6 @@ describe('the Reference group', () => {
     const { unmount } = await show('/p/s/lines')
     expect(arrow()).toHaveAttribute('aria-expanded', 'true')
     expect(arrow()).toHaveAttribute('title', 'Hide Reference pages')
-    expect(arrow()).toHaveClass('hidden', 'wide:flex') // no room beside the icons
     expect(screen.getByRole('link', { name: 'Reference' })).toBeInTheDocument() // no number while its pages show theirs
     await userEvent.click(arrow())
     expect(arrow()).toHaveAttribute('aria-expanded', 'false')
