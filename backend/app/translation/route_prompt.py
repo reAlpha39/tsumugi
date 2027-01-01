@@ -19,6 +19,7 @@ from app.translation.runners import InvalidReply, Reply, _line_id
 
 MESSAGE_ROWS = 90
 SESSION_ROWS = 1_800
+LEFTOVER_ROWS = 300  # a start holds at most 100,000 tokens, so more lines than this are worth one of their own
 CODEX_TOKENS = 4_400  # what Codex itself adds to a session's start
 WORTH_LINES = 90
 WORTH_PER_1000 = 3
@@ -198,9 +199,11 @@ def _pieces(rows: list[Row]) -> list[tuple[int, int]]:
     return list(zip(starts, [*starts[1:], len(rows)], strict=True))
 
 
-def plan_sessions(scripts: Scripts) -> list[list[Message]]:
+def plan_sessions(scripts: Scripts, *, with_leftover: bool = False) -> list[list[Message]]:
     """The sessions of a route and their messages. All that stands before a session's first message (its script and
-    `first_row`) belongs in that session's story: no message repeats it."""
+    `first_row`) belongs in that session's story: no message repeats it. `with_leftover`: a session may also hold what
+    would be too small for one behind it."""
+    limit = SESSION_ROWS + (LEFTOVER_ROWS if with_leftover else 0)
     sessions: list[list[Message]] = []
     used = 0  # rows of the current session, with those waiting in `between`
     between: Scripts = []  # read in English only, with the next message
@@ -214,11 +217,11 @@ def plan_sessions(scripts: Scripts) -> list[list[Message]]:
         for first, asked, end in spans:
             size = _shown(rows[first:end])
             # a script goes into one session whole; only one too long for any is cut between its messages
-            needed = whole if first == 0 and whole <= SESSION_ROWS else size
-            if not sessions or used + needed > SESSION_ROWS:
+            needed = whole if first == 0 and whole <= limit else size
+            if not sessions or used + needed > limit:
                 sessions.append([])
                 used, between = 0, []
-                if size > SESSION_ROWS:  # more unasked rows than a session holds: they are left to its story too
+                if size > limit:  # more unasked rows than a session holds: they are left to its story too
                     first = asked
             sessions[-1].append(Message(script, first + 1, rows[first:end], "\n\n".join(_english(between))))
             used += _shown(rows[first:end])

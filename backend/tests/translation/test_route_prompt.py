@@ -187,6 +187,15 @@ def test_a_session_is_split_between_scripts():
     assert {m.script for m in sessions[0]} == {"a.ks", "b.ks"}
 
 
+@pytest.mark.parametrize("last, sizes", [(300, [1000, 800, 300]), (301, [1000, 800, 301])])
+def test_with_a_leftover_a_session_may_hold_300_rows_more(last, sizes):
+    scripts = [("a.ks", script(1000)), ("b.ks", script(800, 1001)), ("c.ks", script(last, 1801))]
+    assert len(plan_sessions(scripts)) == 2
+    sessions = plan_sessions(scripts, with_leftover=True)
+    assert len(sessions) == (1 if last == 300 else 2)
+    assert sum(len(m.rows) for session in sessions for m in session) == sum(sizes)
+
+
 def test_a_script_too_long_for_one_session_is_cut_between_its_messages():
     sessions = plan_sessions([("a.ks", script(2200))])
     sizes = [[len(m.rows) for m in session] for session in sessions]
