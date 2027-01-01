@@ -35,6 +35,7 @@ from app.proposals import (
 from app.qc.recheck import recheck_terms
 from app.queries import latest_audit_job, latest_prepare_job
 from app.reference_counts import TABS, reference_counts, reference_in_use
+from app.reference_home import added, missing_details
 from app.routes import StoryRoute, check_routes
 from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
@@ -433,6 +434,13 @@ def get_reference_state(ctx: ProjectContext = Depends(project_ctx)) -> dict:
             "reject_all": counts["reject_all"],
             "declined": counts["declined"],
         }
+
+
+@router.get("/reference/home")
+def get_reference_home(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        _project(db, ctx)
+        return {"added": added(db), "missing": missing_details(db)}
 
 
 def _audit_order(prop: Proposal) -> tuple[bool, int, int]:

@@ -954,6 +954,12 @@ export interface ReferenceState {
   declined: number
 }
 
+// What the Reference page shows beside what waits (GET /reference/home)
+export interface AddedRow { id: number; page: 'glossary' | 'characters' | 'style-guide'; item: string | null; japanese: string; english: string; why: string }
+export interface AddedGroup { job_id: number; kind: 'prepare' | 'audit'; started_at: string; rows: AddedRow[] }
+export interface MissingRow { id: number; name: string; lacks: ('gender' | 'style')[] }
+export interface ReferenceHomeData { added: AddedGroup[]; missing: MissingRow[] }
+
 export interface ProposalsOut {
   job: PrepareJob | null
   counts: Record<ProposalStatus, number>

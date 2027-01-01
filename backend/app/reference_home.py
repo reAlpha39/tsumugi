@@ -1,4 +1,4 @@
-"""What each Reference run and term audit added that is still in use."""
+"""The Reference page: what each run and term audit added that is still in use, and what speakers still lack."""
 
 import re
 from collections import defaultdict
@@ -11,6 +11,7 @@ from app.db.models import Character, GlossaryEntry, Job, Proposal
 from app.proposals import AUDIT_KIND, CONTEXT_KIND, STYLE_GUIDE_KEY, frequency_order
 from app.translation.family_detect import FAMILY_KIND
 from app.translation.identity_detect import IDENTITY_KIND
+from app.translation.style_scope import speaker_line_counts, wants_style
 
 PAGES = ("glossary", "characters", "style-guide")
 _JUDGE_OPENING = "(Accepted by the judge: "
@@ -133,3 +134,19 @@ def added(db: Session) -> list[dict]:
         }
         for job in jobs
     ]
+
+
+def missing_details(db: Session) -> list[dict]:
+    """The speakers who should have a gender and a speaking style and lack one, the one with the most lines first."""
+    characters = db.query(Character).all()
+    lines = speaker_line_counts(db)
+    missing = []
+    for c in sorted(characters, key=lambda c: (-lines.get(c.id, 0), c.id)):
+        tag = c.name_jp.strip()
+        # narration is left out here only: prompts use wants_style too
+        if "ナレーション" in tag or not wants_style(tag, lines.get(c.id, 0), characters):
+            continue
+        held = {"gender": c.gender, "style": c.personality_prompt}
+        if lacks := [field for field, value in held.items() if not (value or "").strip()]:
+            missing.append({"id": c.id, "name": c.name_en or c.name_jp, "lacks": lacks})
+    return missing

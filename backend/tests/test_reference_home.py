@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.db.models import Character, GlossaryEntry, Job, Proposal
-from app.reference_home import added, agent_note
+from app.db.models import Character, GlossaryEntry, Job, Line, Proposal, ScriptFile
+from app.reference_home import added, agent_note, missing_details
 
 STARTED = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
 
@@ -38,6 +38,18 @@ def _entry(db, source, target, category="place"):
 def _character(db, name, **fields):
     character = Character(name_jp=name, **{"aliases": [], **fields})
     db.add(character)
+    db.flush()
+    return character
+
+
+def _speaker(db, name, lines, **fields):
+    """A character and its lines, as `speaker_line_counts` counts them."""
+    character = _character(db, name, **fields)
+    script = ScriptFile(relative_path=f"{character.id}.ks", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add_all(Line(file_id=script.id, ordinal=i, line_type="dialogue", speaker_raw=name, character_id=character.id,
+                    source_raw="x", source_hash="x") for i in range(lines))
     db.flush()
     return character
 
@@ -206,3 +218,20 @@ def test_a_term_two_runs_accepted_stands_in_both_groups(db, run):
     _accepted(db, run, "glossary", "a")
     _accepted(db, audit, "audit", "a")
     assert [(g["job_id"], [r["japanese"] for r in g["rows"]]) for g in added(db)] == [(audit.id, ["a"]), (run.id, ["a"])]
+
+
+def test_missing_details_follow_the_rule_for_a_speaking_style(db):
+    mio = _speaker(db, "澪", 20, name_en="Mio")
+    _speaker(db, "凪", 19)                                   # a walk-on
+    _speaker(db, "???", 50)                                  # marks
+    _speaker(db, "ナレーション（店）", 50)                    # narration
+    _speaker(db, "澪・店主", 50)                             # a group
+    owner = _speaker(db, "店主", 30, gender="f")             # no style
+    _speaker(db, "猫", 40, gender="f", personality_prompt="Short.")
+    assert missing_details(db) == [
+        {"id": owner.id, "name": "店主", "lacks": ["style"]}, {"id": mio.id, "name": "Mio", "lacks": ["gender", "style"]}]
+
+
+def test_a_blank_gender_or_style_is_missing(db):
+    c = _speaker(db, "澪", 20, gender=" ", personality_prompt="\n ")
+    assert missing_details(db) == [{"id": c.id, "name": "澪", "lacks": ["gender", "style"]}]

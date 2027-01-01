@@ -24,6 +24,7 @@ import type {
   ProposalStatus,
   Readiness,
   ReferenceState,
+  ReferenceHomeData,
   RunListItem,
   SpotCheck,
   SpotCounts,
@@ -390,6 +391,10 @@ export function referenceState(over: Partial<ReferenceState> = {}): ReferenceSta
     declined: 0,
     ...over,
   }
+}
+
+export function referenceHome(over: Partial<ReferenceHomeData> = {}): ReferenceHomeData {
+  return { added: [], missing: [], ...over }
 }
 
 export function overview(over: Partial<OverviewData> = {}): OverviewData {
