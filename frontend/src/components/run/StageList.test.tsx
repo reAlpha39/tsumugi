@@ -37,6 +37,14 @@ test('Read-through is listed with its count', () => {
   expect(item).toHaveAttribute('aria-current', 'step')
 })
 
+test('a Read-through that read nothing says Skipped, without a tick or a count', () => {
+  render(<StageList job={job({ status: 'done', stages: [stage('route_review', 'Read-through', 'skipped', 0, 67)] })} />)
+  const item = screen.getByRole('listitem')
+  expect(item).toHaveTextContent(/^Read-throughSkipped$/)
+  expect(item).toHaveClass('text-muted')
+  expect(screen.queryByLabelText('done')).toBeNull()
+})
+
 test('a paused run marks no stage current', () => {
   render(<StageList job={job({ status: 'paused', stages: stages() })} />)
   const items = within(screen.getByRole('region', { name: 'Stages' })).getAllByRole('listitem')

@@ -31,7 +31,8 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
   const isLive = job.status === 'running' || job.status === 'queued'
   const stages = job.stages ?? []
   const stage = currentStage(job) ?? stages[0] ?? null
-  const allDone = stages.length > 0 && stages.every((s) => s.state === 'done')
+  const doneCount = stages.filter((s) => s.state === 'done').length
+  const allDone = doneCount > 0 && stages.every((s) => s.state === 'done' || s.state === 'skipped')
 
   let head: JSX.Element
   let bar: JSX.Element
@@ -41,7 +42,7 @@ export function RunStatus({ job, className = '' }: { job: JobOut | null; classNa
       <>
         <span className="inline-flex items-center gap-1.5 text-ink">
           <Check size={16} className="text-moss" aria-label="done" />
-          {`All ${stages.length} stages done`}
+          {`All ${doneCount} stages done`}
         </span>
         <span className="text-muted">{`${fmt(lines)} ${lines === 1 ? 'line' : 'lines'}`}</span>
       </>

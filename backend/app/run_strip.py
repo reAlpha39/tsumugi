@@ -181,11 +181,13 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
 
     # 6. Route review
     if include_route_review:
+        read, state = stage_counts.get("route_review", 0), get_state("route_review")
         stages.append({
             "key": "route_review",
             "label": "Read-through",
-            "state": get_state("route_review"),
-            "done": stage_counts.get("route_review", 0),
+            # no tick for a stage that read nothing, as when every route had too few lines for a session
+            "state": "skipped" if state == "done" and not read else state,
+            "done": read,
             "total": (summary.get("route_review") or {}).get("selected"),
         })
 

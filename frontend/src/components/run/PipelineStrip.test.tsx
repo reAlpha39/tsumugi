@@ -105,6 +105,17 @@ test('Read-through shows its count between Auto-fix and Re-review, highlighted w
   expect(screen.getAllByText(/ of /).map((el) => el.textContent)).toEqual(['Auto-fix 2 of 2', 'Read-through 412 of 1,457', 'Re-review 0 of 5'])
 })
 
+test('a Read-through that read nothing says skipped, without a tick', () => {
+  const stages: JobStage[] = [
+    { key: 'autofix', label: 'Auto-fix', state: 'done', done: 2, total: 2 },
+    { key: 'route_review', label: 'Read-through', state: 'skipped', done: 0, total: 67 },
+  ]
+  render(<PipelineStrip job={job({ status: 'done', stages })} />)
+
+  expect(screen.getByText('Read-through skipped')).toHaveClass('text-muted')
+  expect(screen.getAllByLabelText('done')).toHaveLength(1)
+})
+
 test('Escalate comes last, after Re-review, with its own count, highlighted while current', () => {
   const stages: JobStage[] = [
     { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },

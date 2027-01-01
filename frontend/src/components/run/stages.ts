@@ -68,10 +68,11 @@ export const batchFigure = (wait: BatchWait): string =>
 /** The wait as words: "waiting for batch, 412 of 980". */
 export const batchWaitText = (wait: BatchWait): string => `waiting for batch, ${batchFigure(wait)}`
 
-/** The count a stage shows beside its label: "4 of 10", "3,152 checked", "3,152 lines", or null when it has none yet. */
+/** The count a stage shows beside its label: "4 of 10", "3,152 checked", "3,152 lines", "Skipped", or null when it has none yet. */
 export function stageCount(s: JobStage, wait: BatchWait | null = null): string | null {
   const count = (n: number) => n.toLocaleString('en-US')
   if (wait && BATCH_STAGES.has(s.key) && s.state === 'current') return batchWaitText(wait)
+  if (s.state === 'skipped') return 'Skipped'
   if (s.key === 'qc') return `${count(s.done ?? 0)} checked`
   // A null total means the stage does not know its count yet: no count, not a count of 0.
   if (s.total === null) return null
@@ -81,6 +82,7 @@ export function stageCount(s: JobStage, wait: BatchWait | null = null): string |
 
 /** A stage's label and count on one line: "Review 4 of 10", or "Draft · waiting for batch, 412 of 980". */
 export function stageText(s: JobStage, wait: BatchWait | null = null): string {
+  if (s.state === 'skipped') return `${s.label} skipped`
   const count = stageCount(s, wait)
   if (count === null) return s.label
   return wait && BATCH_STAGES.has(s.key) && s.state === 'current' ? `${s.label} · ${count}` : `${s.label} ${count}`

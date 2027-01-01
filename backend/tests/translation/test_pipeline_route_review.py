@@ -371,6 +371,8 @@ def test_lines_that_no_session_read_get_their_first_review_in_the_rereview(run, 
     assert codex.calls == []
     assert play.asked("review") == [*play.plain, *play.nana]
     assert play.strip(jid)["route_review"] == (0, 40) and play.strip(jid)["rereview"] == (40, 40)
+    states = {stage["key"]: stage["state"] for stage in run.job(jid)["stages"]}
+    assert states.pop("route_review") == "skipped" and set(states.values()) == {"done"}
     play.assert_all_done(jid)
     with play.ctx.Session() as db:  # as History and Scripts name them
         ran = {(answer.line_id, answer.stage) for answer in answer_stages(db, [*play.plain, *play.nana])}
