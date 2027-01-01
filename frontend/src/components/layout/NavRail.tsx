@@ -1,5 +1,7 @@
 import {
   ClipboardCheck,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Flag,
   FolderOpen,
@@ -23,9 +25,12 @@ import { useAssistant } from '../assistant/assistantContext'
 import { RunCard, RunMark } from './RunCard'
 import { QuotaDialog } from './QuotaDialog'
 import { AgyUsage } from './AgyUsage'
-import { NavDrawer, type NavItem } from './NavDrawer'
+import { NavDrawer } from './NavDrawer'
+import { currentMark, itemClass, readFlag, sumOf, writeFlag, type NavItem } from './navItems'
+import { IconMenu } from './IconMenu'
 import { ThemeSwitch } from './ThemeSwitch'
 import { usePageTitle } from './usePageTitle'
+import { useMedia } from './useMedia'
 import { useRunStatus } from './useRunStatus'
 
 interface Item extends NavItem {
@@ -33,31 +38,10 @@ interface Item extends NavItem {
 }
 
 export const NAV_COLLAPSED_KEY = 'tsumugi.nav.collapsed'
-
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(NAV_COLLAPSED_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
-
-function writeCollapsed(collapsed: boolean) {
-  try {
-    if (collapsed) localStorage.setItem(NAV_COLLAPSED_KEY, 'true')
-    else localStorage.removeItem(NAV_COLLAPSED_KEY)
-  } catch {
-    // the rail still collapses; it just is not remembered
-  }
-}
+export const NAV_REFERENCE_KEY = 'tsumugi.nav.reference-folded'
 
 // The compact rail item is 40px wide; a longer count would cover the icon.
 const COMPACT_COUNT_MAX = 99
-
-const itemClass = ({ isActive }: { isActive: boolean }, size = 'h-8 px-2.5') =>
-  `relative flex ${size} shrink-0 items-center justify-center wide:justify-start gap-2 rounded-control text-body ${
-    isActive ? 'bg-indigo-tint text-indigo font-medium' : 'text-muted hover:bg-paper'
-  }`
 
 export function NavRail({ slug, project }: { slug: string; project: ProjectOut }) {
   const { pathname } = useLocation()
@@ -67,13 +51,22 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const status = useRunStatus(slug, `${pathname} ${project.last_run?.id ?? ''} ${project.last_run?.status ?? ''}`)
   const { needs_you } = project.progress
   const { chat, open, setOpen } = useAssistant()
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [collapsed, setCollapsed] = useState(() => readFlag(NAV_COLLAPSED_KEY))
   const toggleCollapsed = () => {
     setCollapsed(!collapsed)
-    writeCollapsed(!collapsed)
+    writeFlag(NAV_COLLAPSED_KEY, !collapsed)
   }
+  const [isFolded, setIsFolded] = useState(() => readFlag(NAV_REFERENCE_KEY))
+  const toggleFolded = () => {
+    setIsFolded(!isFolded)
+    writeFlag(NAV_REFERENCE_KEY, !isFolded)
+  }
+  // The rule of the `wide` variant in tokens.css: change both together.
+  const isWide = useMedia('(width >= 80rem)', true) && !collapsed
+  const arePagesShown = isWide && !isFolded
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+  const FoldIcon = isFolded ? ChevronRight : ChevronDown
 
   // Reference and its pages share one path, so the address as a whole says which one is current.
   const view = pathname.startsWith(`/p/${slug}/reference`) ? referenceView(params) : null
@@ -87,7 +80,8 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/pipeline`, label: 'Pipeline', icon: Play, runMark: true },
     { to: `/p/${slug}/triage`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
-    { to: `/p/${slug}/reference`, label: 'Reference', icon: SlidersHorizontal, isActive: view === 'home', pages: referencePages },
+    { to: `/p/${slug}/reference`, label: 'Reference', icon: SlidersHorizontal, isActive: view === 'home', pages: referencePages,
+      count: isFolded ? sumOf(referencePages) : undefined },
     { to: `/p/${slug}/lines`, label: 'Scripts', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },
@@ -96,46 +90,49 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const isCurrent = ({ to, isActive }: NavItem) => isActive ?? pathname.startsWith(to)
   const currentLabel = items.flatMap((item) => [item, ...(item.pages ?? [])]).find(isCurrent)?.label ?? 'Settings'
   usePageTitle(currentLabel, project.title)
+  const isPageHidden = !arePagesShown && referencePages.some((page) => page.isActive)
 
   // Not a ref on the link: React Router makes a new ref function on every render, which would undo any scrolling.
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const box = list.current
     if (!box) return
-    const reveal = () => revealTab(box.querySelector<HTMLElement>('[aria-current="page"]'))
+    const reveal = () => revealTab(box.querySelector<HTMLElement>('[aria-current]'))
     reveal()
     if (typeof ResizeObserver === 'undefined') return // jsdom has none
     // The run card arrives later and makes the box shorter.
     const observer = new ResizeObserver(reveal)
     observer.observe(box)
     return () => observer.disconnect()
-  }, [currentLabel])
+  }, [currentLabel, isPageHidden])
 
   const showRunCard = !pathname.startsWith(`/p/${slug}/pipeline`)
 
-  const row = (item: Item, size?: string, iconSize = 16) => {
-    const { to, label, icon: Icon, count, runMark, isActive } = item
-    const content = (
-      <>
-        <Icon size={iconSize} aria-hidden="true" />
-        <span className="sr-only wide:not-sr-only wide:flex-1">{label}</span>
-        {runMark ? <RunMark status={status} /> : null}
-        {count && count > 0 ? (
-          <span className="absolute -right-1 -top-1.5 wide:static min-w-4 wide:min-w-5 rounded-full bg-ochre-tint px-1 wide:px-1.5 text-center text-[10px] leading-[14px] wide:text-meta wide:leading-4 font-semibold text-ochre-ink">
-            {count > COMPACT_COUNT_MAX ? (
-              <>
-                <span aria-hidden="true" className="wide:hidden">{COMPACT_COUNT_MAX}+</span>
-                <span className="sr-only wide:not-sr-only">{count}</span>
-              </>
-            ) : count}
-          </span>
-        ) : null}
-      </>
-    )
+  const content = ({ label, icon: Icon, count, runMark }: Item, iconSize = 16) => (
+    <>
+      <Icon size={iconSize} aria-hidden="true" />
+      <span className="sr-only wide:not-sr-only wide:flex-1">{label}</span>
+      {runMark ? <RunMark status={status} /> : null}
+      {count && count > 0 ? (
+        <span className="absolute -right-1 -top-1.5 wide:static min-w-4 wide:min-w-5 rounded-full bg-ochre-tint px-1 wide:px-1.5 text-center text-[10px] leading-[14px] wide:text-meta wide:leading-4 font-semibold text-ochre-ink">
+          {count > COMPACT_COUNT_MAX ? (
+            <>
+              <span aria-hidden="true" className="wide:hidden">{COMPACT_COUNT_MAX}+</span>
+              <span className="sr-only wide:not-sr-only">{count}</span>
+            </>
+          ) : count}
+        </span>
+      ) : null}
+    </>
+  )
+
+  const row = (item: Item, size?: string, iconSize?: number) => {
+    const { to, label, isActive } = item
+    const mark = currentMark(item, arePagesShown)
     return isActive === undefined ? (
-      <NavLink key={to} to={to} title={label} className={(state) => itemClass(state, size)}>{content}</NavLink>
+      <NavLink key={to} to={to} title={label} className={(state) => itemClass(state, size)}>{content(item, iconSize)}</NavLink>
     ) : (
-      <Link key={to} to={to} title={label} aria-current={isActive ? 'page' : undefined} className={itemClass({ isActive }, size)}>{content}</Link>
+      <Link key={to} to={to} title={label} aria-current={mark} className={itemClass({ isActive: mark !== undefined }, size)}>{content(item, iconSize)}</Link>
     )
   }
 
@@ -146,6 +143,8 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         slug={slug}
         title={project.title}
         items={items}
+        isFolded={isFolded}
+        onFold={toggleFolded}
         assistant={chat?.runner.ok ? { open, toggle: () => setOpen(!open) } : null}
       />
     <nav aria-label="Project" data-rail-collapsed={collapsed ? '' : undefined} className="flex w-14 wide:w-52 shrink-0 flex-col border-r border-rule bg-surface max-[720px]:hidden">
@@ -154,14 +153,23 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
       </div>
       {/* The padding keeps focus rings and count badges from being cut by the scroll box. A scrollbar would not fit beside the icons. */}
       <div ref={list} className="-mt-1 flex min-h-0 flex-1 scroll-py-2 flex-col gap-0.5 overflow-y-auto px-2 py-1 [scrollbar-width:none] wide:[scrollbar-width:thin]">
-        {items.map((item) => item.pages ? (
+        {items.map((item) => !item.pages ? row(item) : !isWide ? (
+          <IconMenu key={item.to} item={item} pages={item.pages} icon={content({ ...item, count: sumOf(item.pages) })} />
+        ) : (
           <Fragment key={item.to}>
-            {row(item)}
-            <div role="group" aria-label="Reference pages" className="my-0.5 flex shrink-0 flex-col gap-1 rounded-control border border-rule p-0.5 wide:my-0 wide:gap-0.5 wide:border-0 wide:p-0">
-              {item.pages.map((page) => row(page, 'h-7 wide:ml-6 wide:px-2.5', 15))}
+            <div className="relative flex shrink-0 flex-col">
+              {row(item, 'h-8 pl-2.5 pr-9')}
+              <button type="button" title={isFolded ? 'Show Reference pages' : 'Hide Reference pages'} aria-label="Reference pages" aria-expanded={!isFolded} onClick={toggleFolded} className="absolute right-2 top-1 flex size-6 items-center justify-center rounded-control text-muted hover:text-ink">
+                <FoldIcon size={14} aria-hidden="true" />
+              </button>
             </div>
+            {!isFolded && (
+              <div role="group" aria-label="Reference pages" className="flex shrink-0 flex-col gap-0.5">
+                {item.pages.map((page) => row(page, 'h-7 ml-6 px-2.5', 15))}
+              </div>
+            )}
           </Fragment>
-        ) : row(item))}
+        ))}
         {chat?.runner.ok && (
           <button type="button" title="Assistant" aria-label="Assistant" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
             <MessageSquare size={16} aria-hidden="true" />
