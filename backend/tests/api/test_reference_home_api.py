@@ -35,4 +35,6 @@ def test_it_needs_a_session(app, project_slug):
 
 
 def test_an_unknown_project_is_not_found(client):
-    assert client.get(_url("nope")).status_code == 404
+    response = client.get(_url("nope"))
+    assert response.status_code == 404
+    assert response.json()["detail"] == "project not found"

@@ -50,7 +50,8 @@ test('sweep lets a row of the Decision list wrap, and nothing else in or beside 
     <a style="display:block;width:50px">wrapped outside link</a>`)
   const problems = await sweep(page)
   expect(problems.some(p => p.includes('wrapped decision row'))).toBe(false)
-  expect(problems.some(p => p.includes('wrapped list button'))).toBe(true)
+  // By its start: the same button also says "button overflow".
+  expect(problems.some(p => p.startsWith('wrapped button "wrapped list button"'))).toBe(true)
   expect(problems.some(p => p.includes('wrapped outside link'))).toBe(true)
 })
 
@@ -2190,8 +2191,12 @@ test.describe('layout sweep', () => {
   }))
   /** Japanese, English and reason of every row of the Decision list. */
   const decisionCells = (list: PwLocator) => list.locator('li > a').evaluateAll(els => els.map(el => [...el.children].slice(0, 3).map(cell => {
-    const { x, y, right, bottom, height } = cell.getBoundingClientRect()
-    return { x, y, right, bottom, height, text: cell.textContent!, line: parseFloat(getComputedStyle(cell).lineHeight), hidden: cell.scrollHeight - cell.clientHeight }
+    const { x, y, bottom, height } = cell.getBoundingClientRect()
+    return {
+      x, y, bottom, height, text: cell.textContent!, line: parseFloat(getComputedStyle(cell).lineHeight),
+      hidden: cell.scrollHeight - cell.clientHeight,
+      spill: cell.scrollWidth - cell.clientWidth, // text past the cell's own edge; the cell itself always ends before the next column
+    }
   })))
   const overflowY = (box: PwLocator) => box.evaluate(el => el.scrollHeight - el.clientHeight)
   const REFERENCE_SIZES = [[390, 900], [896, 900], [1280, 900], [1366, 768], [1440, 900]]
@@ -2240,6 +2245,8 @@ test.describe('layout sweep', () => {
           for (const [japanese, english, why] of rows) {
             expect(Math.abs(english.x - first[1].x), `English of ${japanese.text} ${at}`).toBeLessThanOrEqual(1)
             expect(Math.abs(why.x - (width > 720 ? first[2].x : first[0].x)), `reason of ${japanese.text} ${at}`).toBeLessThanOrEqual(1)
+            expect(japanese.spill, `Japanese inside its column, ${japanese.text} ${at}`).toBeLessThanOrEqual(0)
+            expect(english.spill, `English inside its column, ${japanese.text} ${at}`).toBeLessThanOrEqual(0)
             expect(why.height, `reason in two lines ${at}`).toBeLessThanOrEqual(2 * why.line + 1)
             if (japanese.text && english.text) expect(Math.abs(japanese.y - english.y), `Japanese beside English, ${japanese.text} ${at}`).toBeLessThanOrEqual(6)
             if (width <= 720) expect(why.y, `reason below, ${japanese.text} ${at}`).toBeGreaterThanOrEqual(Math.max(japanese.bottom, english.bottom) - 1)
@@ -2247,9 +2254,14 @@ test.describe('layout sweep', () => {
           const long = rows.filter(([, , why]) => why.text === HOME_LONG_WHY.trim() || why.text === HOME_LONG_WHY)
           expect(long.length, `long reasons ${at}`).toBeGreaterThan(1)
           for (const [, , why] of long) expect(why.hidden, `the long reason is cut ${at}`).toBeGreaterThan(0)
-          const [japanese, english] = rows.find(([cell]) => cell.text === HOME_LONG_NAME)!
+          const [japanese] = rows.find(([cell]) => cell.text === HOME_LONG_NAME)!
           expect(japanese.height, `the long name wraps ${at}`).toBeGreaterThanOrEqual(1.5 * japanese.line)
-          expect(japanese.right, `inside its column ${at}`).toBeLessThanOrEqual(english.x)
+
+          if (width <= 1000) { // stacked: the panel is a box that scrolls inside
+            const panel = main.getByRole('region', { name: 'Decisions', exact: true })
+            expect((await panel.boundingBox())!.height, `height of the panel ${at}`).toBeCloseTo(620, 0)
+            expect(await overflowY(list), `the panel scrolls inside ${at}`).toBeGreaterThan(0)
+          }
 
           if (width >= 1366) {
             expect(await overflowY(main), `page scroll ${at}`).toBe(0)

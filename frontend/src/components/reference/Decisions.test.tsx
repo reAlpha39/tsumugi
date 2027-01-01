@@ -91,7 +91,6 @@ test('a row is one link with the Japanese, the English, the reason and its pill'
   show({ waiting: [part('glossary', [{ id: 'p1', item: 'p1', japanese: '灯守り', english: 'lamp keeper', why: 'Two renderings.', pill: { label: 'Flagged', tone: 'crimson' } }])] })
   const row = screen.getByRole('link', { name: '灯守り lamp keeper Two renderings. Flagged' })
   expect(row).toHaveAttribute('href', '/p/s/reference?tab=glossary&item=p1')
-  expect(row).toHaveAttribute('data-layout-multiline')
   expect(within(row).getByText('灯守り')).toHaveAttribute('lang', 'ja')
   expect(within(row).getByText('Two renderings.')).toHaveAttribute('title', 'Two renderings.')
 })

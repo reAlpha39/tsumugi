@@ -989,5 +989,5 @@ test.each(['before the click', 'while the Reject is out'])('Reject on a style ke
   await vi.waitFor(() => expect(router.state.location.search).toBe('?tab=characters&item=c1'))
   await vi.waitFor(() => expect(card.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument())
   expect(card.getByLabelText('Given name')).toHaveValue('RiaX')
-  expect(dirty).toHaveBeenLastCalledWith(true)
+  await vi.waitFor(() => expect(dirty).toHaveBeenLastCalledWith(true))
 })

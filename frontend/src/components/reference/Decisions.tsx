@@ -52,7 +52,6 @@ function DecisionRow({ slug, row, columns }: { slug: string; row: Row; columns: 
     <li>
       <Link
         to={referencePath(slug, row.page, row.item)}
-        data-layout-multiline
         className={`${columns} py-2 text-body text-ink hover:bg-indigo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo`}
       >
         <span className="font-medium wrap-anywhere">{row.japanese && <JaName text={row.japanese} />}</span>{' '}
