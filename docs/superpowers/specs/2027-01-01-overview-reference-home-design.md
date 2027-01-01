@@ -171,7 +171,8 @@ project would open the wrong entry.
    "(Now the speaking style for", or is "(... answers N of M calls)". Any other bracket is the agent's and stays. With nothing
    left, the text inside the first of the app's brackets shows; a style guide or Context row shows its first rule before that.
 
-A row the Judge flagged and the owner accepted later shows the agent's note, not the objection the owner overruled.
+A row the Judge flagged and the owner accepted later shows the agent's note, not the objection the owner overruled,
+unless the note holds nothing else.
 
 ### Right column
 
