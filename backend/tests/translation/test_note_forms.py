@@ -86,9 +86,17 @@ def test_a_wording_the_check_accepts_already_is_dropped():
     ("my teacher", "teacher"),
     ("their teacher", "teacher"),
     ("his or her teacher", "teacher"),
+    ("our teacher", "teacher"),
+    ("the Professor", "Professor"),
+    ("a lady", "lady"),
     ("another teacher", "another teacher"),
     ("that teacher", "that teacher"),
     ("theatre", "theatre"),
+    ("my lady", "my lady"),  # a form of address is not "lady"
+    ("Your Highness", "Your Highness"),
+    ("your grace", "your grace"),
+    ("my or our teacher", "my or our teacher"),
+    ("A rank", "A rank"),  # a grade
 ])
 def test_a_leading_article_or_possessive_is_cut(given, kept):
     assert _kept(_entry("先生", "Sensei", f"Sensei in address. Use '{given}' as a plain noun."), given) == [kept]
@@ -103,19 +111,30 @@ def test_wordings_that_differ_only_in_their_article_are_one():
     "Use 'my teacher' in reference, never 'teacher' alone.",
     "Use 'my teacher' in reference and 'teacher' for 教師.",
     "Use 'my teacher' in reference, never 'old teacher'.",
+    "Use 'my teacher' in reference, never 'Teacher-san'.",
+    "Use 'my teacher' in reference. 'teacher' alone is too blunt.",
+    "Use 'my teacher' in reference. 'Teacher' is kept for 教師.",
+    "Use 'my teacher' in reference; 教師 is 'a teacher'.",
+    "Use 'my teacher' in reference; 教師 = the teacher.",
 ])
 def test_the_article_stays_when_the_note_does_not_allow_the_bare_word(note):
     assert _kept(_entry("先生", "Sensei", note), "my teacher") == ["my teacher"]
 
 
-def test_the_article_stays_when_the_bare_word_is_the_english_of_a_longer_term():
+def test_a_bare_word_the_model_lists_too_is_listed_once():
+    entry = _entry("先生", "Sensei", "Use 'my teacher' or 'teacher' in reference.")
+    assert _kept(entry, "my teacher", "teacher") == ["teacher"]
+
+
+@pytest.mark.parametrize("english", ["teacher", "the Teacher"])
+def test_the_article_stays_when_the_bare_word_is_the_english_of_a_longer_term(english):
     entry = _entry("先生", "Sensei", "Use 'my teacher' in reference.")
-    assert _kept(entry, "my teacher", entries=(entry, _entry("女先生", "teacher"))) == ["my teacher"]
+    assert _kept(entry, "my teacher", entries=(entry, _entry("女先生", english))) == ["my teacher"]
 
 
 def test_the_article_stays_when_the_rest_says_nothing_of_the_term():
-    entry = _entry("本人", "Honnin", "Use 'the one' or 'my own' where it reads better.")
-    assert _kept(entry, "the one", "my own") == ["the one", "my own"]
+    entry = _entry("本人", "Honnin", "Use 'the one', 'his or her own' or 'the other' where it reads better.")
+    assert _kept(entry, "the one", "his or her own", "the other") == ["the one", "his or her own", "the other"]
 
 
 def test_a_wording_with_a_characters_name_is_dropped():
