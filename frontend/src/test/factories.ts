@@ -399,6 +399,7 @@ export function overview(over: Partial<OverviewData> = {}): OverviewData {
     waiting: [],
     last_run: null,
     files: [],
+    routes: [],
     ...over,
   }
 }

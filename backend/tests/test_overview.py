@@ -9,6 +9,7 @@ from app.db.models import Character, Proposal, Revision, ScriptFile, SpotCheckIt
 from app.importer import ORPHANED
 from app.overview import file_rows, last_run, progress_segments, waiting
 from app.patch_state import ships
+from app.reference_counts import reference_waiting
 
 T = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -93,7 +94,30 @@ def test_an_empty_project_is_all_zero(db, project):
     assert waiting(db, Path("none")) == []
 
 
+def test_the_figures_of_a_script_add_up(db, imported_lines):
+    ls = imported_lines
+    states = [("accepted", "a"), ("approved", "b"), ("reviewed", "c"), ("drafted", "d"), ("drafted", "e")]
+    for line, (status, text) in zip(ls, states):
+        line.status, line.translation = status, text
+    ls[3].qc_status = "error"  # drafted and in triage: counts in triage only
+    ls[5].status, ls[5].translation = ORPHANED, "old"  # left out
+    db.flush()
+    [row] = file_rows(db)
+    assert (row["lines"], row["done"], row["drafted"], row["triage"]) == (6, 3, 1, 1)  # and one untranslated
+
+
+def test_waiting_reference_is_the_sidebars_number(db, imported_lines, tmp_path):
+    db.add(Proposal(kind="glossary", key="k", status="pending"))
+    db.flush()
+    # the fixture's two speakers have no character: they wait on Reference and are no proposals
+    assert _kinds(db, tmp_path)["reference"]["count"] == sum(reference_waiting(db).values()) == 3
+
+
 def test_waiting_lists_only_what_has_something_waiting(db, imported_lines, tmp_path):
+    # the fixture's speakers need a character, or they wait on Reference by themselves
+    tags = {line.speaker_raw.strip() for line in imported_lines if line.speaker_raw}
+    db.add_all([Character(name_jp=tag) for tag in tags])
+    db.flush()
     assert waiting(db, tmp_path / "p.zip") == []
     imported_lines[0].status, imported_lines[0].translation, imported_lines[0].qc_status = "drafted", "x", "error"
     imported_lines[1].status, imported_lines[1].translation = "accepted", "y"
@@ -166,7 +190,7 @@ def test_last_run_reads_events_for_a_job_without_stored_figures(db, make_job):
     assert (got["tokens_in"], got["tokens_out"]) == (7, 2)
 
 
-def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
+def test_file_rows_are_in_path_order(db, imported_lines):
     a = ScriptFile(relative_path="a.ks", source_sha256="x")
     z = ScriptFile(relative_path="z.ks", source_sha256="x")
     db.add_all([a, z])
@@ -182,11 +206,12 @@ def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
     ])
     db.flush()
     rows = file_rows(db)
-    assert rows[0]["path"] == "z.ks"
-    assert (rows[0]["lines"], rows[0]["done"], rows[0]["triage"]) == (2, 1, 1)
-    assert [r["path"] for r in rows[1:]] == sorted(r["path"] for r in rows[1:])
+    assert [r["path"] for r in rows] == sorted(r["path"] for r in rows)  # triage does not move a file up
     assert {"a.ks"} <= {r["path"] for r in rows}  # a file with no lines still lists
-    assert set(rows[0]) == {"id", "path", "lines", "done", "triage"}
+    last = rows[-1]
+    assert last["path"] == "z.ks"
+    assert (last["lines"], last["done"], last["drafted"], last["triage"]) == (2, 1, 0, 1)
+    assert set(last) == {"id", "path", "lines", "done", "drafted", "triage"}
 
 
 def test_semantic_policy_without_sidecar_is_stale(db, imported_lines, project, tmp_path):

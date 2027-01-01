@@ -1,4 +1,4 @@
-"""The Overview page's progress, waiting, last run and files sections (read-only)."""
+"""The Overview page's progress, waiting, last run, files and routes sections (read-only)."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -6,10 +6,11 @@ from pathlib import Path
 from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, ScriptFile
+from app.db.models import Line, Project, ScriptFile
 from app.importer import ORPHANED
 from app.patch_state import build_state
-from app.queries import latest_pipeline_job, needs_you_filter, pending_proposal_count
+from app.queries import latest_pipeline_job, needs_you_filter
+from app.reference_counts import reference_waiting
 from app.spot_check import current_sample, live_items, tally
 from app.overview_usage import usage
 from app.translation.events import event_figures
@@ -52,7 +53,7 @@ def waiting(db: Session, patch_file: Path) -> list[dict]:
     triage = db.scalar(select(func.count()).where(needs_you_filter(db)))  # orphans included, as on the Triage page
     if triage:
         items.append({"kind": "triage", "count": triage, "reason": None})
-    pending = pending_proposal_count(db)
+    pending = sum(reference_waiting(db).values())  # the sidebar's number
     if pending:
         items.append({"kind": "reference", "count": pending, "reason": None})
     sample = current_sample(db)
@@ -85,10 +86,10 @@ def file_rows(db: Session) -> list[dict]:
         by_file[file_id][name] = n
     rows = [
         {"id": fid, "path": path, "lines": sum(by_file[fid].values()), "done": _done(by_file[fid]),
-         "triage": by_file[fid].get("triage", 0)}
+         "drafted": by_file[fid].get("drafted", 0), "triage": by_file[fid].get("triage", 0)}
         for fid, path in db.execute(select(ScriptFile.id, ScriptFile.relative_path))
     ]
-    return sorted(rows, key=lambda r: (r["triage"] == 0, r["path"]))
+    return sorted(rows, key=lambda r: r["path"])
 
 
 def build_overview(db: Session, patch_file: Path) -> dict:
@@ -98,4 +99,5 @@ def build_overview(db: Session, patch_file: Path) -> dict:
         "waiting": waiting(db, patch_file),
         "last_run": last_run(db),
         "files": file_rows(db),
+        "routes": db.scalars(select(Project.routes)).one(),
     }

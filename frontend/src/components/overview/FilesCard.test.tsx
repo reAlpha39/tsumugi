@@ -8,6 +8,7 @@ const file = (id: number, over: Partial<OverviewFile> = {}): OverviewFile => ({
   path: `scn/file${id}.ks.scn`,
   lines: 100,
   done: 50,
+  drafted: 0,
   triage: 0,
   ...over,
 })
