@@ -45,6 +45,7 @@ _BANNED_AFTER = re.compile(
     r"[\"']?\s+(?:never\b(?!\s*[\"'])|(?:(?:is|are)\s+(?:not|never|wrong|forbidden)|(?:isn|aren|shouldn|mustn)'t"
     r"|(?:should|must)\s+(?:not|never|be\s+avoided))\b)"
 )
+_LEADING = re.compile(r"(?:an?|the|my|your|his or her|his|her|our|their)\s+(?!(?:one|own|other|same)$)", re.IGNORECASE)
 _JAPANESE = "([ぁ-ヿ一-鿿々]+)"
 _FOR_JAPANESE = re.compile(rf"[\"',]*\s*(?:(?:is\s+)?(?:for|in)\b|=|(?=\())\s*[\"'「『(]*{_JAPANESE}")
 _JAPANESE_IS = re.compile(rf"{_JAPANESE}[\"'」』)]*\s*(?:=|→|:|\b(?:is|as)\b)\s*[\"']?$")
@@ -71,18 +72,26 @@ def _plain(text: str) -> str:
     return _flat(text.translate(_QUOTES)).casefold()
 
 
-def _allowed_by(note: str, form: str, term: str) -> bool:
-    """True when the note holds the wording as whole words, in one place at least that does not forbid it, and nowhere
-    gives it for another Japanese word."""
-    allowed = False
+def _places(note: str, form: str, term: str) -> list[bool]:
+    """For each place where the note holds the wording as whole words, True when it does not forbid it there. Empty when
+    the note gives the wording for another Japanese word."""
+    places: list[bool] = []
     for place in re.finditer(rf"(?<![\w-]){re.escape(form)}(?![\w-])", note):
         before = note[: place.start()]
         words = (_FOR_JAPANESE.match(note, place.end()), _JAPANESE_IS.search(before))
         if any(word and term not in word[1] for word in words):
-            return False
+            return []
         clause = _CLAUSE_END.split(_ABBREVIATION.sub("", _ASIDE.sub("", before)))[-1]
-        allowed = allowed or not (_BAN.search(clause) or _BANNED_AFTER.match(note, place.end()))
-    return allowed
+        places.append(not (_BAN.search(clause) or _BANNED_AFTER.match(note, place.end())))
+    return places
+
+
+def _bare(note: str, text: str, term: str, taken: AbstractSet[str]) -> str:
+    """The wording without its leading article or possessive: "a guest" listed as "guest" also covers "what guest". It
+    stays whole when the note forbids the bare word somewhere or gives it for another term."""
+    bare = text[found.end() :] if (found := _LEADING.match(text)) else text
+    places = _places(note, bare.casefold(), term)
+    return bare if places and all(places) and bare.casefold() not in taken else text
 
 
 def kept_forms(
@@ -109,8 +118,10 @@ def kept_forms(
             continue
         if any(target_mentioned(form, known, hyphen_optional=True) for known in accepted):
             continue
-        if _allowed_by(note, form, entry.source_term.casefold()):
+        term = entry.source_term.casefold()
+        if any(_places(note, form, term)):
             when = item.get("when")
+            text = _bare(note, text, term, taken)
             kept.append(NoteForm(text, _flat(when)[:WHEN_CUT] if isinstance(when, str) else ""))
             accepted.append(text)
     return kept
