@@ -11,15 +11,30 @@ export interface RouteLayout {
   cards: Map<number, Point>
   /** One arrow for each route read first, drawn in straight lines and right angles. */
   lines: { from: number; to: number; points: Point[] }[]
-  /** The top left corner of the "Add route" card. */
-  add: Point
+  /** The top left corner of the "Add route" card; null when the chart has none. */
+  add: Point | null
 }
 
-export const CARD_HEIGHT = 48
+export interface ChartSizes {
+  cardHeight: number
+  maxCard: number
+  rowGap: number
+  /** An "Add route" card, and room for the plus that the selected card has. */
+  hasAdd: boolean
+}
+
+export const EDITOR_SIZES: ChartSizes = { cardHeight: 48, maxCard: 168, rowGap: 38, hasAdd: true }
+export const MAP_SIZES: ChartSizes = { cardHeight: 66, maxCard: 184, rowGap: 28, hasAdd: false }
+
+/** The selected one's border is a pixel wider, so a card gives it a pixel less padding. */
+export const CARD_LOOK = {
+  selected: 'border-2 border-indigo bg-indigo-tint',
+  earlier: 'border border-indigo bg-paper',
+  other: 'border border-rule bg-paper hover:border-indigo-line',
+}
+
 const MIN_CARD = 80
-const MAX_CARD = 168
 const COLUMN_GAP = 10
-const ROW_GAP = 38
 /** Between two lines that run side by side. */
 const TRACK = 8
 /** An arrow's line ends this much before the card: its head fills the rest. */
@@ -28,7 +43,7 @@ const HEAD = 5
 const PLUS = 12
 
 const TREE_CARD = 200
-const TREE_ROW = CARD_HEIGHT + 10
+const TREE_GAP = 10
 const TREE_INDENT = 22
 
 type NeedsOf = (route: DraftRoute) => number[]
@@ -45,7 +60,7 @@ interface Slot {
 }
 
 /** The routes in rows, each below all it reads first. */
-function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number): RouteLayout {
+function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, maxCard, rowGap, hasAdd }: ChartSizes): RouteLayout {
   const rows: Slot[][] = []
   const slots = new Map<number, Slot>()
   const passing = new Map<string, Slot>()
@@ -93,11 +108,12 @@ function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number): RouteL
   }
 
   const addColumn = (rows[0]?.at(-1)?.column ?? -1) + 1
-  const columns = [addColumn, ...rows.flat().map((slot) => slot.column)]
+  const columns = [...(hasAdd ? [addColumn] : []), ...rows.flat().map((slot) => slot.column)]
   const first = Math.min(0, ...columns)
-  const count = Math.max(...columns) - first + 1
-  const fits = Math.floor((avail - PLUS - COLUMN_GAP * (count - 1)) / count)
-  const cardWidth = Math.max(MIN_CARD, Math.min(MAX_CARD, fits))
+  const count = Math.max(0, ...columns) - first + 1
+  const plus = hasAdd ? PLUS : 0
+  const fits = Math.floor((avail - plus - COLUMN_GAP * (count - 1)) / count)
+  const cardWidth = Math.max(MIN_CARD, Math.min(maxCard, fits))
   // The small addition keeps two equal columns equal when one of them was reached through a sum of fractions.
   const left = (column: number) => Math.round((column - first) * (cardWidth + COLUMN_GAP) + 1e-6)
 
@@ -109,70 +125,79 @@ function flowchart(order: DraftRoute[], needsOf: NeedsOf, avail: number): RouteL
     const joins = row.filter((slot) => slot.parents.length > 1)
     joins.forEach((slot, i) => trackOf.set(slot, branches + i))
     const extra = Math.max(0, branches + joins.length - 1) * TRACK
-    tops.push(level === 0 ? 0 : tops[level - 1] + CARD_HEIGHT + ROW_GAP + extra)
+    tops.push(level === 0 ? 0 : tops[level - 1] + cardHeight + rowGap + extra)
   })
   const middle = (slot: Slot) => left(slot.column) + cardWidth / 2
 
   const lines = order.flatMap((route) => needsOf(route).map((from) => {
     const start = slots.get(from)!
     const end = slots.get(route.key)!
-    const points: Point[] = [[middle(start), tops[start.level] + CARD_HEIGHT]]
+    const points: Point[] = [[middle(start), tops[start.level] + cardHeight]]
     for (let level = start.level + 1; level <= end.level; level++) {
       const [x] = points[points.length - 1]
       const slot = level === end.level ? end : reach(from, level)
-      const y = tops[level] - ROW_GAP / 2 - (trackOf.get(slot) ?? 0) * TRACK
+      const y = tops[level] - rowGap / 2 - (trackOf.get(slot) ?? 0) * TRACK
       if (middle(slot) !== x) points.push([x, y], [middle(slot), y])
     }
     points.push([middle(end), tops[end.level] - HEAD])
     return { from, to: route.key, points }
   }))
 
+  const cards = new Map<number, Point>(order.map(({ key }) => [key, [left(slots.get(key)!.column), tops[slots.get(key)!.level]]]))
+  // Without "Add route" nothing stands right of the last card or arrow: an arrow's room there is not kept whole.
+  const rightmost = () => Math.max(0, ...[...cards.values()].map(([x]) => x + cardWidth), ...lines.flatMap(({ points }) => points.map(([x]) => x)))
+
   return {
-    width: left(first + count - 1) + cardWidth + PLUS,
-    height: (tops.at(-1) ?? 0) + CARD_HEIGHT + PLUS,
+    width: hasAdd ? left(first + count - 1) + cardWidth + plus : rightmost(),
+    height: order.length === 0 && !hasAdd ? 0 : (tops.at(-1) ?? 0) + cardHeight + plus,
     cardWidth,
-    cards: new Map(order.map(({ key }) => [key, [left(slots.get(key)!.column), tops[slots.get(key)!.level]]])),
+    cards,
     lines,
-    add: [left(addColumn), 0],
+    add: hasAdd ? [left(addColumn), 0] : null,
   }
 }
 
 /** One route a row, set in under what it reads first: for a narrow screen. */
-function tree(order: DraftRoute[], needsOf: NeedsOf, avail: number): RouteLayout {
+function tree(order: DraftRoute[], needsOf: NeedsOf, avail: number, { cardHeight, hasAdd }: ChartSizes): RouteLayout {
   const levels = new Map<number, number>()
   for (const route of order) levels.set(route.key, Math.max(-1, ...needsOf(route).map((key) => levels.get(key)!)) + 1)
   const deepest = Math.max(0, ...levels.values()) * TREE_INDENT
   const joins = order.filter((route) => needsOf(route).length > 1)
-  const margin = joins.length > 0 ? PLUS + joins.length * TRACK : PLUS
+  // Between the cards and the first arrow that goes round them; it has the plus in it.
+  const gap = hasAdd ? PLUS : TRACK
+  const margin = joins.length > 0 ? gap + (joins.length - (hasAdd ? 0 : 1)) * TRACK : hasAdd ? PLUS : 0
   const cardWidth = Math.max(MIN_CARD, Math.min(TREE_CARD, avail - deepest - margin))
   const right = deepest + cardWidth
-  const cards = new Map<number, Point>(order.map(({ key }, i) => [key, [levels.get(key)! * TREE_INDENT, i * TREE_ROW]]))
+  const row = cardHeight + TREE_GAP
+  const cards = new Map<number, Point>(order.map(({ key }, i) => [key, [levels.get(key)! * TREE_INDENT, i * row]]))
 
   const lines = order.flatMap((route) => {
     // The nearest one above has only its own branches in between, so a line down its left side is free.
     // The others go round the cards on the right.
     const needs = needsOf(route).toSorted((a, b) => cards.get(b)![1] - cards.get(a)![1])
     const [toX, toY] = cards.get(route.key)!
-    const y = toY + CARD_HEIGHT / 2
+    const y = toY + cardHeight / 2
     return needs.map((from, i) => {
       const [x, top] = cards.get(from)!
       const down = x + TREE_INDENT / 2
-      const round = right + PLUS + joins.indexOf(route) * TRACK
+      const round = right + gap + joins.indexOf(route) * TRACK
       const points: Point[] = i === 0
-        ? [[down, top + CARD_HEIGHT], [down, y], [toX - HEAD, y]]
-        : [[x + cardWidth, top + CARD_HEIGHT / 2], [round, top + CARD_HEIGHT / 2], [round, y], [toX + cardWidth + HEAD, y]]
+        ? [[down, top + cardHeight], [down, y], [toX - HEAD, y]]
+        : [[x + cardWidth, top + cardHeight / 2], [round, top + cardHeight / 2], [round, y], [toX + cardWidth + HEAD, y]]
       return { from, to: route.key, points }
     })
   })
-  const last = order.length * TREE_ROW
-  return { width: right + margin, height: last + CARD_HEIGHT, cardWidth, cards, lines, add: [0, last] }
+  const last = order.length * row
+  const height = hasAdd ? last + cardHeight : Math.max(0, last - TREE_GAP)
+  const width = order.length === 0 && !hasAdd ? 0 : right + margin
+  return { width, height, cardWidth, cards, lines, add: hasAdd ? [0, last] : null }
 }
 
 /** Places the routes in a chart `avail` pixels wide; with too many side by side it gets wider. */
-export function layOut(draft: DraftRoute[], avail: number, isTree: boolean): RouteLayout {
+export function layOut(draft: DraftRoute[], avail: number, isTree: boolean, sizes: ChartSizes = EDITOR_SIZES): RouteLayout {
   const order = storyOrder(draft)
   const needs = new Map(order.map(({ key }) => [key, nearest(draft, key)]))
-  return (isTree ? tree : flowchart)(order, ({ key }) => needs.get(key)!, avail)
+  return (isTree ? tree : flowchart)(order, ({ key }) => needs.get(key)!, avail, sizes)
 }
 
 const CORNER = 6

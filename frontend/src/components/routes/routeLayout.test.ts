@@ -1,4 +1,4 @@
-import { CARD_HEIGHT, layOut, linePath, type Point, type RouteLayout } from './routeLayout'
+import { EDITOR_SIZES, layOut, linePath, MAP_SIZES, type Point, type RouteLayout } from './routeLayout'
 import { makeDraft, type DraftRoute } from './routesDraft'
 
 const story = (...routes: [string, ...string[]][]): DraftRoute[] =>
@@ -35,27 +35,30 @@ const MODES = [
   { name: 'tree', avail: 320, isTree: true },
 ]
 
+const SIZES = [{ of: 'editor', sizes: EDITOR_SIZES }, { of: 'map', sizes: MAP_SIZES }]
+
 const cards = (layout: RouteLayout) => [...layout.cards].map(([key, [x, y]]) => ({ key, x, y }))
 /** Whether the straight line between two points runs through a card, its border not counted. */
-const crosses = (a: Point, b: Point, card: { x: number; y: number }, width: number) =>
+const crosses = (a: Point, b: Point, card: { x: number; y: number }, width: number, height: number) =>
   Math.max(a[0], b[0]) > card.x && Math.min(a[0], b[0]) < card.x + width
-  && Math.max(a[1], b[1]) > card.y && Math.min(a[1], b[1]) < card.y + CARD_HEIGHT
+  && Math.max(a[1], b[1]) > card.y && Math.min(a[1], b[1]) < card.y + height
 
-describe.each(MODES)('$name', ({ avail, isTree }) => {
+describe.each(SIZES.flatMap((size) => MODES.map((mode) => ({ ...mode, ...size }))))('$of $name', ({ avail, isTree, sizes }) => {
   describe.each(Object.entries(STORIES))('%s', (_, draft) => {
-    const layout = layOut(draft, avail, isTree)
+    const layout = layOut(draft, avail, isTree, sizes)
 
-    test('every route and Add route have a place of their own inside the chart', () => {
+    test('every route, and Add route where there is one, have a place of their own inside the chart', () => {
       expect(layout.cards.size).toBe(draft.length)
-      const places = [...cards(layout), { key: -1, x: layout.add[0], y: layout.add[1] }]
+      expect(layout.add === null).toBe(!sizes.hasAdd)
+      const places = [...cards(layout), ...(layout.add ? [{ key: -1, x: layout.add[0], y: layout.add[1] }] : [])]
       for (const place of places) {
         expect(place.x, String(place.key)).toBeGreaterThanOrEqual(0)
         expect(place.x + layout.cardWidth).toBeLessThanOrEqual(layout.width)
         expect(place.y).toBeGreaterThanOrEqual(0)
-        expect(place.y + CARD_HEIGHT).toBeLessThanOrEqual(layout.height)
+        expect(place.y + sizes.cardHeight).toBeLessThanOrEqual(layout.height)
         for (const other of places) {
           if (other === place) continue
-          expect(Math.abs(place.x - other.x) >= layout.cardWidth || Math.abs(place.y - other.y) >= CARD_HEIGHT, `${place.key} on ${other.key}`).toBe(true)
+          expect(Math.abs(place.x - other.x) >= layout.cardWidth || Math.abs(place.y - other.y) >= sizes.cardHeight, `${place.key} on ${other.key}`).toBe(true)
         }
       }
     })
@@ -67,13 +70,29 @@ describe.each(MODES)('$name', ({ avail, isTree }) => {
           const [a, b] = [points[i - 1], points[i]]
           expect(a[0] === b[0] || a[1] === b[1], 'only straight lines and right angles').toBe(true)
           for (const card of cards(layout)) {
-            expect(crosses(a, b, card, layout.cardWidth), `${from} to ${to} through ${card.key}`).toBe(false)
+            expect(crosses(a, b, card, layout.cardWidth, sizes.cardHeight), `${from} to ${to} through ${card.key}`).toBe(false)
           }
         }
+        for (const [x] of points) expect(x, 'an arrow stays inside the chart').toBeLessThanOrEqual(layout.width)
         expect(layout.cards.get(to)![1], 'the arrow points down').toBeGreaterThan(layout.cards.get(from)![1])
       }
     })
   })
+})
+
+test.each(MODES)('without Add route the $name ends at its last card and its rightmost card or arrow', ({ avail, isTree }) => {
+  for (const [name, draft] of Object.entries(STORIES)) {
+    const layout = layOut(draft, avail, isTree, MAP_SIZES)
+    const bottom = Math.max(0, ...cards(layout).map((card) => card.y + MAP_SIZES.cardHeight))
+    const right = Math.max(0, ...cards(layout).map((card) => card.x + layout.cardWidth), ...layout.lines.flatMap((line) => line.points.map(([x]) => x)))
+    expect(layout.height, name).toBe(bottom)
+    expect(layout.width, name).toBe(right)
+  }
+})
+
+test('the map has wider cards, closer rows and no room for a plus', () => {
+  const layout = layOut(story(['A'], ['B', 'A']), 1200, false, MAP_SIZES)
+  expect(layout).toMatchObject({ cardWidth: 184, width: 184, height: 66 + 28 + 66 })
 })
 
 test('the branches of D.C.5 fit beside the panel at 1280 px and at 1440 px, the common route over their middle', () => {

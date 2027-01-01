@@ -1,10 +1,11 @@
 import { Plus } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, type JSX, type ReactNode, type Ref } from 'react'
+import { useEffect, useMemo, useRef, type JSX, type ReactNode, type Ref } from 'react'
 import type { FileOut } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { WaitBars } from '../common/WaitBars'
-import { CARD_HEIGHT, layOut, linePath, type Point } from './routeLayout'
+import { RouteArrows } from './RouteArrows'
+import { CARD_LOOK, EDITOR_SIZES, layOut, type Point } from './routeLayout'
 import { countText, linesText, NOT_IN_A_ROUTE, routeLabel, scriptsText } from './routeText'
 import { above, unrouted, type DraftRoute } from './routesDraft'
 
@@ -31,14 +32,7 @@ export interface RouteChartProps {
   className?: string
 }
 
-/** The selected one's border is a pixel wider, so its padding is a pixel less. */
-const CARD_LOOK = {
-  selected: 'border-2 border-indigo bg-indigo-tint',
-  earlier: 'border border-indigo bg-paper',
-  other: 'border border-rule bg-paper hover:border-indigo-line',
-}
-
-const at = ([left, top]: Point, width: number) => ({ left, top, width, height: CARD_HEIGHT })
+const at = ([left, top]: Point, width: number) => ({ left, top, width, height: EDITOR_SIZES.cardHeight })
 
 function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, buttonRef }: {
   route: DraftRoute
@@ -91,12 +85,10 @@ function RouteCard({ route, lines, place, width, state, onSelect, onAddAfter, bu
 
 /** The scripts in no route, then the routes as a flowchart in story order. */
 export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRef, tools, isLocked, width, isTree, isLoading, className = '' }: RouteChartProps): JSX.Element {
-  const id = useId()
   const linesOf = useMemo(() => new Map(files.map((file) => [file.id, file.lines])), [files])
   const chart = useMemo(() => layOut(draft, width, isTree), [draft, width, isTree])
   const earlier = useMemo(() => (selected === null ? new Set<number>() : above(draft, selected)), [draft, selected])
   const isRead = (key: number) => key === selected || earlier.has(key)
-  const lines = chart.lines.map((line) => ({ ...line, isOn: isRead(line.from) && isRead(line.to) }))
   const byKey = new Map(draft.map((route) => [route.key, route]))
   const rest = countText(unrouted(draft, files))
   const isRestSelected = selected === null && !isLoading
@@ -120,23 +112,7 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
       <ScrollRegion label="Flowchart" className="flex flex-auto overflow-x-auto p-5 max-[720px]:p-4">
         {isLoading ? <WaitBars rows={5} className="flex-1" /> : (
           <div inert={isLocked} className="relative m-auto shrink-0" style={{ width: chart.width, height: chart.height }}>
-            <svg aria-hidden="true" width={chart.width} height={chart.height} className="pointer-events-none absolute inset-0 overflow-visible">
-              {[false, true].map((isOn) => (
-                <marker key={String(isOn)} id={`${id}-${isOn}`} viewBox="0 0 6 8" refX="1" refY="4" markerWidth="6" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
-                  <path d="M0 0L6 4L0 8Z" className={isOn ? 'fill-indigo' : 'fill-step'} />
-                </marker>
-              ))}
-              {lines.toSorted((a, b) => Number(a.isOn) - Number(b.isOn)).map(({ from, to, points, isOn }) => (
-                <path
-                  key={`${from}-${to}`}
-                  d={linePath(points)}
-                  fill="none"
-                  strokeWidth={isOn ? 2 : 1.5}
-                  markerEnd={`url(#${id}-${isOn})`}
-                  className={isOn ? 'stroke-indigo' : 'stroke-step'}
-                />
-              ))}
-            </svg>
+            <RouteArrows chart={chart} isRead={isRead} />
             <ul>
               {[...chart.cards].map(([key, place]) => {
                 const route = byKey.get(key)!
@@ -155,14 +131,16 @@ export function RouteChart({ draft, files, selected, onSelect, onAdd, selectedRe
                 )
               })}
             </ul>
-            <button
-              type="button"
-              onClick={() => onAdd(null)}
-              style={at(chart.add, chart.cardWidth)}
-              className="absolute rounded-card border border-dashed border-step text-body text-muted hover:border-indigo hover:text-indigo"
-            >
-              Add route
-            </button>
+            {chart.add && (
+              <button
+                type="button"
+                onClick={() => onAdd(null)}
+                style={at(chart.add, chart.cardWidth)}
+                className="absolute rounded-card border border-dashed border-step text-body text-muted hover:border-indigo hover:text-indigo"
+              >
+                Add route
+              </button>
+            )}
           </div>
         )}
       </ScrollRegion>
