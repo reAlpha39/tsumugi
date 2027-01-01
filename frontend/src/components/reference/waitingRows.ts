@@ -3,7 +3,7 @@ import type { AuditProposal, ContextProposal, GlossaryProposal, Proposal, Propos
 import { auditPill, buildAuditRows, waitingReason } from './auditRows'
 import { buildCharacterRows, characterPill, linesLabel, proposedName, titleOf, type CharacterRow } from './characterRows'
 import { buildGlossaryRows, rowPill, type GlossaryRow } from './glossaryRows'
-import { agentNote, objection } from './notes'
+import { agentNote, objection, ownWords } from './notes'
 import type { TabKey } from './referenceUrl'
 import type { PillTone } from './RefPill'
 import { plural } from './runLine'
@@ -71,12 +71,13 @@ async function characterRows(slug: string, glossary: Promise<GlossaryProposal[]>
 function guideRow(proposal: ContextProposal | StyleGuideProposal): WaitingRow {
   const { payload } = proposal
   const rule = 'rules' in payload ? payload.rules?.[0] : undefined // rules first: a rolled-back addition keeps an old text
+  const first = rule?.replace(/^- /, '') ?? (payload.text ?? '').trim().split('\n', 1)[0]
   return {
     id: `p${proposal.id}`,
     item: null,
     japanese: '',
     english: proposal.kind === 'context' ? 'Context' : 'Style guide',
-    why: whyOf(proposal) || (rule?.replace(/^- /, '') ?? (payload.text ?? '').trim().split('\n', 1)[0]),
+    why: whyOf(proposal, ownWords(proposal.note) || first || agentNote(proposal.note)),
     pill: proposal.status === 'flagged' ? { label: 'Flagged', tone: 'crimson' } : { label: 'Proposed', tone: 'ochre' },
   }
 }

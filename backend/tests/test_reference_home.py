@@ -79,6 +79,19 @@ def test_a_source_written_without_brackets_stays():
     assert agent_note(None) == ""
 
 
+@pytest.mark.parametrize("sentence", APP_SENTENCES)
+def test_a_note_that_is_only_an_app_sentence_gives_what_stands_inside(sentence):
+    assert agent_note(sentence) == sentence[1:-1]
+
+
+@pytest.mark.parametrize("note, why", [
+    ("(Accepted by the judge: Same (both lines).)", "Accepted by the judge: Same (both lines)."),
+    ("(Answered by b: a refused (twice).) (Accepted by the judge: Fine.)", "Answered by b: a refused (twice)."),
+])
+def test_with_nothing_of_its_own_a_note_gives_its_first_sentence(note, why):
+    assert agent_note(note) == why
+
+
 def test_a_term_opens_the_page_its_entry_is_on_now(db, run):
     place, person = _entry(db, "星見台", "Hoshimidai"), _entry(db, "澪ちゃん", "Mio-chan", category="person")
     _accepted(db, run, "glossary", "星見台", english="Star Hill", category="place")
@@ -200,6 +213,8 @@ def test_the_same_person_needs_both_to_still_hold_their_names(db, run, ids, name
     ("", {"rules": ["- Keep honorifics.", "- Short lines."]}, "Keep honorifics."),
     ("", {"text": "A school story.\nSet in spring."}, "A school story."),
     ("", {}, ""),
+    ("(Answered with the fallback.)", {"rules": ["- Keep honorifics."]}, "Keep honorifics."),
+    ("(Answered with the fallback.)", {}, "Answered with the fallback."),
 ])
 def test_the_guide_is_always_there(db, run, kind, english, note, payload, why):
     proposal = _accepted(db, run, kind, kind, note=note, **payload)

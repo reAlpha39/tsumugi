@@ -20,6 +20,17 @@ describe('agentNote', () => {
     expect(agentNote('English from character 澪 (Accepted by the judge: Fine.)')).toBe('English from character 澪')
     expect(agentNote(null)).toBe('')
   })
+
+  test.each(APP_SENTENCES)('a note that is only %s gives what stands inside', (sentence) => {
+    expect(agentNote(sentence)).toBe(sentence.slice(1, -1))
+  })
+
+  test.each([
+    ['(Accepted by the judge: Same (both lines).)', 'Accepted by the judge: Same (both lines).'],
+    ['(Answered by b: a refused (twice).) (Accepted by the judge: Fine.)', 'Answered by b: a refused (twice).'],
+  ])('with nothing of its own, %s gives its first sentence', (stored, text) => {
+    expect(agentNote(stored)).toBe(text)
+  })
 })
 
 describe('objection', () => {
@@ -39,6 +50,8 @@ describe('objection', () => {
     ['(Flagged by the judge: Two (or three) renderings.) (Answered by b: a refused it.)', 'Two (or three) renderings.'],
     ['(Flagged by the judge: Same name.) (澪 answers 3 of 4 calls)', 'Same name.'],
     ['Seen twice.', ''],
+    ['(Flagged by the judge: )', ''],
+    ['(Flagged by the judge: ) (Answered with the fallback.)', ''],
     [null, ''],
   ])('without a verdict reads the note %j', (stored, text) => {
     expect(objection({ note: stored, payload: {} })).toBe(text)

@@ -120,6 +120,17 @@ describe('a row of each kind', () => {
     ])
   })
 
+  test('a sentence of the app gives way to the first rule of a style guide proposal, and stands when there is none', async () => {
+    const note = '(Answered with the fallback.)'
+    serveWaiting({
+      proposals: [
+        styleGuideProposal(1, { note, payload: { rules: ['- Keep honorifics.'], sample_line_ids: [] } }),
+        styleGuideProposal(2, { note, payload: { text: '', sample_line_ids: [] } }),
+      ],
+    })
+    expect((await read('style-guide')).map((r) => r.why)).toEqual(['Keep honorifics.', 'Answered with the fallback.'])
+  })
+
   test('a Context proposal shows the first line of its text and stands first, as on its page', async () => {
     const payload = { text: 'A romance by the sea.\nIt is summer.', replaces: '', sample_line_ids: [] }
     serveWaiting({ proposals: [styleGuideProposal(1), contextProposal(2, { payload })] })

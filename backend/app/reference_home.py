@@ -47,19 +47,28 @@ def _read_held(db: Session) -> _Held:
     )
 
 
+def _own_words(note: str | None) -> str:
+    """The note up to the first sentence the app added."""
+    return _APP_SENTENCE.split(note or "", maxsplit=1)[0].strip()
+
+
 def agent_note(note: str | None) -> str:
-    """The agent's own words: the note up to the first sentence the app added."""
+    """The agent's own words; with none, what stands inside the brackets of the app's first sentence."""
     text = note or ""
-    added_by_app = _APP_SENTENCE.search(text)
-    return text[: added_by_app.start() if added_by_app else None].strip()
+    if (own := _own_words(text)) or (first := _APP_SENTENCE.search(text)) is None:
+        return own
+    inside = first.start() + 1
+    after = _APP_SENTENCE.search(text, inside)
+    return text[inside : after.start() if after else None].strip().removesuffix(")")
 
 
-def _why(proposal: Proposal) -> str:
-    """The Judge's reason when it added the row (the note ends in its sentence), else the agent's note."""
+def _why(proposal: Proposal, otherwise: str = "") -> str:
+    """The Judge's reason when it added the row (the note ends in its sentence), else the agent's own words,
+    else `otherwise`, else the app's sentence."""
     _, judge, tail = (proposal.note or "").rpartition(_JUDGE_OPENING)
     if judge and tail.endswith(")"):
         return (proposal.payload.get("judged") or {}).get("reason") or tail.removesuffix(")")
-    return agent_note(proposal.note)
+    return _own_words(proposal.note) or otherwise or agent_note(proposal.note)
 
 
 def _row(proposal: Proposal, page: str, item: str | None, japanese: str, english: str, why: str) -> dict:
@@ -101,7 +110,7 @@ def _guide(proposal: Proposal, held: _Held) -> dict:
     rules = payload.get("rules")
     first = rules[0].removeprefix("- ") if rules else next(iter((payload.get("text") or "").strip().splitlines()), "")
     english = "Context" if proposal.kind == CONTEXT_KIND else "Style guide"
-    return _row(proposal, "style-guide", None, "", english, _why(proposal) or first)
+    return _row(proposal, "style-guide", None, "", english, _why(proposal, first))
 
 
 _ROW_OF: dict[str, Callable[[Proposal, _Held], dict | None]] = {
