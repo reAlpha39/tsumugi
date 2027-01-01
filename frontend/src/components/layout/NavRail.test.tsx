@@ -7,7 +7,7 @@ import * as api from '../../services/api'
 import { job, project } from '../../test/factories'
 import { AssistantProvider } from '../assistant/AssistantProvider'
 import type { ChatState } from '../../types'
-import { NAV_COLLAPSED_KEY, NavRail } from './NavRail'
+import { NAV_COLLAPSED_KEY, NAV_REFERENCE_KEY, NavRail } from './NavRail'
 
 async function renderRail(ui: ReactElement) {
   let res: ReturnType<typeof render>
@@ -418,6 +418,29 @@ describe('NavRail assistant item', () => {
       }
     })
 
+    test('the arrow of the drawer folds the pages and leaves the dialog open', async () => {
+      await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      const drawer = screen.getByRole('dialog', { name: 'Project navigation' })
+      const arrow = within(drawer).getByRole('button', { name: 'Reference pages' })
+      expect(arrow).toHaveAttribute('title', 'Hide Reference pages')
+      await userEvent.click(arrow)
+      expect(drawer).toBeInTheDocument()
+      expect(arrow).toHaveAttribute('aria-expanded', 'false')
+      expect(arrow).toHaveAttribute('title', 'Show Reference pages')
+      expect(screen.queryByRole('group', { name: 'Reference pages' })).toBeNull() // the sidebar's too: one state
+    })
+
+    test('folded on a page, the drawer opens with the focus on Reference', async () => {
+      localStorage.setItem(NAV_REFERENCE_KEY, 'true')
+      await renderRail(<MemoryRouter initialEntries={['/p/s/reference?tab=routes']}><NavRail slug="s" project={project()} /></MemoryRouter>)
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      const link = within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('link', { name: /^Reference/ })
+      expect(link).toHaveAttribute('aria-current', 'true')
+      expect(link).toHaveClass('bg-indigo-tint')
+      expect(link).toHaveFocus()
+    })
+
     test('the top bar names the project and the rail hides on a phone', async () => {
       await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
       expect(screen.getByRole('navigation', { name: 'Project' })).toHaveClass('max-[720px]:hidden')
@@ -463,5 +486,84 @@ describe('NavRail collapse', () => {
     expect(nav).not.toHaveAttribute('data-rail-collapsed')
     await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(nav).toHaveAttribute('data-rail-collapsed')
+  })
+})
+
+describe('the Reference group', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+  })
+
+  const WAITS = { glossary: 4, characters: 2, style_guide: 0, audit: 7 }
+  const show = (path: string) => renderRail(<MemoryRouter initialEntries={[path]}><NavRail slug="s" project={{ ...project(), reference_waiting: WAITS }} /></MemoryRouter>)
+  const arrow = () => screen.getByRole('button', { name: 'Reference pages' })
+  const marks = () => screen.getAllByRole('link').filter((a) => a.hasAttribute('aria-current')).map((a) => [a.textContent, a.getAttribute('aria-current')])
+
+  test('the arrow folds the pages away, shows their sum, and remembers it', async () => {
+    const { unmount } = await show('/p/s/lines')
+    expect(arrow()).toHaveAttribute('aria-expanded', 'true')
+    expect(arrow()).toHaveAttribute('title', 'Hide Reference pages')
+    expect(arrow()).toHaveClass('hidden', 'wide:flex') // no room beside the icons
+    expect(screen.getByRole('link', { name: 'Reference' })).toBeInTheDocument() // no number while its pages show theirs
+    await userEvent.click(arrow())
+    expect(arrow()).toHaveAttribute('aria-expanded', 'false')
+    expect(arrow()).toHaveAttribute('title', 'Show Reference pages')
+    expect(screen.queryByRole('link', { name: /^Glossary/ })).toBeNull()
+    expect(screen.getByRole('link', { name: /^Reference\s*13$/ })).toBeInTheDocument()
+    expect(localStorage.getItem(NAV_REFERENCE_KEY)).toBe('true')
+    unmount()
+    await show('/p/s/reference?tab=glossary') // opening a page does not unfold it
+    expect(screen.queryByRole('group', { name: 'Reference pages' })).toBeNull()
+    await userEvent.click(arrow())
+    expect(screen.getByRole('group', { name: 'Reference pages' })).toBeInTheDocument()
+    expect(localStorage.getItem(NAV_REFERENCE_KEY)).toBeNull()
+  })
+
+  test.each([
+    ['/p/s/reference', false, [['Reference', 'page']]],
+    ['/p/s/reference?tab=routes', false, [['Routes', 'page']]],
+    ['/p/s/reference', true, [['Reference13', 'page']]],
+    ['/p/s/reference?tab=routes', true, [['Reference13', 'true']]],
+  ])('at %s, folded %s, one item is marked', async (path, folded, expected) => {
+    if (folded) localStorage.setItem(NAV_REFERENCE_KEY, 'true')
+    await show(path)
+    expect(marks()).toEqual(expected)
+  })
+
+  test('folding on a page keeps the page and the name in the browser tab', async () => {
+    await show('/p/s/reference?tab=routes')
+    await userEvent.click(arrow())
+    expect(document.title).toBe('Routes · Sample')
+    expect(marks()).toEqual([['Reference13', 'true']])
+    expect(screen.getByRole('link', { name: /^Reference/ })).toHaveClass('bg-indigo-tint')
+  })
+
+  test('folding brings Reference into view, and so does starting folded', async () => {
+    const shown: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.getAttribute('title') ?? '') }
+    try {
+      const { unmount } = await show('/p/s/reference?tab=routes')
+      await userEvent.click(arrow())
+      expect(shown).toEqual(['Routes', 'Reference'])
+      unmount()
+      shown.length = 0
+      await show('/p/s/reference?tab=routes')
+      expect(shown).toEqual(['Reference'])
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  test('a storage that throws still folds', async () => {
+    const blocked = () => { throw new Error('blocked') }
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((name) => vi.spyOn(Storage.prototype, name).mockImplementation(blocked))
+    try {
+      await show('/p/s/lines')
+      await userEvent.click(arrow())
+      expect(screen.queryByRole('group', { name: 'Reference pages' })).toBeNull()
+    } finally {
+      spies.forEach((spy) => spy.mockRestore())
+    }
   })
 })
