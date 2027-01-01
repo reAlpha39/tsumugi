@@ -414,10 +414,25 @@ def test_a_line_with_fewer_hearts_than_its_japanese_is_a_warning(source, text, m
 @pytest.mark.parametrize(("source", "text"), [
     ("「あ❤」", '"Ah♥"'),  # any heart counts
     ("「あ❤」", '"Ah❤❤"'),
+    ("「あ❤\ufe0f」", '"Ah❤"'),  # the same heart with and without its variation selector
     ("「あ」", '"Ah"'),
 ])
 def test_a_line_that_keeps_its_hearts_has_no_issue(source, text):
     assert run_qc(source, text, SAMPLE_CONFIG, []) == []
+
+
+@pytest.mark.parametrize("source", [
+    "あっ\n;だめ♥\nいや",  # a comment inside the message
+    '@voice storage="♥"\nあっ',
+    "心《♥》だ",  # a reading, which the prompt says to leave out
+])
+def test_a_heart_the_player_does_not_read_in_the_text_is_not_asked_for(source):
+    assert "MISSING_HEART" not in [i.rule for i in run_qc(source, "Ah, no", SAMPLE_CONFIG, [])]
+    assert "MISSING_HEART" in [i.rule for i in run_qc(f"{source}♥", "Ah, no", SAMPLE_CONFIG, [])]
+
+
+def test_an_unparseable_source_has_only_its_own_issue():
+    assert [i.rule for i in run_qc("あっ♥[broken", "Ah", SAMPLE_CONFIG, [])] == ["TAG_PRESERVATION"]
 
 
 def test_a_heart_the_game_cannot_store_is_not_asked_for():

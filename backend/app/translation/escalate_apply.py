@@ -156,7 +156,7 @@ def apply_escalate(
     # failing QC must also clear one, since "Too long for box" has the same id whatever the length.
     only_no_new = bool(line.flags) or not old
     added = _minus(new, old)
-    if not (issue_ids(new) <= issue_ids(old) if only_no_new else is_progress(old, new)):
+    if not (is_progress(old, new) or (only_no_new and issue_ids(new) <= issue_ids(old))):
         if added:
             reason = f"it would add {', '.join(qc_label(i) for i in added)}"
         else:

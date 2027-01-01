@@ -438,3 +438,18 @@ def test_escalate_apply_held_you_line_is_clean(ctx_with_lines):
 
         assert outcome.action == "rewrote"
         assert line.translation == '"In your room."' and line.qc_status == "clean"
+
+
+@pytest.mark.parametrize("flags", [(), ALL_FLAGS])
+def test_a_rewrite_that_clears_the_last_error_may_lose_a_heart(ctx_with_lines, flags):
+    """Refused, the line would stay Japanese in the game."""
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        db.get(Line, lines[0].id).source_raw += "♥"
+        line, job = _prepare(db, lines, flags=flags, translation="Shirou, get down!♥")  # its voice tag is missing
+        assert line.qc_status == "error"
+
+        outcome = _apply(db, line, job, _reply("rewrite", "[[T0]]Shirou, get down!"))
+
+        assert (outcome.action, line.translation) == ("rewrote", SEL)
+        assert [i["rule"] for i in line.qc_issues] == ["MISSING_HEART"]

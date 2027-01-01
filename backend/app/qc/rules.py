@@ -137,10 +137,14 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
     ]
 
 
-def _heart_issues(source_raw: str, translation: str, env: QcEnv, line_type: str) -> list[Issue]:
+def _heart_issues(source_raw: str, translation: str, config: ParserConfig, env: QcEnv, line_type: str) -> list[Issue]:
     """Fewer hearts in the English than in the Japanese, any heart counting as one. Not where the build would refuse a
-    heart or leave it out: putting it back would only bring another issue."""
-    want, got = (HEART.findall(visible_text(text)) for text in (source_raw, translation))
+    heart or leave it out: no translation could clear the issue. The Japanese is read as the prompts show it, so a heart
+    in a comment, a command or a reading is not asked for."""
+    if not HEART.search(source_raw):
+        return []
+    want = HEART.findall(glossary_source(source_raw, config) or "")
+    got = HEART.findall(visible_text(translation))
     if len(got) >= len(want):
         return []
     if env.overflow_stops_game:  # NScripter2: `english.message` writes hearts, `english.answer` leaves them out
@@ -215,7 +219,7 @@ def run_qc(
             )
 
     if MISSING_HEART not in ignored:
-        issues += _heart_issues(source_raw, translation, env, line_type)
+        issues += _heart_issues(source_raw, translation, config, env, line_type)
 
     width, rows = box_for(env.chars_per_line, env.lines_per_box, config.bgi_default_font_size, font_size)
     if env.cp932 and ENCODING not in ignored:
