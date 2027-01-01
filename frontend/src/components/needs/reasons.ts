@@ -12,6 +12,7 @@ export function reasonTone(label: string): ReasonTone {
     label === 'Sent back' ||
     label === 'Japanese left' ||
     label === 'Punctuation' ||
+    label === 'Missing symbol' ||
     label === 'Too long for box' ||
     label === 'Glossary'
   ) {

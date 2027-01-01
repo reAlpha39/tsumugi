@@ -239,6 +239,23 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - AdvHD: **a save made before a new Install can load in the wrong place.** A save keeps its place as a byte offset into the script, and a patch that changes text lengths moves everything after it. Measured on `tengoku-no-vinea` 2026-12-25: 5 of 8 old saves point inside an instruction of the new patch; what the game does with such a save was not tried. Patches written by VNTextPatch had the same limit. After an Install, do not rely on an old save; after an Uninstall, saves made with the original game fit again.
 - AdvHD: **a patch built before this change can still read "Up to date"** on the Patch page when nothing in the project changed since, although a new Build changes it. The page compares what a build takes from the project, not how the build writes it. A patch already in `build/` from before this change still has its damage inside, and Install takes it: on every AdvHD project, Build again before Install.
 
+## Lost hearts (2027-01-01)
+
+- Code puts hearts back (`put_hearts` in `app/qc/repair.py`) only where their place is certain: they all end the Japanese, or both languages hold the same number of sentences. A line that kept some of its hearts, one with an engine code inside its English (a font the heart may need), and one whose sentences do not match are left to the model.
+- A full stop ends an English sentence only before a capital. So "Ah... So good" counts as two, and when that makes the numbers match by chance a heart lands one sentence off. Measured on 694 real lines of three games: 2 of them. QC does not see it, because it only counts.
+- A heart stays out when it would bring another issue, such as a second row in a box of one; the line then keeps the Missing symbol warning. A line already over its box may get one more row, because QC reports the overflow once.
+- Older lines are repaired when a run reaches Auto-fix, not by Re-check QC itself, and only drafted ones. Review's restore puts an earlier text back as it was, without its lost hearts.
+- A copy of a repeated scene gets the heart its first copy lacks. A first copy that a person reviewed or approved keeps its own text, so the two may differ by a heart.
+- A repair of an older line is a new revision. So Re-review cannot restore the text from before a Fluency rewrite it had not read yet (a run stopped before this change and continued after it), Auto-fix may once more propose a shortening Review had rejected, and a flagged line Escalate had answered is asked once more.
+- The place at a closing mark is simple: a heart goes inside the last `"` or `)` of the English, also for a smiley or a closing "(gasp)".
+- The QC rule counts hearts and does not look at their place: a line with as many hearts as its Japanese passes wherever they stand. Only `❤ ♥ ♡` count; other marks a model may drop (`♪`, `☆`, `💕`, `❣`) are not checked.
+- A line carries one Missing symbol issue however many are gone. So an Auto-fix answer that puts back only some of them is not applied, unless it also clears another issue, and a rewrite that clears another issue may drop further hearts of a line that already has the warning.
+- A rewrite that clears a line's last error is taken even when it loses a heart, because a line with an error stays Japanese in the game. The line keeps the warning.
+- The rule is silent where the build could not write a heart: an answer of a choice in an NScripter2 game, and a game whose text is checked against Shift-JIS and whose own symbols hold no heart. An AdvHD project imported before 2026-12-26 is such a game until it is imported again; that import then reports its lost hearts.
+- **Press Re-check QC before the next run of a project from before this rule.** Until then a line that lost its heart reads as clean, and Fluency, Auto-fix and Escalate refuse a better wording of it when code cannot place the heart, because it "would add Missing symbol".
+- A line that a person reviewed or approved is marked and keeps its status, so it is not in Triage: a runner never rewrites it. Only accepted lines are sent back.
+- With the content guard on, such a line always counts as explicit (a heart is on the word list). If Auto-fix does not repair it, Escalate on Codex or agy makes no call and flags it "Blocked by prompt filter"; the note speaks of agy's filter even when it was the guard.
+
 ## Runner salvage
 
 - The quota gate lives for one pipeline run: a new run starts with no gate and meets the quota again on its first call to that runner.

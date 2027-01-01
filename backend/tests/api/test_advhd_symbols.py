@@ -58,6 +58,21 @@ def test_an_import_that_finds_the_heart_clears_the_refused_line_and_touches_no_o
         assert db.get(Project, slug).parser_config == {"advhd_reader": "utf16-3", "game_symbols": "❤"}
 
 
+def test_an_import_that_finds_the_heart_reports_the_lines_that_lost_theirs(client, db_for, tmp_path):
+    """Before the import QC could not ask for a heart the game was not known to hold."""
+    scene = _scene("「あっ❤」", "「おはよう」")
+    _, slug = _advhd_project(client, tmp_path, {NAME: scene})
+    _set(db_for, slug, 0, translation='"Ah"', status="accepted")
+    _set(db_for, slug, 1, translation='"Good、morning"', status="accepted")  # no heart: not checked again
+    with db_for(slug) as db:
+        db.get(Project, slug).parser_config = {"advhd_reader": "utf16-3"}
+        db.commit()
+
+    _reimport(client, tmp_path, slug, scene)
+
+    assert _lines(db_for, slug) == {0: ("drafted", "warning", ["MISSING_SYMBOL"]), 1: ("accepted", "clean", [])}
+
+
 def test_a_symbol_the_game_no_longer_uses_is_refused_again(client, db_for, tmp_path):
     """Otherwise the line reads clean and the Build refuses the whole patch."""
     _, slug = _advhd_project(client, tmp_path, {NAME: _scene("「おはよう」", "「あっ❤」")})

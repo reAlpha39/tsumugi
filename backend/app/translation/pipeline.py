@@ -22,7 +22,7 @@ from typing import Any, Literal, NamedTuple
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.qc.punctuation import with_dialogue_quotes
+from app.qc.repair import repaired
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.codex import NO_CODEX, CodexPathError, resolve_codex
@@ -55,6 +55,7 @@ from app.translation.autofix import (
     build_autofix_request,
     make_autofix_chunks,
     overflow_feedback,
+    repair_hearts,
     select_autofix_lines,
 )
 from app.translation.chunker import (
@@ -256,7 +257,9 @@ def _build_escalate_request(
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask_for_line(line, config, engine=db.query(Project.engine).scalar())), line.speaker_raw)  # raw LLM output
+    masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
+    line.qc_ignored = []  # what was dismissed on the old text says nothing about this one
+    text = repaired(db, line, unmask(reply.text, masked), config)  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id
@@ -264,7 +267,6 @@ def save_translation(
     line.translation = text
     line.status = "drafted"
     line.flags = [f for f in (line.flags or []) if f.get("stage") not in AGENT_FLAG_STAGES]
-    line.qc_ignored = []
     apply_qc(line, config)
     db.add(
         AiResponse(
@@ -2463,6 +2465,28 @@ def _report_copies(db: Session, job: Job, copied: Copied) -> None:
         job.log = [*job.log, {"line_ids": copied.missing, "error": NOT_COPIED}]  # one entry: Logs counts entries
 
 
+def _put_hearts_back(db: Session, job: Job) -> None:
+    """Repairs the lost hearts code can place. The lines count in the run's files like any other it worked on."""
+    answered = select(AiResponse.line_id).where(AiResponse.job_id == job.id)
+    before = set(db.scalars(answered))
+    lines = repair_hearts(db, job.scope, job.id)
+    if not lines:
+        return
+    new = Counter(line.file_id for line in lines if line.id not in before)
+    paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(new)).all())
+    files = dict(job.summary.get("files", {}))
+    for file_id, count in new.items():
+        total = files.get(paths[file_id], 0)
+        if job.summary.get("continue_from") == "autofix":  # it counted its lines when it first started, maybe these too
+            done = db.query(func.count(Line.id)).filter(Line.file_id == file_id, Line.id.in_(answered)).scalar()
+            files[paths[file_id]] = max(total, done)
+        else:
+            files[paths[file_id]] = total + count
+    job.summary = {**job.summary, "files": files}
+    record(db, job.id, "qc", "qc", f"Put the lost hearts back in {len(lines)} {'line' if len(lines) == 1 else 'lines'}",
+           line_ids=[line.id for line in lines])
+
+
 def _finish_pipeline(
     db: Session,
     job: Job,
@@ -2798,7 +2822,10 @@ def run_pipeline(
                 return
 
         with ctx.Session() as db:
-            job = db.get(Job, job_id)
+            job = _locked_job(db, job_id)  # a person's edit cannot land between reading a line and writing its hearts
+            if due("autofix") and job.status != "cancelled":
+                _put_hearts_back(db, job)
+            db.commit()
             autofix_lines = select_autofix_lines(db, job.scope)[0] if due("autofix") else []
 
         if autofix_lines or continue_from == "autofix":

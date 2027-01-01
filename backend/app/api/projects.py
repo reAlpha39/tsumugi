@@ -652,7 +652,8 @@ def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineA
     symbols_changed = symbols != new_symbols
 
     def state(line: Line, symbols: str) -> tuple:
-        refused = unstorable(line.translation, symbols) if symbols_changed else None
+        # Of the Japanese too: QC asks for a heart only where the game can store the one in the source.
+        refused = [unstorable(text, symbols) for text in (line.source_raw, line.translation)] if symbols_changed else None
         return (line.source_raw, line.font_size if sized else None, refused)
 
     old_state = {line.id: state(line, symbols) for line in translated}

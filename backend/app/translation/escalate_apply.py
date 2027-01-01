@@ -7,7 +7,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.qc.punctuation import with_dialogue_quotes
+from app.qc.repair import repaired
 from app.db.models import AiResponse, GlossaryEntry, Line, Project, Revision
 from app.glossary_forms import parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -119,7 +119,7 @@ def apply_escalate(
         if not reply.text.strip():
             return None
         masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
-        text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
+        text = repaired(db, line, unmask(reply.text, masked), config)
         if text == selected or reply.text in (selected, mask_translation(selected, masked)):
             action = "keep"  # nothing to rewrite
 
@@ -156,7 +156,7 @@ def apply_escalate(
     # failing QC must also clear one, since "Too long for box" has the same id whatever the length.
     only_no_new = bool(line.flags) or not old
     added = _minus(new, old)
-    if not (issue_ids(new) <= issue_ids(old) if only_no_new else is_progress(old, new)):
+    if not (is_progress(old, new) or (only_no_new and issue_ids(new) <= issue_ids(old))):
         if added:
             reason = f"it would add {', '.join(qc_label(i) for i in added)}"
         else:

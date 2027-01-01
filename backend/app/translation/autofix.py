@@ -8,7 +8,7 @@ from typing import Literal
 from sqlalchemy import bindparam
 from sqlalchemy.orm import Session
 
-from app.qc.punctuation import with_dialogue_quotes
+from app.qc.repair import repaired, with_hearts
 from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -16,7 +16,7 @@ from app.engines.kirikiri.tags import mask_for_line, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.address import line_issues
-from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label
+from app.qc.rules import BOX_OVERFLOW, MISSING_SYMBOL, TAG_PRESERVATION, apply_qc, qc_env, qc_label
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.earlier import restore_block, restores
 from app.translation.explicit import is_explicit
@@ -72,6 +72,29 @@ def select_autofix_lines(db: Session, scope: dict, *, retry_tried: bool = False)
     return lines, skipped
 
 
+def repair_hearts(db: Session, scope: dict, job_id: int | None) -> list[Line]:
+    """Puts hearts back into the drafted lines QC found without theirs, before a model is asked about them. Saved as a
+    rule's work, which needs no Re-review. Returns the lines changed. The caller commits."""
+    config = parser_config(db.query(Project).one())
+    env = qc_env(db)
+    changed: list[Line] = []
+    for line in select_autofix_lines(db, scope, retry_tried=True)[0]:
+        if all(issue["rule"] != MISSING_SYMBOL for issue in line.qc_issues or []):
+            continue
+        text = with_hearts(db, line, line.translation, config, env)
+        if text == line.translation:
+            continue
+        revision = Revision(line_id=line.id, stage="qc", author="rule", job_id=job_id, text=text)
+        db.add(revision)
+        db.flush()
+        line.translation = text
+        apply_qc(line, config, env=env)
+        db.add(AiResponse(line_id=line.id, job_id=job_id, stage="qc", author="rule", action="fixed",
+                          note="Put back the hearts of the Japanese", revision_id=revision.id))
+        changed.append(line)
+    return changed
+
+
 def make_autofix_chunks(db: Session, lines: list[Line], size: int) -> list[list[Line]]:
     """Calls packed across files, in file and line order: each line carries its own context, so a call needs no
     single scene. Lines the content guard would hold (their own text or the lines shown before them) are packed
@@ -105,8 +128,15 @@ def issue_ids(issues: list[dict]) -> Counter[tuple[str, str, str]]:
     return Counter(_issue_id(i) for i in issues)
 
 
+def _has_error(issues: list[dict]) -> bool:
+    return any(issue.get("severity") == "error" for issue in issues)
+
+
 def is_progress(old: list[dict], new: list[dict]) -> bool:
-    """True if the new issues are a strict sub-multiset of the old ones."""
+    """True if the new issues are a strict sub-multiset of the old ones. A lost heart does not count against a rewrite that
+    clears the last error: a line with an error stays Japanese in the game, one without a heart does not."""
+    if _has_error(old) and not _has_error(new):
+        new = [issue for issue in new if issue["rule"] != MISSING_SYMBOL]
     old_ids, new_ids = issue_ids(old), issue_ids(new)
     return new_ids <= old_ids and new_ids != old_ids
 
@@ -226,17 +256,22 @@ def _was_restored(db: Session, line: Line, candidate: str) -> bool:
     return any(r.candidate == candidate for r in restores(db, line))
 
 
+def _overflows_only(issues: list[dict]) -> bool:
+    """Too long and nothing else, a lost heart aside: shortening is what drops one."""
+    return {issue["rule"] for issue in issues} - {MISSING_SYMBOL} == {BOX_OVERFLOW}
+
+
 def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfig) -> dict | None:
     """Only an ordinary, overflow-only rejection earns another shortening attempt."""
     if reply.answered_by or reply.answered_with:
         return None
     old = line.qc_issues or []
-    if not old or any(issue["rule"] != BOX_OVERFLOW for issue in old):
+    if not _overflows_only(old):
         return None
     masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
+    text = repaired(db, line, unmask(reply.text, masked), config)
     new = [asdict(i) for i in line_issues(db, line, text, config, qc_env(db))]
-    if not new or any(issue["rule"] != BOX_OVERFLOW for issue in new) or is_progress(old, new):
+    if not _overflows_only(new) or is_progress(old, new):
         return None
     if _was_restored(db, line, text):
         return None
@@ -260,7 +295,7 @@ def apply_fix(
 ) -> FixOutcome:
     """Applies a fix candidate to a line if it makes strict progress; otherwise keeps the old text. The caller commits."""
     masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
-    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
+    text = repaired(db, line, unmask(reply.text, masked), config)
     env = qc_env(db)
     old_issues = line.qc_issues or []
     new_issues_raw = line_issues(db, line, text, config, env)

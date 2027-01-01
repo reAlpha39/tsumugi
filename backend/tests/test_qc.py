@@ -348,6 +348,7 @@ def test_qc_label_mapping():
     assert qc_label({"rule": "RESIDUAL_JAPANESE", "message": "Japanese text left: あ"}) == "Japanese left"
     assert qc_label({"rule": "JP_PUNCTUATION", "message": "Non-ASCII punctuation: 。"}) == "Punctuation"
     assert qc_label({"rule": "BOX_OVERFLOW", "message": "Wraps to 4 lines, the box holds 3"}) == "Too long for box"
+    assert qc_label({"rule": "MISSING_SYMBOL", "message": "Missing ❤: 2 in the Japanese, 1 in the English"}) == "Missing symbol"
     assert qc_label({"rule": "GLOSSARY_CONSISTENCY", "message": "Glossary: 秤事 should be Hakarigoto"}) == "Glossary"
     assert qc_label({"rule": "EMPTY_TRANSLATION", "message": "Translation is empty"}) == "Empty translation"
     assert qc_label({"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]'}) == "Missing voice tag"
@@ -396,8 +397,54 @@ def test_an_encoding_issue_can_be_ignored_and_a_unicode_game_has_none():
 def test_a_symbol_of_the_games_own_text_has_no_encoding_issue():
     env = QcEnv(cp932=True, symbols="❤")
     assert run_qc("「あ❤」", '"Ah♥"', SAMPLE_CONFIG, [], env=env) == []
-    assert [i.message for i in run_qc("「あ❤」", '"Ah☃"', SAMPLE_CONFIG, [], env=env)] == [
+    assert [i.message for i in run_qc("「あ❤」", '"Ah❤☃"', SAMPLE_CONFIG, [], env=env)] == [
         "The game's text encoding cannot store: ☃"]
+
+
+@pytest.mark.parametrize(("source", "text", "message"), [
+    ("「あ……❤」", '"Ah..."', "Missing ❤: 1 in the Japanese, 0 in the English"),
+    ("「あ❤　あぁ❤❤」", '"Ah! Aah❤"', "Missing ❤: 3 in the Japanese, 1 in the English"),
+    ("「あ♥」", '"Ah"', "Missing ♥: 1 in the Japanese, 0 in the English"),  # names the heart the game writes
+])
+def test_a_line_with_fewer_hearts_than_its_japanese_is_a_warning(source, text, message):
+    assert run_qc(source, text, SAMPLE_CONFIG, []) == [Issue("MISSING_SYMBOL", message, "warning")]
+    assert run_qc(source, text, SAMPLE_CONFIG, ["MISSING_SYMBOL"]) == []
+
+
+@pytest.mark.parametrize(("source", "text"), [
+    ("「あ❤」", '"Ah♥"'),  # any heart counts
+    ("「あ❤」", '"Ah❤❤"'),
+    ("「あ❤\ufe0f」", '"Ah❤"'),  # the same heart with and without its variation selector
+    ("「あ」", '"Ah"'),
+])
+def test_a_line_that_keeps_its_hearts_has_no_issue(source, text):
+    assert run_qc(source, text, SAMPLE_CONFIG, []) == []
+
+
+@pytest.mark.parametrize("source", [
+    "あっ\n;だめ♥\nいや",  # a comment inside the message
+    '@voice storage="♥"\nあっ',
+    "心《♥》だ",  # a reading, which the prompt says to leave out
+])
+def test_a_heart_the_player_does_not_read_in_the_text_is_not_asked_for(source):
+    assert "MISSING_SYMBOL" not in [i.rule for i in run_qc(source, "Ah, no", SAMPLE_CONFIG, [])]
+    assert "MISSING_SYMBOL" in [i.rule for i in run_qc(f"{source}♥", "Ah, no", SAMPLE_CONFIG, [])]
+
+
+def test_an_unparseable_source_has_only_its_own_issue():
+    assert [i.rule for i in run_qc("あっ♥[broken", "Ah", SAMPLE_CONFIG, [])] == ["TAG_PRESERVATION"]
+
+
+def test_a_heart_the_game_cannot_store_is_not_asked_for():
+    """Adding it would only trade this issue for an Encoding error."""
+    assert run_qc("「あ❤」", '"Ah"', SAMPLE_CONFIG, [], env=QcEnv(cp932=True)) == []
+    assert [i.rule for i in run_qc("「あ❤」", '"Ah"', SAMPLE_CONFIG, [], env=QcEnv(cp932=True, symbols="❤"))] == ["MISSING_SYMBOL"]
+
+
+def test_nscripter2_shows_hearts_in_messages_but_not_in_answers():
+    env = QcEnv(engine="nscripter2", cp932=True, overflow_stops_game=True)
+    assert [i.rule for i in run_qc("あ♥", "Ah", SAMPLE_CONFIG, [], env=env)] == ["MISSING_SYMBOL"]
+    assert run_qc("あ♥", "Ah", SAMPLE_CONFIG, [], env=env, line_type="choice") == []
 
 
 @pytest.mark.parametrize(("engine", "symbols"), [("advhd", "❤"), ("bgi", "")])

@@ -10,6 +10,7 @@ from app.qc.rules import (
     BOX_OVERFLOW,
     GLOSSARY_CONSISTENCY,
     JP_PUNCTUATION,
+    MISSING_SYMBOL,
     TAG_PRESERVATION,
     apply_qc,
     qc_env,
@@ -22,6 +23,7 @@ from app.translation.autofix import (
     fix_note,
     is_progress,
     issue_ids,
+    overflow_feedback,
     select_autofix_lines,
 )
 from app.translation.earlier import RESTORE_BLOCK_INTRO, restore_block
@@ -742,3 +744,71 @@ def test_autofix_accepts_a_held_you_line(ctx_with_lines):
 
         assert outcome.action == "fixed"
         assert line.translation == '"In your room."' and line.qc_status == "clean"
+
+
+def test_autofix_puts_lost_hearts_back(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.source_raw, line.status, line.translation = "「あぁ……❤　んっ❤」", "accepted", '"Aah... Mm."'
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        assert line.status == "drafted"  # sent back, so Auto-fix takes it
+        assert line.id in {taken.id for taken in select_autofix_lines(db, {})[0]}
+
+        def fix(text):
+            return apply_fix(db, line, Reply(text=text, note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
+
+        assert fix('"Aah...❤ Mm."').action == "kept"  # one of two is still a lost heart
+        fixed = fix('"Aah...❤ Mm❤"')
+        assert (fixed.action, fixed.cleared, line.qc_status) == ("fixed", ["Missing symbol"], "clean")
+
+
+def _issue(rule, severity="warning"):
+    return {"rule": rule, "key": "", "message": rule, "severity": severity}
+
+
+def test_a_lost_heart_does_not_hold_back_a_fix_that_clears_the_last_error():
+    """An error keeps the whole line Japanese in the game; a lost heart does not."""
+    error, heart = _issue(BOX_OVERFLOW, "error"), _issue(MISSING_SYMBOL)
+    assert is_progress([error], [heart])
+    assert not is_progress([_issue(BOX_OVERFLOW)], [heart])  # one warning for another
+    assert not is_progress([error], [error, heart])
+    assert not is_progress([error, _issue(TAG_PRESERVATION, "error")], [error, heart])  # still not in the game
+    assert not is_progress([error], [heart, _issue(JP_PUNCTUATION)])  # only a heart is let through
+
+
+def test_a_shorter_line_without_its_heart_is_saved_where_overflow_stops_the_game(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.engine, project.chars_per_line, project.lines_per_box = "nscripter2", 20, 1
+        line = db.get(Line, lines[1].id)
+        line.source_raw, line.status, line.translation = "あぁ……すごい♥", "drafted", "Aah... that is so amazing♥"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        assert (line.qc_status, [i["rule"] for i in line.qc_issues]) == ("error", [BOX_OVERFLOW])
+
+        # 19 of 20 cells: the heart, two cells wide here, would overflow again, so it is not put back.
+        fixed = apply_fix(db, line, Reply(text="Aah... amazing now!", note=None), author="x", job_id=None, config=SAMPLE_CONFIG)
+
+        assert line.translation == "Aah... amazing now!"
+        assert (fixed.action, fixed.cleared, fixed.remaining) == ("fixed", ["Too long for box"], ["Missing symbol"])
+        assert line.qc_status == "warning"  # the heart is still reported
+
+
+def test_a_shortening_that_also_drops_a_heart_keeps_its_second_try(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 10, 2
+        line = db.get(Line, lines[1].id)
+        line.source_raw, line.status, line.translation = "あっ♥　すごい", "drafted", LONG + "♥"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+        feedback = overflow_feedback(db, line, Reply(text="First row of text second row of", note=None), SAMPLE_CONFIG)
+
+        assert [m.split(":")[0] for m in feedback["failed_qc"]] == ["Missing ♥", "Wraps to 4 lines, the box holds 2"]
+        # It fits and only the heart is gone: no overflow remains, so the shortening prompt has nothing to ask.
+        assert overflow_feedback(db, line, Reply(text=FITTING, note=None), SAMPLE_CONFIG) is None

@@ -9,7 +9,7 @@ from typing import Any, Literal, Sequence
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.qc.punctuation import with_dialogue_quotes
+from app.qc.repair import repaired
 from app.semantic_macros import with_semantic_rules
 from app.db.models import AiResponse, Character, GlossaryEntry, GlossaryForm, Line, Project, Revision
 from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, guarded_entries, notes_for_lines, parse_new_form, check_new_form, add_pending_form
@@ -287,7 +287,7 @@ def apply_fluency(
     if action == "rewrite":
         masked = mask_for_line(line, config, engine=db.query(Project.engine).scalar())
         masked_selected = mask_translation(selected, masked)
-        text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked), line.speaker_raw)
+        text = repaired(db, line, unmask(reply.text, masked), config)
 
         if text == selected or reply.text == masked_selected:
             ai_resp = AiResponse(

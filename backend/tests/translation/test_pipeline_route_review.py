@@ -405,7 +405,7 @@ def guarded(play):
     script."""
     assert play.run.client.put("/api/settings/cli-content-guard", json={"cli": "codex", "enabled": True}).is_success
     with play.ctx.Session() as db:
-        db.get(Line, play.nana[100]).source_raw = "ナナの♥"
+        db.get(Line, play.nana[100]).source_raw = "ナナの精液"
         scene = add_script(db, "nana_h01.ks", [f"夜の{n}行目" for n in range(30)])
         scripts = [play.script, db.get(Line, scene[0]).file_id]
     play.set(routes=[{"name": "Nana", "before": [], "scripts": scripts}])
