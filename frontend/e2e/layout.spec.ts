@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -104,6 +104,44 @@ function runRoutesAnswer() {
   ]
   scripts.push({ id: scripts.length + 1, left: 400, review: 0, polish: 0, both: 0, blocks: false })
   return { routes, route_review: true, scripts }
+}
+
+/** Made-up Overview: 24 routes, nine of them side by side, 40 scripts (3 in no route) and 12 usage rows. */
+function overviewAnswer() {
+  const files = Array.from({ length: 40 }, (_, i) => ({
+    id: 101 + i, path: `scenario/chapter_${101 + i}.ks`, lines: 120, done: i < 17 ? 20 : 90, drafted: i < 17 ? 10 : 20, triage: 1 + (i % 4),
+  }))
+  const names = ['Common', ...Array.from({ length: 23 }, (_, i) => `Route ${i + 1}`)]
+  names[2] = 'A route with a long made-up name that goes on to sixty letter'
+  // Common reads 17 scripts, so the page opens on it and its table scrolls; the last three routes have none yet.
+  const routes = names.map((name, i) => ({
+    name,
+    before: i === 0 ? [] : i <= 9 ? ['Common'] : [names[i - 9]],
+    scripts: i === 0 ? files.slice(0, 17).map(file => file.id) : i <= 20 ? [117 + i] : [],
+  }))
+  const usage = Array.from({ length: 12 }, (_, i) => ({
+    id: `runner:${i}`, label: `a-made-up-runner-with-a-long-name-${i}`, detail: null, kind: 'api', stages: ['draft', 'review', 'fluency'],
+    calls: 100, tokens_in: 12_345_678, tokens_out: 234_567, cost: 1.5, cost_label: null,
+  }))
+  return {
+    files, routes,
+    usage: { totals: { runs: 12, run_seconds: 98_765, tokens_in: 148_148_136, tokens_out: 2_814_804, cost: 18, cost_complete: false }, rows: usage },
+    waiting: [
+      { kind: 'triage', count: 131, reason: null }, { kind: 'reference', count: 12, reason: null },
+      { kind: 'spot_check', count: 40, reason: null }, { kind: 'patch', count: null, reason: 'not_built' },
+    ],
+    last_run: {
+      id: 7, status: 'done', pausing: false, created_at: '2027-01-01T08:00:00Z', started_at: '2027-01-01T08:00:01Z',
+      finished_at: '2027-01-01T09:30:00Z', lines: 4800, tokens_in: 12_345_678, tokens_out: 234_567,
+    },
+  }
+}
+
+async function openOverview(page: Page) {
+  await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+  await page.route('**/api/projects/layout/overview', route => route.fulfill({ json: overviewAnswer() }))
+  await page.goto('/p/layout/overview')
+  await expect(page.getByRole('region', { name: 'Route map' }).getByRole('button')).toHaveCount(24)
 }
 
 test.describe('layout sweep', () => {
@@ -435,11 +473,83 @@ test.describe('layout sweep', () => {
       await page.setViewportSize({ width, height: 900 })
       for (const id of Object.keys(reads)) {
         await page.goto(`/p/layout/${id}`)
-        const title = page.locator('[aria-busy="true"] > .text-page')
+        const title = page.locator('[aria-busy="true"] .text-page')
         await expect(title, id).toBeVisible()
         const box = await title.evaluate(el => ({ left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top }))
         expect(box, `${id} at ${width}px`).toEqual({ left, top })
       }
+    }
+  })
+
+  test('Overview by route fits in both themes, and only its cards scroll on a desktop window', async ({ page }) => {
+    await openOverview(page)
+    const map = page.getByRole('region', { name: 'Route map' })
+    for (const theme of ['light', 'dark']) {
+      await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+      for (const [width, height] of [[390, 844], [896, 900], [1280, 900], [1366, 768], [1440, 900]]) {
+        const where = `${width} x ${height} in ${theme}`
+        await page.setViewportSize({ width, height })
+        await expect.poll(() => sweep(page), { message: where }).toEqual([])
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), where).toBeLessThanOrEqual(0)
+        if (width === 896 || width === 1280) {
+          expect(await map.evaluate(el => el.scrollWidth - el.clientWidth), `map scrolls sideways, ${where}`).toBeGreaterThan(0)
+        }
+        if (width >= 1366) {
+          expect(await page.locator('main').evaluate(el => el.scrollHeight - el.clientHeight), `page scroll, ${where}`).toBe(0)
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    const row = page.getByRole('row').filter({ hasText: 'chapter_103' })
+    const name = (await row.getByRole('link').boundingBox())!
+    const bar = (await row.getByRole('cell').nth(1).boundingBox())!
+    expect(bar.y, 'the bar stands under the name').toBeGreaterThanOrEqual(name.y + name.height - 1)
+    await row.scrollIntoViewIfNeeded()
+    const box = (await row.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 10)
+    await expect(page).toHaveURL(/\/p\/layout\/lines\?file=103$/)
+  })
+
+  test('Overview: a row opens its own script from its Triage cell, and the table header stays above the rows', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openOverview(page)
+    const list = page.getByRole('region', { name: 'Script list' })
+    const header = list.getByRole('columnheader', { name: 'Progress' })
+    await list.evaluate(el => { el.scrollTop = 100 })
+    const top = (await list.boundingBox())!.y
+    const head = (await header.boundingBox())!
+    expect(Math.abs(head.y - top), 'header at the top of its card').toBeLessThanOrEqual(1)
+    const [x, y] = [head.x + head.width - 10, head.y + head.height / 2]
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('thead') !== null, [x, y]), 'header above the rows').toBe(true)
+    await page.mouse.click(x, y)
+    await expect(page).toHaveURL(/\/overview$/)
+
+    // By position: the row's link covers the cell, so the click has to land on whatever is on top there.
+    const cell = list.getByRole('row').filter({ hasText: 'chapter_108' }).getByRole('cell').nth(3)
+    const box = (await cell.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page).toHaveURL(/\/p\/layout\/lines\?file=108$/)
+  })
+
+  test('Overview: picking a route does not scroll the page, and in a low window both columns end together', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 620 })
+    await openOverview(page)
+    const main = page.locator('main')
+    expect(await main.evaluate(el => el.scrollHeight - el.clientHeight), 'the page scrolls').toBeGreaterThan(0)
+    const card = page.getByRole('region', { name: 'Route map' }).getByRole('button', { name: /^Route 3/ })
+    // Partway down, so that a jump either way would show; the card stays in view, so Playwright does not scroll by itself.
+    await main.evaluate(el => { el.scrollTop = 60 })
+    await expect(card).toBeInViewport({ ratio: 1 })
+    await card.click()
+    await expect(page.getByRole('heading', { level: 2, name: 'Route 3' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Script list' }).getByRole('link')).toHaveText(['scenario/chapter_120.ks'])
+    expect(await main.evaluate(el => el.scrollTop), 'the page stays where it was').toBe(60)
+
+    await main.evaluate(el => { el.scrollTop = el.scrollHeight })
+    const end = await main.evaluate(el => el.getBoundingClientRect().bottom - 20)
+    for (const name of ['Route 3', 'Usage']) {
+      const bottom = await page.getByRole('region', { name, exact: true }).first().evaluate(el => el.closest('section')!.getBoundingClientRect().bottom)
+      expect(Math.abs(bottom - end), `${name} ends at the page's padding`).toBeLessThanOrEqual(1)
     }
   })
 
