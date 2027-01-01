@@ -279,6 +279,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A wording is kept only when it stands in the note word for word. "Translate by context" gives nothing, and a line that follows it still stops.
 - The model sometimes takes a description for a wording ("a polite greeting"): once in the last two test runs of 80 notes. It lets no line through, because no translation holds those words, but it takes one of the entry's four places until the owner removes it.
 - A ban reaches to the end of its sentence, so an allowed wording later in the same sentence is lost ("not X but Y").
+- A leading "a", "the", "my" or the like is cut, so that "guest" covers "a guest" and "what guest". The bare word then also passes where a line says it about someone else ("your guest" for the speaker's own). It stays whole when the note forbids the bare word or a longer wording that holds it, or gives it for another term. A possessive of a noun ("the manager's guest") keeps the noun.
 - Code sees a ban before a wording or right after it. One further on is missed ("'X' sounds too distant, so never use it"), and so is a wording given for another Japanese word with a verb in between ("'X' translates" and the word). Then only the model keeps the wording out.
 - A wording the owner removed stays removed while the note stays as it is. Any change to the note has it read again, and the wording comes back if the note still gives it.
 - A wording that holds a character's English name is dropped, also when the name is a common word with a capital.
