@@ -44,7 +44,7 @@ function rowsOf(job: PrepareJob, withStatus: boolean, figures: Figure[]): SideRo
   if (live || atBatch) rows.push(step)
   if (runner) rows.push(['Runner', runner])
   for (const [label, value] of figures) if (value) rows.push([label, value.toLocaleString('en-US')])
-  if (error) rows.push(['Error', error, 'text-crimson'])
+  if (error) rows.push(['Error', <span key="error" className="inline-block text-left">{error}</span>, 'text-crimson'])
   return rows
 }
 

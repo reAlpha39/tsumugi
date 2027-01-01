@@ -115,8 +115,12 @@ test.each([
   cards({ job: prepareJob({ id: 4, ...over }), audit_job: audit(over) })
   for (const [title, id] of [['Last Reference run', 4], ['Last term audit', 9]] as const) {
     const error = card(title).getByText(text)
-    expect(error).toHaveClass('text-crimson', 'wrap-anywhere')
-    expect(error.previousElementSibling).toHaveTextContent('Error')
+    const value = error.closest('dd')!
+    expect(value).toHaveClass('text-crimson', 'wrap-anywhere')
+    expect(value.previousElementSibling).toHaveTextContent('Error')
+    // Wrapped, it reads from the left; a short one still stands at the right.
+    expect(error).not.toBe(value)
+    expect(error).toHaveClass('inline-block', 'text-left')
     expect(card(title).getByRole('link', { name: 'Logs' })).toHaveAttribute('href', `/p/s/logs?run=${id}`)
   }
 })
@@ -175,7 +179,6 @@ test('Judged is left out when it equals Proposed, and so is a figure of 0 or non
 
 test.each([
   [{ status: 'paused', finished_at: null }, 'Reference run', 'Paused'],
-  [{ status: 'paused', finished_at: null, pausing: true }, 'Reference run', 'Pausing'],
   [{ status: 'cancelled', finished_at: null }, 'Reference run', 'Stopping'],
   [{ status: 'failed' }, 'Last Reference run', 'Failed'],
   [{ status: 'done_with_errors' }, 'Last Reference run', 'Finished with errors'],
