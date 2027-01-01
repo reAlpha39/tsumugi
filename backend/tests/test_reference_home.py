@@ -11,7 +11,7 @@ APP_SENTENCES = [
     '(Accepted automatically: 5 of 5 lines say "lamp keeper".)', "(Accepted by the judge: Fine.)", "(Flagged by the judge: Two renderings.)",
     "(Flagged by the name check: Unknown name.)", "(Answered by b: a refused it.)", "(Answered with the fallback.)", "(English from character 澪)",
     "(Merged into 澪: the speaker is that character now)", "(Now the speaking style for 澪)",
-    "(No speaking style for a walk-on, group or mask tag)", "(澪 answers 3 of 4 calls)", "(ミオ is 澪 now)",
+    "(澪 answers 3 of 4 calls)",
 ]
 
 
@@ -59,10 +59,10 @@ def test_the_note_ends_where_the_app_begins(sentence):
     assert agent_note("A title (see line 4).") == "A title (see line 4)."
 
 
-def test_the_apps_source_alone_is_no_agent_note():
-    # written without brackets when the agent gave no note
-    assert agent_note("English from character 澪") == ""
-    assert agent_note("English from character 澪 (Accepted by the judge: Fine.)") == ""
+def test_a_source_written_without_brackets_stays():
+    # the agent gave no note: this is the one reason there is
+    assert agent_note("English from character 澪") == "English from character 澪"
+    assert agent_note("English from character 澪 (Accepted by the judge: Fine.)") == "English from character 澪"
     assert agent_note(None) == ""
 
 
@@ -193,12 +193,14 @@ def test_the_guide_is_always_there(db, run, kind, english, note, payload, why):
     assert _rows(db) == [{"id": proposal.id, "page": "style-guide", "item": None, "japanese": "", "english": english, "why": why}]
 
 
-def test_an_agents_own_bracket_stays():
-    assert agent_note("A title. (She is a teacher now)") == "A title. (She is a teacher now)"
-
-
 def test_the_judges_reason_may_open_like_an_app_sentence(db, run):
     _entry(db, "a", "A")
     reason = "English from character 澪 fits."
     _accepted(db, run, "glossary", "a", note=f"Seen twice. (Accepted by the judge: {reason})", judged={"reason": reason})
     assert _rows(db)[0]["why"] == reason
+
+
+def test_a_sentence_after_the_judges_is_not_part_of_the_reason(db, run):
+    _entry(db, "a", "A")
+    _accepted(db, run, "glossary", "a", note="Seen. (Accepted by the judge: Fine.) (Merged into 澪: the speaker is that character now)")
+    assert _rows(db)[0]["why"] == "Fine."

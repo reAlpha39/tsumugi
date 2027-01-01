@@ -11,20 +11,14 @@ from app.db.models import Character, GlossaryEntry, Job, Proposal
 from app.proposals import AUDIT_KIND, CONTEXT_KIND, STYLE_GUIDE_KEY, frequency_order
 from app.translation.family_detect import FAMILY_KIND
 from app.translation.identity_detect import IDENTITY_KIND
-from app.translation.style_scope import WALK_ON_NOTE
 
 PAGES = ("glossary", "characters", "style-guide")
 _JUDGE_OPENING = "(Accepted by the judge: "
-_ENGLISH_SOURCE = "English from character "
-_NAME = r"[^()]*[\u3040-\u30ff\u3400-\u9fff][^()]*"  # a name in the game: it holds kana or kanji
 # Where the app's own sentences start on a proposal's note; any other bracket is the agent's.
 _APP_SENTENCE = re.compile(
     r"\((?:Accepted automatically:|Accepted by|Flagged by|Answered by|Answered with|Merged into|Now the speaking style for"
-    rf"|{_ENGLISH_SOURCE})"
-    rf"|\({re.escape(WALK_ON_NOTE)}\)"
+    r"|English from character )"
     r"|\([^()]* answers \d+ of \d+ calls\)"  # call_owner
-    rf"|\({_NAME} is {_NAME} now\)"  # auto_names
-    rf"|\A{_ENGLISH_SOURCE}"  # written bare when the agent gave no note
 )
 
 
@@ -63,7 +57,8 @@ def _why(proposal: Proposal) -> str:
     """The Judge's reason when it added the row (the note ends in its sentence), else the agent's note."""
     _, judge, tail = (proposal.note or "").rpartition(_JUDGE_OPENING)
     if judge and tail.endswith(")"):
-        return (proposal.payload.get("judged") or {}).get("reason") or tail[:-1]
+        # without a stored reason, read it off the note, where another sentence may follow the Judge's
+        return (proposal.payload.get("judged") or {}).get("reason") or agent_note(tail).removesuffix(")")
     return agent_note(proposal.note)
 
 
