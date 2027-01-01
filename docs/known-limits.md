@@ -241,10 +241,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 ## Lost hearts (2027-01-01)
 
-- The QC rule counts hearts and does not look at their place: a line with as many hearts as its Japanese passes wherever they stand. Other marks a model may drop (`♪`, `☆`) are not checked.
-- All or nothing: an Auto-fix answer that puts back only some of a line's hearts is not applied.
-- It is silent where a heart would only bring another issue: in an answer of a choice of an NScripter2 game, and in a Shift-JIS game whose own symbols are unknown (an AdvHD project imported before 2026-12-26).
+- The QC rule counts hearts and does not look at their place: a line with as many hearts as its Japanese passes wherever they stand. Only `❤ ♥ ♡` count; other marks a model may drop (`♪`, `☆`, `💕`, `❣`) are not checked.
+- A line carries one Missing heart issue however many are gone. So an Auto-fix answer that puts back only some of them is not applied, unless it also clears another issue, and a rewrite that clears another issue may drop further hearts of a line that already has the warning.
+- A rewrite that clears a line's last error is taken even when it loses a heart, because a line with an error stays Japanese in the game. The line keeps the warning.
+- The rule is silent where the build could not write a heart: an answer of a choice in an NScripter2 game, and a game whose text is checked against Shift-JIS and whose own symbols hold no heart. An AdvHD project imported before 2026-12-26 is such a game until it is imported again; that import then reports its lost hearts.
+- **Press Re-check QC before the next run of a project from before this rule.** Until then a line that lost its heart reads as clean, and Fluency, Auto-fix and Escalate refuse a better wording of it because it "would add Missing heart".
 - A line that a person reviewed or approved is marked and keeps its status, so it is not in Triage: a runner never rewrites it. Only accepted lines are sent back.
+- With the content guard on, such a line always counts as explicit (a heart is on the word list). If Auto-fix does not repair it, Escalate on Codex or agy makes no call and flags it "Blocked by prompt filter"; the note speaks of agy's filter even when it was the guard.
 
 ## Runner salvage
 
