@@ -27,8 +27,10 @@ cp -R "$src/frontend/dist" "$stage/frontend/dist"
 cp -R "$src/backend/"{app,main.py,frontend_stale.py,requirements.txt} "$stage/backend/"
 cp -R "$src/"{tools,start.bat,start.sh,USAGE.md,CHANGELOG.md,LICENSE} "$stage/"
 # the links between the files, as they lie in the zip
-sed -E 's#\]\((USAGE\.md|LICENSE|tools/README\.md)\)#](app/\1)#g' "$src/README.md" > "$top/README.md"
-sed 's#](README\.md)#](../README.md)#g' "$src/USAGE.md" > "$stage/USAGE.md"
+# docs/ is not in the zip, so the pictures come from GitHub
+pictures='s#\]\((docs/images/[^)]+)\)#](https://raw.githubusercontent.com/reAlpha39/tsumugi/main/\1)#g'
+sed -E -e 's#\]\((USAGE\.md|LICENSE|tools/README\.md)\)#](app/\1)#g' -e "$pictures" "$src/README.md" > "$top/README.md"
+sed -E -e 's#\]\(README\.md\)#](../README.md)#g' -e "$pictures" "$src/USAGE.md" > "$stage/USAGE.md"
 
 # python\: the embeddable Python with the packages. Its ._pth file is the whole import path, relative to python\.
 curl -fsSL --retry 3 -o "$work/python.zip" \
