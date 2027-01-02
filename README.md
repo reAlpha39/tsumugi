@@ -28,7 +28,7 @@ Overview shows how far each route is and what is waiting for you.
 
 ## What you need
 
-- Windows 10 or 11, with .NET Framework 4.8 or newer (current Windows already has it)
+- Windows 10 (version 1903 or newer) or 11, 64-bit
 - A Japanese visual novel made with one of the [supported engines](#supported-engines)
 - Access to an AI, through one of these:
   - the **Codex** command-line tool (`codex`), signed in

@@ -9,10 +9,9 @@ You can now translate one route at a time, have a model read each route in story
 - **Routes:** Group scripts sorts the scripts into routes, and Link routes asks a model which routes come first. You can drag scripts into another order.
 - **Run one route:** Run pipeline opens a window where you choose the whole game or some of its routes.
 - **Read-through:** an optional last stage that reads each route in story order, in place of Review, Re-review and Escalate. It is off by default and works with every kind of runner.
-- **Lost hearts:** QC warns when the English has fewer hearts than the Japanese. A run puts them back where their place is certain.
 - **Overview** shows a map of the routes with their progress, what waits for you, the last run and the usage.
 - **Reference** has a page each for Glossary, Characters, Style guide, Audit and Routes in the sidebar, and its own page lists what the agents decided and why.
-- **Triage by term:** the Glossary filter lists the waiting lines by term. Correct an entry, and Tsumugi checks all its lines again.
+- **Triage by term:** the Glossary filter lists the waiting lines by term. Correct an entry, and all its lines are checked again.
 - **More Kirikiri games:** Extract with bundled tools can take the archive key from the game's own exe, for some games with an older protection.
 
 ### Improvement
@@ -31,7 +30,7 @@ You can now translate one route at a time, have a model read each route in story
 
 ### Install
 
-You need Windows 10 or 11 (64-bit) with .NET Framework 4.8 or newer. Python is included.
+You need Windows 10 (version 1903 or newer) or 11, 64-bit. Python is included.
 
 1. Unpack `tsumugi-v0.2.0.zip`.
 2. Double-click `Tsumugi.exe`. It is not code-signed, so Windows may show "Windows protected your PC": choose More info, then Run anyway.
