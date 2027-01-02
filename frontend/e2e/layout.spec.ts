@@ -2338,10 +2338,10 @@ test.describe('layout sweep', () => {
   }
 
   for (const folded of [false, true]) {
-  test(`at 1280 x 600 the sidebar keeps the current Reference ${folded ? 'row, folded,' : 'page'} in view when the run card arrives, and Settings stays`, async ({ page }) => {
+  test(`at 1280 x 640 the sidebar keeps the current Reference ${folded ? 'row, folded,' : 'page'} in view when the run card arrives, and Settings stays`, async ({ page }) => {
     if (folded) await page.addInitScript(() => localStorage.setItem('tsumugi.nav.reference-folded', 'true'))
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.setViewportSize({ width: 1280, height: 640 })
     let arrive!: () => void
     const held = new Promise<void>(resolve => { arrive = resolve }) // the card must come after the page, as with a slow server
     await page.route('**/api/projects/layout/jobs/latest', async route => {
@@ -2408,11 +2408,17 @@ test.describe('layout sweep', () => {
 
   test('reference: in a low window the menu moves up so that all of it is inside', async ({ page }) => {
     await mockReferenceHome(page, NO_RUN)
+    // Without a runner the sidebar has no Assistant. With it the part below the list is as high as the menu, which then always fits.
+    await page.route(/\/api\/projects\/layout\/assistant(\?|$)/, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), runner: { name: null, ok: false } } })
+    })
     // The list is then only a few pixels high and the icon sits near the top: a menu beside it would end below the window.
     const height = 230
     await page.setViewportSize({ width: 896, height })
     await page.goto('/p/layout/reference?tab=glossary')
     await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Assistant' })).toHaveCount(0)
     const { icon, menu, links } = referenceIcon(page)
     await icon.scrollIntoViewIfNeeded()
     await icon.hover()

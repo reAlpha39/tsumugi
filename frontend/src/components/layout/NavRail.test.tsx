@@ -343,13 +343,17 @@ describe('NavRail assistant item', () => {
     expect(item).toHaveAttribute('aria-pressed', 'false')
   })
 
-  test('nav item comes after Logs, not as a link, and Settings sits below it at the bottom', async () => {
+  // The names of the links and buttons below Logs, in the order they stand.
+  const namesBelowLogs = (nav: HTMLElement) => {
+    const names = [...nav.querySelectorAll('a, button')].map((e) => e.getAttribute('aria-label') ?? e.textContent)
+    return names.slice(names.indexOf('Logs') + 1)
+  }
+
+  test('nav item is a button right above Usage, outside the list of pages', async () => {
     await rail(chat())
-    const all = screen.getAllByRole('link').concat(screen.getAllByRole('button')).filter((e) => /settings|assistant/i.test(e.textContent ?? ''))
-    expect(all.map((e) => e.tagName).sort()).toEqual(['A', 'BUTTON'])
-    const assistant = screen.getByRole('button', { name: /assistant/i })
-    expect(screen.getByRole('link', { name: 'Logs' }).compareDocumentPosition(assistant) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(assistant.compareDocumentPosition(screen.getByRole('link', { name: 'Settings' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const assistant = screen.getByRole('button', { name: 'Assistant' })
+    expect(namesBelowLogs(screen.getByRole('navigation', { name: 'Project' })).slice(0, 4)).toEqual(['Assistant', 'Usage', 'Settings', 'All projects'])
+    expect(screen.getByRole('link', { name: 'Logs' }).parentElement).not.toContainElement(assistant)
   })
 
   test('nav item shows the running dot and the waiting dot', async () => {
@@ -381,6 +385,14 @@ describe('NavRail assistant item', () => {
       for (const label of ['Overview', 'Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
         expect(within(drawer).getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })).toBeInTheDocument()
       }
+    })
+
+    test('the dialog has Assistant right above Usage, outside the list of pages', async () => {
+      await rail(chat())
+      await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      const drawer = screen.getByRole('dialog', { name: 'Project navigation' })
+      expect(namesBelowLogs(drawer).slice(0, 4)).toEqual(['Assistant', 'Usage', 'Settings', 'All projects'])
+      expect(within(drawer).getByRole('navigation')).not.toContainElement(within(drawer).getByRole('button', { name: 'Assistant' }))
     })
 
     test('choosing an item closes the dialog', async () => {

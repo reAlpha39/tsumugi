@@ -170,6 +170,9 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
             )}
           </Fragment>
         ))}
+      </div>
+      <div className="flex flex-col gap-2 border-t border-rule px-2 py-2">
+        {showRunCard ? <div className="hidden wide:block"><RunCard slug={slug} status={status} /></div> : null}
         {chat?.runner.ok && (
           <button type="button" title="Assistant" aria-label="Assistant" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
             <MessageSquare size={16} aria-hidden="true" />
@@ -181,9 +184,6 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
             ) : null}
           </button>
         )}
-      </div>
-      <div className="flex flex-col gap-2 border-t border-rule px-2 py-2">
-        {showRunCard ? <div className="hidden wide:block"><RunCard slug={slug} status={status} /></div> : null}
         <AgyUsage />
         <NavLink to={`/p/${slug}/settings`} title="Settings" className={(state) => itemClass(state)}>
           <Settings size={16} aria-hidden="true" />

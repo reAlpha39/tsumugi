@@ -95,14 +95,14 @@ export function NavDrawer({ slug, title, items, isFolded, onFold, assistant }: N
                 )}
               </Fragment>
             ) : row(item))}
+          </nav>
+          <div className="mt-auto flex flex-col gap-0.5 border-t border-rule px-2 py-2">
             {assistant && (
               <button type="button" aria-pressed={assistant.open} onClick={() => { assistant.toggle(); close() }} className={`${rowClass({ isActive: assistant.open })} w-full text-left`}>
                 <MessageSquare size={16} aria-hidden="true" />
                 <span className="flex-1">Assistant</span>
               </button>
             )}
-          </nav>
-          <div className="mt-auto flex flex-col gap-0.5 border-t border-rule px-2 py-2">
             <AgyUsage />
             <NavLink to={`/p/${slug}/settings`} onClick={leave} className={rowClass}>
               <Settings size={16} aria-hidden="true" />
